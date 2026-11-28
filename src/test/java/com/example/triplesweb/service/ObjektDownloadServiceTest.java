@@ -48,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class ObjektDownloadServiceTest {
+    private static final String TRUSTED_PROXIES = "172.16.0.0/12, 2001:db8:1234::/48";
     private static final String VIDEO = "https://cdn.apollo.cafe/mco/triples/card.mp4";
     private static final String IMAGE = "https://resources.cosmo.fans/images/collection-front-image/card.webp";
     private static final byte[] WEBP = "RIFF1234WEBP".getBytes(StandardCharsets.US_ASCII);
@@ -134,7 +135,8 @@ class ObjektDownloadServiceTest {
     void servletDeliversStagedBytesAndAbortsStalledTransfers(@TempDir Path directory) throws Exception {
         Fixture fixture = new Fixture();
         fixture.returnMedia(200, "application/octet-stream", -1, WEBP);
-        var service = new ObjektDownloadService(1, 3, Duration.ofSeconds(60), Duration.ofSeconds(1), fixture.client);
+        var service = new ObjektDownloadService(1, 3, Duration.ofSeconds(60), Duration.ofSeconds(1),
+                TRUSTED_PROXIES, fixture.client);
         var tomcat = new Tomcat();
         tomcat.setBaseDir(directory.toString());
         tomcat.setPort(0);
@@ -203,11 +205,12 @@ class ObjektDownloadServiceTest {
     void capsRateByRawPeerAddressAndResetsAfterWindow() {
         Fixture fixture = new Fixture();
         fixture.request.setRemoteAddr("192.0.2.1");
-        fixture.request.addHeader("X-Forwarded-For", "198.51.100.1");
+        fixture.request.addHeader("CF-Connecting-IP", "198.51.100.1");
+        fixture.request.addHeader("X-Forwarded-For", "172.21.0.2");
         var wrapped = new HttpServletRequestWrapper(fixture.request) {
-            @Override public String getRemoteAddr() { return "198.51.100.1"; }
+            @Override public String getRemoteAddr() { return "172.21.0.2"; }
         };
-        String peer = ObjektDownloadService.clientAddress(wrapped);
+        String peer = fixture.service.clientAddress(wrapped);
         assertThat(peer).isEqualTo("192.0.2.1");
 
         fixture.service.checkRate(peer, 0);
@@ -216,6 +219,55 @@ class ObjektDownloadServiceTest {
                         error -> assertThat(error.getStatusCode().value()).isEqualTo(429));
         fixture.service.checkRate("192.0.2.2", 1);
         fixture.service.checkRate(peer, Duration.ofSeconds(60).toNanos());
+    }
+
+    @Test
+    void givesDistinctCloudflareClientsSeparateRateBuckets() {
+        Fixture fixture = new Fixture();
+        fixture.request.setRemoteAddr("172.21.0.2");
+        fixture.request.addHeader("X-Forwarded-For", "192.0.2.1");
+        fixture.request.addHeader("CF-Connecting-IP", "198.51.100.1");
+        String first = fixture.service.clientAddress(fixture.request);
+        assertThat(first).isEqualTo("198.51.100.1");
+        fixture.service.checkRate(first, 0);
+        assertThatThrownBy(() -> fixture.service.checkRate(first, 1))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode().value()).isEqualTo(429));
+
+        fixture.request.removeHeader("CF-Connecting-IP");
+        fixture.request.addHeader("CF-Connecting-IP", "198.51.100.2");
+        String second = fixture.service.clientAddress(fixture.request);
+        assertThat(second).isEqualTo("198.51.100.2");
+        fixture.service.checkRate(second, 1);
+    }
+
+    @Test
+    void normalizesIpv6FromConfiguredIpv6Proxy() {
+        Fixture fixture = new Fixture();
+        fixture.request.setRemoteAddr("2001:db8:1234::2");
+        fixture.request.addHeader("CF-Connecting-IP", "2001:DB8::FFFF");
+        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("2001:db8:0:0:0:0:0:ffff");
+    }
+
+    @Test
+    void ignoresForwardedForAndRepeatedCloudflareHeaders() {
+        Fixture fixture = new Fixture();
+        fixture.request.setRemoteAddr("172.21.0.2");
+        fixture.request.addHeader("X-Forwarded-For", "198.51.100.1");
+        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.2");
+
+        fixture.request.addHeader("CF-Connecting-IP", List.of("198.51.100.1", "198.51.100.2"));
+        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "localhost", "127.1", "256.0.0.1", "198.051.100.1", "198.51.100.1, 198.51.100.2",
+            "198.51.100.1:443", "[2001:db8::1]", "fe80::1%eth0"})
+    void fallsBackToTrustedPeerWhenCloudflareHeaderIsInvalid(String header) {
+        Fixture fixture = new Fixture();
+        fixture.request.setRemoteAddr("172.21.0.2");
+        fixture.request.addHeader("CF-Connecting-IP", header);
+        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.2");
     }
 
     @ParameterizedTest
@@ -261,7 +313,7 @@ class ObjektDownloadServiceTest {
         Fixture() { this(Duration.ofSeconds(2)); }
 
         Fixture(Duration timeout) {
-            service = new ObjektDownloadService(1, 1, Duration.ofSeconds(60), timeout, client);
+            service = new ObjektDownloadService(1, 1, Duration.ofSeconds(60), timeout, TRUSTED_PROXIES, client);
         }
 
         void start(String uri) {
