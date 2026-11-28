@@ -15,6 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.convert.ApplicationConversionService;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.server.ResponseStatusException;
@@ -48,7 +50,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class ObjektDownloadServiceTest {
-    private static final String TRUSTED_PROXIES = "172.16.0.0/12, 2001:db8:1234::/48";
+    private static final String TRUSTED_PROXIES = "172.21.0.2/32, 2001:db8:1234::/48";
+    private final ApplicationContextRunner downloadContext = new ApplicationContextRunner()
+            .withInitializer(context -> context.getBeanFactory()
+                    .setConversionService(ApplicationConversionService.getSharedInstance()))
+            .withUserConfiguration(ObjektDownloadService.class);
     private static final String VIDEO = "https://cdn.apollo.cafe/mco/triples/card.mp4";
     private static final String IMAGE = "https://resources.cosmo.fans/images/collection-front-image/card.webp";
     private static final byte[] WEBP = "RIFF1234WEBP".getBytes(StandardCharsets.US_ASCII);
@@ -199,6 +205,39 @@ class ObjektDownloadServiceTest {
             tomcat.stop();
             tomcat.destroy();
         }
+    }
+
+    @Test
+    void doesNotTrustCloudflareHeaderWithoutProxyConfiguration() {
+        downloadContext.run(context -> {
+            var service = context.getBean(ObjektDownloadService.class);
+            var request = new MockHttpServletRequest();
+            request.setRemoteAddr("172.21.0.1");
+            request.addHeader("CF-Connecting-IP", "198.51.100.1");
+            assertThat(service.clientAddress(request)).isEqualTo("172.21.0.1");
+        });
+    }
+
+    @Test
+    void trustsOnlyExplicitIpv4ProxyAddress() {
+        downloadContext.withPropertyValues("objekt.download.trusted-proxy-cidrs=172.21.0.2/32").run(context -> {
+            var service = context.getBean(ObjektDownloadService.class);
+            var request = new MockHttpServletRequest();
+            request.addHeader("CF-Connecting-IP", "198.51.100.1");
+            request.setRemoteAddr("172.21.0.2");
+            assertThat(service.clientAddress(request)).isEqualTo("198.51.100.1");
+            request.setRemoteAddr("172.21.0.1");
+            assertThat(service.clientAddress(request)).isEqualTo("172.21.0.1");
+        });
+    }
+
+    @Test
+    void failsToStartWithInvalidProxyCidr() {
+        downloadContext.withPropertyValues("objekt.download.trusted-proxy-cidrs=172.21.0.2/33").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(IllegalArgumentException.class)
+                    .hasRootCauseMessage("Invalid objekt.download.trusted-proxy-cidrs entry: 172.21.0.2/33");
+        });
     }
 
     @Test

@@ -72,7 +72,7 @@ public class ObjektDownloadService {
             @Value("${objekt.download.requests-per-window:12}") int requestLimit,
             @Value("${objekt.download.rate-window:60s}") Duration window,
             @Value("${objekt.download.timeout:45s}") Duration timeout,
-            @Value("${objekt.download.trusted-proxy-cidrs:172.16.0.0/12}") String trustedProxyCidrs) {
+            @Value("${objekt.download.trusted-proxy-cidrs:}") String trustedProxyCidrs) {
         this(maxConcurrent, requestLimit, window, timeout, trustedProxyCidrs, HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build());
     }
