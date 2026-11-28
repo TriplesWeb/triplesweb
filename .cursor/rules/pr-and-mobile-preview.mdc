@@ -6,7 +6,7 @@ alwaysApply: true
 # PR과 미리보기
 
 - **브랜치 구조와 병합 방식은 `AGENTS.md`를 따른다.** 요약:
-  - 3계층: `main` ← `<작업자>/integration`(영구) ← `<작업자>/<메뉴>` 또는 `<작업자>/fix-…`, `<작업자>/chore-…`(단기). 이름은 영문 소문자, 작업자는 GitHub ID(`eht3r`, `sungdo0508`).
+  - 3계층: `main` ← `<작업자>/integration`(영구) ← `<작업자>/menu/<메뉴>` 또는 `<작업자>/fix/…`, `<작업자>/chore/…`(단기). 이름은 영문 소문자, 작업자는 GitHub ID(`eht3r`, `sungdo0508`).
   - 작업 브랜치는 통합 브랜치에서 분기해 통합 브랜치로 PR(squash), 머지 후 삭제. `main` PR은 통합 브랜치에서만(merge commit).
   - `main` 동기화는 통합 브랜치만: fast-forward, 안 되면 merge. 통합 브랜치는 rebase·강제 푸시 금지.
 - `main`에 직접 푸시하지 않는다. 머지는 사용자가 직접 한다.
