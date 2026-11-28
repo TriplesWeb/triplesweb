@@ -1,9 +1,9 @@
 name: CI tests
 
-# Run full checks only on PRs targeting main, not again after the merge.
+# Run full checks on PRs targeting main or a worker integration branch, not again after the merge.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, '*/integration']
 
 # Avoid paying for obsolete commits when a PR is updated.
 concurrency:
