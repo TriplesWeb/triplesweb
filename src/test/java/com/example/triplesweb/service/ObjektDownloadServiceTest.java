@@ -1,58 +1,228 @@
 package com.example.triplesweb.service;
 
+import jakarta.servlet.AsyncContext;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.WriteListener;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.catalina.startup.Tomcat;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.springframework.mock.web.MockHttpServletResponse;
-
-import javax.net.ssl.HttpsURLConnection;
-import java.io.ByteArrayInputStream;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class ObjektDownloadServiceTest {
+    private static final String VIDEO = "https://cdn.apollo.cafe/mco/triples/card.mp4";
+    private static final String IMAGE = "https://resources.cosmo.fans/images/collection-front-image/card.webp";
+    private static final byte[] WEBP = "RIFF1234WEBP".getBytes(StandardCharsets.US_ASCII);
+
     @Test
-    void deliversAttachmentWithContentTypeAndIdentifyingFilename() throws Exception {
-        byte[] bytes = {1, 2, 3};
-        HttpsURLConnection upstream = mock(HttpsURLConnection.class);
-        when(upstream.getResponseCode()).thenReturn(200);
-        when(upstream.getContentType()).thenReturn("video/mp4");
-        when(upstream.getContentLengthLong()).thenReturn(3L);
-        when(upstream.getInputStream()).thenReturn(new ByteArrayInputStream(bytes));
-        MockHttpServletResponse response = new MockHttpServletResponse();
+    void deliversChunkedCosmoImageWithVerifiedTypeAndAttachmentFilename() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.returnMedia(200, "application/octet-stream", -1, WEBP);
+        fixture.start(IMAGE);
+        fixture.run();
+        fixture.response.writer.onWritePossible();
 
-        ObjektDownloadService.write(upstream, "Cream02 Kaede 504Z", "front", response);
-
-        assertThat(response.getContentAsByteArray()).isEqualTo(bytes);
-        assertThat(response.getContentType()).isEqualTo("video/mp4");
-        assertThat(response.getHeader("Content-Disposition"))
-                .isEqualTo("attachment; filename=\"Cream02-Kaede-504Z-front.mp4\"");
-        verify(upstream).setInstanceFollowRedirects(false);
-        verify(upstream).disconnect();
+        assertThat(fixture.response.bytes.toByteArray()).isEqualTo(WEBP);
+        assertThat(fixture.response.getContentType()).isEqualTo("image/webp");
+        assertThat(fixture.response.getContentLengthLong()).isEqualTo(WEBP.length);
+        assertThat(fixture.response.getHeader("Content-Disposition"))
+                .isEqualTo("attachment; filename=\"Cream02-Kaede-504Z-front.webp\"");
+        verify(fixture.context).complete();
     }
 
     @Test
-    void rejectsRedirectsWithoutReadingTheirBody() throws Exception {
-        HttpsURLConnection upstream = mock(HttpsURLConnection.class);
-        when(upstream.getResponseCode()).thenReturn(302);
+    void rejectsRedirectsAndDeclaredOversizeWithoutReadingTheirBodies() throws IOException {
+        for (int status : new int[]{302, 200}) {
+            Fixture fixture = new Fixture();
+            InputStream body = mock(InputStream.class);
+            fixture.returnMedia(status, "video/mp4", ObjektDownloadService.MAX_BYTES + 1, body);
+            fixture.start(VIDEO);
+            fixture.run();
+            assertThat(fixture.response.getStatus()).isEqualTo(502);
+            assertThat(fixture.response.writer).isNull();
+            verify(body).close();
+            verifyNoMoreInteractions(body);
+        }
+    }
 
-        assertThatThrownBy(() -> ObjektDownloadService.write(upstream, "Card", "back", new MockHttpServletResponse()))
+    @Test
+    void acceptsUnknownLengthAtCapAndRejectsExcessAndEarlyEof() throws IOException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        var body = new byte[]{1, 2, 3, 4};
+
+        assertThat(ObjektDownloadService.stage(new ByteArrayInputStream(body), OutputStream.nullOutputStream(),
+                new byte[0], -1, 4, deadline)).isEqualTo(4);
+        assertThatThrownBy(() -> ObjektDownloadService.stage(new ByteArrayInputStream(body),
+                OutputStream.nullOutputStream(), new byte[0], -1, 3, deadline)).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> ObjektDownloadService.stage(new ByteArrayInputStream(body),
+                OutputStream.nullOutputStream(), new byte[0], 5, 6, deadline)).isInstanceOf(EOFException.class);
+        assertThatThrownBy(() -> ObjektDownloadService.stage(new ByteArrayInputStream(body),
+                OutputStream.nullOutputStream(), new byte[0], -1, 4, System.nanoTime() - 1))
+                .isInstanceOf(HttpTimeoutException.class);
+    }
+
+    @Test
+    void limitsConcurrentTransfersAndReleasesPermitOnTimeout() throws IOException {
+        Fixture fixture = new Fixture();
+        fixture.start(VIDEO);
+        assertThatThrownBy(() -> fixture.start(VIDEO)).isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode().value()).isEqualTo(503));
+
+        var listener = ArgumentCaptor.forClass(AsyncListener.class);
+        verify(fixture.context).addListener(listener.capture());
+        verify(fixture.context).setTimeout(2000L);
+        listener.getValue().onTimeout(new AsyncEvent(fixture.context));
+        fixture.run();
+        assertThat(fixture.response.getStatus()).isEqualTo(502);
+        verify(fixture.context).complete();
+        assertThatThrownBy(() -> fixture.start(VIDEO)).isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode().value()).isEqualTo(429));
+    }
+
+    @Test
+    void enforcesAbsoluteTimeoutWhileWaitingForCdnHeaders() throws Exception {
+        Fixture fixture = new Fixture(Duration.ofMillis(100));
+        var pending = new CompletableFuture<HttpResponse<InputStream>>();
+        when(fixture.client.sendAsync(any(), anyBodyHandler())).thenReturn(pending);
+        fixture.start(VIDEO);
+        fixture.run();
+
+        assertThat(fixture.response.getStatus()).isEqualTo(502);
+        assertThat(pending.isCancelled()).isTrue();
+        verify(fixture.context).complete();
+    }
+
+    @Test
+    void servletDeliversStagedBytesAndAbortsStalledTransfers(@TempDir Path directory) throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.returnMedia(200, "application/octet-stream", -1, WEBP);
+        var service = new ObjektDownloadService(1, 3, Duration.ofSeconds(60), Duration.ofSeconds(1), fixture.client);
+        var tomcat = new Tomcat();
+        tomcat.setBaseDir(directory.toString());
+        tomcat.setPort(0);
+        tomcat.getConnector().setProperty("address", "127.0.0.1");
+        tomcat.getConnector().setProperty("socket.txBufSize", "2048");
+        var container = tomcat.addContext("", directory.toString());
+        Tomcat.addServlet(container, "download", new HttpServlet() {
+            @Override
+            protected void doGet(HttpServletRequest request, HttpServletResponse response) {
+                service.write(IMAGE, "Card", "back", request, response);
+            }
+        }).setAsyncSupported(true);
+        container.addServletMappingDecoded("/cosmo/objekt/detail/card/download/front", "download");
+        container.getPipeline().addValve(ObjektDownloadConnection.valve());
+        tomcat.start();
+        try {
+            HttpClient browser = HttpClient.newHttpClient();
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"
+                    + tomcat.getConnector().getLocalPort() + "/cosmo/objekt/detail/card/download/front")).timeout(Duration.ofSeconds(6)).build();
+            var completed = browser.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(completed.statusCode()).isEqualTo(200);
+            assertThat(completed.body()).isEqualTo(WEBP);
+
+            var closed = new CountDownLatch(1);
+            fixture.returnMedia(200, "image/webp", -1, new InputStream() {
+                @Override public int read() throws IOException {
+                    try {
+                        if (!closed.await(10, TimeUnit.SECONDS)) throw new IOException("Timeout failed to close body");
+                    } catch (InterruptedException failure) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new IOException("Closed");
+                }
+                @Override public void close() { closed.countDown(); }
+            });
+            var timedOut = browser.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(timedOut.statusCode()).isEqualTo(502);
+            assertThat(closed.getCount()).isZero();
+
+            byte[] large = new byte[8 * 1024 * 1024];
+            fixture.returnMedia(200, "video/mp4", large.length, large);
+            try (var slowClient = new Socket()) {
+                slowClient.setReceiveBufferSize(1024);
+                slowClient.connect(new InetSocketAddress("127.0.0.1", tomcat.getConnector().getLocalPort()));
+                slowClient.setSoTimeout(5000);
+                slowClient.getOutputStream().write(("GET " + request.uri().getPath()
+                        + " HTTP/1.1\r\nHost: localhost\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                var stream = new BufferedInputStream(slowClient.getInputStream());
+                var head = new ByteArrayOutputStream();
+                while (!head.toString(StandardCharsets.US_ASCII).endsWith("\r\n\r\n")) {
+                    int value = stream.read();
+                    if (value == -1) throw new EOFException("Missing download headers");
+                    head.write(value);
+                }
+                assertThat(head.toString(StandardCharsets.US_ASCII)).startsWith("HTTP/1.1 200");
+                Thread.sleep(3000);
+                assertThat(stream.readNBytes(large.length).length).isLessThan(large.length);
+            }
+        } finally {
+            tomcat.stop();
+            tomcat.destroy();
+        }
+    }
+
+    @Test
+    void capsRateByRawPeerAddressAndResetsAfterWindow() {
+        Fixture fixture = new Fixture();
+        fixture.request.setRemoteAddr("192.0.2.1");
+        fixture.request.addHeader("X-Forwarded-For", "198.51.100.1");
+        var wrapped = new HttpServletRequestWrapper(fixture.request) {
+            @Override public String getRemoteAddr() { return "198.51.100.1"; }
+        };
+        String peer = ObjektDownloadService.clientAddress(wrapped);
+        assertThat(peer).isEqualTo("192.0.2.1");
+
+        fixture.service.checkRate(peer, 0);
+        assertThatThrownBy(() -> fixture.service.checkRate(peer, 1))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
-                        error -> assertThat(error.getStatusCode().value()).isEqualTo(502));
-        verify(upstream).setInstanceFollowRedirects(false);
-        verify(upstream, never()).getInputStream();
-        verify(upstream).disconnect();
+                        error -> assertThat(error.getStatusCode().value()).isEqualTo(429));
+        fixture.service.checkRate("192.0.2.2", 1);
+        fixture.service.checkRate(peer, Duration.ofSeconds(60).toNanos());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             "https://media.objekt.top/collection-images/back/card.webp",
-            "https://cdn.apollo.cafe/mco/triples/card.mp4",
-            "https://resources.cosmo.fans/images/collection-front-image/card.webp",
-            "https://imagedelivery.net/account/card/public",
+            VIDEO, IMAGE,
+            "https://imagedelivery.net/qQuMkbHJ-0s6rwu8vup_5w/card/original",
             "https://a6056a84169c4302bbb29edd133b91f1.cosmo.fans/card.webp"
     })
     void acceptsCatalogCdn(String url) {
@@ -66,11 +236,76 @@ class ObjektDownloadServiceTest {
             "https://media.objekt.top.evil.example/card.webp",
             "https://media.objekt.top@evil.example/card.webp",
             "https://evil.example@media.objekt.top/card.webp",
-            "https://media.objekt.top:8443/card.webp", "https://media.objekt.top/card.webp#fragment"
+            "https://media.objekt.top:8443/card.webp", "https://media.objekt.top/card.webp#fragment",
+            "https://imagedelivery.net/other-account/card/public",
+            "https://imagedelivery.net/qQuMkbHJ-0s6rwu8vup_5w/../other-account/card/public",
+            "https://imagedelivery.net/qQuMkbHJ-0s6rwu8vup_5w/%2e%2e%2fother-account/public"
     })
     void rejectsUntrustedOriginsAndMalformedSources(String url) {
         assertThatThrownBy(() -> ObjektDownloadService.allowedUri(url))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         error -> assertThat(error.getStatusCode().value()).isEqualTo(404));
+    }
+
+    private static HttpResponse.BodyHandler<InputStream> anyBodyHandler() {
+        return any();
+    }
+
+    private static final class Fixture {
+        final HttpClient client = mock(HttpClient.class);
+        final AsyncContext context = mock(AsyncContext.class);
+        final MockHttpServletRequest request = new MockHttpServletRequest();
+        final CapturedResponse response = new CapturedResponse();
+        final ObjektDownloadService service;
+
+        Fixture() { this(Duration.ofSeconds(2)); }
+
+        Fixture(Duration timeout) {
+            service = new ObjektDownloadService(1, 1, Duration.ofSeconds(60), timeout, client);
+        }
+
+        void start(String uri) {
+            var wrapped = new HttpServletRequestWrapper(request) {
+                @Override public AsyncContext startAsync(jakarta.servlet.ServletRequest req,
+                                                          jakarta.servlet.ServletResponse res) { return context; }
+            };
+            service.write(uri, "Cream02 Kaede 504Z", "front", wrapped, response);
+        }
+
+        void run() {
+            var task = ArgumentCaptor.forClass(Runnable.class);
+            verify(context).start(task.capture());
+            task.getValue().run();
+        }
+
+        void returnMedia(int status, String type, long length, byte[] body) {
+            returnMedia(status, type, length, new ByteArrayInputStream(body));
+        }
+
+        @SuppressWarnings("unchecked")
+        void returnMedia(int status, String type, long length, InputStream body) {
+            HttpResponse<InputStream> media = mock(HttpResponse.class);
+            when(media.statusCode()).thenReturn(status);
+            when(media.body()).thenReturn(body);
+            var headers = length >= 0
+                    ? Map.of("Content-Type", List.of(type), "Content-Length", List.of(Long.toString(length)))
+                    : Map.of("Content-Type", List.of(type));
+            when(media.headers()).thenReturn(HttpHeaders.of(headers, (name, value) -> true));
+            when(client.sendAsync(any(), anyBodyHandler())).thenReturn(CompletableFuture.completedFuture(media));
+        }
+    }
+
+    private static final class CapturedResponse extends MockHttpServletResponse {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        WriteListener writer;
+
+        @Override
+        public ServletOutputStream getOutputStream() {
+            return new ServletOutputStream() {
+                @Override public boolean isReady() { return true; }
+                @Override public void setWriteListener(WriteListener listener) { writer = listener; }
+                @Override public void write(int value) { bytes.write(value); }
+            };
+        }
     }
 }

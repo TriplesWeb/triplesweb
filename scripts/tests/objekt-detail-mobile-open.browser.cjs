@@ -194,7 +194,7 @@ const details = {
       hasTouch: true,
       isMobile: true
     });
-    let rejectDownload = false;
+    let downloadError = 0;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === "/trade") return route.fulfill({contentType: "text/html", body: marketHtml});
@@ -208,7 +208,7 @@ const details = {
         return route.fulfill({contentType: 'application/json', body: JSON.stringify(body)});
       }
       if (url.pathname.includes("/download/")) {
-        if (rejectDownload) return route.fulfill({status: 502, body: ""});
+        if (downloadError) return route.fulfill({status: downloadError, body: ""});
         const [, key, side] = url.pathname.match(/detail\/([^/]+)\/download\/(front|back)$/);
         const isVideo = key === "cream02-kaede-504z" && side === "front";
         const prefix = key === "special-card" ? "Cream02-HaYeon-367Z" : "Cream02-Kaede-504Z";
@@ -371,11 +371,14 @@ const details = {
     assert.equal(await flip.getAttribute("aria-pressed"), "false");
     assert.equal(await video.evaluate(el => el.paused && el.hidden), true);
     await expectDownload("Cream02-Kaede-504Z-front.mp4", tinyMp4);
-    rejectDownload = true;
-    await download.tap();
-    await page.locator("#objektMediaStatus").filter({hasText: "다시 시도해 주세요."}).waitFor();
-    assert.equal(await download.isEnabled(), true);
-    rejectDownload = false;
+    for (const status of [502, 429, 503]) {
+      downloadError = status;
+      await download.tap();
+      const message = status === 502 ? "다시 시도해 주세요." : "잠시 후 다시 시도해 주세요.";
+      await page.locator("#objektMediaStatus").filter({hasText: message}).waitFor();
+      assert.equal(await download.isEnabled(), true);
+    }
+    downloadError = 0;
     await expectDownload("Cream02-Kaede-504Z-front.mp4", tinyMp4);
 
     await page.goto("https://mobile.test/trade");

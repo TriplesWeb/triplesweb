@@ -353,13 +353,13 @@ class ObjektFeaturesTest {
                         .param("url", "https://example.org/untrusted.mp4"))
                 .andExpect(status().isOk());
         verify(downloads).write(eq("https://cdn.apollo.cafe/mco/triples/cream02-kaede-504z.mp4"),
-                eq("Cream02 Kaede 504Z"), eq("front"), any());
+                eq("Cream02 Kaede 504Z"), eq("front"), any(), any());
 
         mvc.perform(get("/cosmo/objekt/detail/kaede/download/back")).andExpect(status().isOk());
-        verify(downloads).write(eq(back), eq("Cream02 Kaede 504Z"), eq("back"), any());
+        verify(downloads).write(eq(back), eq("Cream02 Kaede 504Z"), eq("back"), any(), any());
 
         mvc.perform(get("/cosmo/objekt/detail/hayeon/download/front")).andExpect(status().isOk());
-        verify(downloads).write(eq(image), eq("Cream02 HaYeon 367Z"), eq("front"), any());
+        verify(downloads).write(eq(image), eq("Cream02 HaYeon 367Z"), eq("front"), any(), any());
 
         mvc.perform(get("/cosmo/objekt/detail/hayeon/download/back")).andExpect(status().isNotFound());
         mvc.perform(get("/cosmo/objekt/detail/kaede/download/other")).andExpect(status().isNotFound());

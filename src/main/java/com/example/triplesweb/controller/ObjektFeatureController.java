@@ -28,7 +28,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -114,7 +113,7 @@ public class ObjektFeatureController {
 
     @GetMapping("/detail/{key}/download/{face}")
     public void download(@PathVariable String key, @PathVariable String face,
-                         HttpServletResponse response) throws IOException {
+                         HttpServletRequest request, HttpServletResponse response) {
         Map<String, Object> item = findObjekt(key);
         if (item == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         String front = value(item, "frontImage", "thumbnailImage");
@@ -130,7 +129,7 @@ public class ObjektFeatureController {
         };
         if (source.isBlank()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         String name = value(item, "collectionId", "slug");
-        downloads.write(source, name.isBlank() ? ObjektLinks.key(item) : name, face, response);
+        downloads.write(source, name.isBlank() ? ObjektLinks.key(item) : name, face, request, response);
     }
 
     @GetMapping("/detail/{key}/issued")

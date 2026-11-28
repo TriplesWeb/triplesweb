@@ -94,6 +94,10 @@
             const side = showingBack ? 'back' : 'front';
             const url = '/cosmo/objekt/detail/' + encodeURIComponent(key) + '/download/' + side;
             const response = await fetch(url, {signal: controller.signal});
+            if (response.status === 429 || response.status === 503) {
+                status.textContent = "다운로드 요청이 많습니다. 잠시 후 다시 시도해 주세요.";
+                return;
+            }
             const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9_.-]+)"/i)?.[1];
             if (!response.ok || !filename) throw new Error('Download unavailable');
             const blob = await response.blob();
