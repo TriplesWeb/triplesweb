@@ -50,7 +50,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class ObjektDownloadServiceTest {
-    private static final String TRUSTED_PROXIES = "172.21.0.2/32, 2001:db8:1234::/48";
+    private static final String TRUSTED_PROXIES = "172.21.0.1/32, 2001:db8:1234::/48";
     private final ApplicationContextRunner downloadContext = new ApplicationContextRunner()
             .withInitializer(context -> context.getBeanFactory()
                     .setConversionService(ApplicationConversionService.getSharedInstance()))
@@ -142,7 +142,7 @@ class ObjektDownloadServiceTest {
         Fixture fixture = new Fixture();
         fixture.returnMedia(200, "application/octet-stream", -1, WEBP);
         var service = new ObjektDownloadService(1, 3, Duration.ofSeconds(60), Duration.ofSeconds(1),
-                TRUSTED_PROXIES, fixture.client);
+                TRUSTED_PROXIES, "X-Real-IP", fixture.client);
         var tomcat = new Tomcat();
         tomcat.setBaseDir(directory.toString());
         tomcat.setPort(0);
@@ -208,35 +208,49 @@ class ObjektDownloadServiceTest {
     }
 
     @Test
-    void doesNotTrustCloudflareHeaderWithoutProxyConfiguration() {
+    void doesNotTrustClientIpHeaderWithoutProxyConfiguration() {
         downloadContext.run(context -> {
             var service = context.getBean(ObjektDownloadService.class);
             var request = new MockHttpServletRequest();
             request.setRemoteAddr("172.21.0.1");
-            request.addHeader("CF-Connecting-IP", "198.51.100.1");
+            request.addHeader("X-Real-IP", "198.51.100.1");
             assertThat(service.clientAddress(request)).isEqualTo("172.21.0.1");
         });
     }
 
     @Test
     void trustsOnlyExplicitIpv4ProxyAddress() {
-        downloadContext.withPropertyValues("objekt.download.trusted-proxy-cidrs=172.21.0.2/32").run(context -> {
+        downloadContext.withPropertyValues("objekt.download.trusted-proxy-cidrs=172.21.0.1/32").run(context -> {
             var service = context.getBean(ObjektDownloadService.class);
             var request = new MockHttpServletRequest();
-            request.addHeader("CF-Connecting-IP", "198.51.100.1");
-            request.setRemoteAddr("172.21.0.2");
-            assertThat(service.clientAddress(request)).isEqualTo("198.51.100.1");
+            request.addHeader("X-Real-IP", "198.51.100.1");
             request.setRemoteAddr("172.21.0.1");
+            assertThat(service.clientAddress(request)).isEqualTo("198.51.100.1");
+            request.setRemoteAddr("172.21.0.2");
+            assertThat(service.clientAddress(request)).isEqualTo("172.21.0.2");
+        });
+    }
+
+    @Test
+    void usesConfiguredClientIpHeader() {
+        downloadContext.withPropertyValues("objekt.download.trusted-proxy-cidrs=172.21.0.1/32",
+                "objekt.download.client-ip-header=X-Client-IP").run(context -> {
+            var service = context.getBean(ObjektDownloadService.class);
+            var request = new MockHttpServletRequest();
+            request.setRemoteAddr("172.21.0.1");
+            request.addHeader("X-Real-IP", "198.51.100.1");
             assertThat(service.clientAddress(request)).isEqualTo("172.21.0.1");
+            request.addHeader("X-Client-IP", "198.51.100.2");
+            assertThat(service.clientAddress(request)).isEqualTo("198.51.100.2");
         });
     }
 
     @Test
     void failsToStartWithInvalidProxyCidr() {
-        downloadContext.withPropertyValues("objekt.download.trusted-proxy-cidrs=172.21.0.2/33").run(context -> {
+        downloadContext.withPropertyValues("objekt.download.trusted-proxy-cidrs=172.21.0.1/33").run(context -> {
             assertThat(context).hasFailed();
             assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(IllegalArgumentException.class)
-                    .hasRootCauseMessage("Invalid objekt.download.trusted-proxy-cidrs entry: 172.21.0.2/33");
+                    .hasRootCauseMessage("Invalid objekt.download.trusted-proxy-cidrs entry: 172.21.0.1/33");
         });
     }
 
@@ -244,10 +258,10 @@ class ObjektDownloadServiceTest {
     void capsRateByRawPeerAddressAndResetsAfterWindow() {
         Fixture fixture = new Fixture();
         fixture.request.setRemoteAddr("192.0.2.1");
-        fixture.request.addHeader("CF-Connecting-IP", "198.51.100.1");
-        fixture.request.addHeader("X-Forwarded-For", "172.21.0.2");
+        fixture.request.addHeader("X-Real-IP", "198.51.100.1");
+        fixture.request.addHeader("X-Forwarded-For", "172.21.0.1");
         var wrapped = new HttpServletRequestWrapper(fixture.request) {
-            @Override public String getRemoteAddr() { return "172.21.0.2"; }
+            @Override public String getRemoteAddr() { return "172.21.0.1"; }
         };
         String peer = fixture.service.clientAddress(wrapped);
         assertThat(peer).isEqualTo("192.0.2.1");
@@ -261,11 +275,11 @@ class ObjektDownloadServiceTest {
     }
 
     @Test
-    void givesDistinctCloudflareClientsSeparateRateBuckets() {
+    void givesDistinctProxyClientsSeparateRateBuckets() {
         Fixture fixture = new Fixture();
-        fixture.request.setRemoteAddr("172.21.0.2");
+        fixture.request.setRemoteAddr("172.21.0.1");
         fixture.request.addHeader("X-Forwarded-For", "192.0.2.1");
-        fixture.request.addHeader("CF-Connecting-IP", "198.51.100.1");
+        fixture.request.addHeader("X-Real-IP", "198.51.100.1");
         String first = fixture.service.clientAddress(fixture.request);
         assertThat(first).isEqualTo("198.51.100.1");
         fixture.service.checkRate(first, 0);
@@ -273,8 +287,8 @@ class ObjektDownloadServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         error -> assertThat(error.getStatusCode().value()).isEqualTo(429));
 
-        fixture.request.removeHeader("CF-Connecting-IP");
-        fixture.request.addHeader("CF-Connecting-IP", "198.51.100.2");
+        fixture.request.removeHeader("X-Real-IP");
+        fixture.request.addHeader("X-Real-IP", "198.51.100.2");
         String second = fixture.service.clientAddress(fixture.request);
         assertThat(second).isEqualTo("198.51.100.2");
         fixture.service.checkRate(second, 1);
@@ -284,29 +298,30 @@ class ObjektDownloadServiceTest {
     void normalizesIpv6FromConfiguredIpv6Proxy() {
         Fixture fixture = new Fixture();
         fixture.request.setRemoteAddr("2001:db8:1234::2");
-        fixture.request.addHeader("CF-Connecting-IP", "2001:DB8::FFFF");
+        fixture.request.addHeader("X-Real-IP", "2001:DB8::FFFF");
         assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("2001:db8:0:0:0:0:0:ffff");
     }
 
     @Test
-    void ignoresForwardedForAndRepeatedCloudflareHeaders() {
+    void ignoresOtherHeadersAndRepeatedClientIpHeaders() {
         Fixture fixture = new Fixture();
-        fixture.request.setRemoteAddr("172.21.0.2");
+        fixture.request.setRemoteAddr("172.21.0.1");
         fixture.request.addHeader("X-Forwarded-For", "198.51.100.1");
-        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.2");
+        fixture.request.addHeader("CF-Connecting-IP", "198.51.100.2");
+        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.1");
 
-        fixture.request.addHeader("CF-Connecting-IP", List.of("198.51.100.1", "198.51.100.2"));
-        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.2");
+        fixture.request.addHeader("X-Real-IP", List.of("198.51.100.1", "198.51.100.2"));
+        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.1");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"", "localhost", "127.1", "256.0.0.1", "198.051.100.1", "198.51.100.1, 198.51.100.2",
             "198.51.100.1:443", "[2001:db8::1]", "fe80::1%eth0"})
-    void fallsBackToTrustedPeerWhenCloudflareHeaderIsInvalid(String header) {
+    void fallsBackToTrustedPeerWhenClientIpHeaderIsInvalid(String header) {
         Fixture fixture = new Fixture();
-        fixture.request.setRemoteAddr("172.21.0.2");
-        fixture.request.addHeader("CF-Connecting-IP", header);
-        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.2");
+        fixture.request.setRemoteAddr("172.21.0.1");
+        fixture.request.addHeader("X-Real-IP", header);
+        assertThat(fixture.service.clientAddress(fixture.request)).isEqualTo("172.21.0.1");
     }
 
     @ParameterizedTest
@@ -352,7 +367,7 @@ class ObjektDownloadServiceTest {
         Fixture() { this(Duration.ofSeconds(2)); }
 
         Fixture(Duration timeout) {
-            service = new ObjektDownloadService(1, 1, Duration.ofSeconds(60), timeout, TRUSTED_PROXIES, client);
+            service = new ObjektDownloadService(1, 1, Duration.ofSeconds(60), timeout, TRUSTED_PROXIES, "X-Real-IP", client);
         }
 
         void start(String uri) {

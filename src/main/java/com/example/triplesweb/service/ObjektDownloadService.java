@@ -64,6 +64,7 @@ public class ObjektDownloadService {
     private final long windowNanos;
     private final long timeoutMillis;
     private final List<Cidr> trustedProxies;
+    private final String clientIpHeader;
     private final Map<String, Window> windows = new HashMap<>();
 
     @Autowired
@@ -72,13 +73,14 @@ public class ObjektDownloadService {
             @Value("${objekt.download.requests-per-window:12}") int requestLimit,
             @Value("${objekt.download.rate-window:60s}") Duration window,
             @Value("${objekt.download.timeout:45s}") Duration timeout,
-            @Value("${objekt.download.trusted-proxy-cidrs:}") String trustedProxyCidrs) {
-        this(maxConcurrent, requestLimit, window, timeout, trustedProxyCidrs, HttpClient.newBuilder()
+            @Value("${objekt.download.trusted-proxy-cidrs:}") String trustedProxyCidrs,
+            @Value("${objekt.download.client-ip-header:X-Real-IP}") String clientIpHeader) {
+        this(maxConcurrent, requestLimit, window, timeout, trustedProxyCidrs, clientIpHeader, HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build());
     }
 
     ObjektDownloadService(int maxConcurrent, int requestLimit, Duration window, Duration timeout,
-                          String trustedProxyCidrs, HttpClient client) {
+                          String trustedProxyCidrs, String clientIpHeader, HttpClient client) {
         if (maxConcurrent < 1 || requestLimit < 1 || window.isZero() || window.isNegative()
                 || timeout.toMillis() < 1) {
             throw new IllegalArgumentException("Objekt download limits must be positive");
@@ -90,6 +92,7 @@ public class ObjektDownloadService {
         this.timeoutMillis = timeout.toMillis();
         this.trustedProxies = trustedProxyCidrs.isBlank() ? List.of()
                 : Arrays.stream(trustedProxyCidrs.split(",", -1)).map(Cidr::parse).toList();
+        this.clientIpHeader = clientIpHeader;
     }
 
     public void write(String source, String name, String face, HttpServletRequest request, HttpServletResponse response) {
@@ -117,7 +120,7 @@ public class ObjektDownloadService {
         InetAddress remoteIp = parseIp(remoteAddress);
         if (remoteIp != null && trustedProxies.stream().anyMatch(cidr -> cidr.contains(remoteIp))
                 && peer instanceof HttpServletRequest original) {
-            var values = Collections.list(original.getHeaders("CF-Connecting-IP"));
+            var values = Collections.list(original.getHeaders(clientIpHeader));
             if (values.size() == 1) {
                 InetAddress clientIp = parseIp(values.get(0));
                 if (clientIp != null) return clientIp.getHostAddress();
