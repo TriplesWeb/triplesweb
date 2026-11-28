@@ -7,6 +7,9 @@ const root = path.resolve(__dirname, '../..');
 const staticRoot = path.join(root, 'src/main/resources/static');
 const tinyMp4 = fs.readFileSync(path.join(__dirname, 'fixtures/tiny-motion.mp4'));
 
+const mediaTemplate = fs.readFileSync(path.join(root, "src/main/resources/templates/cosmo/partials/objekt-media.mustache"), "utf8");
+const still = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
+
 const html = `<!doctype html>
 <html>
 <head>
@@ -16,6 +19,7 @@ const html = `<!doctype html>
 <link rel="stylesheet" href="/css/site-mobile.css">
 <link rel="stylesheet" href="/css/objekt-page.css">
 <link rel="stylesheet" href="/css/objekt-grid-cols.css">
+<link rel="stylesheet" href="/css/objekt-media.css">
 <link rel="stylesheet" href="/css/objekt-modal.css">
 <style>
 body{margin:0;background:#0d0e12;color:#e3e2e8}
@@ -97,13 +101,7 @@ body{margin:0;background:#0d0e12;color:#e3e2e8}
   <div class="objekt-detail-panel" role="dialog" aria-modal="true" aria-labelledby="objektDetailTitle" tabindex="-1">
     <button type="button" class="objekt-detail-close" id="objektDetailClose" aria-label="닫기">&times;</button>
     <figure class="objekt-detail-media">
-      <div class="objekt-detail-media-stage">
-        <img id="objektDetailImage" src="" alt="" data-front="" data-back="" data-motion="" data-showing-back="false">
-        <video id="objektDetailVideo" hidden muted loop playsinline webkit-playsinline preload="none"></video>
-        <button type="button" class="objekt-detail-media-btn" id="objektDetailFlip" aria-label="오브젝트 이미지">
-          <span class="objekt-detail-face" id="objektDetailFace" hidden>앞면</span>
-        </button>
-      </div>
+      ${mediaTemplate}
     </figure>
     <div class="objekt-detail-body">
       <h2 class="objekt-detail-title" id="objektDetailTitle">—</h2>
@@ -128,9 +126,22 @@ body{margin:0;background:#0d0e12;color:#e3e2e8}
 </div>
 <script src="/js/about-modal.js"></script>
 <script src="/js/objekt-grid-cols.js"></script>
+<script src="/js/objekt-media.js"></script>
 <script src="/js/objekt-page.js"></script>
 </body>
 </html>`;
+
+const marketTemplate = fs.readFileSync(path.join(root, "src/main/resources/templates/article/article.mustache"), "utf8");
+const marketDialog = marketTemplate.match(/<dialog id="marketObjektDialog"[\s\S]*?<\/dialog>/)[0]
+  .replace("{{>cosmo/partials/objekt-media}}", mediaTemplate);
+const marketHtml = `<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/css/article-page.css">
+<link rel="stylesheet" href="/css/objekt-media.css">
+<button data-objekt-open="cream02-kaede-504z">오브젝트</button>
+${marketDialog}
+<script src="/js/objekt-media.js"></script>
+<script src="/js/article-market-board.js"></script>`;
 
 const details = {
   'special-card': {
@@ -160,8 +171,8 @@ const details = {
     artist: 'triples',
     frontImage: 'https://example.com/kaede.webp',
     thumbnailImage: 'https://example.com/kaede.webp',
-    backImage: '',
-    hasBack: false,
+    backImage: "https://example.com/kaede-back.webp",
+    hasBack: true,
     frontMedia: 'https://cdn.apollo.cafe/mco/triples/cream02-kaede-504z.mp4',
     description: '모션',
     isFavorite: false,
@@ -183,8 +194,10 @@ const details = {
       hasTouch: true,
       isMobile: true
     });
+    let rejectDownload = false;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === "/trade") return route.fulfill({contentType: "text/html", body: marketHtml});
       if (url.pathname === '/' || url.pathname === '/cosmo/objekt') {
         return route.fulfill({contentType: 'text/html', body: html});
       }
@@ -194,6 +207,17 @@ const details = {
         if (!body) return route.fulfill({status: 404, body: '{}'});
         return route.fulfill({contentType: 'application/json', body: JSON.stringify(body)});
       }
+      if (url.pathname.includes("/download/")) {
+        if (rejectDownload) return route.fulfill({status: 502, body: ""});
+        const [, key, side] = url.pathname.match(/detail\/([^/]+)\/download\/(front|back)$/);
+        const isVideo = key === "cream02-kaede-504z" && side === "front";
+        const prefix = key === "special-card" ? "Cream02-HaYeon-367Z" : "Cream02-Kaede-504Z";
+        return route.fulfill({
+          headers: {"Content-Disposition": `attachment; filename="${prefix}-${side}.${isVideo ? "mp4" : "gif"}"`},
+          contentType: isVideo ? "video/mp4" : "image/gif",
+          body: isVideo ? tinyMp4 : still
+        });
+      }
       const file = path.resolve(staticRoot, '.' + url.pathname);
       if (file.startsWith(staticRoot + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
         return route.fulfill({
@@ -202,7 +226,7 @@ const details = {
         });
       }
       if (url.pathname.endsWith('.webp')) {
-        return route.fulfill({status: 200, body: Buffer.from(''), contentType: 'image/webp'});
+        return route.fulfill({status: 200, body: still, contentType: "image/gif"});
       }
       if (url.pathname.endsWith('.mp4')) {
         return route.fulfill({status: 200, body: tinyMp4, contentType: 'video/mp4'});
@@ -273,6 +297,16 @@ const details = {
     assert.equal(layer.videoInsideButton, false);
     assert.equal(layer.faceHidden, true);
 
+    async function expectDownload(filename, bytes) {
+      const pending = page.waitForEvent("download");
+      await page.locator("#objektMediaDownload").tap();
+      const download = await pending;
+      assert.equal(download.suggestedFilename(), filename);
+      assert.deepEqual(fs.readFileSync(await download.path()), bytes);
+    }
+
+    await expectDownload("Cream02-HaYeon-367Z-front.gif", still);
+
     await page.evaluate(() => {
       const modal = document.getElementById('objektDetailModal');
       const card = document.querySelector('[data-objekt-key="special-card"] .objekt-open-detail');
@@ -302,29 +336,57 @@ const details = {
     }
     await page.locator('[data-objekt-key="cream02-kaede-504z"] .objekt-open-detail').tap();
     await page.locator('#objektDetailTitle').filter({hasText: 'Cream02 Kaede 504Z'}).waitFor();
-    await page.waitForFunction(() => {
-      const video = document.getElementById('objektDetailVideo');
-      return video && video.dataset.active === 'true' && (video.getAttribute('src') || video.currentSrc);
-    });
-    const motion = await page.evaluate(() => ({
-      open: document.getElementById('objektDetailModal').classList.contains('is-open'),
-      videoSrc: document.getElementById('objektDetailVideo').getAttribute('src') || document.getElementById('objektDetailVideo').currentSrc,
-      active: document.getElementById('objektDetailVideo').dataset.active,
-      flipDisabled: document.getElementById('objektDetailFlip').disabled
-    }));
-    assert.equal(motion.open, true);
-    assert.match(motion.videoSrc, /cream02-kaede-504z\.mp4/);
-    assert.equal(motion.active, 'true');
-    assert.equal(motion.flipDisabled, true);
+    const video = page.locator("#objektDetailVideo");
+    const flip = page.locator("#objektDetailFlip");
+    const download = page.locator("#objektMediaDownload");
+    await page.waitForFunction(() => !document.getElementById("objektDetailVideo").paused);
+    assert.match(await video.getAttribute("src"), /cream02-kaede-504z\.mp4/);
+    assert.equal(await flip.getAttribute("aria-pressed"), "false");
 
-    fs.mkdirSync('/tmp/objekt-ui', {recursive: true});
-    await page.screenshot({path: '/tmp/objekt-ui/objekt-detail-mobile-open.png'});
+    fs.mkdirSync("/tmp/objekt-ui", {recursive: true});
+    await page.screenshot({path: "/tmp/objekt-ui/objekt-detail-mobile-open.png"});
     try {
-      fs.mkdirSync('/opt/cursor/artifacts', {recursive: true});
-      await page.screenshot({path: '/opt/cursor/artifacts/objekt-detail-mobile-motion.png'});
+      fs.mkdirSync("/opt/cursor/artifacts", {recursive: true});
+      await page.screenshot({path: "/opt/cursor/artifacts/objekt-detail-mobile-motion.png"});
     } catch (_) {
-      // CI artifact 경로가 없으면 /tmp만 남긴다.
+      // Keep the /tmp screenshot when the optional artifact directory is unavailable.
     }
+    await expectDownload("Cream02-Kaede-504Z-front.mp4", tinyMp4);
+
+    await flip.tap();
+    assert.equal(await flip.getAttribute("aria-pressed"), "true");
+    assert.equal(await video.evaluate(el => el.paused && el.hidden), true);
+    assert.match(await page.locator("#objektDetailImage").getAttribute("src"), /kaede-back\.webp/);
+    assert.equal(await download.textContent(), "뒷면 다운로드");
+    await page.screenshot({path: "/tmp/objekt-ui/objekt-detail-mobile-back.png"});
+    await expectDownload("Cream02-Kaede-504Z-back.gif", still);
+
+    await flip.press("Enter");
+    assert.equal(await flip.getAttribute("aria-pressed"), "false");
+    await page.waitForFunction(() => !document.getElementById("objektDetailVideo").paused);
+    await flip.press("Space");
+    assert.equal(await flip.getAttribute("aria-pressed"), "true");
+    await page.emulateMedia({reducedMotion: "reduce"});
+    await flip.press("Space");
+    assert.equal(await flip.getAttribute("aria-pressed"), "false");
+    assert.equal(await video.evaluate(el => el.paused && el.hidden), true);
+    await expectDownload("Cream02-Kaede-504Z-front.mp4", tinyMp4);
+    rejectDownload = true;
+    await download.tap();
+    await page.locator("#objektMediaStatus").filter({hasText: "다시 시도해 주세요."}).waitFor();
+    assert.equal(await download.isEnabled(), true);
+    rejectDownload = false;
+    await expectDownload("Cream02-Kaede-504Z-front.mp4", tinyMp4);
+
+    await page.goto("https://mobile.test/trade");
+    await page.locator("[data-objekt-open]").tap();
+    await page.locator("#marketObjektTitle").filter({hasText: "Cream02 Kaede 504Z"}).waitFor();
+    await flip.tap();
+    assert.equal(await flip.getAttribute("aria-pressed"), "true");
+    await expectDownload("Cream02-Kaede-504Z-back.gif", still);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#marketObjektDialog").isVisible(), false);
+    assert.deepEqual(errors, []);
     console.log('PASS: 모바일 탭으로 상세 모달이 열리고 바로 닫히지 않으며 Motion 영상을 건다');
   } finally {
     await browser.close();

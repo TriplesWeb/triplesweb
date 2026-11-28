@@ -4,6 +4,7 @@
     <link rel="stylesheet" href="{{#asset}}/css/objekt-filter.css{{/asset}}">
     <link rel="stylesheet" href="{{#asset}}/css/article-page.css{{/asset}}">
     <link rel="stylesheet" href="{{#asset}}/css/member-portrait-picker.css{{/asset}}">
+<link rel="stylesheet" href="{{#asset}}/css/objekt-media.css{{/asset}}">
 </head><body class="site-page article-page bg-surface text-on-surface min-h-screen flex flex-col">
 {{>layout/header}}
 
@@ -407,7 +408,7 @@
         </div>
         <div class="market-objekt-body">
             <div class="market-objekt-media">
-                <img id="marketObjektImage" src="" alt="">
+                {{>cosmo/partials/objekt-media}}
             </div>
             <div class="market-objekt-info">
                 <dl class="market-objekt-meta">
@@ -428,6 +429,7 @@
 
 <script src="{{#asset}}/js/objekt-dropdown-core.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
+<script src="{{#asset}}/js/objekt-media.js{{/asset}}"></script>
 <script src="{{#asset}}/js/article-market-board.js{{/asset}}"></script>
 {{>layout/page-end}}
 

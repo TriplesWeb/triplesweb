@@ -39,6 +39,7 @@ class ObjektFeaturesTest {
     }
     @Autowired MockMvc mvc;
     @MockitoBean ObjektService catalog;
+    @MockitoBean ObjektDownloadService downloads;
     @MockitoBean ArtistSnapshotService artists;
     @MockitoBean ObjektMarketDataService market;
     @MockitoBean ObjektLiveSettings live;
@@ -338,6 +339,32 @@ class ObjektFeaturesTest {
         mvc.perform(get("/cosmo/objekt/detail/cream02-kaede-504z").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.frontMedia").value("https://cdn.apollo.cafe/mco/triples/cream02-kaede-504z.mp4"));
+    }
+
+    @Test void downloadUsesCatalogMediaForTheRequestedFace() throws Exception {
+        String back = "https://media.objekt.top/collection-images/back/kaede.webp";
+        String image = "https://media.objekt.top/collection-images/front/hayeon.webp";
+        when(catalog.findByKey("kaede")).thenReturn(Map.of(
+                "class", "Motion", "collectionId", "Cream02 Kaede 504Z", "originalBackImage", back));
+        when(catalog.findByKey("hayeon")).thenReturn(Map.of(
+                "collectionId", "Cream02 HaYeon 367Z", "frontImage", image));
+
+        mvc.perform(get("/cosmo/objekt/detail/kaede/download/front")
+                        .param("url", "https://example.org/untrusted.mp4"))
+                .andExpect(status().isOk());
+        verify(downloads).write(eq("https://cdn.apollo.cafe/mco/triples/cream02-kaede-504z.mp4"),
+                eq("Cream02 Kaede 504Z"), eq("front"), any());
+
+        mvc.perform(get("/cosmo/objekt/detail/kaede/download/back")).andExpect(status().isOk());
+        verify(downloads).write(eq(back), eq("Cream02 Kaede 504Z"), eq("back"), any());
+
+        mvc.perform(get("/cosmo/objekt/detail/hayeon/download/front")).andExpect(status().isOk());
+        verify(downloads).write(eq(image), eq("Cream02 HaYeon 367Z"), eq("front"), any());
+
+        mvc.perform(get("/cosmo/objekt/detail/hayeon/download/back")).andExpect(status().isNotFound());
+        mvc.perform(get("/cosmo/objekt/detail/kaede/download/other")).andExpect(status().isNotFound());
+        mvc.perform(get("/cosmo/objekt/detail/missing/download/front")).andExpect(status().isNotFound());
+        verifyNoMoreInteractions(downloads);
     }
 
     @Test void realIndexSlugResolvesShortPublicAliasAndPreservesUpstreamAlias() throws Exception {
