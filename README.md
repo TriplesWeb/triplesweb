@@ -203,7 +203,7 @@ cd /opt/stacks/triplesweb && docker compose pull app && docker compose up -d app
 
 ### 4. 이후 자동 배포
 
-1. **PR 검사:** [ci-tests.yml](.github/workflows/ci-tests.yml)이 Java 테스트+WAR와 HTML 의존 브라우저 검사를 한 Job에서 실행하고, CSS/JavaScript 검사와 Qodana를 병렬 실행합니다.
+1. **CI 검사:** [ci-tests.yml](.github/workflows/ci-tests.yml)이 `main`과 작업자 통합 브랜치 대상 PR 및 해당 브랜치 push에서 실행됩니다. 변경 경로에 따라 Java 테스트·WAR, CSS·JavaScript, Qodana 및 Playwright를 검사합니다. 통합 Playwright Job은 Java 테스트가 생성한 HTML을 아티팩트로 받습니다.
 2. **운영:** 머지 즉시 [deploy-main.yml](.github/workflows/deploy-main.yml) 실행. 기존 앱을 종료한 후 새 앱을 기동하며, 새벽 **04:00 KST** 재확인과 수동 배포도 지원합니다.
 3. **개발 서버 폐지:** 첫 운영 배포에서 기존 Pi 개발 앱만 종료합니다. 개발 데이터는 삭제하지 않습니다.
 

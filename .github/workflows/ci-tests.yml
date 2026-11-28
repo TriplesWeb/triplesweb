@@ -1,19 +1,18 @@
 name: CI tests
 
-# Run full checks on PRs targeting main or a worker integration branch, not again after the merge.
 on:
   pull_request:
+    branches: [main, eht3r/integration, '*/integration']
+  push:
     branches: [main, '*/integration']
 
-# Avoid paying for obsolete commits when a PR is updated.
+# Cancel obsolete runs for the same PR or branch.
 concurrency:
-  group: ci-pr-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  pull-requests: write
-  checks: write
+  contents: read
 
 jobs:
   deployment-check:
@@ -24,6 +23,7 @@ jobs:
         with:
           sparse-checkout: |
             .github
+            docker
             scripts
             src/main/resources
       - name: Validate deployment and path routing
@@ -45,15 +45,27 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           sparse-checkout: scripts
-      - name: Classify changes introduced by the PR
+      - name: Classify changes
         id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          # PR's synthetic merge commit has the target main tip as first parent.
-          # --no-renames ensures a moved file checks both its old and new areas.
-          git diff --name-only --no-renames -z HEAD^1 HEAD | python3 scripts/ci-path-filter.py --stdin-z
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            # Compare the synthetic merge commit with its first parent (the PR base).
+            base=HEAD^1
+          elif [[ -n "$PUSH_BEFORE" ]] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
+          else
+            # A new branch or unavailable pre-push commit requires both suites.
+            python3 scripts/ci-path-filter.py --stdin-z </dev/null
+            exit 0
+          fi
+          # --no-renames validates both the old and new paths of a moved file.
+          git diff --name-only --no-renames -z "$base" HEAD | python3 scripts/ci-path-filter.py --stdin-z
 
   test:
     name: Backend tests and WAR
@@ -77,45 +89,20 @@ jobs:
       - name: Summarize failed SQL tests
         if: failure()
         run: grep -n -A 10 -B 2 -E 'BadSqlGrammarException|JdbcSQLSyntaxErrorException' build/test-results/test/*.xml || true
-      # Server-generated HTML fixtures are produced by the Java test above.
-      # Run cross-layer browser tests only when this PR touches BOTH areas.
-      - uses: actions/setup-node@v5
-        if: needs.changes.outputs.integration == 'true'
-        with:
-          node-version: '20'
-          cache: npm
-      - name: Browser integration tests (server-rendered HTML fixtures)
-        if: needs.changes.outputs.integration == 'true'
-        env:
-          NODE_PATH: /tmp/objekt-browser/node_modules
-        run: |
-          set -euo pipefail
-          test -f build/profile-missing-preview.html
-          test -f build/objekt-modal-preview.html
-          npm install --prefix /tmp/objekt-browser --no-package-lock --prefer-offline playwright@1.56.1
-          if [ -x /usr/bin/google-chrome ]; then
-            export CHROMIUM_PATH=/usr/bin/google-chrome
-          else
-            /tmp/objekt-browser/node_modules/.bin/playwright install --with-deps chromium
-          fi
-          node scripts/tests/objekt-account-ui.browser.cjs
-          node scripts/tests/objekt-modal.browser.cjs
-          node scripts/tests/profile-board.browser.cjs
-          node scripts/tests/chemistry-search-link.browser.cjs
-          node scripts/tests/objekt-mobile.browser.cjs
-          node scripts/tests/site-header.browser.cjs
-          node scripts/tests/objekt-artist-gravity.browser.cjs
-          node scripts/tests/objekt-season-schedule.browser.cjs
       - uses: actions/upload-artifact@v4
-        if: failure() && needs.changes.outputs.integration == 'true'
+        if: needs.changes.outputs.integration == 'true'
         with:
-          name: integration-browser-failure-screenshots
-          path: /tmp/objekt-ui/*.png
-          if-no-files-found: ignore
+          name: server-rendered-browser-fixtures
+          if-no-files-found: error
+          path: |
+            build/*.html
+            build/*.json
+            build/filter-pages/
+            build/mobile-pages/
+            build/perf-pages/
 
-
-  browser:
-    name: Frontend CSS, JS and browser tests
+  frontend:
+    name: Frontend CSS and JS tests
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -124,24 +111,37 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: 20.x
           cache: npm
-      - name: CSS reproducibility and bundle checks
-        run: ./scripts/setup-css.sh --check
+      - run: npm ci
       - name: JavaScript unit tests
         run: node --test scripts/tests/*.test.cjs
+      - name: CSS reproducibility and bundle checks
+        run: ./scripts/setup-css.sh --check --skip-install
 
-      - name: Browser tests without Java-generated fixtures
-        env:
-          NODE_PATH: /tmp/objekt-browser/node_modules
+  browser:
+    name: Standalone Playwright browser tests
+    needs: [changes, frontend]
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20.x
+          cache: npm
+      - run: npm ci
+      - name: Select Chromium executable
         run: |
-          set -euo pipefail
-          npm install --prefix /tmp/objekt-browser --no-package-lock --prefer-offline playwright@1.56.1
           if [ -x /usr/bin/google-chrome ]; then
-            export CHROMIUM_PATH=/usr/bin/google-chrome
+            chromium_path=/usr/bin/google-chrome
           else
-            /tmp/objekt-browser/node_modules/.bin/playwright install --with-deps chromium
+            npm exec -- playwright install --with-deps chromium
+            chromium_path="$(node -p "require('playwright').chromium.executablePath()")"
           fi
+          printf "CHROMIUM_PATH=%s\n" "$chromium_path" >> "$GITHUB_ENV"
+      - name: Browser tests without Java-generated fixtures
+        run: |
           node scripts/tests/objekt-detail-mobile-open.browser.cjs
           node scripts/tests/objekt-desc-leading.browser.cjs
           node scripts/tests/objekt-member-selection.browser.cjs
@@ -174,6 +174,48 @@ jobs:
           path: /tmp/objekt-ui/*.png
           if-no-files-found: ignore
 
+  integration-browser:
+    name: Server-rendered Playwright browser tests
+    needs: [changes, test]
+    if: needs.changes.outputs.integration == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-rendered-browser-fixtures
+          path: build
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20.x
+          cache: npm
+      - run: npm ci
+      - name: Select Chromium executable
+        run: |
+          if [ -x /usr/bin/google-chrome ]; then
+            chromium_path=/usr/bin/google-chrome
+          else
+            npm exec -- playwright install --with-deps chromium
+            chromium_path="$(node -p "require('playwright').chromium.executablePath()")"
+          fi
+          printf "CHROMIUM_PATH=%s\n" "$chromium_path" >> "$GITHUB_ENV"
+      - name: Browser integration tests
+        run: |
+          node scripts/tests/objekt-account-ui.browser.cjs
+          node scripts/tests/objekt-modal.browser.cjs
+          node scripts/tests/profile-board.browser.cjs
+          node scripts/tests/chemistry-search-link.browser.cjs
+          node scripts/tests/objekt-mobile.browser.cjs
+          node scripts/tests/site-header.browser.cjs
+          node scripts/tests/objekt-artist-gravity.browser.cjs
+          node scripts/tests/objekt-season-schedule.browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: integration-browser-failure-screenshots
+          path: /tmp/objekt-ui/*.png
+          if-no-files-found: ignore
+
   qodana:
     needs: changes
     if: needs.changes.outputs.qodana == 'true'
@@ -182,7 +224,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - name: Install Qodana CLI
         env:
@@ -216,23 +258,23 @@ jobs:
         uses: JetBrains/qodana-action@v2026.2
         with:
           use-installed-cli: true
-          pr-mode: true
+          pr-mode: ${{ github.event_name == 'pull_request' }}
           use-caches: true
           post-pr-comment: false
-          use-annotations: true
+          use-annotations: false
           upload-result: true
           push-fixes: 'none'
           results-dir: ${{ runner.temp }}/qodana/results
       # A diff without JVM sources can leave no SARIF and the CLI at the base commit.
       - name: Restore PR head before full scan
-        if: steps.scan.outcome == 'failure'
+        if: github.event_name == 'pull_request' && steps.scan.outcome == 'failure'
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - name: Retry Qodana Scan
         id: scan_retry
-        if: steps.scan.outcome == 'failure'
+        if: github.event_name == 'pull_request' && steps.scan.outcome == 'failure'
         continue-on-error: true
         uses: JetBrains/qodana-action@v2026.2
         with:
@@ -240,7 +282,7 @@ jobs:
           pr-mode: false
           use-caches: false
           post-pr-comment: false
-          use-annotations: true
+          use-annotations: false
           upload-result: true
           artifact-name: qodana-report-retry
           push-fixes: 'none'
@@ -255,13 +297,13 @@ jobs:
             echo "Qodana scan succeeded."
             exit 0
           fi
-          echo "::error::Qodana did not complete successfully after retry. See the scan steps and reports."
+          echo "::error::Qodana did not complete successfully. See the scan steps and reports."
           exit 1
 
   required:
     name: required
     if: ${{ always() }}
-    needs: [changes, deployment-check, test, browser, qodana]
+    needs: [changes, deployment-check, test, frontend, browser, integration-browser, qodana]
     runs-on: ubuntu-latest
     steps:
       - name: Enforce selective CI merge gate
@@ -273,7 +315,9 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           DEPLOYMENT_RESULT: ${{ needs.deployment-check.result }}
           TEST_RESULT: ${{ needs.test.result }}
-          FRONTEND_RESULT: ${{ needs.browser.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          INTEGRATION_RESULT: ${{ needs.integration-browser.result }}
           QODANA_RESULT: ${{ needs.qodana.result }}
         run: |
           set -euo pipefail
@@ -301,5 +345,7 @@ jobs:
           }
           require_result "Backend/Gradle" "$BACKEND" "$TEST_RESULT"
           require_result "Frontend/JS" "$FRONTEND" "$FRONTEND_RESULT"
+          require_result "Standalone browser" "$FRONTEND" "$BROWSER_RESULT"
+          require_result "Server-rendered browser" "$INTEGRATION" "$INTEGRATION_RESULT"
           require_result "Qodana" "$QODANA" "$QODANA_RESULT"
-          echo "Selective PR checks passed"
+          echo "Selective CI checks passed"
