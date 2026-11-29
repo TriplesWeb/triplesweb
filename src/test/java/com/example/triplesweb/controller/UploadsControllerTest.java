@@ -146,6 +146,29 @@ class UploadsControllerTest {
         assertThat(temp.resolve("thumbs")).doesNotExist();
     }
 
+    @Test void coldPreviewRespondsWithSmallCachedJpeg() throws Exception {
+        Path original = temp.resolve("portrait.png");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(955, 1274,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "png", original.toFile());
+        var mvc = MockMvcBuilders.standaloneSetup(
+                new UploadsController(temp.toString(), "", resize)).build();
+
+        var response = mvc.perform(get("/uploads/portrait.png").param("w", "96"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/jpeg"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, max-age=604800"))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(response.length).isLessThan(4096);
+        Path cached = temp.resolve("thumbs/portrait.card2-96.jpg");
+        assertThat(Files.readAllBytes(cached)).isEqualTo(response);
+        var image = javax.imageio.ImageIO.read(cached.toFile());
+        assertThat(image.getWidth()).isEqualTo(72);
+        assertThat(image.getHeight()).isEqualTo(96);
+        mvc.perform(get("/uploads/missing.png").param("w", "96"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    }
+
     @Test void cachedMissRegistersBackgroundGenerationOnce() throws Exception {
         Path original = temp.resolve("lazy.png");
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(1800, 600,

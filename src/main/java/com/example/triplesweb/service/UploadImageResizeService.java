@@ -38,6 +38,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -49,9 +50,10 @@ import java.util.regex.Pattern;
 @Service
 public class UploadImageResizeService {
 
+    public static final int PREVIEW_WIDTH = 96;
     public static final int CARD_WIDTH = 480;
     public static final int DETAIL_WIDTH = 1600;
-    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(360, CARD_WIDTH, 720, DETAIL_WIDTH);
+    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(PREVIEW_WIDTH, 360, CARD_WIDTH, 720, DETAIL_WIDTH);
     private static final String VARIANT_SUFFIX = ".card2-";
     private static final Pattern VARIANT_FILENAME = Pattern.compile(
             ".+\\.card(?:2)?-[0-9]+\\.jpg", Pattern.CASE_INSENSITIVE);
@@ -65,6 +67,7 @@ public class UploadImageResizeService {
     /** 캐시 미스 때 변형을 만들 백그라운드 큐. 대기 수를 제한해 요청이 몰려도 메모리를 지킨다. */
     private static final int BACKGROUND_QUEUE_SIZE = 64;
     private final Executor backgroundExecutor;
+    private final Semaphore previewGeneration = new Semaphore(1);
     private final Set<Path> scheduled = ConcurrentHashMap.newKeySet();
 
     @Autowired
@@ -198,6 +201,20 @@ public class UploadImageResizeService {
         }
     }
 
+    public Path getOrCreatePreview(Path original) throws IOException {
+        Path cached = findCachedJpegVariant(original, PREVIEW_WIDTH);
+        if (cached != null) return cached;
+        if (!previewGeneration.tryAcquire()) {
+            scheduleJpegVariant(original, PREVIEW_WIDTH);
+            return null;
+        }
+        try {
+            return ensureJpegVariant(original, PREVIEW_WIDTH);
+        } finally {
+            previewGeneration.release();
+        }
+    }
+
     public Path findCachedJpegVariant(Path original, int maxWidth) throws IOException {
         Path variant = variantPath(original, maxWidth);
         return variant != null && isCurrent(original, variant) ? variant : null;
@@ -255,7 +272,7 @@ public class UploadImageResizeService {
             Files.createDirectories(variant.getParent());
             Path temp = Files.createTempFile(variant.getParent(), variant.getFileName() + "-", ".tmp");
             try {
-                writeJpeg(scaled, temp);
+                writeJpeg(scaled, temp, maxWidth == PREVIEW_WIDTH ? 0.40f : JPEG_QUALITY);
                 makeWorldReadable(temp);
                 try {
                     Files.move(temp, variant, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -293,15 +310,17 @@ public class UploadImageResizeService {
                 int displayHeight = swapAxes ? sourceWidth : sourceHeight;
                 if (maxWidth == DETAIL_WIDTH && displayWidth <= maxWidth) return null;
                 // 점 샘플링 계단 현상을 줄이도록 목표 폭의 2배까지만 건너뛰고, 나머지는 보간 축소한다.
-                int subsampling = displayWidth / (maxWidth * 2);
+                int displayEdge = maxWidth == PREVIEW_WIDTH ? Math.max(displayWidth, displayHeight) : displayWidth;
+                int subsampling = displayEdge / (maxWidth * 2);
                 ImageReadParam param = reader.getDefaultReadParam();
                 if (subsampling >= 2) {
                     param.setSourceSubsampling(subsampling, subsampling, 0, 0);
                 }
                 BufferedImage source = reader.read(0, param);
                 try {
-                    int width = Math.min(maxWidth, displayWidth);
-                    int height = Math.max(1, (int) Math.round(displayHeight * (width / (double) displayWidth)));
+                    double scale = Math.min(1.0, maxWidth / (double) displayEdge);
+                    int width = Math.max(1, (int) Math.round(displayWidth * scale));
+                    int height = Math.max(1, (int) Math.round(displayHeight * scale));
                     BufferedImage scaled = scaleToSize(source, swapAxes ? height : width, swapAxes ? width : height);
                     if (orientation == null || orientation == Orientation.TOP_LEFT) return scaled;
                     try {
@@ -366,7 +385,7 @@ public class UploadImageResizeService {
         return rgb;
     }
 
-    private static void writeJpeg(BufferedImage image, Path target) throws IOException {
+    private static void writeJpeg(BufferedImage image, Path target, float quality) throws IOException {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
         if (!writers.hasNext()) {
             throw new IOException("JPEG writer unavailable");
@@ -375,7 +394,7 @@ public class UploadImageResizeService {
         ImageWriteParam param = writer.getDefaultWriteParam();
         if (param.canWriteCompressed()) {
             param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-            param.setCompressionQuality(JPEG_QUALITY);
+            param.setCompressionQuality(quality);
         }
         try (OutputStream out = Files.newOutputStream(target);
              ImageOutputStream ios = ImageIO.createImageOutputStream(out)) {

@@ -194,8 +194,12 @@ public class FileStorageServiceImpl implements FileStorageService {
         if (!isImage || imageResizeService == null || localFile == null || cardWarmExecutor == null) return;
         cardWarmExecutor.execute(() -> {
             try {
+                boolean animatedGif = localFile.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif");
+                if (!animatedGif) {
+                    imageResizeService.ensureJpegVariant(localFile, UploadImageResizeService.PREVIEW_WIDTH);
+                }
                 imageResizeService.ensureJpegVariant(localFile, UploadImageResizeService.CARD_WIDTH);
-                if (!localFile.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif")) {
+                if (!animatedGif) {
                     imageResizeService.ensureJpegVariant(localFile, UploadImageResizeService.DETAIL_WIDTH);
                 }
             } catch (Exception e) {
