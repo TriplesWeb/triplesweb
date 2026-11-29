@@ -3,7 +3,9 @@
     if (!detail) return;
     const closeButton = detail.querySelector('.ar-detail-close');
     const photo = document.getElementById('archiveDetailPhoto') || detail.querySelector('.ar-detail-photo');
-    const image = document.getElementById('archiveDetailImage');
+    let image = document.getElementById('archiveDetailImage');
+    const imageStatus = document.getElementById('archiveDetailImageStatus');
+    const nearbyImages = new Map();
     const originalLink = document.getElementById('archiveDetailOriginalLink');
     const description = document.getElementById('archiveDetailDescription');
     const meta = document.getElementById('archiveDetailMeta');
@@ -194,15 +196,6 @@
         members.style.setProperty('--detail-chip', chip + 'px');
     }
 
-    function resetImageFrame() {
-        if (!image) return;
-        image.classList.remove('is-pannable', 'is-panning');
-        image.style.width = '';
-        image.style.height = '';
-        image.style.transform = '';
-        photo?.classList.remove('is-pan');
-    }
-
     function detailVariantUrl(url) {
         if (!url) return null;
         try {
@@ -217,14 +210,62 @@
         }
     }
 
+    function setImageState(state) {
+        image.hidden = state !== 'ready';
+        if (imageStatus) {
+            imageStatus.hidden = state === 'ready';
+            imageStatus.textContent = {
+                loading: '사진을 불러오는 중…',
+                error: '사진을 불러올 수 없습니다.'
+            }[state] || '';
+        }
+    }
+
+    function requestImage(url, priority) {
+        const cached = nearbyImages.get(url);
+        if (cached) {
+            if (priority === 'high') cached.fetchPriority = priority;
+            return cached;
+        }
+        const requested = new Image();
+        requested.hidden = true;
+        requested.fetchPriority = priority;
+        requested.addEventListener('load', () => {
+            if (requested === image && !detail.hidden) setImageState('ready');
+        });
+        requested.addEventListener('error', () => {
+            if (nearbyImages.get(url) === requested) nearbyImages.delete(url);
+            if (requested === image && !detail.hidden) setImageState('error');
+        });
+        if (url) {
+            nearbyImages.set(url, requested);
+            requested.src = url;
+        }
+        return requested;
+    }
+
     function showImage() {
         if (!image || !activeCard) return;
         const url = urls[index] || '';
-        // 큰 틀(object-fit: contain) 안에 맞춰 넣고, cover/팬으로 잘리지 않게 한다.
-        resetImageFrame();
-        image.alt = descriptionText(activeCard) || '사진';
         const variant = detailVariantUrl(url);
-        image.src = variant || url;
+        const src = variant || url;
+        const requested = requestImage(src, 'high');
+        requested.id = image.id;
+        requested.alt = descriptionText(activeCard) || '사진';
+        if (requested !== image) {
+            image.hidden = true;
+            image.replaceWith(requested);
+            image = requested;
+        }
+        setImageState(!src ? 'error' : !image.complete ? 'loading' : image.naturalWidth ? 'ready' : 'error');
+
+        const adjacent = [urls[index - 1], urls[index + 1]].filter(Boolean)
+            .map(url => detailVariantUrl(url) || url);
+        const nearby = new Set([src, ...adjacent]);
+        for (const cachedUrl of nearbyImages.keys()) {
+            if (!nearby.has(cachedUrl)) nearbyImages.delete(cachedUrl);
+        }
+        adjacent.forEach(url => requestImage(url, 'low'));
         if (originalLink) {
             originalLink.parentElement.hidden = !variant;
             if (variant) originalLink.href = url;
@@ -314,7 +355,7 @@
             index = found >= 0 ? found : Math.min(index, Math.max(0, urls.length - 1));
             fillMeta(card);
             showCast(card);
-            showImage();
+            if (!detail.hidden) showImage();
             paintNav();
         } else {
             fillMeta(card);
@@ -323,6 +364,9 @@
 
     function closeDetail() {
         detail.hidden = true;
+        nearbyImages.clear();
+        swipeX = null;
+        swipeY = null;
         if (!document.querySelector('.ar-dialog:not([hidden])')) document.body.style.overflow = '';
     }
 
