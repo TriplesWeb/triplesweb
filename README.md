@@ -121,7 +121,7 @@ Pi는 **MariaDB와 단일 운영 앱(8090)**을 실행합니다. PR에서는 CI 
 운영 앱 로그는 Pi의 `$PI_DEPLOY_PATH/logs/triplesweb.log`에 남으며, 압축 이력은 최근 30일 범위에서 최대 1GB까지 보관합니다. 배포 디렉터리에서 `tail -F logs/triplesweb.log`로 현재 로그를 확인하세요.
 
 ```text
-PR open/push    → CI tests (Java/WAR, CSS/브라우저, Qodana) → 통과 시 머지 가능
+PR 생성·갱신    → CI tests (Java/WAR, CSS/브라우저, Qodana) → 통과 시 머지 가능
 main 머지       → 이미지 준비 → 기존 앱 종료 → 새 앱 기동·Flyway 실행 → readiness 확인
 매일 04:00 KST / 수동 → 동일 운영 상태라면 빌드·재시작 생략
 ```
@@ -203,7 +203,7 @@ cd /opt/stacks/triplesweb && docker compose pull app && docker compose up -d app
 
 ### 4. 이후 자동 배포
 
-1. **PR 검사:** [ci-tests.yml](.github/workflows/ci-tests.yml)이 Java 테스트+WAR와 HTML 의존 브라우저 검사를 한 Job에서 실행하고, CSS/JavaScript 검사와 Qodana를 병렬 실행합니다.
+1. **CI 검사:** [ci-tests.yml](.github/workflows/ci-tests.yml)은 `main`과 작업자 통합 브랜치 대상 PR에서만 실행합니다. PR을 머지하면 CI 검사를 다시 실행하지 않습니다. 변경 경로에 따라 Java 테스트·WAR, CSS·JavaScript, Qodana 및 Playwright를 검사합니다. 통합 Playwright Job은 Java 테스트가 생성한 HTML을 아티팩트로 받습니다.
 2. **운영:** 머지 즉시 [deploy-main.yml](.github/workflows/deploy-main.yml) 실행. 기존 앱을 종료한 후 새 앱을 기동하며, 새벽 **04:00 KST** 재확인과 수동 배포도 지원합니다.
 3. **개발 서버 폐지:** 첫 운영 배포에서 기존 Pi 개발 앱만 종료합니다. 개발 데이터는 삭제하지 않습니다.
 
