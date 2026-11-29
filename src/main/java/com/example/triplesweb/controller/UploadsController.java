@@ -77,6 +77,8 @@ public class UploadsController {
         }
         Integer width = parseCardWidth(request.getParameter("w"));
         boolean cachedOnly = cachedVariantOnly(width, request);
+        boolean preview = Integer.valueOf(UploadImageResizeService.PREVIEW_WIDTH).equals(width);
+        boolean requireVariant = preview || (cachedOnly && width == UploadImageResizeService.CARD_WIDTH);
 
         if (Files.isRegularFile(local) && Files.isReadable(local)) {
             try {
@@ -86,13 +88,13 @@ public class UploadsController {
             } catch (IOException e) {
                 return ResponseEntity.notFound().build();
             }
-            Path variant = maybeCardVariant(local, width, cachedOnly);
-            if (variant != null || !cachedOnly || width != UploadImageResizeService.CARD_WIDTH) {
+            Path variant = maybeVariant(local, width, cachedOnly);
+            if (variant != null || !requireVariant) {
                 return fileResponse(variant, local, cachedOnly, request, response);
             }
         }
 
-        if (cachedOnly && width == UploadImageResizeService.CARD_WIDTH) {
+        if (requireVariant) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
         }
 
@@ -155,9 +157,13 @@ public class UploadsController {
                 : "public, max-age=86400";
     }
 
-    private Path maybeCardVariant(Path local, Integer width, boolean cachedOnly) {
+    private Path maybeVariant(Path local, Integer width, boolean cachedOnly) {
         if (width == null || imageResizeService == null) return null;
         try {
+            if (width == UploadImageResizeService.PREVIEW_WIDTH) {
+                Path preview = imageResizeService.getOrCreatePreview(local);
+                return preview != null && preview.toRealPath().startsWith(uploadRootReal) ? preview : null;
+            }
             Path variant = cachedOnly ? imageResizeService.findCachedJpegVariant(local, width)
                     : imageResizeService.ensureJpegVariant(local, width);
             if (variant == null) {

@@ -29,6 +29,7 @@ class FileStorageServiceImplTest {
         verifyNoInteractions(resize);
         assertThat(queued).hasSize(1);
         queued.get(0).run();
+        verify(resize).ensureJpegVariant(original, UploadImageResizeService.PREVIEW_WIDTH);
         verify(resize).ensureJpegVariant(original, UploadImageResizeService.CARD_WIDTH);
         verify(resize).ensureJpegVariant(original, UploadImageResizeService.DETAIL_WIDTH);
     }

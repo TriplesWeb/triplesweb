@@ -5,6 +5,12 @@
     const photo = document.getElementById('archiveDetailPhoto') || detail.querySelector('.ar-detail-photo');
     let image = document.getElementById('archiveDetailImage');
     let preview = null;
+    let fullUrl;
+    let smallUrl;
+    let retryTimer;
+    let previewRetryCount;
+    let previewRetryUntil;
+    const failedPrefetches = new Set();
     const imageStatus = document.getElementById('archiveDetailImageStatus');
     const nearbyImages = new Map();
     const originalLink = document.getElementById('archiveDetailOriginalLink');
@@ -197,7 +203,11 @@
         members.style.setProperty('--detail-chip', chip + 'px');
     }
 
-    function variantUrl(url, width) {
+    const PREVIEW_WIDTH = '96';
+    const PREVIEW_RETRY_DELAYS = [50, 80, 120];
+    const PREVIEW_RETRY_WINDOW = 750;
+
+    function variantUrl(url, width, cached = width !== PREVIEW_WIDTH) {
         if (!url) return null;
         try {
             const local = new URL(url, window.location.href);
@@ -205,7 +215,8 @@
             // GIF는 축소 JPEG로 바꾸면 애니메이션이 멈추므로 원본을 띄운다.
             if (/\.gif$/i.test(local.pathname)) return null;
             local.searchParams.set('w', width);
-            local.searchParams.set('cached', '1');
+            if (cached) local.searchParams.set('cached', '1');
+            else local.searchParams.delete('cached');
             return local.pathname + local.search + local.hash;
         } catch (_) {
             return null;
@@ -216,9 +227,15 @@
         if (!url) return null;
         if (url === activeCard.dataset.url?.trim()) {
             const cover = activeCard.querySelector('[data-archive-open] img');
-            if (cover?.complete && cover.naturalWidth) return cover.getAttribute('src');
+            if (cover?.complete && cover.naturalWidth) {
+                const loadedUrl = new URL(cover.currentSrc, window.location.href);
+                const coverUrl = new URL(url, window.location.href);
+                if (loadedUrl.href === coverUrl.href || loadedUrl.href === new URL(
+                    variantUrl(url, '480', false) || url, window.location.href
+                ).href) return cover.getAttribute('src');
+            }
         }
-        return variantUrl(url, '480');
+        return variantUrl(url, PREVIEW_WIDTH);
     }
 
     function paintImageState() {
@@ -228,12 +245,12 @@
         if (preview) preview.hidden = !previewReady;
         if (imageStatus) {
             imageStatus.hidden = ready || previewReady;
-            imageStatus.textContent = ready || previewReady ? '' : image.complete
+            imageStatus.textContent = ready || previewReady ? '' : image.hasAttribute('src') && image.complete
                 ? '사진을 불러올 수 없습니다.' : '사진을 불러오는 중…';
         }
     }
 
-    function requestImage(url, priority) {
+    function requestImage(url, priority, src = url) {
         const cached = nearbyImages.get(url);
         if (cached) {
             if (priority === 'high') cached.fetchPriority = priority;
@@ -242,26 +259,41 @@
         const requested = new Image();
         requested.hidden = true;
         requested.fetchPriority = priority;
-        requested.addEventListener('load', () => {
-            if ((requested === image || requested === preview) && !detail.hidden) paintImageState();
-            if (requested === image && !detail.hidden) prefetchAdjacentLarge();
-        });
-        requested.addEventListener('error', () => {
-            if (nearbyImages.get(url) === requested) nearbyImages.delete(url);
-            if ((requested === image || requested === preview) && !detail.hidden) paintImageState();
-        });
+        requested.addEventListener('load', () => settleImage(url, requested, true));
+        requested.addEventListener('error', () => settleImage(url, requested, false));
         if (url) {
             nearbyImages.set(url, requested);
-            requested.src = url;
+            requested.src = src;
         }
         return requested;
     }
 
-    /** 범위를 벗어난 선요청은 지우기만 하면 계속 받으므로 src를 비워 다운로드를 중단한다. */
+    function settleImage(url, requested, loaded) {
+        if (nearbyImages.get(url) !== requested || detail.hidden) return;
+        if (!loaded) {
+            nearbyImages.delete(url);
+            failedPrefetches.add(url);
+            const delay = PREVIEW_RETRY_DELAYS[previewRetryCount];
+            if (requested === preview && delay !== undefined && performance.now() + delay < previewRetryUntil) {
+                previewRetryCount++;
+                retryTimer = setTimeout(() => {
+                    retryTimer = undefined;
+                    const retryUrl = new URL(url, window.location.href);
+                    retryUrl.searchParams.set('previewRetry', String(performance.now()));
+                    setPreview(requestImage(url, 'high', retryUrl.href));
+                    advanceImageQueue();
+                }, delay);
+                paintImageState();
+                return;
+            }
+        }
+        advanceImageQueue();
+    }
+
     function dropImage(url) {
         const stale = nearbyImages.get(url);
         nearbyImages.delete(url);
-        if (stale && stale !== image && stale !== preview && !stale.complete) stale.removeAttribute('src');
+        if (stale && !stale.complete) stale.removeAttribute('src');
     }
 
     function adjacentLargeUrls() {
@@ -269,46 +301,71 @@
             .map(url => variantUrl(url, '1600') || url);
     }
 
-    /** 양옆 큰 사진은 현재 사진이 뜬 뒤에만 받아 현재 사진의 대역폭을 뺏지 않는다. */
-    function prefetchAdjacentLarge() {
-        if (!image || !(image.complete && image.naturalWidth > 0)) return;
-        adjacentLargeUrls().forEach(url => requestImage(url, 'low'));
+    function smallImageUrls() {
+        return [urls[index - 1], urls[index + 1], ...urls]
+            .filter(Boolean).map(previewUrl).filter(Boolean);
+    }
+
+    function setPreview(requested) {
+        if (preview === requested) return;
+        preview?.remove();
+        preview = requested;
+        if (preview) {
+            preview.alt = image.alt;
+            image.before(preview);
+        }
+    }
+
+    function advanceImageQueue() {
+        paintImageState();
+        const previewPending = preview && nearbyImages.get(smallUrl) === preview
+            && !(preview.complete && preview.naturalWidth);
+        if (retryTimer !== undefined || previewPending) return;
+        if (fullUrl && !image.hasAttribute('src')) {
+            const requested = requestImage(fullUrl, 'high');
+            requested.id = image.id;
+            requested.alt = image.alt;
+            image.replaceWith(requested);
+            image = requested;
+            paintImageState();
+        }
+
+        // Keep a single small speculative request in flight. Adjacent photos come first.
+        const pendingSmall = smallImageUrls().find(url => url !== smallUrl
+            && !failedPrefetches.has(url) && !nearbyImages.get(url)?.naturalWidth);
+        if (pendingSmall) {
+            requestImage(pendingSmall, 'low');
+        } else if (image.complete && image.naturalWidth) {
+            adjacentLargeUrls().filter(url => !failedPrefetches.has(url))
+                .forEach(url => requestImage(url, 'low'));
+        }
     }
 
     function showImage() {
         if (!image || !activeCard) return;
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+        previewRetryCount = 0;
+        previewRetryUntil = performance.now() + PREVIEW_RETRY_WINDOW;
         const url = urls[index] || '';
         const variant = variantUrl(url, '1600');
-        const src = variant || url;
-        const thumbnail = previewUrl(url);
-        const currentPreview = thumbnail && thumbnail !== src ? requestImage(thumbnail, 'high') : null;
-        const requested = requestImage(src, 'high');
+        fullUrl = variant || url;
+        smallUrl = previewUrl(url);
+        const waitingForPreview = smallUrl && !nearbyImages.get(smallUrl)?.naturalWidth;
+        const keep = new Set([fullUrl, smallUrl, ...smallImageUrls(), ...adjacentLargeUrls()]);
+        for (const [cachedUrl, cachedImage] of nearbyImages) {
+            const blocksPreview = waitingForPreview && !cachedImage.complete && cachedUrl !== smallUrl;
+            if (!keep.has(cachedUrl) || blocksPreview) dropImage(cachedUrl);
+        }
+
+        const requested = new Image();
         requested.id = image.id;
         requested.alt = descriptionText(activeCard) || '사진';
-        if (requested !== image) {
-            image.hidden = true;
-            image.replaceWith(requested);
-            image = requested;
-        }
-        if (preview !== currentPreview) {
-            if (preview !== image) preview?.remove();
-            preview = currentPreview;
-            if (preview) {
-                preview.removeAttribute('id');
-                preview.alt = requested.alt;
-                image.before(preview);
-            }
-        }
-        paintImageState();
-
-        const adjacentThumbs = [urls[index - 1], urls[index + 1]].filter(Boolean)
-            .map(previewUrl).filter(Boolean);
-        const nearby = new Set([src, thumbnail, ...adjacentThumbs, ...adjacentLargeUrls()]);
-        for (const cachedUrl of [...nearbyImages.keys()]) {
-            if (!nearby.has(cachedUrl)) dropImage(cachedUrl);
-        }
-        adjacentThumbs.forEach(url => requestImage(url, 'low'));
-        prefetchAdjacentLarge();
+        requested.hidden = true;
+        image.replaceWith(requested);
+        image = requested;
+        setPreview(smallUrl && smallUrl !== fullUrl ? requestImage(smallUrl, 'high') : null);
+        advanceImageQueue();
         if (originalLink) {
             originalLink.parentElement.hidden = !variant;
             if (variant) originalLink.href = url;
@@ -374,9 +431,10 @@
         index = coverIndex >= 0 ? coverIndex : 0;
         fillMeta(card);
         showCast(card);
+        failedPrefetches.clear();
+        detail.hidden = false;
         showImage();
         paintNav();
-        detail.hidden = false;
         document.body.style.overflow = 'hidden';
         fitMembers();
         closeButton?.focus();
@@ -407,6 +465,8 @@
 
     function closeDetail() {
         detail.hidden = true;
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
         for (const cachedUrl of [...nearbyImages.keys()]) dropImage(cachedUrl);
         swipeX = null;
         swipeY = null;
