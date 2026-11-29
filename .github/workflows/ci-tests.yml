@@ -2,13 +2,11 @@ name: CI tests
 
 on:
   pull_request:
-    branches: [main, eht3r/integration, '*/integration']
-  push:
     branches: [main, '*/integration']
 
-# Cancel obsolete runs for the same PR or branch.
+# Cancel obsolete runs for the same PR.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
@@ -45,27 +43,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           sparse-checkout: scripts
-      - name: Classify changes
+      - name: Classify changes introduced by the PR
         id: filter
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            # Compare the synthetic merge commit with its first parent (the PR base).
-            base=HEAD^1
-          elif [[ -n "$PUSH_BEFORE" ]] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
-            base="$PUSH_BEFORE"
-          else
-            # A new branch or unavailable pre-push commit requires both suites.
-            python3 scripts/ci-path-filter.py --stdin-z </dev/null
-            exit 0
-          fi
+          # Compare the synthetic merge commit with its first parent (the PR base).
           # --no-renames validates both the old and new paths of a moved file.
-          git diff --name-only --no-renames -z "$base" HEAD | python3 scripts/ci-path-filter.py --stdin-z
+          git diff --name-only --no-renames -z HEAD^1 HEAD | python3 scripts/ci-path-filter.py --stdin-z
 
   test:
     name: Backend tests and WAR
@@ -224,7 +210,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - name: Install Qodana CLI
         env:
@@ -258,7 +244,7 @@ jobs:
         uses: JetBrains/qodana-action@v2026.2
         with:
           use-installed-cli: true
-          pr-mode: ${{ github.event_name == 'pull_request' }}
+          pr-mode: true
           use-caches: true
           post-pr-comment: false
           use-annotations: false
@@ -267,14 +253,14 @@ jobs:
           results-dir: ${{ runner.temp }}/qodana/results
       # A diff without JVM sources can leave no SARIF and the CLI at the base commit.
       - name: Restore PR head before full scan
-        if: github.event_name == 'pull_request' && steps.scan.outcome == 'failure'
+        if: steps.scan.outcome == 'failure'
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - name: Retry Qodana Scan
         id: scan_retry
-        if: github.event_name == 'pull_request' && steps.scan.outcome == 'failure'
+        if: steps.scan.outcome == 'failure'
         continue-on-error: true
         uses: JetBrains/qodana-action@v2026.2
         with:
