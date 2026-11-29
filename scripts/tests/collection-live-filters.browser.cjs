@@ -103,7 +103,7 @@ SCRIPT_PLACEHOLDER
 
 (async () => {
   const mustache = fs.readFileSync(path.join(root, 'src/main/resources/templates/cosmo/collection.mustache'), 'utf8');
-  const scriptMatch = mustache.match(/<script>\s*\(\(\) => \{[\s\S]*?\}\)\(\);\s*<\/script>/);
+  const scriptMatch = mustache.match(/<script>\s*\(function mountCollectionResults\(\) \{[\s\S]*?\}\)\(\);\s*<\/script>/);
   assert.ok(scriptMatch, 'collection.mustache inline filter script missing');
   const pageHtml = html.replace('SCRIPT_PLACEHOLDER', scriptMatch[0]);
   const browser = await chromium.launch({

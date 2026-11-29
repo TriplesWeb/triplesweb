@@ -100,35 +100,24 @@
   function init() {
     apply(readCols());
 
-    document.querySelectorAll('[data-objekt-cols-toggle]').forEach((btn) => {
-      btn.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const filter = btn.closest('[data-objekt-cols-filter]');
-        const menu = filter?.querySelector('[data-objekt-cols-menu]');
-        if (!menu) return;
-        toggle(menu);
-      });
-    });
-
-    document.querySelectorAll('[data-objekt-cols-option]').forEach((btn) => {
-      btn.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const raw = Number.parseInt(btn.getAttribute('data-objekt-cols-option') || '', 10);
-        if (!Number.isFinite(raw) || raw < 2 || raw > maxCols()) return;
-        const next = String(raw);
-        writeCols(next);
-        apply(next);
-        closeAll();
-      });
-    });
-
     document.addEventListener('click', (event) => {
-      if (!event.target.closest('[data-objekt-cols-filter]')) {
+      const trigger = event.target.closest('[data-objekt-cols-toggle]');
+      const choice = event.target.closest('[data-objekt-cols-option]');
+      if (trigger) {
+        const menu = trigger.closest('[data-objekt-cols-filter]')?.querySelector('[data-objekt-cols-menu]');
+        if (menu) toggle(menu);
+      } else if (choice) {
+        const raw = Number.parseInt(choice.getAttribute('data-objekt-cols-option') || '', 10);
+        if (!Number.isFinite(raw) || raw < 2 || raw > maxCols()) return;
+        writeCols(String(raw));
+        apply(String(raw));
+        closeAll();
+      } else if (!event.target.closest('[data-objekt-cols-filter]')) {
         document.querySelectorAll('[data-objekt-cols-menu]').forEach((menu) => setOpen(menu, false));
       }
     });
+
+    document.addEventListener('collection:results', () => apply(readCols()));
 
     const mq = window.matchMedia(MOBILE_MQ);
     const onViewportChange = () => apply(readCols());
