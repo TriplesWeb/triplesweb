@@ -3189,3 +3189,5 @@ a.ar-detail-chem:focus-visible {
     .ar-folders { grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: 1rem 0.55rem; }
     .ar-folder-icon { width: 4.8rem; height: 3.9rem; }
 }
+
+.ar-search-row > .search-control { flex: 1 1 auto; }

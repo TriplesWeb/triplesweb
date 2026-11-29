@@ -465,7 +465,7 @@
         const sortOn = Boolean(sortSelect.value && sortSelect.value !== 'latest');
         sortSelect.closest('.objekt-filter')?.classList.toggle('is-filtered', sortOn);
         const searchValue = (form.querySelector('input[name="search"]')?.value || '').trim();
-        document.querySelector('.objekt-search')?.classList.toggle('is-filtered', searchValue.length > 0);
+        document.querySelector('.objekt-workspace-search')?.classList.toggle('is-filtered', searchValue.length > 0);
         const memberOn = memberGroupInput.value !== 'all' || document.querySelectorAll('.member-checkbox:checked').length > 0;
         memberRoot?.classList.toggle('is-filtered', memberOn);
         const resetBtn = document.getElementById('objekt-reset');

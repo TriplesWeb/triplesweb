@@ -46,8 +46,7 @@
 .tr-tabs { display: inline-flex; flex-wrap: wrap; gap: .3rem; padding: .25rem; border: 1px solid var(--tr-border); border-radius: .85rem; background: #10141a; }
 .tr-tabs button { min-height: 2.2rem; padding: .4rem .9rem; border: 0; border-radius: .65rem; background: transparent; color: #a9b8b3; font: inherit; font-size: .82rem; font-weight: 650; cursor: pointer; }
 .tr-tabs button.is-active { background: #8decd9; color: #071310; }
-.tr-search { flex: 0 1 16rem; }
-.tr-search input { width: 14rem; min-width: 0; font: inherit; }
+.tr-search-control { flex: 0 1 16rem; }
 .tr-facets { display: flex; flex-wrap: wrap; gap: .6rem; padding: 1rem 0; }
 .tr-facets label { display: inline-flex; align-items: center; gap: .65rem; min-height: 2.5rem; padding: .3rem .7rem .3rem .9rem; border: 1px solid #3a4258b8; border-radius: 999px; background: #12141ce6; color: #9aa3b5; font-size: .75rem; font-weight: 700; }
 .tr-facets select { max-width: 11rem; min-width: 5rem; border: 0; border-radius: 999px; padding: .3rem .5rem; background: #ffffff0b; font: inherit; color: #e8ebf2; cursor: pointer; }
@@ -77,7 +76,7 @@
 .tr-more, .tr-retry { padding: .65rem 1.2rem; border: 1px solid #00f5d466; border-radius: 999px; background: #00f5d41f; color: #b1fff0; font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; }
 .tr-page button:disabled { opacity: .5; cursor: wait; }
 .tr-page button:hover:not(:disabled) { filter: brightness(1.08); }
-.tr-page :is(button, a, input, select):focus-visible { outline: 2px solid #8bf5dc; outline-offset: 3px; }
+.tr-page :is(button, a, input, select):not(.search-control__input, .search-control__button):focus-visible { outline: 2px solid #8bf5dc; outline-offset: 3px; }
 .tr-empty { padding: 3rem 1rem; text-align: center; }
 .tr-empty > span { color: var(--tr-soft); font-size: 2rem; }
 .tr-empty h3 { margin: 1rem 0 .5rem; font-size: 1rem; }
@@ -99,8 +98,7 @@
     .tr-profile { font-size: .75rem; }
     .tr-tabs { width: 100%; }
     .tr-tabs button { flex: 1; padding: .45rem .55rem; font-size: .75rem; }
-    .tr-search { width: 100%; }
-    .tr-search input { width: 100%; }
+    .tr-search-control { width: 100%; flex-basis: 100%; }
     .tr-facets { gap: .45rem; }
     .tr-facets label { gap: .35rem; padding: .35rem .55rem; font-size: .7rem; }
     .tr-facets select { min-width: 3.2rem; max-width: 7rem; padding: .3rem; }

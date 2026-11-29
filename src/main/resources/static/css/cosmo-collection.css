@@ -291,7 +291,7 @@
     border-top: 1px solid rgba(255,255,255,.06);
     overflow: visible;
 }
-.collection-page .objekt-search {
+.collection-page .collection-objekt-search {
     flex: 1 1 16rem;
 }
 .collection-page .objekt-member-toggle[hidden] { display: none !important; }
@@ -390,7 +390,7 @@
     .collection-page .objekt-search-row {
         overflow: visible;
     }
-    .collection-page .objekt-search { flex: 1 1 100%; width: 100%; }
+    .collection-page .collection-objekt-search { flex: 1 1 100%; width: 100%; }
 }
 @media (max-width: 767px) {
     .collection-page .gravity-page,
@@ -566,65 +566,6 @@
     text-align: start;
 }
 .cns [hidden] { display: none; }
-.cns-field {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 48px;
-    padding: 0 4px 0 15px;
-    border-radius: 14px;
-    background: var(--ux-surface-2);
-    box-shadow: 0 0 0 1px var(--ux-line-2), 0 10px 24px -14px var(--ux-shadow-strong);
-}
-.cns-field:focus-within {
-    outline: 2px solid var(--ux-accent);
-    outline-offset: 2px;
-    box-shadow: 0 0 0 5px var(--ux-accent-soft), 0 10px 24px -14px var(--ux-shadow-strong);
-}
-.cns-label {
-    display: flex;
-    cursor: text;
-}
-.cns .cns-glyph {
-    font-size: 18px;
-    color: var(--ux-ink-3);
-}
-.cns-input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: none;
-    color: var(--ux-ink);
-    font: inherit;
-    font-size: 1rem;
-    font-weight: 500;
-}
-.cns-input::placeholder {
-    color: var(--ux-ink-3);
-    opacity: 1;
-}
-.cns-clear {
-    display: grid;
-    flex: none;
-    width: 40px;
-    height: 40px;
-    place-items: center;
-    border-radius: 8px;
-    color: var(--ux-ink-2);
-    cursor: pointer;
-    touch-action: manipulation;
-}
-.cns-clear:hover { background: var(--ux-accent-soft); }
-.cns-clear:focus-visible {
-    outline: 2px solid var(--ux-accent);
-    outline-offset: -2px;
-}
-.cns-clear .material-symbols-outlined { font-size: 18px; }
 .cns-dd {
     position: absolute;
     z-index: 3;

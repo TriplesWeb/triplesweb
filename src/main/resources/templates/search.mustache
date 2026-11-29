@@ -21,12 +21,11 @@
                 </div>
 
                 <form action="/search" method="get" class="flex w-full sm:w-auto items-center gap-2">
-                    <div class="site-search flex-1 sm:w-64">
-                        <input type="search" name="keyword" value="{{keyword}}" placeholder="사이트 전체 검색" aria-label="사이트 검색어" class="site-field site-search__input" autocomplete="off">
-                        <button type="submit" class="site-search__submit" aria-label="검색">
-                            <span class="material-symbols-outlined" data-icon="search">search</span>
-                        </button>
-                    </div>
+                    {{<partials/ui/search-control}}
+                        {{$controlClass}} flex-1 sm:w-64{{/controlClass}}
+                        {{$inputAttributes}}name="keyword" value="{{keyword}}" placeholder="사이트 전체 검색" aria-label="사이트 검색어" autocomplete="off"{{/inputAttributes}}
+                        {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
+                    {{/partials/ui/search-control}}
                 </form>
             </div>
 

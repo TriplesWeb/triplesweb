@@ -22,18 +22,18 @@ const fixtures = [
         if(calls===2) return route.fulfill({status:503,contentType:'application/json',body:'{}'});
         return route.fulfill({contentType:'application/json',body:JSON.stringify({status:'available',transfers:calls===1?fixtures:[],memberNumberQueries:['s1','s01','s10','s13','s20','s21'],hasNext:calls===1,cursorTimestamp:'2026-10-25T10:00:00Z',cursorId:'opaque+id'})});
       }
-      let html=read('src/main/resources/templates/cosmo/transfers.mustache').replace(/{{>[^}]+}}/g,'').replaceAll('{{nickname}}','lunlun').replace(/<link[^>]+>/g,'').replace(/<script[^>]+><\/script>/g,'');
-      // head-open partial을 제거하면 doctype/html/head·charset이 사라지므로 픽스처용 셸을 다시 붙인다.
-      if (!/<html[\s>]/i.test(html)) {
-        html = '<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">' + html;
-      }
-      html=html.replace('</head>',`<style>body{margin:0;font-family:Arial,sans-serif}${['gravity-page','archive-page','cosmo-profile','cosmo-collection','objekt-transfers'].map(name=>read('src/main/resources/static/css/'+name+'.css')).join('\n')}</style></head>`);
+      let html=read('build/mobile-pages/cosmo_transfers.mustache.html')
+        .replaceAll('MobileFan','lunlun')
+        .replace(/<link[^>]+>/g,'')
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
+      html=html.replace('</head>',`<style>body{margin:0;font-family:Arial,sans-serif}${['gravity-page','archive-page','cosmo-profile','cosmo-collection','objekt-transfers','search-control'].map(name=>read('src/main/resources/static/css/'+name+'.css')).join('\n')}</style></head>`);
       return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
     });
     await page.goto('https://preview.test/cosmo/transfers?nickname=lunlun');
     await page.addScriptTag({content:read('src/main/resources/static/js/season-filters.js')});
     await page.addScriptTag({content:read('src/main/resources/static/js/objekt-dropdown.js')});
     await page.addScriptTag({content:read('src/main/resources/static/js/objekt-account-transfers.js')});
+    await page.addScriptTag({content:read('src/main/resources/static/js/search-control.js')});
     await page.waitForFunction(()=>document.querySelectorAll('.tr-row').length===3);
     assert.equal(await page.locator('.tr-day').count(),2);
     assert.equal(await page.locator('[data-account-title]').textContent(),'lunlun');
@@ -55,9 +55,21 @@ const fixtures = [
       await page.locator('[data-search]').fill(query);
       assert.deepEqual(await page.locator('.tr-card-name').allTextContents(), ['김채원 · 203A']);
     }
-    await page.locator('[data-search]').fill('nothingmatches');
+    const search = page.locator('[data-search]');
+    await search.fill('nothingmatches');
     assert.equal(await page.locator('[data-empty]').isVisible(),true);
-    await page.locator('[data-search]').fill('');
+    assert.deepEqual(await search.evaluate(input => ({
+      input: getComputedStyle(input).outlineStyle,
+      control: getComputedStyle(input.parentElement).outlineStyle
+    })), {input:'none', control:'solid'});
+    const clear = page.getByRole('button',{name:'입력 지우기'});
+    await search.press('Tab');
+    assert.equal(await clear.evaluate(button => button.matches(':focus-visible')),true);
+    await clear.press('Enter');
+    assert.equal(await search.inputValue(),'');
+    assert.equal(await search.evaluate(input => input === document.activeElement),true);
+    assert.equal(await clear.isVisible(),false);
+    assert.equal(await page.locator('.tr-row').count(),3);
     assert.equal(await page.getByRole('button',{name:'시즌 필터',exact:true}).count(),1);
     await page.getByRole('button',{name:'시즌 필터',exact:true}).click();
     await page.getByRole('button',{name:'시즌 Divine01',exact:true}).click();

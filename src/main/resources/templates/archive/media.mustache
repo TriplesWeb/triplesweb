@@ -91,10 +91,9 @@
                         </div>
                     </div>
                     <div class="ar-search-row media-filter-search">
-                        <label class="ar-search-wrap">
-                            <span class="material-symbols-outlined objekt-search-glyph" aria-hidden="true">search</span>
-                            <input class="ar-search" type="search" name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
-                        </label>
+                        {{<partials/ui/search-control}}
+                            {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
+                        {{/partials/ui/search-control}}
                     </div>
                     <div class="media-filter-end">
                         <a class="site-btn site-btn--reset ar-reset" href="/media?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
@@ -288,10 +287,10 @@
                                 <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
                             </button>
                         </div>
-                        <label class="ar-search-wrap">
-                            <span class="material-symbols-outlined" aria-hidden="true">search</span>
-                            <input class="ar-search" id="mediaPickSearch" type="search" placeholder="영상 제목 검색" aria-label="재생목록 영상 검색" autocomplete="off" autocapitalize="off" spellcheck="false">
-                        </label>
+                        {{<partials/ui/search-control}}
+                            {{$controlClass}} search-control--compact media-pick-search{{/controlClass}}
+                            {{$inputAttributes}}id="mediaPickSearch" placeholder="영상 제목 검색" aria-label="재생목록 영상 검색" autocomplete="off" autocapitalize="off" spellcheck="false"{{/inputAttributes}}
+                        {{/partials/ui/search-control}}
                         <div class="objekt-filter ar-sort">
                             <span class="objekt-filter-label">분류</span>
                             <span class="ar-sort-control">

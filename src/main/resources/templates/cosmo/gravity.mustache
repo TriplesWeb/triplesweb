@@ -83,7 +83,9 @@
                 <option value="oldest">오래된 순</option>
                 <option value="como">COMO 많은 순</option>
             </select></div>
-            <label class="objekt-search site-search"><input id="gvSearch" class="objekt-search-input site-search__input" type="search" placeholder="그래비티 제목 검색" aria-label="그래비티 제목 검색"></label>
+            {{<partials/ui/search-control}}
+                {{$inputAttributes}}id="gvSearch" placeholder="그래비티 제목 검색" aria-label="그래비티 제목 검색"{{/inputAttributes}}
+            {{/partials/ui/search-control}}
         </div>
         <div class="gv-toolbar-meta">
             <span>표시 중 <strong id="gvVisible">{{gravityCount}}</strong> / {{gravityCount}}</span>

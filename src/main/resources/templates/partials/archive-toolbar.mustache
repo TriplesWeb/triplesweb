@@ -46,14 +46,9 @@
             </div>
             {{/showMemberFilter}}
             <div class="ar-search-row objekt-search-row">
-                <div class="ar-search-wrap objekt-search site-search">
-                    <span class="objekt-search-glyph" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-                    </span>
-                    <label class="ar-search-field">
-                        <input class="ar-search objekt-search-input site-search__input" type="search" name="q" value="{{query}}" placeholder="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 제목 검색{{/imageArchive}}" aria-label="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 제목 검색{{/imageArchive}}" autocomplete="off">
-                    </label>
-                </div>
+                {{<partials/ui/search-control}}
+                    {{$inputAttributes}}name="q" value="{{query}}" placeholder="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 제목 검색{{/imageArchive}}" aria-label="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 제목 검색{{/imageArchive}}" autocomplete="off"{{/inputAttributes}}
+                {{/partials/ui/search-control}}
                 <a class="site-btn site-btn--reset ar-reset objekt-reset-button" href="{{archiveHomePath}}"{{^hasActiveArchiveFilters}} hidden{{/hasActiveArchiveFilters}}>초기화</a>
             </div>
         </div>

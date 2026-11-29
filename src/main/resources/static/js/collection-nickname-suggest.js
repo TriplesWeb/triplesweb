@@ -10,7 +10,6 @@
   const pill = form.querySelector('.cns-pill');
   const message = form.querySelector('.cns-message');
   const live = form.querySelector('.cns-live');
-  const clear = form.querySelector('.cns-clear');
   const results = document.getElementById('collection-results');
   const status = document.getElementById('collection-search-status');
   const MIN_QUERY = 3;
@@ -150,15 +149,10 @@
     }
   }
 
-  function syncClear() {
-    clear.hidden = !input.value;
-  }
-
   function schedule() {
     clearTimeout(timer);
     stopSearch();
     dismiss();
-    syncClear();
     dismissed = false;
     const query = input.value.trim();
     if (query && query.length < MIN_QUERY) return;
@@ -176,7 +170,6 @@
 
   function choose(option) {
     input.value = option.dataset.nickname;
-    syncClear();
     input.focus();
     submit();
   }
@@ -230,16 +223,10 @@
     const option = event.target.closest('.collection-nickname-option');
     if (option) choose(option);
   });
-  clear.addEventListener('click', () => {
-    input.value = '';
-    input.focus();
-    schedule();
-  });
   document.addEventListener('pointerdown', (event) => {
     if (!combo.contains(event.target)) dismiss();
   });
   combo.addEventListener('focusout', (event) => {
     if (event.relatedTarget && !combo.contains(event.relatedTarget)) dismiss();
   });
-  syncClear();
 })();

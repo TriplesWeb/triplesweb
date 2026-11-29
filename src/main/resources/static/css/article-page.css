@@ -38,8 +38,6 @@
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23b9cac4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 .article-board-search-keyword{position:relative;min-width:0}
-.article-board-search-keyword .site-search-submit{right:auto;left:.55rem}
-.article-board-search-keyword input{padding-left:2.75rem!important;padding-right:.9rem!important}
 .article-detail-shell h1{overflow-wrap:anywhere;line-height:1.55}
 .article-detail-meta{gap:.6rem 1rem;flex-wrap:wrap}
 .article-detail-meta>div{min-width:0;overflow-wrap:anywhere}
@@ -72,7 +70,6 @@
  .article-board-search-type{max-width:6.5rem}
  .article-board-search-type select{min-height:44px}
  .article-board-search-keyword{flex:1;width:auto!important}
- .article-board-search-keyword .site-search-submit{min-width:44px;min-height:44px}
  .article-board-controls>div>a{min-height:44px;justify-content:center}
  .article-detail-meta{padding-bottom:1rem!important;margin-bottom:1rem!important;font-size:.82rem}
  .article-detail-meta>div:first-child{flex:1 1 100%}
@@ -336,3 +333,5 @@ button.market-feed-thumb:focus-visible{outline:2px solid #8decd9;outline-offset:
 @media(max-width:640px){
  .objekt-trade-card{width:calc(50% - .35rem)}
 }
+
+.objekt-picker-market-filter .objekt-workspace-search{flex:1 1 16rem}

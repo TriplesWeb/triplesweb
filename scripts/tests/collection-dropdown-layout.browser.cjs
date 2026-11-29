@@ -115,7 +115,17 @@ ${readCss('season-filters.css')}
 </body></html>`;
 
 const collectionTemplate = fs.readFileSync(path.join(root, 'src/main/resources/templates/cosmo/collection.mustache'), 'utf8');
-const searchHero = collectionTemplate.match(/<section class="gv-panel gv-headline collection-search-hero">[\s\S]*?<\/section>/)[0];
+const searchControl = fs.readFileSync(path.join(root, 'src/main/resources/templates/partials/ui/search-control.mustache'), 'utf8');
+const searchGlyph = fs.readFileSync(path.join(root, 'src/main/resources/templates/partials/ui/search-glyph.mustache'), 'utf8');
+const searchHero = collectionTemplate
+  .match(/<section class="gv-panel gv-headline collection-search-hero">[\s\S]*?<\/section>/)[0]
+  .replace(/{{<partials\/ui\/search-control}}([\s\S]*?){{\/partials\/ui\/search-control}}/, (_, overrides) => {
+    const blockPattern = /{{\$(\w+)}}([\s\S]*?){{\/\1}}/g;
+    const blocks = new Map(Array.from(overrides.matchAll(blockPattern), ([, name, content]) => [name, content]));
+    return searchControl.replace(blockPattern, (_, name, fallback) => blocks.get(name) ?? fallback)
+      .replaceAll('{{>partials/ui/search-glyph}}', searchGlyph)
+      .replace(/{{![^}]*}}/g, '');
+  });
 const nicknames = ['Otti', 'Otto', 'Ottie', 'Ottvi', 'Ottid', 'Otter', 'Ottoy', 'OTT123'];
 
 const suggestHtml = `<!doctype html><html><head><meta charset="utf-8">
@@ -125,6 +135,7 @@ body{margin:0;background:#0d0e12;color:#e3e2e8;font-family:"Pretendard Variable"
 ${readCss('gravity-page.css')}
 ${readCss('archive-page.css')}
 ${readCss('cosmo-collection.css')}
+${readCss('search-control.css')}
 ${readCss('objekt-grid-cols.css')}
 </style></head>
 <body class="site-page collection-page">
@@ -144,6 +155,7 @@ ${searchHero.replace('{{query}}', '')}
 </div>
 </main>
 <script src="/js/objekt-grid-cols.js"></script>
+<script src="/js/search-control.js"></script>
 <script src="/js/collection-nickname-suggest.js"></script>
 </body></html>`;
 

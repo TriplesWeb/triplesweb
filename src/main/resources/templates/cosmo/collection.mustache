@@ -17,14 +17,12 @@
         <!-- Lucian UX/UI Prompt #429 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#429 -->
         <form class="ar-filters collection-nickname-form" method="get" action="/cosmo/collection" role="search">
             <div class="cns" id="collection-nickname-combo">
-                <div class="cns-field">
-                    <label class="cns-label" for="collection-nickname-input">
-                        <span class="material-symbols-outlined cns-glyph" aria-hidden="true">search</span>
-                        <span class="sr-only">COSMO 닉네임</span>
-                    </label>
-                    <input class="cns-input" id="collection-nickname-input" type="text" name="nickname" value="{{query}}" placeholder="닉네임 입력…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-controls="collection-nickname-suggest" aria-autocomplete="list">
-                    <button class="cns-clear" id="collection-nickname-clear" type="button" aria-label="입력 지우기" hidden><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
-                </div>
+                {{<partials/ui/search-control}}
+                    {{$controlClass}} search-control--combobox{{/controlClass}}
+                    {{$inputType}}text{{/inputType}}
+                    {{$leading}}<label class="search-control__label" for="collection-nickname-input">{{>partials/ui/search-glyph}}<span class="sr-only">COSMO 닉네임</span></label>{{/leading}}
+                    {{$inputAttributes}}id="collection-nickname-input" name="nickname" value="{{query}}" placeholder="닉네임 입력…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-controls="collection-nickname-suggest" aria-autocomplete="list"{{/inputAttributes}}
+                {{/partials/ui/search-control}}
                 <div class="cns-dd" id="collection-nickname-dd" hidden>
                     <div class="cns-options">
                         <i class="cns-pill" aria-hidden="true"></i>
@@ -167,14 +165,11 @@
                     </div>
                 </div>
                 <div class="objekt-search-row">
-                    <div class="objekt-search site-search">
-                        <label class="w-full min-w-0">
-                            <input type="search" name="q" value="{{searchQuery}}" placeholder="전체 오브젝트에서 검색..." aria-label="보유 오브젝트 검색" autocomplete="off" class="objekt-search-input site-search__input">
-                        </label>
-                        <button type="submit" class="objekt-search-button site-search__submit" aria-label="검색">
-                            <span class="material-symbols-outlined" aria-hidden="true">search</span>
-                        </button>
-                    </div>
+                    {{<partials/ui/search-control}}
+                        {{$controlClass}} collection-objekt-search{{/controlClass}}
+                        {{$inputAttributes}}name="q" value="{{searchQuery}}" placeholder="전체 오브젝트에서 검색..." aria-label="보유 오브젝트 검색" autocomplete="off"{{/inputAttributes}}
+                        {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
+                    {{/partials/ui/search-control}}
                     <a class="objekt-reset-button" href="/cosmo/collection?nickname={{nicknameEncoded}}">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2.6 8.4M3 4v6h6"/></svg>
                         초기화
