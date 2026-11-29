@@ -33,7 +33,7 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -41,6 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
@@ -67,7 +68,9 @@ public class UploadImageResizeService {
     /** 캐시 미스 때 변형을 만들 백그라운드 큐. 대기 수를 제한해 요청이 몰려도 메모리를 지킨다. */
     private static final int BACKGROUND_QUEUE_SIZE = 64;
     private final Executor backgroundExecutor;
-    private final Semaphore previewGeneration = new Semaphore(1);
+    private static final long PREVIEW_WAIT_MILLIS = 300;
+    // Pi 4에서 작은 JPEG 생성에 동시에 최대 두 코어를 사용한다.
+    private final Semaphore previewGeneration = new Semaphore(2, true);
     private final Set<Path> scheduled = ConcurrentHashMap.newKeySet();
 
     @Autowired
@@ -172,25 +175,22 @@ public class UploadImageResizeService {
      * @return 캐시된 축소 JPEG 경로. 만들 수 없으면 null.
      */
     public Path ensureJpegVariant(Path original, int maxWidth) throws IOException {
+        return ensureJpegVariant(original, maxWidth, 0);
+    }
+
+    private Path ensureJpegVariant(Path original, int maxWidth, long deadline) throws IOException {
         Path variant = variantPath(original, maxWidth);
         if (variant == null) return null;
-        if (isCurrent(original, variant)) {
-            return variant;
-        }
+        if (isCurrent(original, variant)) return variant;
 
         CompletableFuture<Path> generation = new CompletableFuture<>();
         CompletableFuture<Path> existing = inFlight.putIfAbsent(variant, generation);
-        if (existing != null) {
-            try {
-                return existing.join();
-            } catch (CompletionException ex) {
-                if (ex.getCause() instanceof IOException io) throw io;
-                throw ex;
-            }
-        }
+        if (existing != null) return awaitGeneration(existing, deadline);
+
         try {
-            // 캐시 확인과 진행 중 작업 등록 사이에 생성이 끝났을 수 있다.
-            Path result = isCurrent(original, variant) ? variant : createJpegVariant(original, variant, maxWidth);
+            Path result = isCurrent(original, variant) ? variant : maxWidth == PREVIEW_WIDTH
+                    ? createPreview(original, variant, deadline)
+                    : createJpegVariant(original, variant, maxWidth);
             generation.complete(result);
             return result;
         } catch (IOException | RuntimeException | Error ex) {
@@ -201,18 +201,42 @@ public class UploadImageResizeService {
         }
     }
 
-    public Path getOrCreatePreview(Path original) throws IOException {
-        Path cached = findCachedJpegVariant(original, PREVIEW_WIDTH);
-        if (cached != null) return cached;
-        if (!previewGeneration.tryAcquire()) {
-            scheduleJpegVariant(original, PREVIEW_WIDTH);
-            return null;
+    private Path createPreview(Path original, Path variant, long deadline) throws IOException {
+        try {
+            if (deadline == 0) previewGeneration.acquire();
+            else if (!previewGeneration.tryAcquire(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) return null;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for a preview generation slot", ex);
         }
         try {
-            return ensureJpegVariant(original, PREVIEW_WIDTH);
+            return createJpegVariant(original, variant, PREVIEW_WIDTH);
         } finally {
             previewGeneration.release();
         }
+    }
+
+    private static Path awaitGeneration(CompletableFuture<Path> existing, long deadline) throws IOException {
+        try {
+            return deadline == 0 ? existing.get() : existing.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException ex) {
+            return null;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for an image variant", ex);
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof IOException io) throw io;
+            if (ex.getCause() instanceof RuntimeException runtime) throw runtime;
+            if (ex.getCause() instanceof Error error) throw error;
+            throw new IOException("Image variant generation failed", ex);
+        }
+    }
+
+    public Path getOrCreatePreview(Path original) throws IOException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PREVIEW_WAIT_MILLIS);
+        Path preview = ensureJpegVariant(original, PREVIEW_WIDTH, deadline);
+        if (preview == null) scheduleJpegVariant(original, PREVIEW_WIDTH);
+        return preview;
     }
 
     public Path findCachedJpegVariant(Path original, int maxWidth) throws IOException {

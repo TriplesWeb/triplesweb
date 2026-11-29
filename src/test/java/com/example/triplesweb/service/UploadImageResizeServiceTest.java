@@ -16,12 +16,18 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -189,6 +195,50 @@ class UploadImageResizeServiceTest {
             assertThat(new Color(output.getRGB(width / 2, output.getHeight() / 4)).getRed()).isGreaterThan(200);
             assertThat(new Color(output.getRGB(width / 2, output.getHeight() * 3 / 4)).getBlue()).isGreaterThan(200);
             output.flush();
+        }
+    }
+
+    @Test void interactivePreviewWaitsForASlotAndSharesInFlightGeneration() throws Exception {
+        Path first = temp.resolve("first.jpg");
+        Path second = temp.resolve("second.jpg");
+        Path third = temp.resolve("third.jpg");
+        var input = new BufferedImage(192, 240, BufferedImage.TYPE_INT_RGB);
+        for (Path source : new Path[]{first, second, third}) ImageIO.write(input, "jpg", source.toFile());
+        var deferred = new ArrayList<Runnable>();
+        var service = spy(new UploadImageResizeService(temp.toString(), deferred::add));
+        var occupied = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            if (!third.equals(invocation.getArgument(0))) {
+                occupied.countDown();
+                if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("Preview slot was not released");
+            }
+            return invocation.callRealMethod();
+        }).when(service).createJpegVariant(any(), any(), eq(UploadImageResizeService.PREVIEW_WIDTH));
+
+        var executor = Executors.newFixedThreadPool(4);
+        try {
+            // Upload warming and interactive generation use the same preview slots.
+            var warming = executor.submit(() -> service.ensureJpegVariant(first, UploadImageResizeService.PREVIEW_WIDTH));
+            var interactive = executor.submit(() -> service.getOrCreatePreview(second));
+            assertThat(occupied.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(executor.submit(() -> service.getOrCreatePreview(third)).get(1, TimeUnit.SECONDS)).isNull();
+            assertThat(deferred).hasSize(1);
+
+            var waiting = executor.submit(() -> service.getOrCreatePreview(third));
+            var sharing = executor.submit(() -> service.getOrCreatePreview(first));
+            assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> waiting.get(50, TimeUnit.MILLISECONDS));
+            assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> sharing.get(50, TimeUnit.MILLISECONDS));
+            release.countDown();
+
+            assertThat(waiting.get(5, TimeUnit.SECONDS)).isEqualTo(temp.resolve("thumbs/third.card2-96.jpg"));
+            assertThat(sharing.get(5, TimeUnit.SECONDS)).isEqualTo(warming.get(5, TimeUnit.SECONDS));
+            assertThat(interactive.get(5, TimeUnit.SECONDS)).isNotNull();
+            verify(service, times(1)).createJpegVariant(eq(first), any(), eq(UploadImageResizeService.PREVIEW_WIDTH));
+            assertThat(deferred).hasSize(1);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
         }
     }
 

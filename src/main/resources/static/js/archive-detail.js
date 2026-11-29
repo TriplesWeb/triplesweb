@@ -8,7 +8,8 @@
     let fullUrl;
     let smallUrl;
     let retryTimer;
-    let triedPreviewAgain;
+    let previewRetryCount;
+    let previewRetryUntil;
     const failedPrefetches = new Set();
     const imageStatus = document.getElementById('archiveDetailImageStatus');
     const nearbyImages = new Map();
@@ -203,6 +204,8 @@
     }
 
     const PREVIEW_WIDTH = '96';
+    const PREVIEW_RETRY_DELAYS = [50, 80, 120];
+    const PREVIEW_RETRY_WINDOW = 750;
 
     function variantUrl(url, width, cached = width !== PREVIEW_WIDTH) {
         if (!url) return null;
@@ -270,15 +273,16 @@
         if (!loaded) {
             nearbyImages.delete(url);
             failedPrefetches.add(url);
-            if (requested === preview && !triedPreviewAgain) {
-                triedPreviewAgain = true;
+            const delay = PREVIEW_RETRY_DELAYS[previewRetryCount];
+            if (requested === preview && delay !== undefined && performance.now() + delay < previewRetryUntil) {
+                previewRetryCount++;
                 retryTimer = setTimeout(() => {
                     retryTimer = undefined;
                     const retryUrl = new URL(url, window.location.href);
                     retryUrl.searchParams.set('previewRetry', String(performance.now()));
                     setPreview(requestImage(url, 'high', retryUrl.href));
                     advanceImageQueue();
-                }, 200);
+                }, delay);
                 paintImageState();
                 return;
             }
@@ -314,7 +318,9 @@
 
     function advanceImageQueue() {
         paintImageState();
-        if (retryTimer !== undefined || (preview && !preview.complete)) return;
+        const previewPending = preview && nearbyImages.get(smallUrl) === preview
+            && !(preview.complete && preview.naturalWidth);
+        if (retryTimer !== undefined || previewPending) return;
         if (fullUrl && !image.hasAttribute('src')) {
             const requested = requestImage(fullUrl, 'high');
             requested.id = image.id;
@@ -339,7 +345,8 @@
         if (!image || !activeCard) return;
         clearTimeout(retryTimer);
         retryTimer = undefined;
-        triedPreviewAgain = false;
+        previewRetryCount = 0;
+        previewRetryUntil = performance.now() + PREVIEW_RETRY_WINDOW;
         const url = urls[index] || '';
         const variant = variantUrl(url, '1600');
         fullUrl = variant || url;

@@ -619,7 +619,8 @@ ${chemistryModals}
     console.log('PASS: 모바일 사진 선로딩·스와이프·지연 응답 순서');
 
     await mobile.click('#archiveDetail .ar-detail-close');
-    let coldPreviewRetried = false;
+    let coldPreviewRetries = 0;
+    let coldFullStarted = false;
     let releaseColdDetail;
     const coldDetail = new Promise(resolve => { releaseColdDetail = resolve; });
     let releaseCoverDetail;
@@ -631,11 +632,16 @@ ${chemistryModals}
       const cover = pathname.endsWith('/cover.jpg');
       const full = searchParams.get('w') === '1600';
       if (pathname.endsWith('/cold.jpg')) {
-        if (full) await coldDetail;
-        else if (!searchParams.has('previewRetry')) {
-          return route.fulfill({ status: 404, headers: { 'Cache-Control': 'no-store' } });
+        if (full) {
+          coldFullStarted = true;
+          await coldDetail;
         } else {
-          coldPreviewRetried = true;
+          // Approximate the QA round trip and allow only the second retry to succeed.
+          await new Promise(resolve => setTimeout(resolve, 150));
+          if (!searchParams.has('previewRetry') || ++coldPreviewRetries < 2) {
+            return route.fulfill({ status: 404, headers: { 'Cache-Control': 'no-store' } });
+          }
+          assert.equal(coldFullStarted, false, '미리보기 재시도 전에 큰 사진을 요청했다');
         }
       }
       if (full) {
@@ -651,7 +657,7 @@ ${chemistryModals}
     await opener.evaluate(button => {
       const card = button.closest('article');
       card.dataset.url = '/uploads/cover.jpg';
-      card.dataset.images = '["/uploads/cover.jpg","/uploads/next.jpg","/uploads/cold.jpg"]';
+      card.dataset.images = '["/uploads/cover.jpg","/uploads/next.jpg"]';
       button.querySelector('img').src = '/uploads/cover.jpg?w=480';
     });
     await mobile.waitForFunction(() => {
@@ -685,13 +691,19 @@ ${chemistryModals}
     assert.equal(await nextPreview.isVisible(), false);
     console.log(`PASS: 모바일 첫 열기 썸네일 ${coverPreviewMs}ms/큰 사진 ${coverFullMs}ms, 넘기기 썸네일 ${nextPreviewMs}ms/큰 사진 ${nextFullMs}ms (테스트 응답)`);
 
+    await mobile.click('#archiveDetail .ar-detail-close');
+    await opener.evaluate(button => {
+      const card = button.closest('article');
+      card.dataset.url = '/uploads/cold.jpg';
+      card.dataset.images = '["/uploads/cold.jpg"]';
+    });
     const startedCold = performance.now();
-    await mobile.locator('#archiveDetailNext').tap();
+    await opener.tap();
     const coldPreview = mobile.locator('#archiveDetailPhoto img[src*="/uploads/cold.jpg?w=96"]');
     await coldPreview.waitFor({ state: 'visible', timeout: 1000 });
     const coldMs = Math.round(performance.now() - startedCold);
     assert.ok(coldMs < 1000);
-    assert.equal(coldPreviewRetried, true);
+    assert.equal(coldPreviewRetries, 2);
     releaseColdDetail();
     console.log(`PASS: 실패한 작은 사진을 재요청해 ${coldMs}ms에 표시 (테스트 응답)`);
 
