@@ -24,6 +24,7 @@ import org.jsoup.Jsoup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -974,6 +975,32 @@ class ArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(grid).contains("title=\"서연 &quot;A&quot;\"");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("외 0명");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("최근 사진");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "/uploads/cover.GIF?v=1, /uploads/cover.GIF?v=1, lazy, low",
+            "/uploads/cover.jpg, /uploads/cover.jpg?w=480, eager, high",
+            "/uploads/cover.png, /uploads/cover.png?w=480, eager, high",
+            "/uploads/cover.webp, /uploads/cover.webp?w=480, eager, high"
+    })
+    void photoCardsUseOriginalGifAndScaledStillImages(String coverUrl, String previewUrl,
+                                                      String loading, String priority) throws Exception {
+        when(artistSnapshot.findAll()).thenReturn(List.of());
+        Archive archive = photo();
+        archive.getFile().setUrl(coverUrl);
+        archive.setImagesJson("[\"/uploads/a.jpg\",\"" + coverUrl + "\"]");
+        when(archiveService.pageByType(eq(MediaType.IMAGE), anyInt(), anyInt(), isNull(), any(), isNull(), isNull(),
+                isNull(), anyBoolean(), anyBoolean(), any()))
+                .thenReturn(new PageImpl<>(List.of(archive)));
+
+        String html = mvc.perform(get("/archive/all")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var image = Jsoup.parse(html).selectFirst("[data-archive-open] img");
+        org.assertj.core.api.Assertions.assertThat(image).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(image.attr("src")).isEqualTo(previewUrl);
+        org.assertj.core.api.Assertions.assertThat(image.attr("loading")).isEqualTo(loading);
+        org.assertj.core.api.Assertions.assertThat(image.attr("fetchpriority")).isEqualTo(priority);
     }
 
     @Test void pageJumpRedirectsToZeroBasedPage() throws Exception {

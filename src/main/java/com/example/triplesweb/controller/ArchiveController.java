@@ -577,10 +577,11 @@ public class ArchiveController {
                     ? ""
                     : archive.getFile().getUrl().trim();
             String previewSource = imageUrls.contains(coverUrl) ? coverUrl : ArchiveImages.primary(imageUrls);
+            boolean gifPreview = ArchiveCardImages.isGif(previewSource);
             List<Map<String, Object>> badges = memberBadges(archive.getArtistNames(), artists, colors);
             card.put("imageUrlsJson", imagesJson == null ? "[]" : imagesJson);
-            card.put("previewUrl", ArchiveCardImages.previewUrl(previewSource));
-            card.put("eagerPreview", cards.size() < 4);
+            card.put("previewUrl", gifPreview ? previewSource : ArchiveCardImages.previewUrl(previewSource));
+            card.put("eagerPreview", !gifPreview && cards.size() < 4);
             card.put("imageCount", imageUrls.size());
             card.put("hasMultipleImages", imageUrls.size() > 1);
             card.put("thumbnailUrl", archive.getThumbnailUrl());
