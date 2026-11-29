@@ -122,6 +122,11 @@
 
   var objektDetailCache = new Map();
   var objektDetailRequest = 0;
+  marketObjektDialog()?.addEventListener("close", function () {
+    if (this.open) return;
+    objektDetailRequest++;
+    window.ObjektMedia?.show();
+  });
 
   function setText(id, value) {
     var el = document.getElementById(id);
@@ -145,13 +150,9 @@
     if (!dialog) return;
     var req = ++objektDetailRequest;
     var title = document.getElementById("marketObjektTitle");
-    var img = document.getElementById("marketObjektImage");
     var desc = document.getElementById("marketObjektDesc");
     if (title) title.textContent = tip || "오브젝트";
-    if (img) {
-      img.removeAttribute("src");
-      img.alt = tip || "";
-    }
+    window.ObjektMedia?.show();
     setText("marketObjektMember", "—");
     setText("marketObjektSeason", "—");
     setText("marketObjektClass", "—");
@@ -182,11 +183,7 @@
       .then(function (data) {
         if (req !== objektDetailRequest) return;
         if (title) title.textContent = data.collectionId || tip || "오브젝트";
-        if (img) {
-          var src = data.frontImage || data.thumbnailImage || "";
-          if (src) img.src = src;
-          img.alt = data.collectionId || tip || "";
-        }
+        window.ObjektMedia?.show(data, key);
         setText("marketObjektMember", data.memberDisplay || data.member);
         setText("marketObjektSeason", data.season);
         setText("marketObjektClass", data.class);
