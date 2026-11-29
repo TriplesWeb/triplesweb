@@ -87,7 +87,7 @@
     live.textContent = feedback || ('연관 닉네임 ' + items.length + '개');
   }
 
-  async function suggest(query) {
+  async function suggest(query, step = 0) {
     suggestions?.abort();
     const request = new AbortController();
     suggestions = request;
@@ -102,6 +102,7 @@
       if (request.signal.aborted) return;
       const names = items.filter((name) => typeof name === 'string' && name.trim()).slice(0, 8);
       showSuggestions(names, query, names.length ? '' : '일치하는 연관 닉네임이 없습니다.');
+      if (step && names.length) setActive(step > 0 ? 0 : names.length - 1);
     } catch {
       if (!request.signal.aborted) showSuggestions([], query, '연관 닉네임을 불러오지 못했습니다.');
     }
@@ -159,7 +160,7 @@
     const query = input.value.trim();
     if (query && query.length < MIN_QUERY) return;
     timer = setTimeout(() => {
-      if (query && !dismissed) suggest(query);
+      if (query && !dismissed && dropdown.hidden) suggest(query);
       searchCollection(query);
     }, DEBOUNCE_MS);
   }
@@ -197,10 +198,18 @@
       event.preventDefault();
       dismiss();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const count = menu.children.length;
-      if (dropdown.hidden || !count) return;
-      event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
+      if (dropdown.hidden) {
+        const query = input.value.trim();
+        if (query.length < MIN_QUERY) return;
+        event.preventDefault();
+        dismissed = false;
+        suggest(query, step);
+        return;
+      }
+      const count = menu.children.length;
+      if (!count) return;
+      event.preventDefault();
       setActive(active < 0 && step < 0 ? count - 1 : (active + step + count) % count);
     } else if (event.key === 'Enter' && active >= 0) {
       event.preventDefault();

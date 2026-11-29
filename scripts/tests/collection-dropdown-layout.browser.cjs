@@ -469,6 +469,11 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     await nicknameInput.press('Escape');
     assert.equal(await nicknameInput.getAttribute('aria-expanded'), 'false');
     await nicknameInput.fill('ott');
+    await page.getByRole('option', { name: 'Ottie' }).waitFor();
+    await nicknameInput.press('Escape');
+    await nicknameInput.press('ArrowUp');
+    await page.waitForFunction(() =>
+      document.getElementById('collection-nickname-input').getAttribute('aria-activedescendant') === 'collection-nickname-option-7');
     await page.getByRole('option', { name: 'Ottie' }).click();
     await page.waitForURL('**/cosmo/collection?nickname=Ottie');
     assert.equal(await page.locator('#cover-profile h1').textContent(), 'Ottie');

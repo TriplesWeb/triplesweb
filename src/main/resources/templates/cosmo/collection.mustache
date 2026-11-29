@@ -770,6 +770,12 @@
   }
   if (pending) pollTimer = setTimeout(loadMore, 400);
   window.addEventListener('pagehide', stopLoading, { signal: lifetime.signal });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    loading = false;
+    updateStatus();
+    if (pending || (hasMore && sentinelVisible)) loadMore();
+  }, { signal: lifetime.signal });
 })();
 </script>
 {{>partials/scroll-top}}
