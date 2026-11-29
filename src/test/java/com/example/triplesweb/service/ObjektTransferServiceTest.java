@@ -93,7 +93,7 @@ class ObjektTransferServiceTest {
     }
     @Test void reusesIdentityButChecksCurrentHistoryVisibilityOnEveryPage() {
         assertThat(service.account("lunlun", "", "")).containsEntry("status", "available");
-        body.set("{\"hide\":true}");
+        body.set("{\"hide\":true,\"results\":[]}");
         assertThat(service.account("lunlun", "2026-10-25T10:00:00Z", "next"))
                 .containsOnly(entry("status", "hidden"));
         assertThat(requests.get()).isEqualTo(3);
