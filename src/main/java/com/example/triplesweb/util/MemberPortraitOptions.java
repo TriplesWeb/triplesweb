@@ -93,6 +93,47 @@ public final class MemberPortraitOptions {
         return earliest;
     }
 
+    public static int distinctMemberCount(String title) {
+        if (title == null || title.isBlank()) return 0;
+        String folded = title.toLowerCase(Locale.ROOT);
+        boolean[] seen = new boolean[MEMBER_COUNT];
+        int count = 0;
+        for (int i = 0; i < MEMBER_COUNT; i++) {
+            if (seen[i] || !titleHasMember(folded, i)) continue;
+            seen[i] = true;
+            count++;
+        }
+        return count;
+    }
+
+    private static boolean titleHasMember(String folded, int index) {
+        String full = KOREAN_ORDER.get(index).toLowerCase(Locale.ROOT);
+        String stage = SHORT_KOREAN_ORDER.get(index).toLowerCase(Locale.ROOT);
+        String english = ENGLISH_ORDER.get(index);
+        if (bounded(folded, full) || bounded(folded, stage) || bounded(folded, english)) return true;
+        String styled = TripleSMembers.NAME_EN_BY_KO.get(KOREAN_ORDER.get(index));
+        return styled != null && bounded(folded, styled.toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean bounded(String text, String alias) {
+        if (alias == null || alias.isEmpty()) return false;
+        int from = 0;
+        while (from <= text.length() - alias.length()) {
+            int at = text.indexOf(alias, from);
+            if (at < 0) return false;
+            boolean before = at == 0 || !isNameChar(text.charAt(at - 1));
+            int end = at + alias.length();
+            boolean after = end >= text.length() || !isNameChar(text.charAt(end));
+            if (before && after) return true;
+            from = at + 1;
+        }
+        return false;
+    }
+
+    private static boolean isNameChar(char value) {
+        return Character.isLetterOrDigit(value) || (value >= '가' && value <= '힣');
+    }
+
     public static String memberName(String value) {
         int index = memberIndex(value);
         return index < 24 ? KOREAN_ORDER.get(index) : value == null ? "" : value.trim();

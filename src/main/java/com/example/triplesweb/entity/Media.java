@@ -56,6 +56,10 @@ public class Media {
     @Column(name = "channel_id", length = 64)
     private String channelId;
 
+    /** 관리자가 지정한 속탭. 비어 있으면 제목·채널로 가른다. */
+    @Column(length = 32)
+    private String subsection;
+
     @Column(name = "curated_external", nullable = false)
     private boolean curatedTab;
 

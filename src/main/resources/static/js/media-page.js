@@ -9,17 +9,16 @@
     const search = form?.querySelector('[name=q]');
     let refreshSavedMedia;
 
-    function revealActiveSignalEra() {
-        const active = document.querySelector('.media-era-tabs [aria-current="page"]');
-        const tabs = active?.closest('.media-tabs');
-        if (!tabs) return;
-        const itemBounds = active.getBoundingClientRect();
-        const tabBounds = tabs.getBoundingClientRect();
-        if (itemBounds.right > tabBounds.right) tabs.scrollLeft += itemBounds.right - tabBounds.right;
-        if (itemBounds.left < tabBounds.left) tabs.scrollLeft -= tabBounds.left - itemBounds.left;
+    function revealActiveMediaSubtab() {
+        const group = document.querySelector('.media-tabs .media-subtabs');
+        const tabs = group?.closest('.media-tabs');
+        const parent = group?.previousElementSibling;
+        if (!tabs || !parent) return;
+        const shift = parent.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
+        if (Math.abs(shift) > 1) tabs.scrollLeft += shift;
     }
 
-    revealActiveSignalEra();
+    revealActiveMediaSubtab();
 
     function selectedMembers() {
         if (!window.MemberPortraitPicker || !panel) return [];
@@ -233,7 +232,9 @@
             const seq = ++filterSeq;
             const y = window.scrollY;
             try {
-                const response = await fetch(url, { credentials: 'same-origin' });
+                const fetchUrl = new URL(url, location.href);
+            fetchUrl.searchParams.set('partial', '1');
+            const response = await fetch(fetchUrl.pathname + fetchUrl.search, { credentials: 'same-origin' });
                 if (seq !== filterSeq) return;
                 if (!response.ok) throw new Error(String(response.status));
                 const html = await response.text();
@@ -251,11 +252,11 @@
                 }
                 swapSection(shell, nextShell, 'media-archive');
                 swapSection(shell, nextShell, 'media-shorts');
-                const eraTabs = shell.querySelector('.media-era-tabs');
-                const nextEraTabs = nextShell.querySelector('.media-era-tabs');
-                if (eraTabs && nextEraTabs) {
-                    eraTabs.replaceWith(document.importNode(nextEraTabs, true));
-                    revealActiveSignalEra();
+                const subtabs = shell.querySelector('.media-subtabs');
+                const nextSubtabs = nextShell.querySelector('.media-subtabs');
+                if (subtabs && nextSubtabs) {
+                    subtabs.replaceWith(document.importNode(nextSubtabs, true));
+                    revealActiveMediaSubtab();
                 }
                 const catalog = document.getElementById('mediaCatalog');
                 const nextCatalog = doc.getElementById('mediaCatalog');
@@ -273,7 +274,7 @@
                     else history.pushState({ mediaLive: true }, '', url);
                 }
                 paintMediaCols();
-                if (fromPager) document.querySelector('.media-archive')?.scrollIntoView({ block: 'start' });
+                if (fromPager) shell.querySelector('.media-archive, .media-shorts')?.scrollIntoView({ block: 'start' });
                 else window.scrollTo(0, y);
             } catch (error) {
                 if (keepPosition) throw error;
@@ -443,6 +444,16 @@
     }
 
     document.addEventListener('click', (event) => {
+        const featureToggle = event.target.closest('.media-feature__toggle');
+        if (featureToggle) {
+            const feature = featureToggle.closest('.media-feature');
+            const collapsed = featureToggle.getAttribute('aria-expanded') === 'true';
+            feature?.classList.toggle('is-collapsed', collapsed);
+            featureToggle.setAttribute('aria-expanded', String(!collapsed));
+            featureToggle.setAttribute('aria-label', collapsed ? '재생목록 펼치기' : '재생목록 접기');
+            featureToggle.textContent = collapsed ? '+' : '−';
+            return;
+        }
         const toggle = event.target.closest('[data-media-playlist-toggle]');
         if (!toggle) return;
         const collapsed = toggle.getAttribute('aria-expanded') === 'true';
@@ -672,6 +683,7 @@
     let youtubePlayer = null;
     let youtubePlayerReady = null;
     let requestedVideoId = null;
+    let modalMembersRequest = null;
 
     function playMediaVideo(id) {
         requestedVideoId = id;
@@ -694,6 +706,12 @@
         });
     }
 
+    function kindText(row) {
+        const label = row.tabLabel || '';
+        const sub = row.subsectionLabel || '';
+        return sub ? label + ' · ' + sub : label;
+    }
+
     function text(id, value) {
         const node = document.getElementById(id);
         if (node) node.textContent = value || '';
@@ -709,7 +727,7 @@
         ytPlayer.title = row.title || 'YouTube 영상 재생';
         playMediaVideo(id);
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
-        text('ytModalKind', shortClip ? '' : (row.tabLabel || ''));
+        text('ytModalKind', shortClip ? '' : kindText(row));
         const source = document.getElementById('ytModalSource');
         if (source) {
             source.hidden = !shortClip;
@@ -732,6 +750,33 @@
         if (deleteTab) deleteTab.value = row.tab || '';
         if (deleteId) deleteId.value = id;
         showModal(ytModal);
+        loadModalMembers(row);
+    }
+
+    async function loadModalMembers(video) {
+        modalMembersRequest?.abort();
+        modalMembersRequest = null;
+        const savedBadges = Array.isArray(video.memberBadges) ? video.memberBadges : [];
+        if (!video.youtubeId || savedBadges.some((badge) => badge.fullLineup)) return;
+
+        const request = new AbortController();
+        modalMembersRequest = request;
+        try {
+            const params = new URLSearchParams({ youtubeId: video.youtubeId, tab: video.tab || '' });
+            const response = await fetch('/media/youtube-members.json?' + params, {
+                credentials: 'same-origin',
+                signal: request.signal
+            });
+            if (!response.ok) return;
+            const badges = await response.json();
+            if (modalMembersRequest === request && currentVideo === video && Array.isArray(badges) && badges.length) {
+                paintModalMembers({ memberBadges: badges });
+            }
+        } catch (error) {
+            // The saved cast remains visible if the request fails or the player is closed.
+        } finally {
+            if (modalMembersRequest === request) modalMembersRequest = null;
+        }
     }
 
     function paintModalMembers(video) {
@@ -756,19 +801,9 @@
         }
         if (badges.length === 1 && badges[0].fullLineup) {
             const link = document.createElement('a');
-            link.className = 'ar-detail-lineup media-full-lineup';
+            link.className = 'site-btn site-btn--secondary site-btn--sm media-full-lineup';
             link.href = '/triples';
-            link.setAttribute('aria-label', 'tripleS 완전체 24명');
-            for (const symbol of badges[0].symbols || []) {
-                const image = document.createElement('img');
-                image.src = symbol.image;
-                image.alt = '';
-                image.title = symbol.name;
-                image.width = 20;
-                image.height = 20;
-                image.dataset.noPlaceholder = '1';
-                link.append(image);
-            }
+            link.textContent = '24인 전체';
             members.append(link);
             members.dataset.memberCount = '24';
             cast.hidden = false;
@@ -896,6 +931,7 @@
         const date = document.getElementById('mediaEditDate');
         const desc = document.getElementById('mediaEditDesc');
         if (tab) tab.value = video.tab || 'contents';
+        syncSubsectionField(document.getElementById('mediaEditForm'), video.subsection || '');
         if (id) id.value = video.youtubeId || '';
         if (date) {
             date.value = String(video.publishedOn || '').slice(0, 10);
@@ -1294,6 +1330,8 @@
     }
 
     ytModal?.addEventListener('site-modal:hidden', () => {
+        modalMembersRequest?.abort();
+        modalMembersRequest = null;
         requestedVideoId = null;
         if (youtubePlayer) {
             youtubePlayer.stopVideo();
@@ -1408,7 +1446,72 @@
             window.MemberSelectionSummary?.paintArtistMeta(form);
         }
         window.UnitCheckboxGroup?.setChecks(form.querySelector('[data-unit-checks]'), []);
+        syncSubsectionField(form, '');
     }
+
+    const subsectionChoices = {
+        signal: [
+            { key: 'gapyeong', label: '가평 HAUS' },
+            { key: 'tokyo', label: '도쿄 HAUS' },
+            { key: 'seongsu', label: '성수/여의도/남산' },
+            { key: 'allHaus', label: '모두 HAUS' },
+            { key: 'debut24', label: '24명 데뷔 이후' }
+        ],
+        music: [
+            { key: 'theshow', label: '더쇼' },
+            { key: 'showchamp', label: '쇼챔' },
+            { key: 'mcountdown', label: '엠카' },
+            { key: 'musicbank', label: '뮤뱅' },
+            { key: 'musiccore', label: '음중' },
+            { key: 'inkigayo', label: '인가' }
+        ],
+        secret: [{ key: 's1', label: '시즌1' }, { key: 's2', label: '시즌2' }],
+        fancam: [{ key: 'group', label: '단체' }, { key: 'solo', label: '개인' }],
+        external: [
+            { key: 'chaeyeon', label: '채연 유튜브' },
+            { key: 'badge', label: '배지전쟁' },
+            { key: 'hayeon', label: '하연 유튜브' },
+            { key: 'guest', label: '게스트' }
+        ],
+        contents: [
+            { key: 'teaser', label: '티저' },
+            { key: 'clip', label: '클립' },
+            { key: 'live', label: '라이브' },
+            { key: 'cover', label: '커버곡' }
+        ]
+    };
+
+    function syncSubsectionField(form, selected) {
+        if (!form) return;
+        const field = form.querySelector('[data-subsection-field]');
+        const select = form.querySelector('[name=subsection]');
+        const tab = form.querySelector('[name=tab]');
+        if (!field || !select || !tab) return;
+        const choices = subsectionChoices[tab.value] || [];
+        const show = choices.length > 0;
+        field.hidden = !show;
+        select.disabled = !show;
+        select.replaceChildren();
+        if (!show) return;
+        const auto = document.createElement('option');
+        auto.value = '';
+        auto.textContent = '자동';
+        select.append(auto);
+        choices.forEach((choice) => {
+            const option = document.createElement('option');
+            option.value = choice.key;
+            option.textContent = choice.label;
+            select.append(option);
+        });
+        select.value = choices.some((choice) => choice.key === selected) ? selected : '';
+    }
+
+    document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {
+        syncSubsectionField(event.target.form, '');
+    });
+    document.getElementById('mediaEditTab')?.addEventListener('change', (event) => {
+        syncSubsectionField(event.target.form, '');
+    });
 
     function openAddModal() {
         const dialog = document.getElementById('mediaAddModal');

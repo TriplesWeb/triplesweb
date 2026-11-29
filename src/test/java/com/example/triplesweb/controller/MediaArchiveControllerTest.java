@@ -10,8 +10,10 @@ import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
 import com.example.triplesweb.service.MediaChannelSyncService;
+import com.example.triplesweb.service.MediaGroupCast;
 import com.example.triplesweb.service.MediaService;
 import com.example.triplesweb.service.MediaViewCountService;
+import com.example.triplesweb.service.MediaYoutubeCastService;
 import com.example.triplesweb.service.UnitService;
 import com.example.triplesweb.util.MemberPortraitOptions;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,6 +36,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -50,6 +53,8 @@ class MediaArchiveControllerTest {
     @Autowired ObjectMapper objectMapper;
     @MockitoBean MediaService media;
     @MockitoBean MediaViewCountService mediaViewCounts;
+    @MockitoBean MediaYoutubeCastService youtubeCast;
+    @MockitoBean MediaGroupCast groupCast;
     @MockitoBean MediaChannelSyncService youtubeSync;
     @MockitoBean ArtistRepository artistRepository;
     @MockitoBean ScheduleRepository scheduleRepository;
@@ -193,7 +198,7 @@ class MediaArchiveControllerTest {
     void ajaxSavesReturnNoNavigationAndTraditionalAddReturnsToTheOriginalPage() throws Exception {
         String youtubeId = "HwTZTz9j2e0";
         String returnTo = "/media?tab=signal&page=2&sort=oldest&cols=5";
-        when(media.updateDetails(youtubeId, null, null, "", "external")).thenReturn(true);
+        when(media.updateDetails(youtubeId, null, null, "", "external", null)).thenReturn(true);
         mvc.perform(post("/media_update").param("youtubeId", youtubeId).param("tab", "external")
                         .param("returnTo", returnTo).header("X-Requested-With", "XMLHttpRequest"))
                 .andExpect(status().isNoContent());
@@ -213,7 +218,7 @@ class MediaArchiveControllerTest {
                         .param("tab", "behind").param("returnTo", returnTo)
                         .param("description", "설명").param("publishedOn", "2026-11-23").param("artistNames", "윤서연"))
                 .andExpect(redirectedUrl(returnTo));
-        verify(media).updateDetails("HwTZTz9j2e0", "설명", "2026-11-23", "윤서연", "behind");
+        verify(media).updateDetails("HwTZTz9j2e0", "설명", "2026-11-23", "윤서연", "behind", null);
 
         mvc.perform(post("/media_update").param("youtubeId", "HwTZTz9j2e0")
                         .param("tab", "behind").param("returnTo", "//example.com/media"))
@@ -252,6 +257,7 @@ class MediaArchiveControllerTest {
         shortClip.setArtistNames("코토네");
         MediaDto stage = video(21, "music", "tripleS - Baby Flower 260614 @ INKIGAYO",
                 "0:44", "2026-06-14");
+        stage.setChannelId(com.example.triplesweb.media.MediaSubsection.INKIGAYO_CHANNEL);
         when(media.listAll()).thenReturn(List.of(shortClip, stage));
         when(media.allByTab("music")).thenReturn(List.of(stage, shortClip));
         when(media.allByTab("shorts")).thenReturn(List.of(shortClip, stage));
@@ -280,6 +286,9 @@ class MediaArchiveControllerTest {
         assertThat(musicPage.select(".media-archive .media-card__title").eachText())
                 .anyMatch(title -> title.contains("Baby Flower"))
                 .noneMatch(title -> title.contains("말아주는"));
+        assertThat(musicPage.select(".media-card__kind").eachText()).contains("음방 · 인가");
+        assertThat(musicPage.select("a[href=/media?tab=music] + .media-subtabs .site-section-tab").eachText())
+                .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가");
         assertThat(musicPage.select(".media-shorts")).isEmpty();
     }
 
@@ -294,13 +303,104 @@ class MediaArchiveControllerTest {
                 .andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select(".media-era-tabs .site-section-tab").eachText())
-                .contains("가평 HAUS", "성수/여의도/남산", "모두 HAUS", "24명 데뷔 이후");
+                .containsExactly("전체", "가평 HAUS", "도쿄 HAUS", "성수/여의도/남산", "모두 HAUS", "24명 데뷔 이후");
         assertThat(document.select(".media-tabs > a[href*=tab=signal] + .media-era-tabs")).hasSize(1);
         assertThat(document.select(".media-era-tabs a[aria-current=page]").text()).isEqualTo("가평 HAUS");
         assertThat(document.select("input[name=era]").attr("value")).isEqualTo("gapyeong");
         assertThat(document.select(".media-archive .media-card__title").eachText())
                 .anyMatch(title -> title.contains("221130"))
                 .noneMatch(title -> title.contains("240520"));
+    }
+
+    @Test
+    void labelsEachSignalEraBesideTheTabName() throws Exception {
+        MediaDto old = video(1, "signal", "SIGNAL 230630", "8:00", "");
+        MediaDto recent = video(2, "signal", "SIGNAL 261124", "8:00", "2026-11-24");
+        when(media.listAll()).thenReturn(List.of(old, recent));
+        when(media.allByTab("signal")).thenReturn(List.of(old, recent));
+
+        String signal = mvc.perform(get("/media").param("tab", "signal"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(signal).select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("SIGNAL · 성수/여의도/남산", "SIGNAL · 24명 데뷔 이후");
+
+        String all = mvc.perform(get("/media")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(all).select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("SIGNAL · 성수/여의도/남산", "SIGNAL · 24명 데뷔 이후");
+    }
+
+    @Test
+    void secretSubtabsSitBesideTheParentTab() throws Exception {
+        String html = mvc.perform(get("/media").param("tab", "secret"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select("a[href=/media?tab=secret] + .media-subtabs .site-section-tab").eachText())
+                .containsExactly("전체", "시즌1", "시즌2");
+    }
+
+    @Test
+    void addsChemistryMembersFromTheTitleWithoutSavingThem() throws Exception {
+        MediaDto clip = video(9, "signal", "대구즈의 막창 먹방 | SIGNAL 261014", "7:06", "2026-10-14");
+        Artist kotone = new Artist();
+        kotone.setArtistId(10L);
+        kotone.setName("코토네");
+        Artist yeonji = new Artist();
+        yeonji.setArtistId(12L);
+        yeonji.setName("곽연지");
+        when(artistRepository.findAll()).thenReturn(List.of(kotone, yeonji));
+        when(media.findOne(MediaTab.SIGNAL, clip.getYoutubeId())).thenReturn(Optional.of(clip));
+        when(media.allByTab("signal")).thenReturn(List.of(clip));
+        when(groupCast.membersMentioned(org.mockito.ArgumentMatchers.eq(clip.getTitle()), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of("코토네", "곽연지"));
+
+        String html = mvc.perform(get("/media").param("tab", "signal").param("members", "곽연지"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select(".media-card__title").eachText()).contains("대구즈의 막창 먹방 | SIGNAL 261014");
+        assertThat(html).contains("\"name\":\"코토네\"", "\"name\":\"곽연지\"");
+        assertThat(clip.getArtistNames()).isNull();
+
+        mvc.perform(get("/media/youtube-members.json").param("youtubeId", clip.getYoutubeId()).param("tab", "signal"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("코토네"))
+                .andExpect(jsonPath("$[1].name").value("곽연지"));
+    }
+
+    @Test
+    void addsHashtagBadgesWithoutDuplicatingAliasesOrChangingSavedCast() throws Exception {
+        MediaDto video = video(1, "external", "Episode", "8:00", "2026-11-24");
+        video.setArtistNames("SeoYeon");
+        Artist seoyeon = new Artist();
+        seoyeon.setArtistId(1L);
+        seoyeon.setName("윤서연");
+        seoyeon.setEngName("SeoYeon");
+        Artist hayeon = new Artist();
+        hayeon.setArtistId(19L);
+        hayeon.setName("정하연");
+        when(artistRepository.findAll()).thenReturn(List.of(seoyeon, hayeon));
+        when(media.findOne(MediaTab.EXTERNAL, video.getYoutubeId())).thenReturn(Optional.of(video));
+        when(youtubeCast.findMembers(video.getYoutubeId())).thenReturn(List.of("윤서연", "정하연"));
+
+        mvc.perform(get("/media/youtube-members.json")
+                        .param("youtubeId", video.getYoutubeId()).param("tab", "external"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].artistId").value(1))
+                .andExpect(jsonPath("$[1].name").value("정하연"))
+                .andExpect(jsonPath("$[1].artistId").value(19));
+        assertThat(video.getArtistNames()).isEqualTo("SeoYeon");
+    }
+
+    @Test
+    void skipsYoutubeForUnknownVideosAndCompleteLineups() throws Exception {
+        MediaDto video = video(1, "contents", "Group video", "8:00", "2026-11-24");
+        video.setArtistNames(String.join(",", MemberPortraitOptions.koreanOrder()));
+        when(media.findOne(MediaTab.CONTENTS, video.getYoutubeId())).thenReturn(Optional.of(video));
+
+        for (String id : List.of(video.getYoutubeId(), "abcdefghijk")) {
+            mvc.perform(get("/media/youtube-members.json").param("youtubeId", id).param("tab", "contents"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        }
+        verifyNoInteractions(youtubeCast);
     }
 
     @Test
@@ -327,6 +427,44 @@ class MediaArchiveControllerTest {
         assertThat(document.select("#mediaFilterForm input[name=era]").val()).isEqualTo("allHaus");
         assertThat(document.select("#mediaFilterForm input[name=kind], .media-shorts")).isEmpty();
         assertThat(document.getElementById("mediaCatalog").data()).contains("\"signalEra\":\"allHaus\"");
+    }
+
+    @Test
+    void shortsSubtabsKeepTheirCategoryAcrossSearchAndPagination() throws Exception {
+        List<MediaDto> matches = new ArrayList<>();
+        for (int i = 0; i < 26; i++) {
+            MediaDto video = video(i, "shorts", "Episode collaboration " + i, "0:29", "2026-11-24");
+            video.setChannelId("UChhKBlh_wvspTh5n4mL0b5g");
+            matches.add(video);
+        }
+        matches.add(video(40, "shorts", "Episode #SIGNAL_261124", "0:39", "2026-11-24"));
+        matches.add(video(41, "shorts", "Episode regular challenge", "0:30", "2026-11-24"));
+        matches.add(video(42, "contents", "Episode long-form", "2:00", "2026-11-24"));
+        when(media.allByTab("shorts")).thenReturn(matches);
+
+        String html = mvc.perform(get("/media").param("tab", "shorts").param("shortsCategory", "collaboration")
+                        .param("sort", "oldest").param("q", "Episode").param("page", "2"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var document = Jsoup.parse(html);
+        assertThat(document.select(".media-shorts-tabs .site-section-tab").eachText())
+                .containsExactly("전체", "챌린지 품앗이", "챌린지", "시그널 미리보기");
+        assertThat(document.select(".media-shorts-tabs [aria-current=page]").text())
+                .isEqualTo("챌린지 품앗이");
+        assertThat(document.select(".media-short__caption strong").eachText())
+                .containsExactly("Episode collaboration 24", "Episode collaboration 25");
+        assertThat(document.select("#mediaFilterForm input[name=shortsCategory], .ar-page-jump input[name=shortsCategory]"))
+                .hasSize(2).allMatch(input -> "collaboration".equals(input.val()));
+        assertThat(document.select(".ar-pager-num").eachAttr("href"))
+                .allSatisfy(href -> assertThat(href).contains("shortsCategory=collaboration", "q=Episode"));
+        assertThat(document.select(".ar-reset").attr("href")).isEqualTo("/media?tab=shorts&shortsCategory=collaboration");
+
+        for (String[] scope : List.of(
+                new String[]{"signal-preview", "Episode #SIGNAL_261124"},
+                new String[]{"challenge", "Episode regular challenge"})) {
+            String filtered = mvc.perform(get("/media").param("tab", "shorts").param("shortsCategory", scope[0]))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(Jsoup.parse(filtered).select(".media-short__caption strong").eachText()).containsExactly(scope[1]);
+        }
     }
 
     @Test
@@ -358,7 +496,7 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select("section.media-feature")).isNotEmpty();
         assertThat(document.select("section.media-feature[hidden]")).isEmpty();
-        assertThat(document.select(".media-feature.is-collapsed")).isEmpty();
+        assertThat(document.select(".media-feature.is-collapsed")).isNotEmpty();
         assertThat(document.select(".media-feature__hero.is-empty")).isNotEmpty();
         assertThat(document.select(".media-feature__still[data-no-placeholder]")).isNotEmpty();
         assertThat(document.select("#mediaPlaylist")).isNotEmpty();
