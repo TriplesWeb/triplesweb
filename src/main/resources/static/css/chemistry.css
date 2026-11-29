@@ -215,8 +215,9 @@
     gap: 2px;
 }
 
+/* 영문 페이지: 라틴 표기가 길어 한 단계(~20%) 축소. 한글 페이지는 영향 없음 */
 html[lang="en"] .chem-member-name {
-    font-size: clamp(10px, 0.68vw, 14px);
+    font-size: clamp(9px, 0.55vw, 12px);
     letter-spacing: -0.04em;
     white-space: nowrap;
     overflow: hidden;
@@ -224,6 +225,31 @@ html[lang="en"] .chem-member-name {
     max-width: 100%;
     word-break: normal;
     overflow-wrap: normal;
+}
+
+html[lang="en"] .chem-table,
+html[lang="en"] .chem-table td.chem-cell {
+    font-size: clamp(11px, 0.7vw, 15px);
+}
+
+html[lang="en"] .chem-modal-title {
+    font-size: clamp(1.2rem, 1.75vw, 1.75rem);
+}
+
+html[lang="en"] .chem-modal-title.is-multi {
+    font-size: clamp(1.1rem, 1.6vw, 1.6rem);
+}
+
+html[lang="en"] .chem-modal-desc {
+    font-size: clamp(16px, 1.15vw, 21px);
+}
+
+html[lang="en"] .chem-trio-card-label {
+    font-size: 0.92rem;
+}
+
+html[lang="en"] .chem-pair-filter-toggle {
+    font-size: 0.7rem;
 }
 
 .chem-pair-view {
@@ -1344,6 +1370,15 @@ a.chem-highlight:hover {
     .chem-member-name {
         font-size: clamp(13px, 2.8vw, 16px);
         font-weight: 900;
+    }
+
+    html[lang="en"] .chem-table,
+    html[lang="en"] .chem-table td.chem-cell {
+        font-size: clamp(10px, 2.1vw, 12px);
+    }
+
+    html[lang="en"] .chem-member-name {
+        font-size: clamp(10px, 2.2vw, 13px);
     }
 }
 
