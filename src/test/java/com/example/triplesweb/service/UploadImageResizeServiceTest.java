@@ -84,7 +84,7 @@ class UploadImageResizeServiceTest {
 
     @Test void variantIsReadableByOtherAccounts() throws Exception {
         Path source = temp.resolve("perm.png");
-        ImageIO.write(new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        ImageIO.write(new BufferedImage(1800, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
 
         Path variant = new UploadImageResizeService(temp.toString()).ensureJpegVariant(source, 1600);
 
@@ -95,7 +95,7 @@ class UploadImageResizeServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"6401, 1600, 150", "800, 800, 600"})
+    @CsvSource({"6401, 1600, 150", "1800, 1600, 533"})
     void generatesDetailVariantWithoutUpscaling(int originalWidth, int expectedWidth, int expectedHeight) throws Exception {
         Path source = temp.resolve("detail.png");
         ImageIO.write(new BufferedImage(originalWidth, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
@@ -105,6 +105,16 @@ class UploadImageResizeServiceTest {
         BufferedImage output = ImageIO.read(variant.toFile());
         assertThat(output.getWidth()).isEqualTo(expectedWidth);
         assertThat(output.getHeight()).isEqualTo(expectedHeight);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {800, 1600})
+    void skipsDetailEncodingWhenOriginalFits(int width) throws Exception {
+        Path source = temp.resolve("fits.png");
+        ImageIO.write(new BufferedImage(width, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        var service = new UploadImageResizeService(temp.toString());
+        assertThat(service.ensureJpegVariant(source, UploadImageResizeService.DETAIL_WIDTH)).isNull();
+        assertThat(temp.resolve("thumbs")).doesNotExist();
     }
 
     @ParameterizedTest

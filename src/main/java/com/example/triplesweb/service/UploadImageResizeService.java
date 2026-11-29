@@ -44,7 +44,8 @@ import java.util.regex.Pattern;
 public class UploadImageResizeService {
 
     public static final int CARD_WIDTH = 480;
-    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(360, CARD_WIDTH, 720, 1600);
+    public static final int DETAIL_WIDTH = 1600;
+    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(360, CARD_WIDTH, 720, DETAIL_WIDTH);
     private static final String VARIANT_SUFFIX = ".card2-";
     private static final Pattern VARIANT_FILENAME = Pattern.compile(
             ".+\\.card(?:2)?-[0-9]+\\.jpg", Pattern.CASE_INSENSITIVE);
@@ -102,19 +103,8 @@ public class UploadImageResizeService {
      * @return 캐시된 축소 JPEG 경로. 만들 수 없으면 null.
      */
     public Path ensureJpegVariant(Path original, int maxWidth) throws IOException {
-        if (original == null || !Files.isRegularFile(original) || !isAllowedWidth(maxWidth)) {
-            return null;
-        }
-        Path mirror = mirrorDirectory(uploadRoot, original.toAbsolutePath().normalize());
-        if (mirror == null || !supportsVariant(original.getFileName().toString())) return null;
-
-        Path realRoot = uploadRoot.toRealPath();
-        Path realSource = original.toRealPath();
-        if (!realSource.startsWith(realRoot) || realSource.startsWith(realRoot.resolve("thumbs"))
-                || !hasExpectedMirrorPath(uploadRoot, realRoot, mirror)) {
-            return null;
-        }
-        Path variant = mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
+        Path variant = variantPath(original, maxWidth);
+        if (variant == null) return null;
         if (isCurrent(original, variant)) {
             return variant;
         }
@@ -140,6 +130,25 @@ public class UploadImageResizeService {
         } finally {
             inFlight.remove(variant, generation);
         }
+    }
+
+    public Path findCachedJpegVariant(Path original, int maxWidth) throws IOException {
+        Path variant = variantPath(original, maxWidth);
+        return variant != null && isCurrent(original, variant) ? variant : null;
+    }
+
+    private Path variantPath(Path original, int maxWidth) throws IOException {
+        if (original == null || !Files.isRegularFile(original) || !isAllowedWidth(maxWidth)) return null;
+        Path mirror = mirrorDirectory(uploadRoot, original.toAbsolutePath().normalize());
+        if (mirror == null || !supportsVariant(original.getFileName().toString())) return null;
+
+        Path realRoot = uploadRoot.toRealPath();
+        Path realSource = original.toRealPath();
+        if (!realSource.startsWith(realRoot) || realSource.startsWith(realRoot.resolve("thumbs"))
+                || !hasExpectedMirrorPath(uploadRoot, realRoot, mirror)) {
+            return null;
+        }
+        return mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
     }
 
     private static boolean supportsVariant(String filename) {
@@ -216,6 +225,7 @@ public class UploadImageResizeService {
                 int sourceHeight = reader.getHeight(0);
                 int displayWidth = swapAxes ? sourceHeight : sourceWidth;
                 int displayHeight = swapAxes ? sourceWidth : sourceHeight;
+                if (maxWidth == DETAIL_WIDTH && displayWidth <= maxWidth) return null;
                 // 점 샘플링 계단 현상을 줄이도록 목표 폭의 2배까지만 건너뛰고, 나머지는 보간 축소한다.
                 int subsampling = displayWidth / (maxWidth * 2);
                 ImageReadParam param = reader.getDefaultReadParam();

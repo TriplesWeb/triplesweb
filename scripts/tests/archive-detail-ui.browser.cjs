@@ -617,6 +617,74 @@ ${chemistryModals}
     releaseOtherPost();
     await viewerImage.waitFor({ state: 'visible' });
     console.log('PASS: 모바일 사진 선로딩·스와이프·지연 응답 순서');
+
+    await mobile.click('#archiveDetail .ar-detail-close');
+    let releaseCoverDetail;
+    const coverDetail = new Promise(resolve => { releaseCoverDetail = resolve; });
+    let releaseNextDetail;
+    const nextDetail = new Promise(resolve => { releaseNextDetail = resolve; });
+    await mobile.route('**/uploads/**', async route => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      const cover = pathname.endsWith('/cover.jpg');
+      const full = searchParams.get('w') === '1600';
+      if (pathname.endsWith('/cold.jpg')) {
+        if (!full) return route.fulfill({ status: 404 });
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+      if (full) {
+        assert.equal(searchParams.get('cached'), '1');
+        await (cover ? coverDetail : nextDetail);
+      }
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="320" fill="${cover ? '#c53555' : '#3477d4'}"/></svg>`
+      });
+    });
+    const opener = mobile.locator('#album-card [data-archive-open]');
+    await opener.evaluate(button => {
+      const card = button.closest('article');
+      card.dataset.url = '/uploads/cover.jpg';
+      card.dataset.images = '["/uploads/cover.jpg","/uploads/next.jpg","/uploads/cold.jpg"]';
+      button.querySelector('img').src = '/uploads/cover.jpg?w=480';
+    });
+    await mobile.waitForFunction(() => {
+      const img = document.querySelector('#album-card img');
+      return img.complete && img.naturalWidth > 0;
+    });
+    const coverPreview = mobile.locator('#archiveDetailPhoto img[src="/uploads/cover.jpg?w=480"]');
+    const nextPreview = mobile.locator('#archiveDetailPhoto img[src="/uploads/next.jpg?w=480&cached=1"]');
+    const startedOpen = performance.now();
+    await opener.tap();
+    await coverPreview.waitFor({ state: 'visible', timeout: 1000 });
+    const coverPreviewMs = Math.round(performance.now() - startedOpen);
+    assert.ok(coverPreviewMs < 1000);
+    assert.equal(await viewerImage.isVisible(), false);
+    await mobile.screenshot({ path: path.join(artifactDir, 'archive-viewer-mobile-thumbnail.png') });
+    releaseCoverDetail();
+    await viewerImage.waitFor({ state: 'visible' });
+    const coverFullMs = Math.round(performance.now() - startedOpen);
+    assert.equal(await coverPreview.isVisible(), false);
+
+    const startedNext = performance.now();
+    await mobile.locator('#archiveDetailNext').tap();
+    await nextPreview.waitFor({ state: 'visible', timeout: 1000 });
+    const nextPreviewMs = Math.round(performance.now() - startedNext);
+    assert.ok(nextPreviewMs < 1000);
+    assert.equal(await coverPreview.isVisible(), false);
+    assert.equal(await viewerImage.isVisible(), false);
+    releaseNextDetail();
+    await viewerImage.waitFor({ state: 'visible' });
+    const nextFullMs = Math.round(performance.now() - startedNext);
+    assert.equal(await nextPreview.isVisible(), false);
+    console.log(`PASS: 모바일 첫 열기 썸네일 ${coverPreviewMs}ms/큰 사진 ${coverFullMs}ms, 넘기기 썸네일 ${nextPreviewMs}ms/큰 사진 ${nextFullMs}ms (테스트 응답)`);
+
+    const startedCold = performance.now();
+    await mobile.locator('#archiveDetailNext').tap();
+    await viewerImage.waitFor({ state: 'visible', timeout: 1000 });
+    const coldMs = Math.round(performance.now() - startedCold);
+    assert.ok(coldMs < 1000);
+    assert.match(await viewerImage.getAttribute('src'), /\/cold\.jpg\?w=1600&cached=1$/);
+    console.log(`PASS: 저장된 썸네일 없는 사진의 원본 표시 ${coldMs}ms (테스트 응답 지연 300ms)`);
   } finally {
     await browser.close();
   }

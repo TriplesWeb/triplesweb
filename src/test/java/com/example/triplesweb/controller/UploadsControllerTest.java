@@ -111,6 +111,9 @@ class UploadsControllerTest {
                 new UploadsController(temp.toString(), "", resize)).build();
         String url = "/uploads/" + relative + ".jpg";
 
+        mvc.perform(get(url).param("w", "1600").param("cached", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(new byte[]{4, 5}));
         var response = mvc.perform(get(url).param("w", "1600"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, max-age=604800"))
@@ -125,6 +128,22 @@ class UploadsControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, max-age=31536000, immutable"))
                 .andExpect(header().dateValue(HttpHeaders.LAST_MODIFIED, originalModified));
+    }
+
+    @Test void cachedOnlyRequestDoesNotGenerateAnImageOnMiss() throws Exception {
+        Path original = temp.resolve("cold.png");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(1800, 600,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "png", original.toFile());
+        var mvc = MockMvcBuilders.standaloneSetup(
+                new UploadsController(temp.toString(), "", resize)).build();
+        mvc.perform(get("/uploads/cold.png").param("w", "1600").param("cached", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, no-cache"))
+                .andExpect(content().bytes(Files.readAllBytes(original)));
+        mvc.perform(get("/uploads/cold.png").param("w", "480").param("cached", "1"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+        assertThat(temp.resolve("thumbs")).doesNotExist();
     }
 
     private static ResponseEntity<Resource> serve(
