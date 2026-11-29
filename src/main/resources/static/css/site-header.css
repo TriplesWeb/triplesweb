@@ -170,6 +170,7 @@
 form.site-header-search{
   align-self:center;
   flex:0 1 15rem;
+  width:15rem;
   max-width:16.5rem;
   min-width:9rem;
   margin:0;
@@ -181,7 +182,7 @@ form.site-header-search button.site-header-search__toggle{display:none}
 .site-header-tools{display:flex;align-items:center;justify-content:flex-end;gap:.35rem;flex:0 0 auto;min-width:0}
 @media(min-width:1024px) and (max-width:1279px){
   .site-header-tools{flex:0 1 auto;min-width:0}
-  form.site-header-search{flex-basis:11rem;min-width:6.5rem}
+  form.site-header-search{flex-basis:11rem;width:11rem;min-width:6.5rem}
 }
 .site-header button.site-header-tool{position:relative;display:inline-flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;min-width:2.5rem;min-height:2.5rem;padding:0;border:1px solid #3a4a4680;border-radius:.75rem;background:#191b22;color:#e3e2e8;box-sizing:border-box}
 .site-header button.site-header-tool:hover{background:#ffffff08;border-color:#8decd9;color:#8decd9}
