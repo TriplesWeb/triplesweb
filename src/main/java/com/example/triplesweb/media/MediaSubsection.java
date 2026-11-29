@@ -120,18 +120,31 @@ public final class MediaSubsection {
             case "fancam" -> fancamKey(title);
             case "external" -> externalKey(title, channelId);
             case "contents" -> contentsKey(title);
-            case "music" -> musicKey(channelId);
+            case "music" -> musicKey(channelId, title);
             default -> "";
         };
     }
 
-    private static String musicKey(String channelId) {
+    private static String musicKey(String channelId, String title) {
         if (sameChannel(channelId, THE_SHOW_CHANNEL)) return "theshow";
         if (sameChannel(channelId, SHOW_CHAMP_CHANNEL)) return "showchamp";
         if (sameChannel(channelId, MCOUNTDOWN_CHANNEL)) return "mcountdown";
         if (sameChannel(channelId, MUSIC_BANK_CHANNEL)) return "musicbank";
         if (sameChannel(channelId, MUSIC_CORE_CHANNEL)) return "musiccore";
         if (sameChannel(channelId, INKIGAYO_CHANNEL)) return "inkigayo";
+        return musicKeyFromTitle(title);
+    }
+
+    /** 채널 ID가 없을 때 제목의 방송명으로 속탭을 정한다. */
+    private static String musicKeyFromTitle(String title) {
+        if (title == null || title.isBlank()) return "";
+        String compact = title.toUpperCase(Locale.ROOT).replaceAll("[^0-9A-Z가-힣]", "");
+        if (title.contains("뮤직뱅크") || compact.contains("MUSICBANK")) return "musicbank";
+        if (title.contains("인기가요") || compact.contains("INKIGAYO")) return "inkigayo";
+        if (title.contains("음악중심") || compact.contains("MUSICCORE")) return "musiccore";
+        if (title.contains("엠카운트다운") || compact.contains("MCOUNTDOWN")) return "mcountdown";
+        if (title.contains("쇼챔피언") || compact.contains("SHOWCHAMPION")) return "showchamp";
+        if (title.contains("더쇼") || compact.contains("THESHOW")) return "theshow";
         return "";
     }
 

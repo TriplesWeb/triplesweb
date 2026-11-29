@@ -62,6 +62,10 @@ public class MediaDto {
         return "";
     }
 
+    public boolean isLabeledSubsection() {
+        return !getSubsectionLabel().isBlank();
+    }
+
     /** 화면 표시용 공개일. yyyy.MM.dd */
     public String getPublishedLabel() {
         if (publishedOn == null || publishedOn.isBlank()) return "";

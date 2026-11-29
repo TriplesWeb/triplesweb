@@ -59,7 +59,18 @@ class MediaSubsectionTest {
         assertThat(MediaSubsection.keyFor("music", "무대", MediaSubsection.MUSIC_BANK_CHANNEL)).isEqualTo("musicbank");
         assertThat(MediaSubsection.keyFor("music", "무대", MediaSubsection.MUSIC_CORE_CHANNEL)).isEqualTo("musiccore");
         assertThat(MediaSubsection.keyFor("music", "인가", MediaSubsection.INKIGAYO_CHANNEL)).isEqualTo("inkigayo");
-        assertThat(MediaSubsection.keyFor("music", "뮤직뱅크 직캠", "UCother")).isEmpty();
+        assertThat(MediaSubsection.keyFor("music", "무대", "UCother")).isEmpty();
+        assertThat(MediaSubsection.keyFor("music", "뮤직뱅크 직캠", "UCother")).isEqualTo("musicbank");
+        assertThat(MediaSubsection.keyFor("music", "tripleS - Bubble Gum Girl | Show! MusicCore | MBC251206방송", ""))
+                .isEqualTo("musiccore");
+        assertThat(MediaSubsection.keyFor("music", "[COMEBACK] tripleS - Christmas Alone l Show Champion l EP.580", null))
+                .isEqualTo("showchamp");
+        assertThat(MediaSubsection.keyFor("music", "tripleS, Girls Never Die [THE SHOW 240528]", null)).isEqualTo("theshow");
+        assertThat(MediaSubsection.keyFor("music", "tripleS - Girls Never Die @인기가요 inkigayo 20240526", null))
+                .isEqualTo("inkigayo");
+        assertThat(MediaSubsection.keyFor("music", "'최초 공개' tripleS - Hit the Floor #엠카운트다운 EP.868 | Mnet 241024 방송", null))
+                .isEqualTo("mcountdown");
+        assertThat(MediaSubsection.keyFor("music", "뮤직뱅크 무대", MediaSubsection.INKIGAYO_CHANNEL)).isEqualTo("inkigayo");
         assertThat(MediaSubsection.matches("music", "musicbank", "무대", MediaSubsection.INKIGAYO_CHANNEL)).isFalse();
     }
 
