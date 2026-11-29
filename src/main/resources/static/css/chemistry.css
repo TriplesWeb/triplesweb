@@ -1219,11 +1219,14 @@ html[lang="en"] .chem-pair-filter-toggle {
     padding: 0;
 }
 
-/* Enter 두 번(빈 줄)이면 문단 간격이 보이게 */
-.chem-modal-desc br + br {
-    display: block;
-    content: "";
-    margin-top: 0.55em;
+/* 연속 줄바꿈 → softenDescriptionBreaks 가 만든 문단. 간격만 좁게(한 줄 높이 공백 방지) */
+.chem-modal-desc .chem-desc-para {
+    margin: 0;
+    padding: 0;
+}
+
+.chem-modal-desc .chem-desc-para + .chem-desc-para {
+    margin-top: 0.5em;
 }
 
 .chem-highlight {
