@@ -214,9 +214,13 @@ document.getElementById('season-toggle').addEventListener('click', () => {
         const query = url.searchParams.get('q').toLowerCase();
         return route.fulfill({ json: { items: nicknames.filter((name) => name.toLowerCase().startsWith(query)) } });
       }
-      if (url.pathname === '/cosmo/collection' && route.request().resourceType() === 'fetch') {
+      if (url.pathname === '/cosmo/collection' && (url.searchParams.has('nickname') || route.request().resourceType() === 'fetch')) {
         const nickname = url.searchParams.get('nickname');
-        const response = suggestHtml.replace('<h1>Otti</h1>', '<h1>' + (nicknames.find((name) => name === nickname) || 'Otti') + '</h1>');
+        const found = ['ott', ...nicknames].find((name) => name === nickname);
+        const response = found
+          ? suggestHtml.replace('<h1>Otti</h1>', '<h1>' + found + '</h1>')
+          : suggestHtml.replace(/(<div id="collection-results">)[\s\S]*?(<\/div>\s*<\/main>)/,
+            '$1' + (nickname ? '<p class="gv-notice" data-nickname-not-found>없는 닉네임 입니다.</p>' : '') + '$2');
         return route.fulfill({ contentType: 'text/html', body: response });
       }
       if (url.pathname === '/cosmo/collection/suggest-front') {
@@ -462,6 +466,22 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     assert.equal(await page.locator('#cover-profile h1').textContent(), 'Otto');
     assert.equal(await nicknameInput.getAttribute('aria-expanded'), 'false');
     assert.equal(await nicknameInput.getAttribute('aria-activedescendant'), null);
+
+    await nicknameInput.fill('ottv');
+    await page.getByRole('option', { name: 'Ottvi' }).waitFor();
+    await page.locator('#cover-profile').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#collection-results .gv-notice').count(), 0);
+    assert.equal(new URL(page.url()).searchParams.get('nickname'), 'Otto');
+    await nicknameInput.fill('Otto');
+    await page.getByRole('heading', { name: 'Otto' }).waitFor();
+    await nicknameInput.fill('ottv');
+    await page.getByRole('option', { name: 'Ottvi' }).waitFor();
+    await nicknameInput.press('Escape');
+    await nicknameInput.press('Enter');
+    await page.locator('#collection-results .gv-notice').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('nickname'), 'ottv');
+    await page.reload();
+    await page.locator('#collection-results .gv-notice').waitFor();
 
     await page.setViewportSize({ width: 360, height: 800 });
     await nicknameInput.fill('xyz');

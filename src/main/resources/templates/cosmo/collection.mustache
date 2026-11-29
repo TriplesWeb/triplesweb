@@ -38,7 +38,7 @@
         <p id="collection-search-status" class="collection-search-status" role="status"></p>
     </section>
     <div id="collection-results">
-    {{#collectionError}}<p class="gv-notice" role="status">{{collectionError}}</p>{{/collectionError}}
+    {{#collectionError}}<p class="gv-notice" role="status"{{#nicknameNotFound}} data-nickname-not-found{{/nicknameNotFound}}>{{collectionError}}</p>{{/collectionError}}
     {{#hasCollection}}
     <section class="gv-panel gv-headline">
         <div class="cosmo-account-profile">

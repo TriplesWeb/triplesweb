@@ -115,10 +115,9 @@
     status.textContent = '';
   }
 
-  async function searchCollection(query, force = false) {
+  async function searchCollection(query, explicit = false) {
     const url = new URL(form.action);
     if (query) url.searchParams.set('nickname', query);
-    if (!force && url.searchParams.get('nickname') === new URL(location.href).searchParams.get('nickname')) return;
 
     stopSearch();
     const request = new AbortController();
@@ -132,14 +131,18 @@
       if (request.signal.aborted) return;
       const next = page.getElementById(results.id);
       if (!next) throw new Error('Collection results missing');
-      history.replaceState(history.state, '', url);
-      document.title = page.title;
-      results.replaceChildren(...next.childNodes);
+      const notice = next.querySelector('.gv-notice');
+      const hideMissing = !explicit && notice?.hasAttribute('data-nickname-not-found');
+      if (explicit || !notice) {
+        history.replaceState(history.state, '', url);
+        document.title = page.title;
+      }
+      notice?.removeAttribute('role');
+      if (hideMissing) results.replaceChildren();
+      else results.replaceChildren(...next.childNodes);
       document.dispatchEvent(new Event('collection:results'));
       status.setAttribute('data-announcement', '');
-      const notice = results.querySelector('.gv-notice');
-      notice?.removeAttribute('role');
-      status.textContent = notice?.textContent || (query ? '검색 결과를 불러왔습니다.' : '');
+      status.textContent = hideMissing ? '' : (notice?.textContent || (query ? '검색 결과를 불러왔습니다.' : ''));
     } catch {
       if (!request.signal.aborted) status.textContent = '검색 결과를 불러오지 못했습니다. Enter를 눌러 다시 시도해 주세요.';
     } finally {
