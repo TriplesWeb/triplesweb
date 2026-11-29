@@ -1093,7 +1093,12 @@ body.site-page > main.archive-page.is-folder-view {
     border-radius: inherit;
     background: #07080b;
 }
+.archive-page .ar-card .ar-photo-link > picture {
+    display: block;
+    height: 100%;
+}
 .archive-page .ar-card .ar-photo-link > img,
+.archive-page .ar-card .ar-photo-link > picture > img,
 .archive-page .ar-card .ar-video-thumb > img,
 .archive-page .ar-highlight img,
 .archive-page .ar-highlight video {
@@ -2731,6 +2736,16 @@ body.site-page > main.archive-page.is-folder-view {
     object-fit: contain;
     object-position: center;
 }
+.ar-detail-photo img[hidden] {
+    display: none;
+}
+.ar-detail-image-status {
+    margin: 0;
+    padding: 0 3rem;
+    color: #e3e2e8;
+    text-align: center;
+    pointer-events: none;
+}
 .ar-detail-nav {
     position: absolute;
     top: 0;
@@ -3179,3 +3194,5 @@ a.ar-detail-chem:focus-visible {
     .ar-folders { grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: 1rem 0.55rem; }
     .ar-folder-icon { width: 4.8rem; height: 3.9rem; }
 }
+
+.ar-search-row > .search-control { flex: 1 1 auto; }

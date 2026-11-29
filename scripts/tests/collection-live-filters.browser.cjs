@@ -103,7 +103,7 @@ SCRIPT_PLACEHOLDER
 
 (async () => {
   const mustache = fs.readFileSync(path.join(root, 'src/main/resources/templates/cosmo/collection.mustache'), 'utf8');
-  const scriptMatch = mustache.match(/<script>\s*\(\(\) => \{[\s\S]*?\}\)\(\);\s*<\/script>/);
+  const scriptMatch = mustache.match(/<script>\s*\(function mountCollectionResults\(\) \{[\s\S]*?\}\)\(\);\s*<\/script>/);
   assert.ok(scriptMatch, 'collection.mustache inline filter script missing');
   const pageHtml = html.replace('SCRIPT_PLACEHOLDER', scriptMatch[0]);
   const browser = await chromium.launch({
@@ -114,12 +114,22 @@ SCRIPT_PLACEHOLDER
   try {
     const page = await browser.newPage();
     const moreCalls = [];
-    await page.route('**/*', (route) => {
+    let restoreRequests = 0;
+    let releaseFirstRequest;
+    const firstRequestHeld = new Promise((resolve) => { releaseFirstRequest = resolve; });
+    await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/' || url.pathname === '/cosmo/collection') {
-        return route.fulfill({ contentType: 'text/html', body: pageHtml });
+        const body = url.searchParams.has('restore')
+          ? pageHtml.replace('data-has-more="false"', 'data-has-more="true"')
+          : pageHtml;
+        return route.fulfill({ contentType: 'text/html', body });
       }
       if (url.pathname === '/cosmo/collection/more') {
+        if (url.searchParams.has('restore') && ++restoreRequests === 1) {
+          await firstRequestHeld;
+          return route.abort().catch(() => {});
+        }
         const params = Object.fromEntries(url.searchParams);
         moreCalls.push({
           ...params,
@@ -301,6 +311,19 @@ SCRIPT_PLACEHOLDER
     });
     assert.equal(afterSort.season, true, '정렬을 연 뒤에도 시즌이 열려야 한다');
     assert.equal(afterSort.sortClosed, true, '시즌을 열면 정렬은 닫혀야 한다');
+
+    const paginationStarted = page.waitForRequest((request) =>
+      new URL(request.url()).searchParams.get('page') === '1');
+    await page.goto('https://collection-filters.test/cosmo/collection?nickname=테스트&restore=1');
+    await page.locator('#collection-scroll-sentinel').scrollIntoViewIfNeeded();
+    await paginationStarted;
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    releaseFirstRequest();
+    await waitForMore('filtered');
+    assert.equal(restoreRequests, 2, '복원 후 중단된 페이지를 다시 요청해야 한다');
 
     console.log('PASS: 컬렉션 멤버·그룹·시즌·클래스·종류·정렬·검색 변경 시 검색 버튼 없이 결과 갱신');
   } finally {

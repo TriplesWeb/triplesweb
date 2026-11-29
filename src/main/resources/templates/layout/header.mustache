@@ -97,16 +97,12 @@
 <div class="header-trailing flex items-center gap-3 ml-auto min-w-0">
     <div class="site-header-tools">
     <form action="/search" method="get" role="search" class="site-header-search relative flex items-center" data-header-search>
-        <span class="site-header-search__glyph" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-        </span>
-        <input name="keyword" required minlength="1" aria-label="사이트 전체 검색" class="site-header-search__input" type="search" placeholder="검색" data-header-search-input autocomplete="off" />
-        <button type="button" class="site-header-search__toggle" aria-label="검색 열기" title="검색" data-header-search-open>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-        </button>
-        <button type="submit" class="site-header-search__submit" title="검색" aria-label="검색">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-        </button>
+        {{<partials/ui/search-control}}
+            {{$controlClass}} search-control--compact{{/controlClass}}
+            {{$leading}}{{<partials/ui/search-submit}}{{$buttonClass}} site-header-search__submit{{/buttonClass}}{{/partials/ui/search-submit}}{{/leading}}
+            {{$inputAttributes}}name="keyword" required minlength="1" aria-label="사이트 전체 검색" placeholder="검색" data-header-search-input autocomplete="off"{{/inputAttributes}}
+            {{$trailing}}<button type="button" class="site-header-search__toggle" aria-label="검색 열기" title="검색" data-header-search-open>{{>partials/ui/search-glyph}}</button>{{/trailing}}
+        {{/partials/ui/search-control}}
     </form>
 
     <div class="site-header-popover-wrap header-cosmo-wrap">
@@ -116,8 +112,11 @@
         <div id="site-cosmo-id-panel" class="site-header-popover" hidden data-cosmo-id-panel>
             <p class="site-header-popover__title">코스모 아이디 검색</p>
             <form action="/cosmo/collection" method="get" class="site-header-popover__form">
-                <input type="search" name="nickname" placeholder="닉네임 입력" aria-label="코스모 닉네임" autocomplete="off" minlength="1" required data-cosmo-id-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="site-cosmo-id-suggest">
-                <button type="submit">검색</button>
+                {{<partials/ui/search-control}}
+                    {{$controlClass}} search-control--compact{{/controlClass}}
+                    {{$inputAttributes}}name="nickname" placeholder="닉네임 입력" aria-label="코스모 닉네임" autocomplete="off" minlength="1" required data-cosmo-id-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="site-cosmo-id-suggest"{{/inputAttributes}}
+                    {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
+                {{/partials/ui/search-control}}
             </form>
             <div id="site-cosmo-id-suggest" class="site-header-nickname-suggest" role="listbox" aria-label="연관 닉네임" hidden></div>
         </div>
@@ -202,11 +201,11 @@
             </div>
             {{/member}}
 
-            <form action="/search" method="get" role="search" class="site-search w-full mobile-menu-search">
-                <button type="submit" class="site-search__submit" title="검색" aria-label="검색">
-                    <span class="material-symbols-outlined">search</span>
-                </button>
-                <input name="keyword" required minlength="1" aria-label="사이트 전체 검색" class="site-field site-search__input" type="search" placeholder="사이트 전체 검색" />
+            <form action="/search" method="get" role="search" class="w-full mobile-menu-search">
+                {{<partials/ui/search-control}}
+                    {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
+                    {{$inputAttributes}}name="keyword" required minlength="1" aria-label="사이트 전체 검색" placeholder="사이트 전체 검색"{{/inputAttributes}}
+                {{/partials/ui/search-control}}
             </form>
 
             <nav class="mobile-menu-nav" aria-label="전체 메뉴">

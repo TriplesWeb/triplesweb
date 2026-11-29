@@ -3,7 +3,16 @@
     if (!detail) return;
     const closeButton = detail.querySelector('.ar-detail-close');
     const photo = document.getElementById('archiveDetailPhoto') || detail.querySelector('.ar-detail-photo');
-    const image = document.getElementById('archiveDetailImage');
+    let image = document.getElementById('archiveDetailImage');
+    let preview = null;
+    let fullUrl;
+    let smallUrl;
+    let retryTimer;
+    let previewRetryCount;
+    let previewRetryUntil;
+    const failedPrefetches = new Set();
+    const imageStatus = document.getElementById('archiveDetailImageStatus');
+    const nearbyImages = new Map();
     const originalLink = document.getElementById('archiveDetailOriginalLink');
     const description = document.getElementById('archiveDetailDescription');
     const meta = document.getElementById('archiveDetailMeta');
@@ -194,37 +203,169 @@
         members.style.setProperty('--detail-chip', chip + 'px');
     }
 
-    function resetImageFrame() {
-        if (!image) return;
-        image.classList.remove('is-pannable', 'is-panning');
-        image.style.width = '';
-        image.style.height = '';
-        image.style.transform = '';
-        photo?.classList.remove('is-pan');
-    }
+    const PREVIEW_WIDTH = '96';
+    const PREVIEW_RETRY_DELAYS = [50, 80, 120];
+    const PREVIEW_RETRY_WINDOW = 750;
 
-    function detailVariantUrl(url) {
+    function variantUrl(url, width, cached = width !== PREVIEW_WIDTH) {
         if (!url) return null;
         try {
             const local = new URL(url, window.location.href);
             if (local.origin !== window.location.origin || !local.pathname.startsWith('/uploads/')) return null;
             // GIF는 축소 JPEG로 바꾸면 애니메이션이 멈추므로 원본을 띄운다.
             if (/\.gif$/i.test(local.pathname)) return null;
-            local.searchParams.set('w', '1600');
+            local.searchParams.set('w', width);
+            if (cached) local.searchParams.set('cached', '1');
+            else local.searchParams.delete('cached');
             return local.pathname + local.search + local.hash;
         } catch (_) {
             return null;
         }
     }
 
+    function previewUrl(url) {
+        if (!url) return null;
+        if (url === activeCard.dataset.url?.trim()) {
+            const cover = activeCard.querySelector('[data-archive-open] img');
+            if (cover?.complete && cover.naturalWidth) {
+                const loadedUrl = new URL(cover.currentSrc, window.location.href);
+                const coverUrl = new URL(url, window.location.href);
+                if (loadedUrl.href === coverUrl.href || loadedUrl.href === new URL(
+                    variantUrl(url, '480', false) || url, window.location.href
+                ).href) return cover.getAttribute('src');
+            }
+        }
+        return variantUrl(url, PREVIEW_WIDTH);
+    }
+
+    function paintImageState() {
+        const ready = image.complete && image.naturalWidth > 0;
+        const previewReady = !ready && preview?.complete && preview.naturalWidth > 0;
+        image.hidden = !ready;
+        if (preview) preview.hidden = !previewReady;
+        if (imageStatus) {
+            imageStatus.hidden = ready || previewReady;
+            imageStatus.textContent = ready || previewReady ? '' : image.hasAttribute('src') && image.complete
+                ? '사진을 불러올 수 없습니다.' : '사진을 불러오는 중…';
+        }
+    }
+
+    function requestImage(url, priority, src = url) {
+        const cached = nearbyImages.get(url);
+        if (cached) {
+            if (priority === 'high') cached.fetchPriority = priority;
+            return cached;
+        }
+        const requested = new Image();
+        requested.hidden = true;
+        requested.fetchPriority = priority;
+        requested.addEventListener('load', () => settleImage(url, requested, true));
+        requested.addEventListener('error', () => settleImage(url, requested, false));
+        if (url) {
+            nearbyImages.set(url, requested);
+            requested.src = src;
+        }
+        return requested;
+    }
+
+    function settleImage(url, requested, loaded) {
+        if (nearbyImages.get(url) !== requested || detail.hidden) return;
+        if (!loaded) {
+            nearbyImages.delete(url);
+            failedPrefetches.add(url);
+            const delay = PREVIEW_RETRY_DELAYS[previewRetryCount];
+            if (requested === preview && delay !== undefined && performance.now() + delay < previewRetryUntil) {
+                previewRetryCount++;
+                retryTimer = setTimeout(() => {
+                    retryTimer = undefined;
+                    const retryUrl = new URL(url, window.location.href);
+                    retryUrl.searchParams.set('previewRetry', String(performance.now()));
+                    setPreview(requestImage(url, 'high', retryUrl.href));
+                    advanceImageQueue();
+                }, delay);
+                paintImageState();
+                return;
+            }
+        }
+        advanceImageQueue();
+    }
+
+    function dropImage(url) {
+        const stale = nearbyImages.get(url);
+        nearbyImages.delete(url);
+        if (stale && !stale.complete) stale.removeAttribute('src');
+    }
+
+    function adjacentLargeUrls() {
+        return [urls[index - 1], urls[index + 1]].filter(Boolean)
+            .map(url => variantUrl(url, '1600') || url);
+    }
+
+    function smallImageUrls() {
+        return [urls[index - 1], urls[index + 1], ...urls]
+            .filter(Boolean).map(previewUrl).filter(Boolean);
+    }
+
+    function setPreview(requested) {
+        if (preview === requested) return;
+        preview?.remove();
+        preview = requested;
+        if (preview) {
+            preview.alt = image.alt;
+            image.before(preview);
+        }
+    }
+
+    function advanceImageQueue() {
+        paintImageState();
+        const previewPending = preview && nearbyImages.get(smallUrl) === preview
+            && !(preview.complete && preview.naturalWidth);
+        if (retryTimer !== undefined || previewPending) return;
+        if (fullUrl && !image.hasAttribute('src')) {
+            const requested = requestImage(fullUrl, 'high');
+            requested.id = image.id;
+            requested.alt = image.alt;
+            image.replaceWith(requested);
+            image = requested;
+            paintImageState();
+        }
+
+        // Keep a single small speculative request in flight. Adjacent photos come first.
+        const pendingSmall = smallImageUrls().find(url => url !== smallUrl
+            && !failedPrefetches.has(url) && !nearbyImages.get(url)?.naturalWidth);
+        if (pendingSmall) {
+            requestImage(pendingSmall, 'low');
+        } else if (image.complete && image.naturalWidth) {
+            adjacentLargeUrls().filter(url => !failedPrefetches.has(url))
+                .forEach(url => requestImage(url, 'low'));
+        }
+    }
+
     function showImage() {
         if (!image || !activeCard) return;
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+        previewRetryCount = 0;
+        previewRetryUntil = performance.now() + PREVIEW_RETRY_WINDOW;
         const url = urls[index] || '';
-        // 큰 틀(object-fit: contain) 안에 맞춰 넣고, cover/팬으로 잘리지 않게 한다.
-        resetImageFrame();
-        image.alt = descriptionText(activeCard) || '사진';
-        const variant = detailVariantUrl(url);
-        image.src = variant || url;
+        const variant = variantUrl(url, '1600');
+        fullUrl = variant || url;
+        smallUrl = previewUrl(url);
+        const waitingForPreview = smallUrl && !nearbyImages.get(smallUrl)?.naturalWidth;
+        const keep = new Set([fullUrl, smallUrl, ...smallImageUrls(), ...adjacentLargeUrls()]);
+        for (const [cachedUrl, cachedImage] of nearbyImages) {
+            const blocksPreview = waitingForPreview && !cachedImage.complete && cachedUrl !== smallUrl;
+            if (!keep.has(cachedUrl) || blocksPreview) dropImage(cachedUrl);
+        }
+
+        const requested = new Image();
+        requested.id = image.id;
+        requested.alt = descriptionText(activeCard) || '사진';
+        requested.hidden = true;
+        image.replaceWith(requested);
+        image = requested;
+        setPreview(smallUrl && smallUrl !== fullUrl ? requestImage(smallUrl, 'high') : null);
+        advanceImageQueue();
         if (originalLink) {
             originalLink.parentElement.hidden = !variant;
             if (variant) originalLink.href = url;
@@ -290,9 +431,10 @@
         index = coverIndex >= 0 ? coverIndex : 0;
         fillMeta(card);
         showCast(card);
+        failedPrefetches.clear();
+        detail.hidden = false;
         showImage();
         paintNav();
-        detail.hidden = false;
         document.body.style.overflow = 'hidden';
         fitMembers();
         closeButton?.focus();
@@ -314,7 +456,7 @@
             index = found >= 0 ? found : Math.min(index, Math.max(0, urls.length - 1));
             fillMeta(card);
             showCast(card);
-            showImage();
+            if (!detail.hidden) showImage();
             paintNav();
         } else {
             fillMeta(card);
@@ -323,6 +465,11 @@
 
     function closeDetail() {
         detail.hidden = true;
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+        for (const cachedUrl of [...nearbyImages.keys()]) dropImage(cachedUrl);
+        swipeX = null;
+        swipeY = null;
         if (!document.querySelector('.ar-dialog:not([hidden])')) document.body.style.overflow = '';
     }
 

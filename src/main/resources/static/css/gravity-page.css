@@ -123,8 +123,7 @@
 
 .gv-toolbar { padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.85rem; }
 .gv-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.gv-filters select,
-.gv-search {
+.gv-filters select {
     background: #121317;
     border: 1px solid rgba(255, 255, 255, 0.12);
     color: #e3e2e8;
@@ -132,8 +131,7 @@
     padding: 0.5rem 0.75rem;
     font-size: 0.875rem;
 }
-.gv-search { flex: 1; min-width: 14rem; }
-.gv-filters select:focus, .gv-search:focus { outline: none; border-color: #00f5d4; }
+.gv-filters select:focus { outline: none; border-color: #00f5d4; }
 .gv-toolbar-meta {
     display: flex;
     justify-content: space-between;

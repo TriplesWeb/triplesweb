@@ -14,16 +14,29 @@
     <section class="gv-panel gv-headline collection-search-hero">
         <h1>코스모 아이디 검색</h1>
         <p>닉네임을 검색하면 보유 오브젝트와 시리얼 번호를 확인할 수 있습니다.</p>
-        <form class="ar-filters collection-nickname-form" method="get" action="/cosmo/collection" style="margin-top:1rem">
-            <label class="ar-search-wrap">
-                <span class="material-symbols-outlined">search</span>
-                <input class="ar-search" id="collection-nickname-input" type="search" name="nickname" value="{{query}}" placeholder="닉네임 입력" aria-label="COSMO 닉네임" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="collection-nickname-suggest" aria-autocomplete="list">
-                <div id="collection-nickname-suggest" class="collection-nickname-suggest" hidden role="listbox" aria-label="연관닉"></div>
-            </label>
-            <button class="ar-submit" type="submit">검색</button>
+        <!-- Lucian UX/UI Prompt #429 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#429 -->
+        <form class="ar-filters collection-nickname-form" method="get" action="/cosmo/collection" role="search">
+            <div class="cns" id="collection-nickname-combo">
+                {{<partials/ui/search-control}}
+                    {{$controlClass}} search-control--combobox{{/controlClass}}
+                    {{$inputType}}text{{/inputType}}
+                    {{$leading}}<label class="search-control__label" for="collection-nickname-input">{{>partials/ui/search-glyph}}<span class="sr-only">COSMO 닉네임</span></label>{{/leading}}
+                    {{$inputAttributes}}id="collection-nickname-input" name="nickname" value="{{query}}" placeholder="닉네임 입력…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-controls="collection-nickname-suggest" aria-autocomplete="list"{{/inputAttributes}}
+                {{/partials/ui/search-control}}
+                <div class="cns-dd" id="collection-nickname-dd" hidden>
+                    <div class="cns-options">
+                        <i class="cns-pill" aria-hidden="true"></i>
+                        <div id="collection-nickname-suggest" class="collection-nickname-suggest" role="listbox" aria-label="연관 닉네임"></div>
+                    </div>
+                    <p class="cns-message"></p>
+                </div>
+                <p class="cns-live" id="collection-nickname-live" role="status" aria-live="polite"></p>
+            </div>
         </form>
+        <p id="collection-search-status" class="collection-search-status" role="status"></p>
     </section>
-    {{#collectionError}}<p class="gv-notice" role="status">{{collectionError}}</p>{{/collectionError}}
+    <div id="collection-results">
+    {{#collectionError}}<p class="gv-notice" role="status"{{#nicknameNotFound}} data-nickname-not-found{{/nicknameNotFound}}>{{collectionError}}</p>{{/collectionError}}
     {{#hasCollection}}
     <section class="gv-panel gv-headline">
         <div class="cosmo-account-profile">
@@ -152,14 +165,11 @@
                     </div>
                 </div>
                 <div class="objekt-search-row">
-                    <div class="objekt-search site-search">
-                        <label class="w-full min-w-0">
-                            <input type="search" name="q" value="{{searchQuery}}" placeholder="전체 오브젝트에서 검색..." aria-label="보유 오브젝트 검색" autocomplete="off" class="objekt-search-input site-search__input">
-                        </label>
-                        <button type="submit" class="objekt-search-button site-search__submit" aria-label="검색">
-                            <span class="material-symbols-outlined" aria-hidden="true">search</span>
-                        </button>
-                    </div>
+                    {{<partials/ui/search-control}}
+                        {{$controlClass}} collection-objekt-search{{/controlClass}}
+                        {{$inputAttributes}}name="q" value="{{searchQuery}}" placeholder="전체 오브젝트에서 검색..." aria-label="보유 오브젝트 검색" autocomplete="off"{{/inputAttributes}}
+                        {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
+                    {{/partials/ui/search-control}}
                     <a class="objekt-reset-button" href="/cosmo/collection?nickname={{nicknameEncoded}}">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2.6 8.4M3 4v6h6"/></svg>
                         초기화
@@ -220,15 +230,18 @@
         <span id="collection-scroll-spinner" class="collection-scroll-spinner is-hidden" aria-hidden="true"></span>
     </div>
     {{/hasCollection}}
+    <script type="application/json" id="collection-kind-by-class">{{{kindByClassJson}}}</script>
+    </div>
 </main>
 <script src="{{#asset}}/js/objekt-dropdown-core.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
 <script src="{{#asset}}/js/objekt-kind-combo.js{{/asset}}"></script>
 <script src="{{#asset}}/js/objekt-grid-cols.js{{/asset}}"></script>
-<script type="application/json" id="collection-kind-by-class">{{{kindByClassJson}}}</script>
 <script src="{{#asset}}/js/collection-nickname-suggest.js{{/asset}}"></script>
 <script>
-(() => {
+(function mountCollectionResults() {
+  const lifetime = new AbortController();
+  let observer;
   const form = document.getElementById('collection-filter-form');
   const picker = document.getElementById('collection-member-picker');
   const panel = document.getElementById('collection-member-panel');
@@ -505,7 +518,21 @@
   document.addEventListener('click', (event) => {
     if (event.target.closest('.objekt-filter, [data-objekt-cols-filter], .collection-nickname-suggest')) return;
     closeMenus();
-  });
+  }, { signal: lifetime.signal });
+
+  function stopLoading() {
+    clearTimeout(filterTimer);
+    clearTimeout(pollTimer);
+    listGeneration++;
+    listAbort?.abort();
+  }
+
+  document.addEventListener('collection:results', () => {
+    stopLoading();
+    observer?.disconnect();
+    lifetime.abort();
+    mountCollectionResults();
+  }, { once: true, signal: lifetime.signal });
 
   filtersReady = Boolean(form && grid && sentinel);
   if (filtersReady && pendingKindReset) {
@@ -723,11 +750,11 @@
 
   updateStatus();
   if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver((entries) => {
+    observer = new IntersectionObserver((entries) => {
       sentinelVisible = entries.some((entry) => entry.isIntersecting);
       if (sentinelVisible) loadMore();
     }, { rootMargin: '400px 0px' });
-    io.observe(sentinel);
+    observer.observe(sentinel);
   } else if (hasMore || pending) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -737,10 +764,13 @@
     sentinel.appendChild(btn);
   }
   if (pending) pollTimer = setTimeout(loadMore, 400);
-  window.addEventListener('pagehide', () => {
-    clearTimeout(pollTimer);
-    listAbort?.abort();
-  }, { once: true });
+  window.addEventListener('pagehide', stopLoading, { signal: lifetime.signal });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    loading = false;
+    updateStatus();
+    if (pending || (hasMore && sentinelVisible)) loadMore();
+  }, { signal: lifetime.signal });
 })();
 </script>
 {{>partials/scroll-top}}

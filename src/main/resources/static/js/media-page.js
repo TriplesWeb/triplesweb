@@ -6,7 +6,7 @@
     const label = toggle?.querySelector('[data-member-toggle-label]');
     const memberBox = document.getElementById('mediaMemberInputs');
     const memberCount = document.getElementById('mediaMemberCount');
-    const search = form?.querySelector('.ar-search');
+    const search = form?.querySelector('[name=q]');
     let refreshSavedMedia;
 
     function revealActiveMediaSubtab() {

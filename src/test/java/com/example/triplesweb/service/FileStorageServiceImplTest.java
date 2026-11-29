@@ -9,13 +9,30 @@ import org.springframework.mock.web.MockMultipartFile;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class FileStorageServiceImplTest {
     @TempDir Path directory;
+
+    @Test void queuesCardAndDetailVariantsAfterUpload() throws Exception {
+        var resize = mock(UploadImageResizeService.class);
+        var queued = new ArrayList<Runnable>();
+        var storage = new FileStorageServiceImpl(directory.toString(), mock(UploadSyncService.class), resize, queued::add);
+        var saved = storage.saveWithMeta(new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[]{1}));
+        Path original = storage.resolvePhysicalPath(saved.getUrl());
+
+        verifyNoInteractions(resize);
+        assertThat(queued).hasSize(1);
+        queued.get(0).run();
+        verify(resize).ensureJpegVariant(original, UploadImageResizeService.PREVIEW_WIDTH);
+        verify(resize).ensureJpegVariant(original, UploadImageResizeService.CARD_WIDTH);
+        verify(resize).ensureJpegVariant(original, UploadImageResizeService.DETAIL_WIDTH);
+    }
 
     @Test void deletesMirroredAndSiblingImageVariantsWithOriginal() throws Exception {
         var sync = mock(UploadSyncService.class);

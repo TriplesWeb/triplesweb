@@ -367,12 +367,11 @@
                             <option value="writer" {{#isSearchWriter}}selected{{/isSearchWriter}}>작성자</option>
                         </select>
                     </label>
-                    <div class="site-search-field article-board-search-keyword relative flex-1 sm:w-60">
-                        <input type="search" name="keyword" value="{{searchKeyword}}" placeholder="검색어를 입력하세요" aria-label="게시글 검색어" autocomplete="off" />
-                        <button type="submit" aria-label="게시글 검색" class="site-search-submit">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-                        </button>
-                    </div>
+                    {{<partials/ui/search-control}}
+                        {{$controlClass}} article-board-search-keyword flex-1 sm:w-60{{/controlClass}}
+                        {{$inputAttributes}}name="keyword" value="{{searchKeyword}}" placeholder="검색어를 입력하세요" aria-label="게시글 검색어" autocomplete="off"{{/inputAttributes}}
+                        {{$leading}}{{<partials/ui/search-submit}}{{$buttonLabel}}게시글 검색{{/buttonLabel}}{{/partials/ui/search-submit}}{{/leading}}
+                    {{/partials/ui/search-control}}
                 </form>
 
                 <div class="flex items-center justify-end w-full sm:w-auto">

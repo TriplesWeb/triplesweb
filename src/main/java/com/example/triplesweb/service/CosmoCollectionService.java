@@ -29,7 +29,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Service
 public class CosmoCollectionService {
     private static final int PAGE_SIZE = 24;
-    private static final String NOT_FOUND = "없는 닉네임 입니다.";
+    public static class NicknameNotFoundException extends IllegalArgumentException {
+        public NicknameNotFoundException() {
+            super("없는 닉네임 입니다.");
+        }
+    }
     private static final long CACHE_TTL_SEC = 600;
     private static final long MISSING_TTL_SEC = 60;
     private static final long USER_HINT_TTL_SEC = 120;
@@ -109,11 +113,11 @@ public class CosmoCollectionService {
                                       String query, String group, String kind, String sort,
                                       boolean includeFacets) {
         String nickname = rawNickname == null ? "" : rawNickname.trim();
-        if (nickname.isBlank()) throw new IllegalArgumentException(NOT_FOUND);
+        if (nickname.isBlank()) throw new NicknameNotFoundException();
         if (nickname.length() > 40 || nickname.contains("/") || nickname.contains(" "))
             throw new IllegalArgumentException("닉네임을 올바르게 입력해 주세요.");
         Cached found = resolve(nickname);
-        if (found.address.isBlank()) throw new IllegalArgumentException(NOT_FOUND);
+        if (found.address.isBlank()) throw new NicknameNotFoundException();
         if (found.failure != null) throw new IllegalStateException("보유 오브젝트 로딩에 실패했습니다.", found.failure);
         // Read completion before copying: a completed response must contain the final cards.
         boolean loading = !found.complete;
