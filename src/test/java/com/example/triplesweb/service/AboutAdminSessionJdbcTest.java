@@ -37,6 +37,20 @@ class AboutAdminSessionJdbcTest {
     @Autowired JdbcTemplate jdbc;
 
     @Test
+    void anonymousStatusDoesNotCreateAJdbcSession() throws Exception {
+        Integer before = jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION", Integer.class);
+        for (String route : new String[]{"/api/artist/admin/status", "/api/chemistry/admin/status"}) {
+            var response = mvc.perform(get(route))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.configured").value(true))
+                    .andExpect(jsonPath("$.admin").value(false))
+                    .andReturn().getResponse();
+            assertThat(response.getCookie("JSESSIONID")).isNull();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION", Integer.class)).isEqualTo(before);
+    }
+
+    @Test
     void adminLoginPersistsSessionRowsInJdbc() throws Exception {
         var login = mvc.perform(post("/api/chemistry/admin/login")
                         .with(csrf())

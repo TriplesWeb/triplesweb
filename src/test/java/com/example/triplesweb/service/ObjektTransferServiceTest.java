@@ -91,6 +91,14 @@ class ObjektTransferServiceTest {
         body.set("{\"hide\":true,\"results\":[" + row(address) + "]}");
         assertThat(service.account("B", "", "")).containsOnly(entry("status", "hidden"));
     }
+    @Test void reusesIdentityButChecksCurrentHistoryVisibilityOnEveryPage() {
+        assertThat(service.account("lunlun", "", "")).containsEntry("status", "available");
+        body.set("{\"hide\":true}");
+        assertThat(service.account("lunlun", "2026-10-25T10:00:00Z", "next"))
+                .containsOnly(entry("status", "hidden"));
+        assertThat(requests.get()).isEqualTo(3);
+    }
+
     @Test void rejectsBrokenOrRepeatingCursorInsteadOfLosingHistory() {
         body.set("{\"results\":[],\"nextCursor\":{\"timestamp\":\"2026-10-25T10:00:00Z\",\"id\":\"id\"}}");
         assertThatThrownBy(() -> service.account("B", "", "")).isInstanceOf(IllegalStateException.class);

@@ -5,6 +5,7 @@ import com.example.triplesweb.entity.CalendarDecoration;
 import com.example.triplesweb.repository.CalendarDecorationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -12,6 +13,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -23,19 +25,57 @@ import java.util.Set;
 @Transactional
 public class CalendarDecorationService {
     private static final Set<String> IMAGE_EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp");
+    private static final long CACHE_TTL_NANOS = Duration.ofMinutes(1).toNanos();
+    private volatile DecorationSnapshot snapshot;
+
     private final CalendarDecorationRepository repository;
     private final FileStorageService fileStorageService;
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public List<CalendarDecorationDto> findAll() {
-        return repository.findAllByOrderByEventDateAscIdAsc().stream().map(this::toDto).toList();
+        DecorationSnapshot cached = snapshot;
+        return fresh(cached) ? cached.items() : refreshSnapshot();
     }
+
+    private synchronized List<CalendarDecorationDto> refreshSnapshot() {
+        DecorationSnapshot cached = snapshot;
+        if (fresh(cached)) return cached.items();
+        List<CalendarDecorationDto> items = repository.findAllByOrderByEventDateAscIdAsc()
+                .stream().map(this::toDto).toList();
+        snapshot = new DecorationSnapshot(items, System.nanoTime());
+        return items;
+    }
+
+    private static boolean fresh(DecorationSnapshot cached) {
+        return cached != null && System.nanoTime() - cached.loadedAt() < CACHE_TTL_NANOS;
+    }
+
+    private void invalidateAfterCommit() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            invalidateSnapshot();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidateSnapshot();
+            }
+        });
+    }
+
+    private synchronized void invalidateSnapshot() {
+        snapshot = null;
+    }
+
+    private record DecorationSnapshot(List<CalendarDecorationDto> items, long loadedAt) {}
 
     public CalendarDecorationDto create(String title, String kind, LocalDate date,
                                         String unitName, String description, String color, MultipartFile image) {
         CalendarDecoration item = new CalendarDecoration();
         apply(item, title, kind, date, unitName, description, color, image, false);
-        return toDto(repository.save(item));
+        CalendarDecorationDto saved = toDto(repository.save(item));
+        invalidateAfterCommit();
+        return saved;
     }
 
     public CalendarDecorationDto update(long id, String title, String kind, LocalDate date,
@@ -46,13 +86,16 @@ public class CalendarDecorationService {
         String previous = item.getImageUrl();
         apply(item, title, kind, date, unitName, description, color, image, clearImage);
         if (!Objects.equals(previous, item.getImageUrl())) deleteManagedImageAfterCommit(previous);
-        return toDto(repository.save(item));
+        CalendarDecorationDto saved = toDto(repository.save(item));
+        invalidateAfterCommit();
+        return saved;
     }
 
     public void delete(long id) {
         CalendarDecoration item = repository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("해당 달력 장식이 없습니다."));
         repository.delete(item);
+        invalidateAfterCommit();
         deleteManagedImageAfterCommit(item.getImageUrl());
     }
 
