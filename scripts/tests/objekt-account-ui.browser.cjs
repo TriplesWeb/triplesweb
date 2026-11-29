@@ -33,6 +33,7 @@ const fixtures = [
     await page.addScriptTag({content:read('src/main/resources/static/js/season-filters.js')});
     await page.addScriptTag({content:read('src/main/resources/static/js/objekt-dropdown.js')});
     await page.addScriptTag({content:read('src/main/resources/static/js/objekt-account-transfers.js')});
+    await page.addScriptTag({content:read('src/main/resources/static/js/search-control.js')});
     await page.waitForFunction(()=>document.querySelectorAll('.tr-row').length===3);
     assert.equal(await page.locator('.tr-day').count(),2);
     assert.equal(await page.locator('[data-account-title]').textContent(),'lunlun');
@@ -54,9 +55,21 @@ const fixtures = [
       await page.locator('[data-search]').fill(query);
       assert.deepEqual(await page.locator('.tr-card-name').allTextContents(), ['김채원 · 203A']);
     }
-    await page.locator('[data-search]').fill('nothingmatches');
+    const search = page.locator('[data-search]');
+    await search.fill('nothingmatches');
     assert.equal(await page.locator('[data-empty]').isVisible(),true);
-    await page.locator('[data-search]').fill('');
+    assert.deepEqual(await search.evaluate(input => ({
+      input: getComputedStyle(input).outlineStyle,
+      control: getComputedStyle(input.parentElement).outlineStyle
+    })), {input:'none', control:'solid'});
+    const clear = page.getByRole('button',{name:'입력 지우기'});
+    await search.press('Tab');
+    assert.equal(await clear.evaluate(button => button.matches(':focus-visible')),true);
+    await clear.press('Enter');
+    assert.equal(await search.inputValue(),'');
+    assert.equal(await search.evaluate(input => input === document.activeElement),true);
+    assert.equal(await clear.isVisible(),false);
+    assert.equal(await page.locator('.tr-row').count(),3);
     assert.equal(await page.getByRole('button',{name:'시즌 필터',exact:true}).count(),1);
     await page.getByRole('button',{name:'시즌 필터',exact:true}).click();
     await page.getByRole('button',{name:'시즌 Divine01',exact:true}).click();

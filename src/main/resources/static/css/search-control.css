@@ -54,6 +54,13 @@
 
 .search-control--combobox > .search-control__input { padding: 0; }
 
+.search-control:focus-within > .search-control__input:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+.search-control > .search-control__input::-webkit-search-cancel-button { display: none; }
+
 .search-control > .search-control__input::placeholder {
     color: var(--color-muted, #8b9b95);
     opacity: 1;
@@ -74,13 +81,26 @@
     touch-action: manipulation;
 }
 
-.search-control > .search-control__button[hidden] { display: none; }
-.search-control > .search-control__button:hover { background: var(--search-highlight); }
-.search-control > .search-control__button:focus-visible {
-    outline: 2px solid var(--search-accent);
-    outline-offset: -2px;
+.search-control > .search-control__button[hidden],
+.search-control__input:placeholder-shown + .search-control__clear {
+    display: none;
 }
-.search-control:has(> .search-control__button:first-child) > .search-control__button { height: 100%; }
+.search-control > .search-control__button:hover { background: var(--search-highlight); }
+.search-control:focus-within > .search-control__button:focus-visible {
+    outline: none;
+    background: var(--search-accent);
+    color: var(--color-surface-container-high, #1a1b22);
+}
+.search-control > .search-control__button:focus-visible .search-control__glyph { color: inherit; }
+.search-control > .search-control__button:first-child { height: 100%; }
+
+@media (forced-colors: active) {
+    .search-control:focus-within > .search-control__button:focus-visible {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+    }
+}
 
 @media (max-width: 767px) {
     .search-control--compact { --search-height: 48px; }

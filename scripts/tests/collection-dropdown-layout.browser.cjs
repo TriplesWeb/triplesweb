@@ -155,6 +155,7 @@ ${searchHero.replace('{{query}}', '')}
 </div>
 </main>
 <script src="/js/objekt-grid-cols.js"></script>
+<script src="/js/search-control.js"></script>
 <script src="/js/collection-nickname-suggest.js"></script>
 </body></html>`;
 

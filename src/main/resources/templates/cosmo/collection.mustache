@@ -22,7 +22,6 @@
                     {{$inputType}}text{{/inputType}}
                     {{$leading}}<label class="search-control__label" for="collection-nickname-input">{{>partials/ui/search-glyph}}<span class="sr-only">COSMO 닉네임</span></label>{{/leading}}
                     {{$inputAttributes}}id="collection-nickname-input" name="nickname" value="{{query}}" placeholder="닉네임 입력…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-controls="collection-nickname-suggest" aria-autocomplete="list"{{/inputAttributes}}
-                    {{$trailing}}<button class="search-control__button cns-clear" id="collection-nickname-clear" type="button" aria-label="입력 지우기" hidden><span class="material-symbols-outlined" aria-hidden="true">close</span></button>{{/trailing}}
                 {{/partials/ui/search-control}}
                 <div class="cns-dd" id="collection-nickname-dd" hidden>
                     <div class="cns-options">

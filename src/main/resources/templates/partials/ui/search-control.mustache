@@ -2,5 +2,10 @@
 <div class="search-control{{$controlClass}}{{/controlClass}}">
     {{$leading}}{{>partials/ui/search-glyph}}{{/leading}}
     <input class="search-control__input" type="{{$inputType}}search{{/inputType}}" {{$inputAttributes}}{{/inputAttributes}}>
+    {{$clearButton}}
+    <button class="search-control__button search-control__clear" type="button" data-search-clear aria-label="입력 지우기">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+    </button>
+    {{/clearButton}}
     {{$trailing}}{{/trailing}}
 </div>

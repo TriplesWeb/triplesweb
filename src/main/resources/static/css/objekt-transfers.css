@@ -76,7 +76,7 @@
 .tr-more, .tr-retry { padding: .65rem 1.2rem; border: 1px solid #00f5d466; border-radius: 999px; background: #00f5d41f; color: #b1fff0; font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; }
 .tr-page button:disabled { opacity: .5; cursor: wait; }
 .tr-page button:hover:not(:disabled) { filter: brightness(1.08); }
-.tr-page :is(button, a, input, select):focus-visible { outline: 2px solid #8bf5dc; outline-offset: 3px; }
+.tr-page :is(button, a, input, select):not(.search-control__input, .search-control__button):focus-visible { outline: 2px solid #8bf5dc; outline-offset: 3px; }
 .tr-empty { padding: 3rem 1rem; text-align: center; }
 .tr-empty > span { color: var(--tr-soft); font-size: 2rem; }
 .tr-empty h3 { margin: 1rem 0 .5rem; font-size: 1rem; }

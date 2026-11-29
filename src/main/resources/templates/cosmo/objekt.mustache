@@ -183,6 +183,7 @@
     <label for="serial-number">시리얼 번호</label>
     {{<partials/ui/search-control}}
         {{$inputType}}number{{/inputType}}
+        {{$clearButton}}{{/clearButton}}
         {{$inputAttributes}}id="serial-number" name="serial" min="1" max="9007199254740991" step="1" value="1" required inputmode="numeric" autocomplete="off"{{/inputAttributes}}
         {{$leading}}{{<partials/ui/search-submit}}{{$buttonLabel}}시리얼 조회{{/buttonLabel}}{{/partials/ui/search-submit}}{{/leading}}
     {{/partials/ui/search-control}}
