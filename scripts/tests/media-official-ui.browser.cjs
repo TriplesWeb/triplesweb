@@ -517,7 +517,12 @@ ${read('css/media-page.css')}
       return window.scrollY;
     });
     for (const id of ['mediaAddForm', 'mediaEditForm']) {
-      const refreshed = page.waitForResponse((response) => response.request().method() === 'GET' && response.url() === previousUrl);
+      const refreshed = page.waitForResponse((response) => {
+        if (response.request().method() !== 'GET') return false;
+        const url = new URL(response.url());
+        url.searchParams.delete('partial');
+        return url.href === previousUrl;
+      });
       await page.evaluate((formId) => {
         const form = document.getElementById(formId);
         form.closest('.ar-dialog').hidden = false;
