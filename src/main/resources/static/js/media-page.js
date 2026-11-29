@@ -10,13 +10,12 @@
     let refreshSavedMedia;
 
     function revealActiveMediaSubtab() {
-        const active = document.querySelector('.media-subtabs [aria-current="page"]');
-        const tabs = active?.closest('.media-tabs');
-        if (!tabs) return;
-        const itemBounds = active.getBoundingClientRect();
-        const tabBounds = tabs.getBoundingClientRect();
-        if (itemBounds.right > tabBounds.right) tabs.scrollLeft += itemBounds.right - tabBounds.right;
-        if (itemBounds.left < tabBounds.left) tabs.scrollLeft -= tabBounds.left - itemBounds.left;
+        const group = document.querySelector('.media-tabs .media-subtabs');
+        const tabs = group?.closest('.media-tabs');
+        const parent = group?.previousElementSibling;
+        if (!tabs || !parent) return;
+        const shift = parent.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
+        if (Math.abs(shift) > 1) tabs.scrollLeft += shift;
     }
 
     revealActiveMediaSubtab();
@@ -707,6 +706,12 @@
         });
     }
 
+    function kindText(row) {
+        const label = row.tabLabel || '';
+        const sub = row.subsectionLabel || '';
+        return sub ? label + ' · ' + sub : label;
+    }
+
     function text(id, value) {
         const node = document.getElementById(id);
         if (node) node.textContent = value || '';
@@ -722,7 +727,7 @@
         ytPlayer.title = row.title || 'YouTube 영상 재생';
         playMediaVideo(id);
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
-        text('ytModalKind', shortClip ? '' : (row.tabLabel || ''));
+        text('ytModalKind', shortClip ? '' : kindText(row));
         const source = document.getElementById('ytModalSource');
         if (source) {
             source.hidden = !shortClip;
@@ -1447,9 +1452,18 @@
     const subsectionChoices = {
         signal: [
             { key: 'gapyeong', label: '가평 HAUS' },
+            { key: 'tokyo', label: '도쿄 HAUS' },
             { key: 'seongsu', label: '성수/여의도/남산' },
             { key: 'allHaus', label: '모두 HAUS' },
             { key: 'debut24', label: '24명 데뷔 이후' }
+        ],
+        music: [
+            { key: 'theshow', label: '더쇼' },
+            { key: 'showchamp', label: '쇼챔' },
+            { key: 'mcountdown', label: '엠카' },
+            { key: 'musicbank', label: '뮤뱅' },
+            { key: 'musiccore', label: '음중' },
+            { key: 'inkigayo', label: '인가' }
         ],
         secret: [{ key: 's1', label: '시즌1' }, { key: 's2', label: '시즌2' }],
         fancam: [{ key: 'group', label: '단체' }, { key: 'solo', label: '개인' }],

@@ -7,13 +7,25 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * 시크릿베이스·직캠·외부 콘텐츠·기타 콘텐츠의 속탭.
- * 저장된 탭은 바꾸지 않고, 제목과 채널로 목록에서 가른다.
+ * 시크릿베이스·직캠·외부 콘텐츠·기타 콘텐츠·음방의 속탭.
+ * 저장된 탭은 바꾸지 않고, 제목과 업로드 채널로 목록에서 가른다.
  */
 public final class MediaSubsection {
     public static final long POPULAR_MIN_VIEWS = 50_000L;
     public static final String CHAEYEON_CHANNEL = "UC6vdeY4HiiAIBsb4JpYex3Q";
     public static final String HAYEON_CHANNEL = "UCoK8D7IDRkrD9h7Px5zaPlQ";
+    /** @thekpop 더쇼 */
+    public static final String THE_SHOW_CHANNEL = "UCoRXPcv8XK5fAplLbk9PTww";
+    /** @ALLTHEKPOP 쇼챔 */
+    public static final String SHOW_CHAMP_CHANNEL = "UCPde4guD9yFBRzkxk2PatoA";
+    /** @Mnet 엠카 */
+    public static final String MCOUNTDOWN_CHANNEL = "UCbD8EppRX3ZwJSou-TVo90A";
+    /** @KBSKpop 뮤뱅 */
+    public static final String MUSIC_BANK_CHANNEL = "UCeLPm9yH_a_QH8n6445G-Ow";
+    /** @MBCkpop 음중 */
+    public static final String MUSIC_CORE_CHANNEL = "UCe52oeb7Xv_KaJsEzcKXJJg";
+    /** @SBSKPOP 인가 */
+    public static final String INKIGAYO_CHANNEL = "UCS_hnpJLQTvBkqALgapi_4g";
 
     private static final Pattern SEASON_TWO = Pattern.compile("season\\s*2|시즌\\s*2", Pattern.CASE_INSENSITIVE);
 
@@ -22,7 +34,8 @@ public final class MediaSubsection {
     public record Choice(String key, String label) {}
 
     public static boolean supported(String tab) {
-        return "secret".equals(tab) || "fancam".equals(tab) || "external".equals(tab) || "contents".equals(tab);
+        return "secret".equals(tab) || "fancam".equals(tab) || "external".equals(tab)
+                || "contents".equals(tab) || "music".equals(tab);
     }
 
     public static String groupLabel(String tab) {
@@ -31,6 +44,7 @@ public final class MediaSubsection {
             case "fancam" -> "직캠 분류";
             case "external" -> "외부 콘텐츠 분류";
             case "contents" -> "기타 콘텐츠 분류";
+            case "music" -> "음방 방송";
             default -> "하위 분류";
         };
     }
@@ -49,6 +63,13 @@ public final class MediaSubsection {
                     new Choice("clip", "클립"),
                     new Choice("live", "라이브"),
                     new Choice("cover", "커버곡"));
+            case "music" -> List.of(
+                    new Choice("theshow", "더쇼"),
+                    new Choice("showchamp", "쇼챔"),
+                    new Choice("mcountdown", "엠카"),
+                    new Choice("musicbank", "뮤뱅"),
+                    new Choice("musiccore", "음중"),
+                    new Choice("inkigayo", "인가"));
             default -> List.of();
         };
     }
@@ -99,8 +120,19 @@ public final class MediaSubsection {
             case "fancam" -> fancamKey(title);
             case "external" -> externalKey(title, channelId);
             case "contents" -> contentsKey(title);
+            case "music" -> musicKey(channelId);
             default -> "";
         };
+    }
+
+    private static String musicKey(String channelId) {
+        if (sameChannel(channelId, THE_SHOW_CHANNEL)) return "theshow";
+        if (sameChannel(channelId, SHOW_CHAMP_CHANNEL)) return "showchamp";
+        if (sameChannel(channelId, MCOUNTDOWN_CHANNEL)) return "mcountdown";
+        if (sameChannel(channelId, MUSIC_BANK_CHANNEL)) return "musicbank";
+        if (sameChannel(channelId, MUSIC_CORE_CHANNEL)) return "musiccore";
+        if (sameChannel(channelId, INKIGAYO_CHANNEL)) return "inkigayo";
+        return "";
     }
 
     public static boolean isMemberChannel(String channelId) {

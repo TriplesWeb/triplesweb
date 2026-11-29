@@ -14,7 +14,7 @@ public class MediaYoutubeCastService {
     private static final int MAX_LOOKUPS_PER_HOUR = 100;
 
     private final YoutubeDataApiClient youtube;
-    private final ConcurrentLruCache<Lookup, List<String>> members = new ConcurrentLruCache<>(2048, this::fetchMembers);
+    private final ConcurrentLruCache<Lookup, String> descriptions = new ConcurrentLruCache<>(2048, this::fetchDescription);
     private Instant requestHour = Instant.EPOCH;
     private int lookupCount;
 
@@ -22,14 +22,19 @@ public class MediaYoutubeCastService {
         this.youtube = youtube;
     }
 
-    public List<String> findMembers(String youtubeId) {
-        if (!youtube.hasApiKey()) return List.of();
-        return members.get(new Lookup(youtubeId, Instant.now().truncatedTo(ChronoUnit.HOURS)));
+    public String description(String youtubeId) {
+        if (youtubeId == null || youtubeId.isBlank() || !youtube.hasApiKey()) return "";
+        return descriptions.get(new Lookup(youtubeId, Instant.now().truncatedTo(ChronoUnit.HOURS)));
     }
 
-    private List<String> fetchMembers(Lookup lookup) {
-        if (!reserveLookup(lookup.hour())) return List.of();
-        return MediaHashtags.taggedTripleSMembers(null, youtube.fetchDescription(lookup.youtubeId()));
+    public List<String> findMembers(String youtubeId) {
+        return MediaHashtags.taggedTripleSMembers(null, description(youtubeId));
+    }
+
+    private String fetchDescription(Lookup lookup) {
+        if (!reserveLookup(lookup.hour())) return "";
+        String text = youtube.fetchDescription(lookup.youtubeId());
+        return text == null ? "" : text;
     }
 
     private synchronized boolean reserveLookup(Instant hour) {

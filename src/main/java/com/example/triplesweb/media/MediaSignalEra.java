@@ -11,13 +11,17 @@ import java.util.regex.Pattern;
 
 /**
  * SIGNAL 공개 시기를 숙소 기준으로 나눈다.
- * 가평 HAUS → 성수/여의도/남산 → 모두 HAUS → 24명 데뷔 이후.
+ * 가평 HAUS → 도쿄 HAUS → 성수/여의도/남산 → 모두 HAUS → 24명 데뷔 이후.
+ * 도쿄 HAUS는 2023-01-05부터 2023-02-28까지라, 그 앞뒤는 성수 기간으로 남긴다.
  */
 public enum MediaSignalEra {
     GAPYEONG("gapyeong", "가평 HAUS", LocalDate.of(2022, 11, 30)),
+    TOKYO("tokyo", "도쿄 HAUS", LocalDate.of(2023, 2, 28)),
     SEONGSU("seongsu", "성수/여의도/남산", LocalDate.of(2023, 7, 2)),
     ALL_HAUS("allHaus", "모두 HAUS", LocalDate.of(2024, 5, 10)),
     DEBUT24("debut24", "24명 데뷔 이후", null);
+
+    private static final LocalDate TOKYO_FROM = LocalDate.of(2023, 1, 5);
 
     private static final Pattern TITLE_DAY = Pattern.compile("(?<!\\d)(\\d{6})(?!\\d)");
     private static final DateTimeFormatter YYMMDD = DateTimeFormatter.ofPattern("yyMMdd");
@@ -54,6 +58,7 @@ public enum MediaSignalEra {
         if (day == null) day = dateFromTitle(title);
         if (day == null) return DEBUT24;
         if (!day.isAfter(GAPYEONG.until)) return GAPYEONG;
+        if (!day.isBefore(TOKYO_FROM) && !day.isAfter(TOKYO.until)) return TOKYO;
         if (!day.isAfter(SEONGSU.until)) return SEONGSU;
         if (!day.isAfter(ALL_HAUS.until)) return ALL_HAUS;
         return DEBUT24;

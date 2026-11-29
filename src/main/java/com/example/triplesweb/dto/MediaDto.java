@@ -1,6 +1,7 @@
 package com.example.triplesweb.dto;
 
 import com.example.triplesweb.media.MediaSignalEra;
+import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -42,7 +43,23 @@ public class MediaDto {
     }
 
     public String getSignalEraLabel() {
-        return MediaTab.SIGNAL.getKey().equals(tab) ? MediaSignalEra.from(publishedOn, title).getLabel() : "";
+        return MediaTab.SIGNAL.getKey().equals(tab) ? getSubsectionLabel() : "";
+    }
+
+    /** 카드와 재생창에서 상위 탭 이름 오른쪽에 붙는 속탭 이름. */
+    public String getSubsectionLabel() {
+        if (tab == null || tab.isBlank()) return "";
+        if (MediaTab.SIGNAL.getKey().equals(tab)) {
+            MediaSignalEra pinned = MediaSignalEra.fromKey(subsection);
+            MediaSignalEra era = pinned != null ? pinned : MediaSignalEra.from(publishedOn, title);
+            return era == null ? "" : era.getLabel();
+        }
+        String key = MediaSubsection.effectiveKey(tab, title, channelId, subsection);
+        if (key == null || key.isBlank()) return "";
+        for (MediaSubsection.Choice choice : MediaSubsection.choices(tab)) {
+            if (choice.key().equals(key)) return choice.label();
+        }
+        return "";
     }
 
     /** 화면 표시용 공개일. yyyy.MM.dd */

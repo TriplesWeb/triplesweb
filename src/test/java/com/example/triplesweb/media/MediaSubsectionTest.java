@@ -50,6 +50,20 @@ class MediaSubsectionTest {
     }
 
     @Test
+    void musicShowsFollowTheUploadingChannel() {
+        assertThat(MediaSubsection.choices("music").stream().map(MediaSubsection.Choice::label).toList())
+                .containsExactly("더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가");
+        assertThat(MediaSubsection.keyFor("music", "tripleS 직캠", MediaSubsection.THE_SHOW_CHANNEL)).isEqualTo("theshow");
+        assertThat(MediaSubsection.keyFor("music", "뮤직뱅크", MediaSubsection.SHOW_CHAMP_CHANNEL)).isEqualTo("showchamp");
+        assertThat(MediaSubsection.keyFor("music", "엠카운트다운", MediaSubsection.MCOUNTDOWN_CHANNEL)).isEqualTo("mcountdown");
+        assertThat(MediaSubsection.keyFor("music", "무대", MediaSubsection.MUSIC_BANK_CHANNEL)).isEqualTo("musicbank");
+        assertThat(MediaSubsection.keyFor("music", "무대", MediaSubsection.MUSIC_CORE_CHANNEL)).isEqualTo("musiccore");
+        assertThat(MediaSubsection.keyFor("music", "인가", MediaSubsection.INKIGAYO_CHANNEL)).isEqualTo("inkigayo");
+        assertThat(MediaSubsection.keyFor("music", "뮤직뱅크 직캠", "UCother")).isEmpty();
+        assertThat(MediaSubsection.matches("music", "musicbank", "무대", MediaSubsection.INKIGAYO_CHANNEL)).isFalse();
+    }
+
+    @Test
     void notableVideosNeedViewsAndAreNotFanMade() {
         assertThat(MediaSubsection.notable("tripleS 인터뷰", "공식", 50_000L)).isTrue();
         assertThat(MediaSubsection.notable("tripleS 인터뷰", "공식", 49_999L)).isFalse();

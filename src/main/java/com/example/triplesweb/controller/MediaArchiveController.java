@@ -5,6 +5,7 @@ import com.example.triplesweb.dto.ChemistryGroupDto;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Schedule;
+import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaRecommendations;
 import com.example.triplesweb.media.MediaShortsCategory;
 import com.example.triplesweb.media.MediaSignalEra;
@@ -17,6 +18,7 @@ import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
 import com.example.triplesweb.service.MediaChannelSyncService;
+import com.example.triplesweb.service.MediaGroupCast;
 import com.example.triplesweb.service.MediaService;
 import com.example.triplesweb.service.MediaViewCountService;
 import com.example.triplesweb.service.MediaYoutubeCastService;
@@ -73,6 +75,7 @@ public class MediaArchiveController {
     private final UnitService unitService;
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
+    private final MediaGroupCast groupCast;
 
     @GetMapping("/media")
     public String mediaPage(@RequestParam(name = "tab", defaultValue = "all") String tab,
@@ -145,7 +148,7 @@ public class MediaArchiveController {
         }
         if (memberFiltered) {
             boolean allMembersSelected = MemberPortraitOptions.coversFullLineup(selectedMembers);
-            filtered.removeIf(v -> !matchesMembers(v.getArtistNames(), selectedMembers, allMembersSelected));
+            filtered.removeIf(v -> !matchesMembers(expandedCast(v, null), selectedMembers, allMembersSelected));
         }
         if (!query.isEmpty()) {
             filtered.removeIf(v -> !MediaSearch.matches(v.getTitle(), query));
@@ -306,15 +309,16 @@ public class MediaArchiveController {
         MediaDto video = media.findOne(MediaTab.from(tab), youtubeId).orElse(null);
         if (video == null) return List.of();
 
-        List<String> cast = new ArrayList<>(splitNames(video.getArtistNames()));
-        if (MemberPortraitOptions.coversFullLineup(cast)) return List.of();
-        int registeredCount = cast.size();
+        List<String> saved = splitNames(video.getArtistNames());
+        if (MemberPortraitOptions.coversFullLineup(saved)) return List.of();
+        String liveDescription = youtubeCast.description(video.getYoutubeId());
+        List<String> cast = new ArrayList<>(splitNames(expandedCast(video, liveDescription)));
         Set<String> existing = new LinkedHashSet<>();
         for (String name : cast) existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
         for (String name : youtubeCast.findMembers(video.getYoutubeId())) {
-            if (existing.add(MediaOrdering.memberKey(name))) cast.add(name);
+            if (existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)))) cast.add(name);
         }
-        if (cast.size() == registeredCount) return List.of();
+        if (cast.size() == saved.size()) return List.of();
         return memberBadges(String.join(",", cast), artistRepository.findAll());
     }
 
@@ -532,8 +536,36 @@ public class MediaArchiveController {
 
     private void attachMemberBadges(List<MediaDto> videos, List<Artist> artists) {
         for (MediaDto video : videos) {
-            video.setMemberBadges(memberBadges(video.getArtistNames(), artists));
+            video.setMemberBadges(memberBadges(expandedCast(video, null), artists));
         }
+    }
+
+    /** 저장된 출연에 제목·설명·해시태그의 멤버, 케미, 유닛 구성원을 보탠다. */
+    private String expandedCast(MediaDto video, String extraDescription) {
+        List<String> names = new ArrayList<>(splitNames(video.getArtistNames()));
+        if (MemberPortraitOptions.coversFullLineup(names)) return String.join(",", names);
+        LinkedHashSet<String> existing = new LinkedHashSet<>();
+        for (String name : names) existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
+        String description = joinText(video.getDescription(), extraDescription);
+        addCast(names, existing, MediaHashtags.taggedTripleSMembers(video.getTitle(), description));
+        addCast(names, existing, groupCast.membersMentioned(video.getTitle(), description));
+        return String.join(",", names);
+    }
+
+    private static void addCast(List<String> names, Set<String> existing, List<String> extra) {
+        if (extra == null) return;
+        for (String name : extra) {
+            if (name == null || name.isBlank()) continue;
+            if (existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)))) names.add(name.trim());
+        }
+    }
+
+    private static String joinText(String first, String second) {
+        String left = first == null ? "" : first;
+        String right = second == null ? "" : second;
+        if (left.isBlank()) return right;
+        if (right.isBlank()) return left;
+        return left + "\n" + right;
     }
 
     private List<Map<String, Object>> memberBadges(String artistNames, List<Artist> artists) {
@@ -664,6 +696,7 @@ public class MediaArchiveController {
             row.put("tab", video.getTab());
             row.put("subsection", video.getSubsection() == null ? "" : video.getSubsection());
             row.put("tabLabel", video.getTabLabel());
+            row.put("subsectionLabel", video.getSubsectionLabel());
             if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
                 MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
                 row.put("signalEra", pinned != null ? pinned.getKey()

@@ -65,6 +65,13 @@
             </span>
             {{/isShorts}}
             <a class="site-section-tab{{#isMusic}} is-active{{/isMusic}}" href="/media?tab=music" {{#isMusic}}aria-current="page"{{/isMusic}}>음방</a>
+            {{#isMusic}}
+            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
+                {{#subsections}}
+                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
+                {{/subsections}}
+            </span>
+            {{/isMusic}}
             <a class="site-section-tab{{#isFancam}} is-active{{/isFancam}}" href="/media?tab=fancam" {{#isFancam}}aria-current="page"{{/isFancam}}>직캠</a>
             {{#isFancam}}
             <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
@@ -218,7 +225,7 @@
                         {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
                     </span>
                     <span class="media-card__body">
-                        <small class="media-card__kind">{{tabLabel}}{{#isSIGNAL}}{{#signalEraLabel}} <span>· {{.}}</span>{{/signalEraLabel}}{{/isSIGNAL}}</small>
+                        <small class="media-card__kind">{{tabLabel}}{{#subsectionLabel}} <span>· {{.}}</span>{{/subsectionLabel}}</small>
                         <span class="media-card__title">{{title}}</span>
                     </span>
                 </a>
