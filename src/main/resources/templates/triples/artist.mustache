@@ -26,7 +26,7 @@
         <ul class="nav nav-tabs artist-member-tabs border-b border-[#3a4a46]/40 pb-3" id="triplesTabs" role="tablist" aria-label="멤버 선택">
             <button class="nav-tab-btn is-active" id="triples-tab" data-target="#triples" type="button" role="tab" aria-label="그룹 입문" style="--artist-color: #00f5d4;">
                 <span class="artist-tab-avatar artist-tab-avatar--group">
-                    <img id="groupTabImageDisplay" src="{{groupTabImage}}" referrerpolicy="no-referrer" class="artist-tab-photo" alt="그룹 입문">
+                    <img id="groupTabImageDisplay" src="{{groupTabImage}}" {{#uploadVariants}}srcset|360|{{groupTabImage}}{{/uploadVariants}} sizes="66px" width="66" height="66" referrerpolicy="no-referrer" class="artist-tab-photo" alt="그룹 입문" loading="lazy" decoding="async">
                     <span class="artist-tab-shine" aria-hidden="true"></span>
                 </span>
                 <span class="artist-tab-label">tripleS</span>
@@ -34,8 +34,8 @@
             {{#artist}}
             <button class="nav-tab-btn" id="{{engName}}-tab" data-target="#member-{{artistId}}" data-member-tab type="button" role="tab" aria-label="{{name}}" style="--artist-color: {{color}};">
                 <span class="artist-tab-avatar">
-                    <img class="artist-tab-photo" src="{{displayProfileImage}}" referrerpolicy="no-referrer" alt="{{name}}" loading="lazy" decoding="async">
-                    <img class="artist-tab-frame" src="" alt="" aria-hidden="true" loading="lazy" decoding="async">
+                    <img class="artist-tab-photo" src="{{displayProfileImage}}" {{#uploadVariants}}srcset|360|{{displayProfileImage}}{{/uploadVariants}} sizes="66px" width="66" height="66" referrerpolicy="no-referrer" alt="{{name}}" loading="lazy" decoding="async">
+                    <img class="artist-tab-frame" crossorigin="anonymous" alt="" aria-hidden="true" loading="lazy" decoding="async">
                     <span class="artist-tab-shine" aria-hidden="true"></span>
                 </span>
                 <span class="artist-tab-label">{{name}}</span>
@@ -46,7 +46,7 @@
         <div class="tab-content mt-6" id="memberTabContent">
             <div class="tab-pane" id="triples">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                    <img id="groupImageDisplay" src="{{groupImage}}" referrerpolicy="no-referrer" alt="트리플에스" class="w-full rounded-xl border border-[#3a4a46]/30 object-cover shadow-lg">
+                    <img id="groupImageDisplay" src="{{groupImage}}" {{#uploadVariants}}srcset|360,480,720,1600|{{groupImage}}{{/uploadVariants}} sizes="(min-width: 1280px) 580px, (min-width: 768px) 45vw, calc(100vw - 5rem)" referrerpolicy="no-referrer" alt="트리플에스" width="720" height="480" {{#opensMemberTab}}loading="lazy" decoding="async"{{/opensMemberTab}}{{^opensMemberTab}}fetchpriority="high"{{/opensMemberTab}} class="w-full h-auto rounded-xl border border-[#3a4a46]/30 object-cover shadow-lg">
                     <div class="space-y-4">
                         <h3 id="groupTitleDisplay" class="text-xl font-bold text-[#00f5d4]">{{groupTitle}}</h3>
                         <p id="groupBodyDisplay" class="text-sm text-[#b9cac4] leading-relaxed whitespace-pre-wrap">{{groupBody}}</p>
@@ -60,7 +60,7 @@
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                     <div class="lg:col-span-4 relative group">
                         <div class="artist-member-photo relative w-full aspect-[4/5] rounded-2xl overflow-hidden bg-black/50 shadow-inner">
-                            <img data-member-src="{{displayProfileImage}}" referrerpolicy="no-referrer" class="w-full h-full object-cover" alt="{{name}}" width="500" height="500" loading="lazy" decoding="async">
+                            <img data-member-src="{{displayProfileImage}}" {{#uploadVariants}}data-member-srcset|360,480,720|{{displayProfileImage}}{{/uploadVariants}} sizes="(min-width: 1280px) 380px, (min-width: 1024px) 30vw, calc(100vw - 5rem)" referrerpolicy="no-referrer" class="w-full h-full object-cover" alt="{{name}}" width="400" height="500">
                         </div>
                     </div>
                     <div class="lg:col-span-8 space-y-6">
@@ -132,7 +132,7 @@
                             <div class="artist-unit-chips">
                                 {{#displayAffiliatedUnit}}
                                 <a href="/triples/unit/{{unit.unitId}}" class="artist-unit-chip" title="{{unit.unitName}}">
-                                    <img class="artist-unit-chip-photo" data-member-src="{{unit.displayUnitImage}}" alt="" referrerpolicy="no-referrer" loading="lazy">
+                                    <img class="artist-unit-chip-photo" data-member-src="{{unit.displayUnitImage}}" {{#uploadVariants}}data-member-srcset|360|{{unit.displayUnitImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async">
                                     <span class="artist-unit-chip-name">{{unit.unitName}}</span>
                                 </a>
                                 {{/displayAffiliatedUnit}}
@@ -147,7 +147,7 @@
                             <div class="artist-unit-chips">
                                 {{#displayOstAlbums}}
                                 <a href="/triples/album/{{albumId}}" class="artist-unit-chip" title="{{albumName}}">
-                                    <img class="artist-unit-chip-photo" src="{{displayAlbumImage}}" alt="" referrerpolicy="no-referrer" loading="lazy">
+                                    <img class="artist-unit-chip-photo" src="{{displayAlbumImage}}" {{#uploadVariants}}srcset|360|{{displayAlbumImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async">
                                     <span class="artist-unit-chip-name">{{albumName}}</span>
                                 </a>
                                 {{/displayOstAlbums}}

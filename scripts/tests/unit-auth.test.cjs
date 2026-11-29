@@ -127,11 +127,19 @@ test('hiding a unit returns to the list without an invalid tab target', async ()
 });
 
 test('only images in the selected unit are loaded', async () => {
-  const image = url => ({ getAttribute: () => url, removeAttribute() {} });
+  const image = url => ({
+    dataset: { unitSrcset: url + '?w=480 480w' },
+    getAttribute: () => url,
+    removeAttribute() {}
+  });
   const first = image('/first.jpg'), second = image('/second.jpg');
   const p = await page(true, { tabs: [1, 14], images: { 1: [first], 14: [second] } });
   assert.equal(first.src, '/first.jpg');
+  assert.equal(first.srcset, '/first.jpg?w=480 480w');
+  assert.equal(first.fetchPriority, 'high');
   assert.equal(second.src, undefined);
+  assert.equal(second.srcset, undefined);
   p.element('14').events.click();
   assert.equal(second.src, '/second.jpg');
+  assert.equal(second.srcset, '/second.jpg?w=480 480w');
 });

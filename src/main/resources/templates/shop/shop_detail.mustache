@@ -13,7 +13,7 @@
     <div class="shop-detail-body p-6 lg:p-8 space-y-8">
         <div class="shop-detail-hero grid grid-cols-1 md:grid-cols-12 gap-8 items-start min-w-0">
             <div class="md:col-span-4 lg:col-span-3 flex justify-center">
-                <img src="{{displayCoverImage}}" width="300" height="300" alt="{{eventName}}" class="shop-detail-poster w-full max-w-[260px] aspect-square object-cover rounded-2xl border border-[#3a4a46]/40 shadow-2xl" />
+                <img src="{{displayCoverImage}}" {{#uploadVariants}}srcset|360,480,720|{{displayCoverImage}}{{/uploadVariants}} sizes="(min-width: 768px) 260px, min(315px, calc(100vw - 5rem))" width="300" height="300" loading="eager" fetchpriority="high" alt="{{eventName}}" class="shop-detail-poster w-full max-w-[260px] aspect-square object-cover rounded-2xl border border-[#3a4a46]/40 shadow-2xl" />
             </div>
             <div class="md:col-span-8 lg:col-span-9 space-y-5 min-w-0">
                 <h1 class="text-3xl lg:text-4xl font-extrabold text-[#e3e2e8] tracking-tight m-0">{{eventName}}</h1>

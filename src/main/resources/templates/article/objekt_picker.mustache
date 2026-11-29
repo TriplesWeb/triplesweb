@@ -73,7 +73,7 @@
             <div id="objektHavePreview" class="market-feed-strip objekt-compose-strip">
                 {{#objektHaveSelected}}
                 <span class="market-feed-thumb{{^thumbnailImage}} is-empty{{/thumbnailImage}}" data-objekt-id="{{id}}" data-side="have" data-season="{{season}}" {{#thumbnailImage}}{{^collectionNo}}title="{{cardTitle}}"{{/collectionNo}}{{/thumbnailImage}} {{#collectionNo}}title="{{#season}}{{season}} · {{/season}}{{cardTitle}}"{{/collectionNo}}>
-                    {{#thumbnailImage}}<img src="{{thumbnailImage}}" alt="" loading="lazy">{{/thumbnailImage}}
+                    {{#thumbnailImage}}<img src="{{thumbnailImage}}" alt="" width="48" height="72" loading="lazy" decoding="async">{{/thumbnailImage}}
                     {{^thumbnailImage}}<span>{{#collectionNo}}{{collectionNo}}{{/collectionNo}}{{^collectionNo}}{{cardTitle}}{{/collectionNo}}</span>{{/thumbnailImage}}
                     <button type="button" class="objekt-compose-remove" aria-label="선택 해제">×</button>
                 </span>
@@ -89,7 +89,7 @@
             <div id="objektWantPreview" class="market-feed-strip objekt-compose-strip">
                 {{#objektWantSelected}}
                 <span class="market-feed-thumb{{^thumbnailImage}} is-empty{{/thumbnailImage}}" data-objekt-id="{{id}}" data-side="want" data-season="{{season}}">
-                    {{#thumbnailImage}}<img src="{{thumbnailImage}}" alt="" loading="lazy">{{/thumbnailImage}}
+                    {{#thumbnailImage}}<img src="{{thumbnailImage}}" alt="" width="48" height="72" loading="lazy" decoding="async">{{/thumbnailImage}}
                     {{^thumbnailImage}}<span>{{#collectionNo}}{{collectionNo}}{{/collectionNo}}{{^collectionNo}}{{cardTitle}}{{/collectionNo}}</span>{{/thumbnailImage}}
                     <button type="button" class="objekt-compose-remove" aria-label="선택 해제">×</button>
                 </span>
@@ -109,7 +109,7 @@
             <div id="objektSellPreview" class="market-feed-strip objekt-compose-strip">
                 {{#objektSelected}}
                 <span class="market-feed-thumb{{^thumbnailImage}} is-empty{{/thumbnailImage}}" data-objekt-id="{{id}}" data-side="sell" data-season="{{season}}">
-                    {{#thumbnailImage}}<img src="{{thumbnailImage}}" alt="" loading="lazy">{{/thumbnailImage}}
+                    {{#thumbnailImage}}<img src="{{thumbnailImage}}" alt="" width="48" height="72" loading="lazy" decoding="async">{{/thumbnailImage}}
                     {{^thumbnailImage}}<span>{{#collectionNo}}{{collectionNo}}{{/collectionNo}}{{^collectionNo}}{{cardTitle}}{{/collectionNo}}</span>{{/thumbnailImage}}
                     <button type="button" class="objekt-compose-remove" aria-label="선택 해제">×</button>
                 </span>

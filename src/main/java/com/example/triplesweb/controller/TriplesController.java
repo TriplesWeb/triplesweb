@@ -47,18 +47,18 @@ public class TriplesController {
      */
     @GetMapping("/members")
     @Transactional(readOnly = true)
-    public String members(Model model) {
-        return renderArtistPage(model, "멤버", "/triples/members");
+    public String members(@RequestParam(value = "tab", defaultValue = "") String tab, Model model) {
+        return renderArtistPage(model, "멤버", "/triples/members", tab);
     }
 
     /** 북마크 호환용. 내용은 /triples/members 와 동일. */
     @GetMapping("/artist")
     @Transactional(readOnly = true)
-    public String indexTriples(Model model) {
-        return renderArtistPage(model, "ABOUT 트리플에스", "/triples/artist");
+    public String indexTriples(@RequestParam(value = "tab", defaultValue = "") String tab, Model model) {
+        return renderArtistPage(model, "ABOUT 트리플에스", "/triples/artist", tab);
     }
 
-    private String renderArtistPage(Model model, String pageHeading, String artistBase) {
+    private String renderArtistPage(Model model, String pageHeading, String artistBase, String tab) {
         List<Artist> artistList = artistrepository.findAllWithUnits();
         albumService.attachOstAlbums(artistList);
         GroupIntroDto group = artistAdminService.getGroupIntro();
@@ -71,6 +71,8 @@ public class TriplesController {
         model.addAttribute("groupBody", group.getBody());
         model.addAttribute("groupImage", group.getImageUrl());
         model.addAttribute("groupTabImage", group.getTabImageUrl());
+        model.addAttribute("opensMemberTab", tab.startsWith("member-")
+                && artistList.stream().anyMatch(artist -> tab.equals("member-" + artist.getArtistId())));
         return "triples/artist";
     }
 
