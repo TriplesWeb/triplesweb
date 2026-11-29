@@ -3,7 +3,10 @@
     if (!detail) return;
     const closeButton = detail.querySelector('.ar-detail-close');
     const photo = document.getElementById('archiveDetailPhoto') || detail.querySelector('.ar-detail-photo');
-    const image = document.getElementById('archiveDetailImage');
+    let image = document.getElementById('archiveDetailImage');
+    let preview = null;
+    const imageStatus = document.getElementById('archiveDetailImageStatus');
+    const nearbyImages = new Map();
     const originalLink = document.getElementById('archiveDetailOriginalLink');
     const description = document.getElementById('archiveDetailDescription');
     const meta = document.getElementById('archiveDetailMeta');
@@ -194,37 +197,118 @@
         members.style.setProperty('--detail-chip', chip + 'px');
     }
 
-    function resetImageFrame() {
-        if (!image) return;
-        image.classList.remove('is-pannable', 'is-panning');
-        image.style.width = '';
-        image.style.height = '';
-        image.style.transform = '';
-        photo?.classList.remove('is-pan');
-    }
-
-    function detailVariantUrl(url) {
+    function variantUrl(url, width) {
         if (!url) return null;
         try {
             const local = new URL(url, window.location.href);
             if (local.origin !== window.location.origin || !local.pathname.startsWith('/uploads/')) return null;
             // GIF는 축소 JPEG로 바꾸면 애니메이션이 멈추므로 원본을 띄운다.
             if (/\.gif$/i.test(local.pathname)) return null;
-            local.searchParams.set('w', '1600');
+            local.searchParams.set('w', width);
+            local.searchParams.set('cached', '1');
             return local.pathname + local.search + local.hash;
         } catch (_) {
             return null;
         }
     }
 
+    function previewUrl(url) {
+        if (!url) return null;
+        if (url === activeCard.dataset.url?.trim()) {
+            const cover = activeCard.querySelector('[data-archive-open] img');
+            if (cover?.complete && cover.naturalWidth) return cover.getAttribute('src');
+        }
+        return variantUrl(url, '480');
+    }
+
+    function paintImageState() {
+        const ready = image.complete && image.naturalWidth > 0;
+        const previewReady = !ready && preview?.complete && preview.naturalWidth > 0;
+        image.hidden = !ready;
+        if (preview) preview.hidden = !previewReady;
+        if (imageStatus) {
+            imageStatus.hidden = ready || previewReady;
+            imageStatus.textContent = ready || previewReady ? '' : image.complete
+                ? '사진을 불러올 수 없습니다.' : '사진을 불러오는 중…';
+        }
+    }
+
+    function requestImage(url, priority) {
+        const cached = nearbyImages.get(url);
+        if (cached) {
+            if (priority === 'high') cached.fetchPriority = priority;
+            return cached;
+        }
+        const requested = new Image();
+        requested.hidden = true;
+        requested.fetchPriority = priority;
+        requested.addEventListener('load', () => {
+            if ((requested === image || requested === preview) && !detail.hidden) paintImageState();
+            if (requested === image && !detail.hidden) prefetchAdjacentLarge();
+        });
+        requested.addEventListener('error', () => {
+            if (nearbyImages.get(url) === requested) nearbyImages.delete(url);
+            if ((requested === image || requested === preview) && !detail.hidden) paintImageState();
+        });
+        if (url) {
+            nearbyImages.set(url, requested);
+            requested.src = url;
+        }
+        return requested;
+    }
+
+    /** 범위를 벗어난 선요청은 지우기만 하면 계속 받으므로 src를 비워 다운로드를 중단한다. */
+    function dropImage(url) {
+        const stale = nearbyImages.get(url);
+        nearbyImages.delete(url);
+        if (stale && stale !== image && stale !== preview && !stale.complete) stale.removeAttribute('src');
+    }
+
+    function adjacentLargeUrls() {
+        return [urls[index - 1], urls[index + 1]].filter(Boolean)
+            .map(url => variantUrl(url, '1600') || url);
+    }
+
+    /** 양옆 큰 사진은 현재 사진이 뜬 뒤에만 받아 현재 사진의 대역폭을 뺏지 않는다. */
+    function prefetchAdjacentLarge() {
+        if (!image || !(image.complete && image.naturalWidth > 0)) return;
+        adjacentLargeUrls().forEach(url => requestImage(url, 'low'));
+    }
+
     function showImage() {
         if (!image || !activeCard) return;
         const url = urls[index] || '';
-        // 큰 틀(object-fit: contain) 안에 맞춰 넣고, cover/팬으로 잘리지 않게 한다.
-        resetImageFrame();
-        image.alt = descriptionText(activeCard) || '사진';
-        const variant = detailVariantUrl(url);
-        image.src = variant || url;
+        const variant = variantUrl(url, '1600');
+        const src = variant || url;
+        const thumbnail = previewUrl(url);
+        const currentPreview = thumbnail && thumbnail !== src ? requestImage(thumbnail, 'high') : null;
+        const requested = requestImage(src, 'high');
+        requested.id = image.id;
+        requested.alt = descriptionText(activeCard) || '사진';
+        if (requested !== image) {
+            image.hidden = true;
+            image.replaceWith(requested);
+            image = requested;
+        }
+        if (preview !== currentPreview) {
+            if (preview !== image) preview?.remove();
+            preview = currentPreview;
+            if (preview) {
+                preview.removeAttribute('id');
+                preview.alt = requested.alt;
+                image.before(preview);
+            }
+        }
+        paintImageState();
+
+        const adjacentThumbs = [urls[index - 1], urls[index + 1]].filter(Boolean)
+            .map(previewUrl).filter(Boolean);
+        const nearby = new Set([src, thumbnail, ...adjacentThumbs, ...adjacentLargeUrls()]);
+        for (const cachedUrl of [...nearbyImages.keys()]) {
+            if (!nearby.has(cachedUrl)) dropImage(cachedUrl);
+        }
+        adjacentThumbs.forEach(url => requestImage(url, 'low'));
+        prefetchAdjacentLarge();
         if (originalLink) {
             originalLink.parentElement.hidden = !variant;
             if (variant) originalLink.href = url;
@@ -314,7 +398,7 @@
             index = found >= 0 ? found : Math.min(index, Math.max(0, urls.length - 1));
             fillMeta(card);
             showCast(card);
-            showImage();
+            if (!detail.hidden) showImage();
             paintNav();
         } else {
             fillMeta(card);
@@ -323,6 +407,9 @@
 
     function closeDetail() {
         detail.hidden = true;
+        for (const cachedUrl of [...nearbyImages.keys()]) dropImage(cachedUrl);
+        swipeX = null;
+        swipeY = null;
         if (!document.querySelector('.ar-dialog:not([hidden])')) document.body.style.overflow = '';
     }
 

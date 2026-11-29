@@ -108,7 +108,8 @@ ${site}${css}${siteUi}${chemCss}
   <div class="ar-dialog-panel ar-detail-panel" role="dialog">
     <div class="ar-detail-photo" id="archiveDetailPhoto">
       <button type="button" class="ar-detail-nav ar-detail-prev" id="archiveDetailPrev" aria-label="이전 사진" hidden><svg class="ar-detail-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <img id="archiveDetailImage" alt="">
+      <img id="archiveDetailImage" alt="" hidden>
+      <p class="ar-detail-image-status" id="archiveDetailImageStatus" role="status" hidden></p>
       <button type="button" class="ar-detail-nav ar-detail-next" id="archiveDetailNext" aria-label="다음 사진" hidden><svg class="ar-detail-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="ar-detail-dots" id="archiveDetailDots" hidden></div>
       <p class="ar-detail-count" id="archiveDetailCount" hidden></p>
@@ -558,6 +559,172 @@ ${chemistryModals}
     assert.equal(lineup.src, '/group.svg');
     assert.equal(lineup.chips, 0, '24명 전원인데 개별 칩이 남아 있다');
     console.log('PASS: 아카이브 출처 배지·달력 표시·카드 날짜');
+
+    const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await mobile.route('**/*', route => route.abort());
+    await mobile.route('https://viewer.test/', route => route.fulfill({
+      contentType: 'text/html',
+      body: html.replace('<head>', '<head><meta name="viewport" content="width=device-width, initial-scale=1">')
+        .replace('["/one.svg","/two.svg","/three.svg"]', '["/one.svg","/delayed.svg","/third.svg"]')
+    }));
+    let releaseDelayed;
+    const delayed = new Promise(resolve => { releaseDelayed = resolve; });
+    let releaseOtherPost;
+    const otherPost = new Promise(resolve => { releaseOtherPost = resolve; });
+    await mobile.route('**/*.svg', async route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === '/delayed.svg') await delayed;
+      if (pathname === '/other-post.svg') await otherPost;
+      const color = pathname === '/one.svg' ? '#c53555' : pathname === '/delayed.svg' ? '#3477d4' : '#34866b';
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="320" fill="${color}"/></svg>`
+      });
+    });
+    await mobile.goto('https://viewer.test/');
+    const preload = mobile.waitForRequest('**/delayed.svg');
+    await mobile.click('#album-card [data-archive-open]');
+    const viewerImage = mobile.locator('#archiveDetailImage');
+    await viewerImage.waitFor({ state: 'visible' });
+    await preload;
+    await mobile.locator('#archiveDetailPhoto').evaluate(photo => {
+      const touch = clientX => new Touch({ identifier: 1, target: photo, clientX, clientY: 150 });
+      photo.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(290)] }));
+      photo.dispatchEvent(new TouchEvent('touchend', { changedTouches: [touch(90)] }));
+    });
+    await mobile.screenshot({ path: path.join(artifactDir, 'archive-viewer-mobile-loading.png') });
+    assert.equal(await viewerImage.getAttribute('src'), '/delayed.svg');
+    assert.equal(await viewerImage.isVisible(), false, '응답 대기 중 이전 사진이 보인다');
+    assert.match(await mobile.locator('#archiveDetailImageStatus').textContent(), /불러오는 중/);
+    const intermediate = await viewerImage.elementHandle();
+    const intermediateLoad = intermediate.evaluate(img => new Promise(resolve => {
+      img.addEventListener('load', resolve, { once: true });
+    }).then(() => undefined));
+    await mobile.click('#archiveDetailNext');
+    await viewerImage.waitFor({ state: 'visible' });
+    assert.equal(await viewerImage.getAttribute('src'), '/third.svg');
+    releaseDelayed();
+    await intermediateLoad;
+    assert.equal(await viewerImage.getAttribute('src'), '/third.svg', '늦게 도착한 사진이 현재 사진을 덮었다');
+    assert.equal(await viewerImage.isVisible(), true);
+    await mobile.click('#archiveDetail .ar-detail-close');
+    await mobile.locator('#pair-card').evaluate(card => {
+      card.dataset.images = '["/other-post.svg"]';
+    });
+    await mobile.click('#pair-card [data-archive-open]');
+    assert.equal(await viewerImage.getAttribute('src'), '/other-post.svg');
+    assert.equal(await viewerImage.isVisible(), false, '다른 게시글을 열 때 이전 사진이 보인다');
+    releaseOtherPost();
+    await viewerImage.waitFor({ state: 'visible' });
+    console.log('PASS: 모바일 사진 선로딩·스와이프·지연 응답 순서');
+
+    await mobile.click('#archiveDetail .ar-detail-close');
+    let releaseCoverDetail;
+    const coverDetail = new Promise(resolve => { releaseCoverDetail = resolve; });
+    let releaseNextDetail;
+    const nextDetail = new Promise(resolve => { releaseNextDetail = resolve; });
+    await mobile.route('**/uploads/**', async route => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      const cover = pathname.endsWith('/cover.jpg');
+      const full = searchParams.get('w') === '1600';
+      if (pathname.endsWith('/cold.jpg')) {
+        if (!full) return route.fulfill({ status: 404 });
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+      if (full) {
+        assert.equal(searchParams.get('cached'), '1');
+        await (cover ? coverDetail : nextDetail);
+      }
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="320" fill="${cover ? '#c53555' : '#3477d4'}"/></svg>`
+      });
+    });
+    const opener = mobile.locator('#album-card [data-archive-open]');
+    await opener.evaluate(button => {
+      const card = button.closest('article');
+      card.dataset.url = '/uploads/cover.jpg';
+      card.dataset.images = '["/uploads/cover.jpg","/uploads/next.jpg","/uploads/cold.jpg"]';
+      button.querySelector('img').src = '/uploads/cover.jpg?w=480';
+    });
+    await mobile.waitForFunction(() => {
+      const img = document.querySelector('#album-card img');
+      return img.complete && img.naturalWidth > 0;
+    });
+    const coverPreview = mobile.locator('#archiveDetailPhoto img[src="/uploads/cover.jpg?w=480"]');
+    const nextPreview = mobile.locator('#archiveDetailPhoto img[src="/uploads/next.jpg?w=480&cached=1"]');
+    const startedOpen = performance.now();
+    await opener.tap();
+    await coverPreview.waitFor({ state: 'visible', timeout: 1000 });
+    const coverPreviewMs = Math.round(performance.now() - startedOpen);
+    assert.ok(coverPreviewMs < 1000);
+    assert.equal(await viewerImage.isVisible(), false);
+    await mobile.screenshot({ path: path.join(artifactDir, 'archive-viewer-mobile-thumbnail.png') });
+    releaseCoverDetail();
+    await viewerImage.waitFor({ state: 'visible' });
+    const coverFullMs = Math.round(performance.now() - startedOpen);
+    assert.equal(await coverPreview.isVisible(), false);
+
+    const startedNext = performance.now();
+    await mobile.locator('#archiveDetailNext').tap();
+    await nextPreview.waitFor({ state: 'visible', timeout: 1000 });
+    const nextPreviewMs = Math.round(performance.now() - startedNext);
+    assert.ok(nextPreviewMs < 1000);
+    assert.equal(await coverPreview.isVisible(), false);
+    assert.equal(await viewerImage.isVisible(), false);
+    releaseNextDetail();
+    await viewerImage.waitFor({ state: 'visible' });
+    const nextFullMs = Math.round(performance.now() - startedNext);
+    assert.equal(await nextPreview.isVisible(), false);
+    console.log(`PASS: 모바일 첫 열기 썸네일 ${coverPreviewMs}ms/큰 사진 ${coverFullMs}ms, 넘기기 썸네일 ${nextPreviewMs}ms/큰 사진 ${nextFullMs}ms (테스트 응답)`);
+
+    const startedCold = performance.now();
+    await mobile.locator('#archiveDetailNext').tap();
+    await viewerImage.waitFor({ state: 'visible', timeout: 1000 });
+    const coldMs = Math.round(performance.now() - startedCold);
+    assert.ok(coldMs < 1000);
+    assert.match(await viewerImage.getAttribute('src'), /\/cold\.jpg\?w=1600&cached=1$/);
+    console.log(`PASS: 저장된 썸네일 없는 사진의 원본 표시 ${coldMs}ms (테스트 응답 지연 300ms)`);
+
+    // 큰 사진 선요청은 현재 사진이 뜬 뒤에만 하고, 범위를 벗어난 요청은 중단한다.
+    await mobile.click('#archiveDetail .ar-detail-close');
+    const seen = [];
+    const failed = [];
+    let releaseCurrentLarge;
+    const currentLarge = new Promise(resolve => { releaseCurrentLarge = resolve; });
+    const heldLarge = new Promise(() => { /* 범위를 벗어날 때까지 응답하지 않는다. */ });
+    await mobile.route('**/uploads/q*.jpg*', async route => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      const large = searchParams.get('w') === '1600';
+      seen.push(pathname + (large ? ':large' : ':thumb'));
+      if (large && pathname.endsWith('/q0.jpg')) await currentLarge;
+      if (large && !pathname.endsWith('/q0.jpg')) await heldLarge.catch(() => {});
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="320" fill="#555"/></svg>'
+      }).catch(() => {});
+    });
+    mobile.on('requestfailed', request => failed.push(request.url()));
+    await opener.evaluate(button => {
+      const card = button.closest('article');
+      card.dataset.url = '/uploads/q0.jpg';
+      card.dataset.images = '["/uploads/q0.jpg","/uploads/q1.jpg","/uploads/q2.jpg","/uploads/q3.jpg","/uploads/q4.jpg"]';
+    });
+    const q0Large = mobile.waitForRequest(request => request.url().includes('/q0.jpg') && request.url().includes('w=1600'));
+    await opener.tap();
+    await q0Large;
+    await mobile.waitForTimeout(300);
+    assert.ok(!seen.some(item => item.endsWith(':large') && !item.startsWith('/uploads/q0')),
+      '현재 큰 사진이 뜨기 전에 양옆 큰 사진을 요청했다: ' + seen.join(','));
+    const q1Large = mobile.waitForRequest(request => request.url().includes('/q1.jpg') && request.url().includes('w=1600'));
+    releaseCurrentLarge();
+    await q1Large;
+    for (let step = 0; step < 3; step += 1) await mobile.locator('#archiveDetailNext').tap();
+    await mobile.waitForFunction(() => document.getElementById('archiveDetailCount').textContent.startsWith('4'));
+    await mobile.waitForTimeout(400);
+    assert.ok(failed.some(url => url.includes('/q1.jpg') && url.includes('w=1600')),
+      '범위를 벗어난 큰 사진 요청이 중단되지 않았다: ' + failed.join(','));
+    console.log('PASS: 양옆 큰 사진은 현재 사진 뒤에 요청하고 범위를 벗어난 요청은 중단');
   } finally {
     await browser.close();
   }

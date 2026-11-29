@@ -3,6 +3,7 @@ package com.example.triplesweb.service;
 import net.coobird.thumbnailator.util.exif.ExifFilterUtils;
 import net.coobird.thumbnailator.util.exif.ExifUtils;
 import net.coobird.thumbnailator.util.exif.Orientation;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -33,7 +34,12 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
@@ -44,7 +50,8 @@ import java.util.regex.Pattern;
 public class UploadImageResizeService {
 
     public static final int CARD_WIDTH = 480;
-    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(360, CARD_WIDTH, 720, 1600);
+    public static final int DETAIL_WIDTH = 1600;
+    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(360, CARD_WIDTH, 720, DETAIL_WIDTH);
     private static final String VARIANT_SUFFIX = ".card2-";
     private static final Pattern VARIANT_FILENAME = Pattern.compile(
             ".+\\.card(?:2)?-[0-9]+\\.jpg", Pattern.CASE_INSENSITIVE);
@@ -55,8 +62,68 @@ public class UploadImageResizeService {
     private final Path uploadRoot;
     private final ConcurrentHashMap<Path, CompletableFuture<Path>> inFlight = new ConcurrentHashMap<>();
 
+    /** 캐시 미스 때 변형을 만들 백그라운드 큐. 대기 수를 제한해 요청이 몰려도 메모리를 지킨다. */
+    private static final int BACKGROUND_QUEUE_SIZE = 64;
+    private final Executor backgroundExecutor;
+    private final Set<Path> scheduled = ConcurrentHashMap.newKeySet();
+
+    @Autowired
     public UploadImageResizeService(@Value("${file.upload-dir}") String uploadDir) {
+        this(uploadDir, newBackgroundExecutor());
+    }
+
+    public UploadImageResizeService(String uploadDir, Executor backgroundExecutor) {
         this.uploadRoot = Path.of(uploadDir).toAbsolutePath().normalize();
+        this.backgroundExecutor = backgroundExecutor;
+    }
+
+    private static Executor newBackgroundExecutor() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(BACKGROUND_QUEUE_SIZE), runnable -> {
+                    Thread thread = new Thread(runnable, "upload-variant-lazy");
+                    thread.setDaemon(true);
+                    return thread;
+                }, new ThreadPoolExecutor.AbortPolicy());
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
+    @jakarta.annotation.PreDestroy
+    void shutdownBackground() {
+        if (backgroundExecutor instanceof ExecutorService service) service.shutdownNow();
+    }
+
+    /**
+     * 변형이 없을 때 응답을 막지 않고 백그라운드에서 만들도록 등록한다.
+     * 같은 파일·폭이 이미 대기 중이면 다시 등록하지 않고, 큐가 가득 차면 버린다.
+     *
+     * @return 새로 등록했으면 true
+     */
+    public boolean scheduleJpegVariant(Path original, int maxWidth) {
+        Path variant;
+        try {
+            variant = variantPath(original, maxWidth);
+            if (variant == null || isCurrent(original, variant)) return false;
+        } catch (IOException e) {
+            return false;
+        }
+        if (!scheduled.add(variant)) return false;
+        try {
+            backgroundExecutor.execute(() -> {
+                try {
+                    ensureJpegVariant(original, maxWidth);
+                } catch (Exception e) {
+                    org.slf4j.LoggerFactory.getLogger(UploadImageResizeService.class)
+                            .warn("이미지 변형 지연 생성 실패 {}: {}", original.getFileName(), e.toString());
+                } finally {
+                    scheduled.remove(variant);
+                }
+            });
+            return true;
+        } catch (RuntimeException rejected) {
+            scheduled.remove(variant);
+            return false;
+        }
     }
 
     public static boolean isAllowedWidth(int width) {
@@ -102,19 +169,8 @@ public class UploadImageResizeService {
      * @return 캐시된 축소 JPEG 경로. 만들 수 없으면 null.
      */
     public Path ensureJpegVariant(Path original, int maxWidth) throws IOException {
-        if (original == null || !Files.isRegularFile(original) || !isAllowedWidth(maxWidth)) {
-            return null;
-        }
-        Path mirror = mirrorDirectory(uploadRoot, original.toAbsolutePath().normalize());
-        if (mirror == null || !supportsVariant(original.getFileName().toString())) return null;
-
-        Path realRoot = uploadRoot.toRealPath();
-        Path realSource = original.toRealPath();
-        if (!realSource.startsWith(realRoot) || realSource.startsWith(realRoot.resolve("thumbs"))
-                || !hasExpectedMirrorPath(uploadRoot, realRoot, mirror)) {
-            return null;
-        }
-        Path variant = mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
+        Path variant = variantPath(original, maxWidth);
+        if (variant == null) return null;
         if (isCurrent(original, variant)) {
             return variant;
         }
@@ -140,6 +196,25 @@ public class UploadImageResizeService {
         } finally {
             inFlight.remove(variant, generation);
         }
+    }
+
+    public Path findCachedJpegVariant(Path original, int maxWidth) throws IOException {
+        Path variant = variantPath(original, maxWidth);
+        return variant != null && isCurrent(original, variant) ? variant : null;
+    }
+
+    private Path variantPath(Path original, int maxWidth) throws IOException {
+        if (original == null || !Files.isRegularFile(original) || !isAllowedWidth(maxWidth)) return null;
+        Path mirror = mirrorDirectory(uploadRoot, original.toAbsolutePath().normalize());
+        if (mirror == null || !supportsVariant(original.getFileName().toString())) return null;
+
+        Path realRoot = uploadRoot.toRealPath();
+        Path realSource = original.toRealPath();
+        if (!realSource.startsWith(realRoot) || realSource.startsWith(realRoot.resolve("thumbs"))
+                || !hasExpectedMirrorPath(uploadRoot, realRoot, mirror)) {
+            return null;
+        }
+        return mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
     }
 
     private static boolean supportsVariant(String filename) {
@@ -216,6 +291,7 @@ public class UploadImageResizeService {
                 int sourceHeight = reader.getHeight(0);
                 int displayWidth = swapAxes ? sourceHeight : sourceWidth;
                 int displayHeight = swapAxes ? sourceWidth : sourceHeight;
+                if (maxWidth == DETAIL_WIDTH && displayWidth <= maxWidth) return null;
                 // 점 샘플링 계단 현상을 줄이도록 목표 폭의 2배까지만 건너뛰고, 나머지는 보간 축소한다.
                 int subsampling = displayWidth / (maxWidth * 2);
                 ImageReadParam param = reader.getDefaultReadParam();

@@ -2731,6 +2731,16 @@ body.site-page > main.archive-page.is-folder-view {
     object-fit: contain;
     object-position: center;
 }
+.ar-detail-photo img[hidden] {
+    display: none;
+}
+.ar-detail-image-status {
+    margin: 0;
+    padding: 0 3rem;
+    color: #e3e2e8;
+    text-align: center;
+    pointer-events: none;
+}
 .ar-detail-nav {
     position: absolute;
     top: 0;

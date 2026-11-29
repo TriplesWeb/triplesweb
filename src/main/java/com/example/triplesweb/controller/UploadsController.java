@@ -75,6 +75,8 @@ public class UploadsController {
         if (!local.startsWith(uploadRoot)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
+        Integer width = parseCardWidth(request.getParameter("w"));
+        boolean cachedOnly = cachedVariantOnly(width, request);
 
         if (Files.isRegularFile(local) && Files.isReadable(local)) {
             try {
@@ -84,7 +86,14 @@ public class UploadsController {
             } catch (IOException e) {
                 return ResponseEntity.notFound().build();
             }
-            return fileResponse(maybeCardVariant(local, request), local, request, response);
+            Path variant = maybeCardVariant(local, width, cachedOnly);
+            if (variant != null || !cachedOnly || width != UploadImageResizeService.CARD_WIDTH) {
+                return fileResponse(variant, local, cachedOnly, request, response);
+            }
+        }
+
+        if (cachedOnly && width == UploadImageResizeService.CARD_WIDTH) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
         }
 
         if (!StringUtils.hasText(fallbackBaseUrl)) {
@@ -107,10 +116,11 @@ public class UploadsController {
                 .build();
     }
 
-    private ResponseEntity<Resource> fileResponse(Path preferred, Path fallback,
+    private ResponseEntity<Resource> fileResponse(Path preferred, Path fallback, boolean cachedOnly,
                                                   HttpServletRequest request, HttpServletResponse response) {
         Path local = preferred != null ? preferred : fallback;
-        String cacheControl = cacheControl(local, request);
+        String cacheControl = preferred == null && cachedOnly
+                ? "public, no-cache" : cacheControl(local, request);
         long lastModified;
         try {
             lastModified = Files.getLastModifiedTime(local).toMillis();
@@ -145,17 +155,26 @@ public class UploadsController {
                 : "public, max-age=86400";
     }
 
-    private Path maybeCardVariant(Path local, HttpServletRequest request) {
-        Integer width = parseCardWidth(request.getParameter("w"));
+    private Path maybeCardVariant(Path local, Integer width, boolean cachedOnly) {
         if (width == null || imageResizeService == null) return null;
         try {
-            Path variant = imageResizeService.ensureJpegVariant(local, width);
-            if (variant == null) return null;
+            Path variant = cachedOnly ? imageResizeService.findCachedJpegVariant(local, width)
+                    : imageResizeService.ensureJpegVariant(local, width);
+            if (variant == null) {
+                // 업로드 때 변형이 만들어지지 않은 기존 사진은 다음 요청부터 쓰도록 뒤에서 만든다.
+                if (cachedOnly) imageResizeService.scheduleJpegVariant(local, width);
+                return null;
+            }
             if (!variant.toRealPath().startsWith(uploadRootReal)) return null;
             return variant;
         } catch (IOException ignored) {
             return null;
         }
+    }
+
+    private static boolean cachedVariantOnly(Integer width, HttpServletRequest request) {
+        return width != null && (width == UploadImageResizeService.CARD_WIDTH || width == UploadImageResizeService.DETAIL_WIDTH)
+                && "1".equals(request.getParameter("cached"));
     }
 
     private static Integer parseCardWidth(String raw) {
