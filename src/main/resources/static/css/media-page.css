@@ -504,7 +504,7 @@ body.media-page {
     gap: 0.5rem;
 }
 
-.media-pick-mini .ar-search-wrap {
+.media-pick-mini :is(.ar-search-wrap, .media-pick-search) {
     flex: 1 1 10rem;
 }
 
@@ -1104,7 +1104,7 @@ body.media-page {
     .media-page .media-toolbar .media-pick-mini .ar-sort-control {
         min-width: 0;
     }
-    .media-pick-mini .ar-search-wrap {
+    .media-pick-mini :is(.ar-search-wrap, .media-pick-search) {
         grid-column: 1 / -1;
         grid-row: 3;
     }

@@ -177,3 +177,5 @@
 .gv-como { color: #00f5d4; font-weight: 700; background: rgba(0, 245, 212, 0.1); border: 1px solid rgba(0, 245, 212, 0.25); border-radius: 0.35rem; padding: 0.1rem 0.4rem; }
 .gv-notice { border: 1px solid rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.06); padding: 1rem; border-radius: 0.75rem; }
 .gv-empty { padding: 2rem; text-align: center; color: #b9cac4; }
+
+.gv-search { flex: 1 1 16rem; }

@@ -208,7 +208,7 @@
       document.getElementById('class-dropdown')?.classList.toggle('is-filtered', hasClass);
       document.getElementById('kind-dropdown')?.classList.toggle('is-filtered', hasKind);
       document.getElementById('sort-dropdown')?.classList.toggle('is-filtered', hasSort);
-      workspace?.querySelector('.objekt-search')?.classList.toggle('is-filtered', hasSearch);
+      workspace?.querySelector('.objekt-workspace-search')?.classList.toggle('is-filtered', hasSearch);
     }
 
     function bindExclusiveFacet(type) {

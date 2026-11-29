@@ -1,0 +1,87 @@
+/* Lucian UX/UI Prompt #429 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#429 */
+.search-control {
+    --search-height: 48px;
+    --search-accent: var(--color-accent, #8decd9);
+    --search-highlight: color-mix(in srgb, var(--search-accent) 16%, transparent);
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    height: var(--search-height);
+    padding: 0 4px 0 15px;
+    border-radius: 14px;
+    background: var(--color-surface-container-high, #1a1b22);
+    box-shadow: 0 0 0 1px var(--color-outline, #3a4a46), 0 10px 24px -14px rgb(0 0 0 / 60%);
+}
+
+.search-control:focus-within {
+    outline: 2px solid var(--search-accent);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px var(--search-highlight), 0 10px 24px -14px rgb(0 0 0 / 60%);
+}
+
+.search-control--combobox { z-index: 2; }
+
+.search-control--compact { --search-height: 40px; }
+
+.search-control:has(> .search-control__button:first-child) { padding-inline: 0 12px; }
+
+.search-control__label { display: flex; cursor: text; }
+
+.search-control .material-symbols-outlined { font-size: 18px; }
+
+.search-control .search-control__glyph { color: var(--color-muted, #8b9b95); }
+
+.search-control > .search-control__input {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding: 0 2px;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-on-surface, #e3e2e8);
+    font: inherit;
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+.search-control--combobox > .search-control__input { padding: 0; }
+
+.search-control > .search-control__input::placeholder {
+    color: var(--color-muted, #8b9b95);
+    opacity: 1;
+}
+
+.search-control > .search-control__button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-on-surface-variant, #b9cac4);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.search-control > .search-control__button[hidden] { display: none; }
+.search-control > .search-control__button:hover { background: var(--search-highlight); }
+.search-control > .search-control__button:focus-visible {
+    outline: 2px solid var(--search-accent);
+    outline-offset: -2px;
+}
+.search-control:has(> .search-control__button:first-child) > .search-control__button { height: 100%; }
+
+@media (max-width: 767px) {
+    .search-control--compact { --search-height: 48px; }
+}

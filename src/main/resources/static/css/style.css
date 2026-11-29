@@ -300,113 +300,6 @@ body {
 }
 
 /* ==========================================================================
-   4. Header search (Tailwind 유틸 없이도 동일 pill 검색창)
-   ========================================================================== */
-.site-header-search {
-    position: relative;
-    display: flex;
-    align-items: center;
-    flex: 0 1 15rem;
-    width: auto;
-    max-width: 16.5rem;
-    min-width: 9rem;
-    height: 2rem;
-    padding: 0 0.75rem;
-    border: 1px solid rgba(58, 74, 70, 0.5);
-    border-radius: 9999px;
-    background: rgba(13, 14, 18, 0.8);
-}
-
-.site-header-search input[type="search"],
-.site-header-search__input {
-    flex: 1 1 auto;
-    width: 100%;
-    min-width: 0;
-    background: transparent;
-    border: 0;
-    border-radius: 9999px;
-    padding: 0.1rem 0 0;
-    font-size: 0.8125rem;
-    line-height: 1.2;
-    color: #e3e2e8;
-}
-
-.site-header-search input[type="search"]::placeholder,
-.site-header-search__input::placeholder {
-    color: rgba(185, 202, 196, 0.5);
-}
-
-.site-header-search input[type="search"]:focus,
-.site-header-search__input:focus {
-    outline: none;
-    border-color: #00f5d4;
-}
-
-.site-header-search button[type="submit"],
-.site-header-search__submit {
-    position: relative;
-    right: auto;
-    order: -1;
-    flex: 0 0 auto;
-    width: 1.05rem;
-    height: 1.05rem;
-    min-width: 1.05rem;
-    min-height: 1.05rem;
-    padding: 0;
-    background: transparent;
-    color: #8a9691;
-    border: 0;
-    border-radius: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    box-shadow: none;
-}
-
-.site-header-search button[type="submit"]:hover,
-.site-header-search__submit:hover {
-    background: transparent;
-    color: #8decd9;
-}
-
-.site-header-search:focus-within {
-    border-color: #00f5d4;
-}
-
-.site-header-search__glyph {
-    display: none;
-}
-
-.site-header-search__toggle {
-    display: none;
-}
-
-@media (max-width: 1023px) {
-    .site-header-search,
-    .site-header-search__toggle {
-        display: none;
-    }
-}
-
-.site-header-search--mobile {
-    display: flex;
-    max-width: none;
-    min-width: 0;
-    margin-bottom: 0.5rem;
-}
-
-.site-header-search--mobile input[type="search"] {
-    padding: 0.5rem 2.5rem 0.5rem 0.75rem;
-    font-size: 0.75rem;
-}
-
-.site-header-search--mobile button[type="submit"] {
-    right: 0.25rem;
-    padding: 0.25rem;
-}
-
-/* ==========================================================================
    5. Shared form controls (page body — not header search)
    Canonical: dark rounded-xl field + icon submit; mint pill primary CTA
    ========================================================================== */
@@ -414,7 +307,6 @@ body {
 .ar-search,
 .ar-filters select,
 .objekt-search-input,
-.tr-search input,
 .form-control {
     appearance: none;
     box-sizing: border-box;
@@ -433,7 +325,6 @@ body {
 .site-field::placeholder,
 .ar-search::placeholder,
 .objekt-search-input::placeholder,
-.tr-search input::placeholder,
 .form-control::placeholder {
     color: rgba(185, 202, 196, 0.55);
 }
@@ -443,7 +334,6 @@ body {
 .ar-filters select:focus,
 .objekt-search-input:focus,
 .objekt-search-input:focus-visible,
-.tr-search input:focus,
 .form-control:focus {
     outline: none;
     border-color: #00f5d4;

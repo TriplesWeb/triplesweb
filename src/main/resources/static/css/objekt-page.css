@@ -213,7 +213,8 @@
             background: rgba(0, 245, 212, .08);
         }
         .objekt-filter.is-filtered .objekt-filter-label { color: #7df9e8; }
-        .objekt-search.is-filtered {
+        .objekt-search.is-filtered,
+        .objekt-workspace-search.is-filtered {
             border-color: rgba(0, 245, 212, .55);
             box-shadow: 0 0 0 3px rgba(0, 245, 212, .08);
         }
@@ -445,7 +446,8 @@
             flex-wrap: nowrap;
         }
         #objekt-search-form .objekt-search,
-        .objekt-workspace .objekt-search {
+        .objekt-workspace .objekt-search,
+        .objekt-workspace .objekt-workspace-search {
             flex: 1 1 auto;
             width: auto;
             max-width: none;
