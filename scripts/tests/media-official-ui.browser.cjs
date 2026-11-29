@@ -315,13 +315,15 @@ ${read('css/media-page.css')}
       localStorage.removeItem('triples-media-archive-cols');
       localStorage.removeItem('triples-media-playlist-collapsed');
     }, [videos[1], { ...videos[2], signalEra: 'gapyeong' }, { ...videos[0], signalEra: 'allHaus' }]);
+    const artifactDir = fs.existsSync('/opt/cursor/artifacts') ? '/opt/cursor/artifacts' : '/tmp/objekt-ui';
+    fs.mkdirSync(artifactDir, { recursive: true });
     await page.goto('https://media.test/media');
 
     assert.equal(await page.locator('text=채널 동기화').count(), 0);
     assert.equal(await page.locator('#mediaSort option[value=registered]').textContent(), '등록순');
 
     assert.equal(await page.locator('.media-feature__head h2').textContent(), '재생목록');
-    await page.locator('.media-feature__head').screenshot({ path: '/opt/cursor/artifacts/media-feature-playlist-heading.png' });
+    await page.locator('.media-feature__head').screenshot({ path: path.join(artifactDir, 'media-feature-playlist-heading.png') });
     const hero = page.locator('.media-feature__hero');
     assert.equal(await hero.getAttribute('class'), 'media-feature__hero is-empty');
     const still = page.locator('.media-feature__still');
@@ -334,15 +336,14 @@ ${read('css/media-page.css')}
     assert.deepEqual(await page.locator('[data-media-cols-option]').allTextContents(), ['3줄', '4줄', '5줄']);
     assert.equal(await page.locator('.media-grid').getAttribute('data-cols'), '3');
     assert.equal(await page.locator('.media-card .media-card__members').count(), 0);
-    fs.mkdirSync('/opt/cursor/artifacts', { recursive: true });
-    await page.locator('.media-channel').screenshot({ path: '/opt/cursor/artifacts/media-youtube-icon-button.png' });
-    await page.locator('.media-archive__head').screenshot({ path: '/opt/cursor/artifacts/media-archive-density-closed.png' });
+    await page.locator('.media-channel').screenshot({ path: path.join(artifactDir, 'media-youtube-icon-button.png') });
+    await page.locator('.media-archive__head').screenshot({ path: path.join(artifactDir, 'media-archive-density-closed.png') });
     await page.locator('[data-media-cols-toggle]').click();
     await page.locator('[data-media-cols-menu]:not([hidden])').waitFor();
     const density = await page.locator('[data-media-cols-filter]').boundingBox();
     assert.ok(density, 'density control should be visible');
     await page.screenshot({
-      path: '/opt/cursor/artifacts/media-archive-cols-open-clip.png',
+      path: path.join(artifactDir, 'media-archive-cols-open-clip.png'),
       clip: {
         x: Math.max(0, density.x - 90),
         y: Math.max(0, density.y - 12),
@@ -350,7 +351,7 @@ ${read('css/media-page.css')}
         height: 180
       }
     });
-    await page.locator('[data-media-cols-menu]').screenshot({ path: '/opt/cursor/artifacts/media-archive-cols-menu.png' });
+    await page.locator('[data-media-cols-menu]').screenshot({ path: path.join(artifactDir, 'media-archive-cols-menu.png') });
     await page.locator('[data-media-cols-option="4"]').click();
     assert.equal(await page.locator('.media-grid').getAttribute('data-cols'), '4');
     assert.equal(await page.locator('[data-media-cols-label]').textContent(), '4줄');
@@ -380,7 +381,7 @@ ${read('css/media-page.css')}
     });
     assert.ok(Math.abs(dateGaps.yearWidth - dateGaps.monthWidth) < 8, 'empty year should match month width');
     assert.ok(Math.abs(dateGaps.yearToDot - dateGaps.dotToMonth) < 4, '년 and 월 should sit evenly around the first dot');
-    await page.locator('[data-date-popover]').screenshot({ path: '/opt/cursor/artifacts/media-date-placeholder-dots.png' });
+    await page.locator('[data-date-popover]').screenshot({ path: path.join(artifactDir, 'media-date-placeholder-dots.png') });
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: '재생목록 추가' }).click();
@@ -418,12 +419,12 @@ ${read('css/media-page.css')}
     assert.ok(sizes.miniHeight < 80, 'pick mini should stay on one row');
     assert.ok(sizes.tabWidth <= sizes.miniWidth + 1, 'pick tab dropdown should fit inside mini');
     assert.ok(sizes.pagerPadLeft <= 8, 'pick pager left padding should be tight');
-    await page.locator('.media-pick-toolbar').screenshot({ path: '/opt/cursor/artifacts/media-pick-mini-one-row.png' });
+    await page.locator('.media-pick-toolbar').screenshot({ path: path.join(artifactDir, 'media-pick-mini-one-row.png') });
     await page.locator('#mediaPickMemberToggle').click();
     await page.locator('#mediaPickMemberModal.is-open').waitFor();
     const pagerTopOpen = await page.locator('#mediaPickPager .ar-pager').evaluate((node) => node.getBoundingClientRect().top);
     assert.ok(Math.abs(pagerTopOpen - sizes.pagerTop) < 2, 'pager should not move when member modal opens');
-    await page.locator('#mediaPickMemberModal .site-modal-dialog').screenshot({ path: '/opt/cursor/artifacts/media-member-select-modal.png' });
+    await page.locator('#mediaPickMemberModal .site-modal-dialog').screenshot({ path: path.join(artifactDir, 'media-member-select-modal.png') });
     await page.locator('#mediaPickMemberModal [data-site-dismiss="modal"]').click().catch(() => {});
     const shortsThumb = page.locator('.media-short__thumb');
     const shortTime = shortsThumb.getByLabel('재생시간 0:57');

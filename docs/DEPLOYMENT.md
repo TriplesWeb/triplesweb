@@ -2,8 +2,8 @@
 
 ## 간소화한 워크플로
 
-1. PR 생성/수정 → **CI tests**만 실행. 개발 서버에 배포하지 않는다.
-2. CI는 배포 스크립트 정적 검증을 먼저 수행하고 Java 테스트+WAR 패키징과 해당 테스트가 생성하는 HTML 의존 브라우저 검사를 같은 Job에서 실행하고, CSS+JavaScript 및 Qodana는 병렬 Job으로 검사한다. Qodana는 CI 안에서 **한 번만** 실행한다.
+1. **CI tests**는 `main`과 작업자 통합 브랜치를 대상으로 PR을 생성하거나 갱신할 때만 실행한다. PR을 머지하면 CI 검사를 다시 실행하지 않는다.
+2. CI는 배포 설정을 정적으로 검증하고 변경 경로에 따라 Java 테스트·WAR 패키징, CSS·JavaScript, Qodana를 실행한다. Playwright는 별도 Job에서 실행하며, 통합 검사는 Java 테스트의 HTML fixture 아티팩트를 받는다.
 3. PR이 `main`에 머지되면 **Deploy to Raspberry Pi (prod)**가 자동으로 실행된다.
 4. 매일 04:00 KST(UTC 전날 19:00) 일정 및 수동 실행은 실패/누락 복구용. 운영 컨테이너가 해당 SHA이며 readiness에 성공하면 빌드와 재시작을 생략한다.
 
@@ -21,9 +21,9 @@ Flyway 마이그레이션이 바뀐 배포도 같은 순서로 실행합니다. 
 
 운영 앱 로그는 Pi의 `$PI_DEPLOY_PATH/logs/triplesweb.log`에 저장되어 컨테이너를 교체해도 남습니다. 날짜가 바뀌거나 파일이 10MB에 도달하면 gzip으로 회전하며, 30일 이내라도 압축 이력이 1GB를 넘으면 오래된 파일부터 삭제합니다. 배포 디렉터리에서 현재 로그는 `tail -F logs/triplesweb.log`, 압축 이력은 `zcat logs/triplesweb.log.YYYY-MM-DD.0.gz`로 확인합니다.
 
-## PR 변경 영역별 선택적 CI
+## 변경 영역별 선택적 CI
 
-PR의 synthetic merge commit과 대상 `main`을 비교해 `scripts/ci-path-filter.py`가 경로를 판정합니다. 이름을 변경한 파일은 이전 경로·새 경로 모두 검증하고, 알 수 없는 앱 경로는 안전을 위해 양쪽 검사를 수행합니다.
+PR은 synthetic merge commit과 그 첫 부모인 대상 브랜치 커밋을 비교합니다. `scripts/ci-path-filter.py`가 경로를 판정하며 이름을 변경한 파일의 이전 경로와 새 경로를 모두 확인합니다. 알 수 없는 앱 경로가 있으면 양쪽 검사를 수행합니다.
 
 | 변경 위치 | 실행 검사 |
 |---|---|
@@ -47,7 +47,7 @@ CI 설정만 수정된 PR을 머지하면 `main` push의 즉시 운영 배포는
 - `.dockerignore`에서 대용량 uploads를 제외. 케미 매트릭스 UI(logo·symbols)는 WAR static(`/images/chemistry`). 페어 사진은 Pi `uploads/images/chemistry`만 사용
 - 운영 Pi 배포 전에 현재 실행 중 이미지 태그와 `/actuator/health/readiness` 확인
 - Java 단일 Gradle 호출 `./gradlew test bootWar`로 테스트와 패키징 공유
-- Java 생성 HTML이 필요한 Chrome 검사는 Gradle 테스트 Job에서 이어 실행해 파일 공유를 보장하며, 독립 CSS/JavaScript 검사는 병렬 Job으로 유지
+- Java 생성 HTML이 필요한 Playwright 검사는 Gradle Job의 아티팩트를 받아 실행하며, 독립 Playwright 검사는 CSS·JavaScript Job 뒤에 실행
 - 중복 Gradle 실행(`ObjektLiveApiTest` 외부 네트워크 재실행), 별도 WAR Job, 중복 Qodana workflow 제거
 - 오래된 PR 커밋의 CI 검사는 취소
 - 배포 시 전체 uploads `chown -R`/`chmod -R`, `rsync --delete`, 무조건적인 `docker image prune` 제거

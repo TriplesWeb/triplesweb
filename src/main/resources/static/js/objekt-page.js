@@ -597,10 +597,6 @@
     }
 
     const detailModal = document.getElementById('objektDetailModal');
-    const detailImage = document.getElementById('objektDetailImage');
-    const detailVideo = document.getElementById('objektDetailVideo');
-    const detailFlip = document.getElementById('objektDetailFlip');
-    const detailFace = document.getElementById('objektDetailFace');
     const detailTitle = document.getElementById('objektDetailTitle');
     const detailMember = document.getElementById('objektDetailMember');
     const detailSeason = document.getElementById('objektDetailSeason');
@@ -711,129 +707,13 @@
         }
         if (detailNo) detailNo.textContent = (card.dataset.collectionNo || '—').trim() || '—';
         const img = card.querySelector('.objekt-image');
-        resetModalFlip(img?.currentSrc || img?.src || '', '', false);
+        window.ObjektMedia?.show({thumbnailImage: img?.currentSrc || img?.src});
     }
 
     function startSerialPrefetch(key) {
         if (!key) return;
         window.ObjektSerialLookup?.setCollection('/cosmo/objekt/detail/' + encodeURIComponent(key) + '/lookup');
         window.ObjektSerialLookup?.prefetch('1');
-    }
-
-    function safeMediaUrl(raw) {
-        const value = String(raw || '').trim();
-        if (!/^https?:\/\//i.test(value)) return '';
-        try {
-            const url = new URL(value);
-            if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
-            return url.href;
-        } catch (_) {
-            return '';
-        }
-    }
-
-    function stopDetailMotion() {
-        if (!detailVideo) return;
-        detailVideo.dataset.active = 'false';
-        try { detailVideo.pause(); } catch (_) { /* ignore */ }
-        detailVideo.removeAttribute('src');
-        detailVideo.hidden = true;
-    }
-
-    function showStillImage(url) {
-        if (!detailImage) return;
-        detailImage.hidden = false;
-        detailImage.src = url || '';
-        if (detailVideo) detailVideo.hidden = true;
-    }
-
-    function playDetailVideo() {
-        if (!detailVideo || detailVideo.dataset.active !== 'true') return;
-        if (detailImage) detailImage.hidden = true;
-        detailVideo.hidden = false;
-        try {
-            const play = detailVideo.play();
-            if (play && typeof play.catch === 'function') play.catch(() => {
-                showStillImage(detailImage?.dataset.front || '');
-            });
-        } catch (_) {
-            showStillImage(detailImage?.dataset.front || '');
-        }
-    }
-    detailVideo?.addEventListener('error', () => {
-        if (detailVideo.dataset.active !== 'true') return;
-        stopDetailMotion();
-        showStillImage(detailImage?.dataset.front || '');
-    });
-
-    function motionMediaUrl(data) {
-        const existing = safeMediaUrl(data?.frontMedia);
-        if (existing) return existing;
-        if (String(data?.class || '').toLowerCase() !== 'motion') return '';
-        const slug = String(data?.slug || '').trim().toLowerCase();
-        if (!/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(slug)) return '';
-        const artist = String(data?.artist || 'triples').trim().toLowerCase() || 'triples';
-        return `https://cdn.apollo.cafe/mco/${artist}/${slug}.mp4`;
-    }
-
-    function applyDetailMotion(data, frontUrl) {
-        stopDetailMotion();
-        if (detailImage) detailImage.dataset.motion = '';
-        showStillImage(frontUrl);
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const motion = String(data?.class || '').toLowerCase() === 'motion';
-        const media = motionMediaUrl(data);
-        if (!motion || !media || reduce) return;
-        if (/\.(gif|webp|apng|png|jpe?g)(\?|#|$)/i.test(media) && detailImage) {
-            detailImage.dataset.motion = media;
-            detailImage.src = media;
-            return;
-        }
-        if (!detailVideo) return;
-        detailVideo.dataset.active = 'true';
-        detailVideo.src = media;
-        playDetailVideo();
-    }
-
-    function resetModalFlip(front, back, hasBack) {
-        if (!detailImage || !detailFlip || !detailFace) return;
-        const frontUrl = front || '';
-        const backUrl = hasBack ? (back || '') : '';
-        stopDetailMotion();
-        detailImage.dataset.front = frontUrl;
-        detailImage.dataset.back = backUrl;
-        detailImage.dataset.motion = '';
-        detailImage.dataset.showingBack = 'false';
-        showStillImage(frontUrl);
-        detailFace.hidden = !hasBack;
-        detailFace.textContent = '앞면';
-        detailFlip.disabled = !hasBack;
-        detailFlip.classList.toggle('is-flippable', Boolean(hasBack));
-        detailFlip.setAttribute('aria-disabled', hasBack ? 'false' : 'true');
-        detailFlip.tabIndex = hasBack ? 0 : -1;
-        detailFlip.setAttribute('aria-label', hasBack ? '이미지 클릭 시 뒷면으로 전환' : '오브젝트 이미지');
-    }
-
-    function flipModalImage() {
-        if (!detailImage || !detailFlip || !detailFlip.classList.contains('is-flippable')) return;
-        const showingBack = detailImage.dataset.showingBack === 'true';
-        const next = showingBack ? (detailImage.dataset.motion || detailImage.dataset.front) : detailImage.dataset.back;
-        if (!next && !(showingBack && detailVideo?.dataset.active === 'true')) return;
-        detailImage.dataset.showingBack = showingBack ? 'false' : 'true';
-        if (showingBack && detailVideo?.dataset.active === 'true') {
-            playDetailVideo();
-        } else {
-            if (detailVideo) {
-                detailVideo.pause();
-                detailVideo.hidden = true;
-            }
-            showStillImage(next);
-        }
-        if (detailFace) {
-            detailFace.hidden = false;
-            detailFace.textContent = showingBack ? '앞면' : '뒷면';
-        }
-        detailFlip.setAttribute('aria-label', showingBack ? '이미지 클릭 시 뒷면으로 전환' : '이미지 클릭 시 앞면으로 전환');
     }
 
     function hasHangul(line) {
@@ -1112,10 +992,7 @@
         if (detailClass) detailClass.textContent = data.class || '—';
         if (detailNo) detailNo.textContent = data.collectionNo || '—';
         fillDetailStory(data);
-        if (detailImage) detailImage.alt = data.collectionId || '';
-        const frontUrl = data.frontImage || data.thumbnailImage || '';
-        resetModalFlip(frontUrl, data.backImage || '', Boolean(data.hasBack));
-        applyDetailMotion(data, frontUrl);
+        window.ObjektMedia?.show(data, key);
         setFavoriteButton(Boolean(data.isFavorite), data.favoriteCount);
         if (detailFavorite) detailFavorite.disabled = false;
         const actions = document.querySelector('.objekt-detail-actions');
@@ -1145,7 +1022,7 @@
     }
 
     function finishDetailClose() {
-        stopDetailMotion();
+        window.ObjektMedia?.show();
         window.ObjektIssued?.close();
         window.ObjektSerialLookup?.setCollection('');
         detailModal.classList.remove('is-open', 'is-opening');
@@ -1235,6 +1112,7 @@
         }
         if (openingCard) paintFromCard(openingCard);
         else {
+            window.ObjektMedia?.show();
             if (detailTitle) detailTitle.textContent = '불러오는 중…';
             [detailMember, detailSeason, detailClass, detailNo].forEach((node) => {
                 if (node) node.textContent = '—';
@@ -1367,7 +1245,6 @@
     });
 
     detailClose?.addEventListener('click', closeDetailModal);
-    detailFlip?.addEventListener('click', flipModalImage);
     detailFavorite?.addEventListener('click', async () => {
         const key = detailFavorite.dataset.key || activeObjektKey;
         if (!key || detailFavorite.disabled) return;

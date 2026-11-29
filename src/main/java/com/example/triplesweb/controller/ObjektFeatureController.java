@@ -7,6 +7,7 @@ import com.example.triplesweb.repository.ObjektFavoriteRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.ArtistSnapshotService;
 import com.example.triplesweb.service.ObjektDescriptionEditor;
+import com.example.triplesweb.service.ObjektDownloadService;
 import com.example.triplesweb.service.ObjektService;
 import com.example.triplesweb.service.ObjektFavoriteService;
 import com.example.triplesweb.service.ObjektMarketDataService;
@@ -15,6 +16,7 @@ import com.example.triplesweb.util.ObjektDescriptionKeys;
 import com.example.triplesweb.util.ObjektLinks;
 import com.example.triplesweb.util.ObjektMotionMedia;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -43,6 +45,7 @@ public class ObjektFeatureController {
     private final ObjektFavoriteService favorites;
     private final ObjektMarketDataService marketData;
     private final ArtistSnapshotService artistSnapshot;
+    private final ObjektDownloadService downloads;
 
     @GetMapping("/member")
     public String memberObjekts(@RequestParam String name,
@@ -70,7 +73,7 @@ public class ObjektFeatureController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "오브젝트를 찾을 수 없습니다.");
         }
         String front = value(item, "frontImage", "thumbnailImage");
-        String back = value(item, "backImage");
+        String back = value(item, "backImage", "originalBackImage");
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("id", value(item, "id"));
         body.put("objektKey", ObjektLinks.key(item));
@@ -106,6 +109,27 @@ public class ObjektFeatureController {
             body.put("mintCountKnown", true);
         }
         return body;
+    }
+
+    @GetMapping("/detail/{key}/download/{face}")
+    public void download(@PathVariable String key, @PathVariable String face,
+                         HttpServletRequest request, HttpServletResponse response) {
+        Map<String, Object> item = findObjekt(key);
+        if (item == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        String front = value(item, "frontImage", "thumbnailImage");
+        String back = value(item, "backImage", "originalBackImage");
+        String source = switch (face) {
+            case "front" -> {
+                String motion = ObjektMotionMedia.resolve(item);
+                yield "motion".equalsIgnoreCase(value(item, "class", "classKey")) && !motion.isBlank()
+                        ? motion : front;
+            }
+            case "back" -> back.equals(front) ? "" : back;
+            default -> "";
+        };
+        if (source.isBlank()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        String name = value(item, "collectionId", "slug");
+        downloads.write(source, name.isBlank() ? ObjektLinks.key(item) : name, face, request, response);
     }
 
     @GetMapping("/detail/{key}/issued")

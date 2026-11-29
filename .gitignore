@@ -67,3 +67,6 @@ data/apollo-description-targets.json
 ### Node / frontend tooling ###
 node_modules/
 package-lock.json.bak
+
+### Serena (local tool cache) ###
+.serena/
