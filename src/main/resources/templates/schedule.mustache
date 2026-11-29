@@ -81,6 +81,7 @@
                         <span id="modalScheduleCategory" class="schedule-category-label"></span>
                         <h3 id="modalScheduleTitle" class="text-lg font-bold leading-snug text-white"></h3>
                         <img id="modalScheduleImage" class="hidden mt-3 max-h-64 w-full rounded-xl object-contain" alt="일정 이미지">
+                        <div id="modalScheduleImages" class="mt-3 hidden flex flex-wrap gap-2"></div>
                         <p id="modalScheduleDescription" class="hidden whitespace-pre-wrap text-sm leading-relaxed text-[#b9cac4]"></p>
                     </div>
                     <div class="schedule-view-dates">
@@ -259,6 +260,7 @@
                             <div><label class="site-label" for="decorationDate">날짜</label><input id="decorationDate" name="eventDate" type="date" class="site-field" required></div>
                         </div>
                         <div><label class="site-label" for="decorationUnit">유닛명 (선택)</label><input id="decorationUnit" name="unitName" class="site-field" maxlength="80"></div>
+                        <label class="flex items-center gap-2 text-sm text-[#b9cac4]" for="decorationRepeatYearly"><input id="decorationRepeatYearly" name="repeatYearly" type="checkbox" value="true"> 매년 반복</label>
                         <div><label class="site-label" for="decorationDescription">설명</label><textarea id="decorationDescription" name="description" class="site-field" rows="3" maxlength="500"></textarea></div>
                         <div class="grid grid-cols-2 items-end gap-3">
                             <div><label class="site-label" for="decorationColor">표시 색상</label><input id="decorationColor" name="color" type="color" value="#00f5d4" class="site-field h-11"></div>
@@ -344,7 +346,7 @@
                         if (item.imageUrl) { const img=document.createElement('img'); img.src=item.imageUrl; img.className='h-12 w-12 rounded object-contain'; img.alt=''; row.appendChild(img); }
                         const label=document.createElement('div'); label.className='min-w-0 flex-1';
                         const name=document.createElement('p'); name.className='truncate text-sm font-semibold text-white'; name.textContent=item.title;
-                        const date=document.createElement('p'); date.className='text-xs text-[#b9cac4]'; date.textContent=item.eventDate + (item.unitName ? ' · '+item.unitName : '');
+                        const date=document.createElement('p'); date.className='text-xs text-[#b9cac4]'; date.textContent=item.eventDate + (item.unitName ? ' · '+item.unitName : '') + (item.repeatYearly ? ' · 매년 반복' : '');
                         label.append(name,date); row.appendChild(label);
                         const edit=document.createElement('button'); edit.type='button'; edit.className='btn-custom-secondary text-xs'; edit.textContent='수정'; edit.addEventListener('click',()=>editDecoration(item));
                         const remove=document.createElement('button'); remove.type='button'; remove.className='btn-custom-danger text-xs'; remove.textContent='삭제'; remove.addEventListener('click',()=>deleteDecoration(item.id));
@@ -361,6 +363,7 @@
                 document.getElementById('decorationUnit').value=item.unitName||'';
                 document.getElementById('decorationDescription').value=item.description||'';
                 document.getElementById('decorationColor').value=item.color||'#00f5d4';
+                document.getElementById('decorationRepeatYearly').checked=Boolean(item.repeatYearly);
             }
             async function deleteDecoration(id) {
                 if(!confirm('이 항목을 삭제할까요?')) return;
@@ -394,6 +397,7 @@
                 const data = new FormData(form);
                 if (!imageInput.files[0]) data.delete('image');
                 data.set('clearImage', String(clearImage.checked));
+                data.set('repeatYearly', String(document.getElementById('decorationRepeatYearly').checked));
                 const submit = form.querySelector('button[type="submit"]');
                 submit.disabled = true;
                 try {
@@ -579,7 +583,21 @@
                     return;
                 }
 
-                dayEvents.forEach(event => {
+                dayEvents.forEach(calendarEvent => {
+                    const sharedBirthdays = calendarEvent.extendedProps.members;
+                    const details = Array.isArray(sharedBirthdays) && sharedBirthdays.length > 1
+                        ? sharedBirthdays.map(member => ({
+                            title: member.title || calendarEvent.title,
+                            startStr: calendarEvent.startStr,
+                            extendedProps: {
+                                ...member,
+                                kind: 'BIRTHDAY',
+                                categoryLabel: '생일',
+                                color: member.color || calendarEvent.extendedProps.color
+                            }
+                        }))
+                        : [calendarEvent];
+                    details.forEach(event => {
                     const item = document.createElement('article');
                     item.className = 'schedule-detail-item';
                     item.style.setProperty('--schedule-color',event.extendedProps.color||'#00f5d4');
@@ -621,6 +639,7 @@
                     }
                     item.append(category, title, dates, actions);
                     detailElement.appendChild(item);
+                    });
                 });
             }
 
@@ -640,20 +659,50 @@
             }
 
             function openEventDetails(event) {
+                const sharedBirthdays = Array.isArray(event.extendedProps.members) && event.extendedProps.members.length > 1
+                    ? event.extendedProps.members : null;
+                const detailTitle = sharedBirthdays
+                    ? sharedBirthdays.map(member => member.title).filter(Boolean).join(' · ')
+                    : (event.title || '');
+                const detailDescription = sharedBirthdays
+                    ? sharedBirthdays.map(member => member.description).filter(Boolean).join('\n')
+                    : (event.extendedProps.description || '');
+                const detailImages = sharedBirthdays
+                    ? sharedBirthdays.filter(member => member.imageUrl).map(member => ({
+                        src: member.imageUrl, alt: member.title || '생일 캐릭터'
+                    }))
+                    : (event.extendedProps.imageUrl
+                        ? [{ src: event.extendedProps.imageUrl, alt: event.title || '일정 이미지' }]
+                        : []);
                 viewModalElement.style.setProperty('--schedule-color',event.extendedProps.color||'#00f5d4');
                 document.getElementById('modalScheduleCategory').textContent=event.extendedProps.categoryLabel||'일정';
-                document.getElementById('modalScheduleTitle').textContent = event.title || '';
+                document.getElementById('modalScheduleTitle').textContent = detailTitle;
                 const modalImage = document.getElementById('modalScheduleImage');
+                const modalImages = document.getElementById('modalScheduleImages');
                 const modalDescription = document.getElementById('modalScheduleDescription');
                 if (modalImage) {
-                    const imageUrl = event.extendedProps.imageUrl;
-                    modalImage.classList.toggle('hidden', !imageUrl);
-                    if (imageUrl) modalImage.src = imageUrl; else modalImage.removeAttribute('src');
+                    const single = detailImages.length === 1;
+                    modalImage.classList.toggle('hidden', !single);
+                    if (single) {
+                        modalImage.src = detailImages[0].src;
+                        modalImage.alt = detailImages[0].alt;
+                    } else modalImage.removeAttribute('src');
+                }
+                if (modalImages) {
+                    modalImages.replaceChildren();
+                    const multiple = detailImages.length > 1;
+                    modalImages.classList.toggle('hidden', !multiple);
+                    if (multiple) detailImages.forEach(image => {
+                        const img = document.createElement('img');
+                        img.src = image.src;
+                        img.alt = image.alt;
+                        img.className = 'h-16 w-16 rounded-lg object-contain';
+                        modalImages.append(img);
+                    });
                 }
                 if (modalDescription) {
-                    const description = event.extendedProps.description || '';
-                    modalDescription.textContent = description;
-                    modalDescription.classList.toggle('hidden', !description);
+                    modalDescription.textContent = detailDescription;
+                    modalDescription.classList.toggle('hidden', !detailDescription);
                 }
                 document.getElementById('modalScheduleStart').textContent = formatDate(event.startStr);
                 const endValue = formatDate(getRawEnd(event));
@@ -680,14 +729,17 @@
 
             const decorationSource = {
                 id: 'decorations',
-                async events() {
-                    const items = await fetchCalendarItems('/api/calendar-decorations');
+                async events(fetchInfo) {
+                    const end = new Date(fetchInfo.end);
+                    end.setDate(end.getDate() - 1);
+                    const params = new URLSearchParams({
+                        start: calendarDate(fetchInfo.start),
+                        end: calendarDate(end)
+                    });
+                    const items = await fetchCalendarItems('/api/calendar-decorations/events?' + params);
                     return items.map(item => toCalendarEvent({
                         ...item,
-                        id: 'decoration-' + item.id,
-                        title: (item.kind === 'UNIT' ? '★ ' : '🎉 ') + item.title,
-                        start: item.eventDate,
-                        categoryLabel: item.kind === 'UNIT' ? '유닛' : '기념일'
+                        title: (item.kind === 'UNIT' ? '★ ' : '🎉 ') + item.title
                     }));
                 }
             };
@@ -713,9 +765,32 @@
                         const end = new Date(fetchInfo.end);
                         end.setDate(end.getDate() - 1);
                         const params = new URLSearchParams({ start: calendarDate(fetchInfo.start), end: calendarDate(end) });
-                        const birthdays = await fetchCalendarItems('/api/calendar-decorations/birthdays?' + params);
-                        return birthdays.filter(item => !selectedArtist || item.artistName === selectedArtist)
-                            .map(item => toCalendarEvent({ ...item, displayTitle: '🎂 ' + item.title }));
+                        const birthdays = (await fetchCalendarItems('/api/calendar-decorations/birthdays?' + params))
+                            .filter(item => !selectedArtist || item.artistName === selectedArtist);
+                        const groups = new Map();
+                        birthdays.forEach(item => {
+                            const sameDay = groups.get(item.start) || [];
+                            sameDay.push(item);
+                            groups.set(item.start, sameDay);
+                        });
+                        return [...groups.values()].map(members => {
+                            if (members.length === 1) {
+                                return toCalendarEvent({ ...members[0], displayTitle: '🎂 ' + members[0].title });
+                            }
+                            const names = members.map(member => member.artistName).filter(Boolean);
+                            return toCalendarEvent({
+                                id: 'birthdays-' + members[0].start,
+                                title: names.join(' · ') + ' 생일',
+                                start: members[0].start,
+                                kind: 'BIRTHDAY',
+                                color: members[0].color,
+                                categoryLabel: '생일',
+                                description: members.map(member => member.description).filter(Boolean).join('\n'),
+                                imageUrls: members.map(member => member.imageUrl).filter(Boolean),
+                                members,
+                                artistName: names.join(',')
+                            });
+                        });
                     }
                 }
             ];
@@ -748,19 +823,37 @@
                     info.el.style.setProperty('--schedule-color',info.event.extendedProps.color||'#00f5d4');
                 },
                 eventContent: function(arg) {
-                    const imageUrl = arg.event.extendedProps.imageUrl;
-                    if (!imageUrl) return true;
+                    const props = arg.event.extendedProps;
+                    const isBirthday = props.kind === 'BIRTHDAY';
+                    const images = Array.isArray(props.imageUrls) && props.imageUrls.length
+                        ? props.imageUrls
+                        : (props.imageUrl ? [props.imageUrl] : []);
+                    if (!images.length) return true;
+                    const labels = Array.isArray(props.members) && props.members.length
+                        ? props.members.map(member => member.title || member.artistName || '생일 캐릭터')
+                        : [arg.event.title || (isBirthday ? '생일 캐릭터' : '')];
                     const wrap = document.createElement('span');
                     wrap.className = 'inline-flex min-w-0 items-center gap-1';
-                    const image = document.createElement('img');
-                    image.src = imageUrl;
-                    image.alt = '';
-                    image.loading = 'lazy';
-                    image.className = 'h-4 w-4 shrink-0 rounded object-contain';
-                    const label = document.createElement('span');
-                    label.className = 'fc-event-title min-w-0';
-                    label.textContent = arg.event.title || '';
-                    wrap.append(image, label);
+                    if (isBirthday) {
+                        wrap.title = arg.event.title || '멤버 생일';
+                        wrap.setAttribute('aria-label', wrap.title);
+                    }
+                    images.forEach((src, index) => {
+                        const image = document.createElement('img');
+                        image.src = src;
+                        image.alt = labels[index] || labels[0] || '';
+                        image.loading = 'lazy';
+                        image.className = isBirthday
+                            ? 'h-6 w-6 shrink-0 rounded object-contain'
+                            : 'h-4 w-4 shrink-0 rounded object-contain';
+                        wrap.append(image);
+                    });
+                    if (!isBirthday) {
+                        const label = document.createElement('span');
+                        label.className = 'fc-event-title min-w-0';
+                        label.textContent = arg.event.title || '';
+                        wrap.append(label);
+                    }
                     return { domNodes: [wrap] };
                 },
                 dateClick: function (info) {

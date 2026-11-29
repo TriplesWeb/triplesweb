@@ -29,6 +29,16 @@ const urls={
    }
    if(url.pathname==='/api/artist/admin/status')return route.fulfill({json:{configured:true,admin:true}});
     if(url.pathname==='/api/calendar-decorations/birthdays')return route.fulfill({status:503});
+    if(url.pathname==='/api/calendar-decorations/events'){
+     const start=url.searchParams.get('start'), end=url.searchParams.get('end');
+     return route.fulfill({json:decorations.filter(item=>item.eventDate>=start&&item.eventDate<=end).map(item=>({
+      ...item,
+      id:'decoration-'+item.id+'-'+item.eventDate.slice(0,4),
+      start:item.eventDate,
+      repeatYearly:false,
+      categoryLabel:item.kind==='UNIT'?'유닛':'기념일'
+     }))});
+    }
     if(url.pathname==='/api/schedule/events'){
      const start=url.searchParams.get('start'),end=url.searchParams.get('end');
      scheduleRanges.push({start,end});
