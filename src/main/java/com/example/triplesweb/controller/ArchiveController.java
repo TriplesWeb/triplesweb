@@ -581,6 +581,9 @@ public class ArchiveController {
             List<Map<String, Object>> badges = memberBadges(archive.getArtistNames(), artists, colors);
             card.put("imageUrlsJson", imagesJson == null ? "[]" : imagesJson);
             card.put("previewUrl", gifPreview ? previewSource : ArchiveCardImages.previewUrl(previewSource));
+            if (gifPreview) {
+                card.put("reducedMotionPreviewUrl", ArchiveCardImages.reducedMotionGifUrl(previewSource));
+            }
             card.put("eagerPreview", !gifPreview && cards.size() < 4);
             card.put("imageCount", imageUrls.size());
             card.put("hasMultipleImages", imageUrls.size() > 1);

@@ -1093,7 +1093,12 @@ body.site-page > main.archive-page.is-folder-view {
     border-radius: inherit;
     background: #07080b;
 }
+.archive-page .ar-card .ar-photo-link > picture {
+    display: block;
+    height: 100%;
+}
 .archive-page .ar-card .ar-photo-link > img,
+.archive-page .ar-card .ar-photo-link > picture > img,
 .archive-page .ar-card .ar-video-thumb > img,
 .archive-page .ar-highlight img,
 .archive-page .ar-highlight video {

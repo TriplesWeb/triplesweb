@@ -14,6 +14,12 @@ public final class ArchiveCardImages {
         return url != null && GIF_URL.matcher(url.trim()).matches();
     }
 
+    public static String reducedMotionGifUrl(String url) {
+        if (!url.startsWith("/uploads/")) return ImageUrls.PLACEHOLDER;
+        String uploadPath = url.split("[?#]", 2)[0];
+        return previewUrl(uploadPath) + "&cached=1";
+    }
+
     public static String previewUrl(String url) {
         if (url == null || url.isBlank()) return "";
         String value = url.trim();

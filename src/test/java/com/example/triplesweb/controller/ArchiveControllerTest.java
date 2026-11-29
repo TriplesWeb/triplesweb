@@ -979,13 +979,14 @@ class ArchiveControllerTest {
 
     @ParameterizedTest
     @CsvSource({
-            "/uploads/cover.GIF?v=1, /uploads/cover.GIF?v=1, lazy, low",
-            "/uploads/cover.jpg, /uploads/cover.jpg?w=480, eager, high",
-            "/uploads/cover.png, /uploads/cover.png?w=480, eager, high",
-            "/uploads/cover.webp, /uploads/cover.webp?w=480, eager, high"
+            "/uploads/cover.GIF?v=1, /uploads/cover.GIF?v=1, lazy, low, /uploads/cover.GIF?w=480&cached=1",
+            "https://example.test/cover.gif, https://example.test/cover.gif, lazy, low, /images/image-upload-pending.png",
+            "/uploads/cover.jpg, /uploads/cover.jpg?w=480, eager, high,",
+            "/uploads/cover.png, /uploads/cover.png?w=480, eager, high,",
+            "/uploads/cover.webp, /uploads/cover.webp?w=480, eager, high,"
     })
     void photoCardsUseOriginalGifAndScaledStillImages(String coverUrl, String previewUrl,
-                                                      String loading, String priority) throws Exception {
+                                                       String loading, String priority, String reducedMotionUrl) throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         Archive archive = photo();
         archive.getFile().setUrl(coverUrl);
@@ -996,11 +997,21 @@ class ArchiveControllerTest {
 
         String html = mvc.perform(get("/archive/all")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        var image = Jsoup.parse(html).selectFirst("[data-archive-open] img");
+        var opener = Jsoup.parse(html).selectFirst("[data-archive-open]");
+        org.assertj.core.api.Assertions.assertThat(opener).isNotNull();
+        var image = opener.selectFirst("img");
         org.assertj.core.api.Assertions.assertThat(image).isNotNull();
         org.assertj.core.api.Assertions.assertThat(image.attr("src")).isEqualTo(previewUrl);
         org.assertj.core.api.Assertions.assertThat(image.attr("loading")).isEqualTo(loading);
         org.assertj.core.api.Assertions.assertThat(image.attr("fetchpriority")).isEqualTo(priority);
+        var reducedMotion = opener.selectFirst("picture > source");
+        if (reducedMotionUrl == null) {
+            org.assertj.core.api.Assertions.assertThat(reducedMotion).isNull();
+        } else {
+            org.assertj.core.api.Assertions.assertThat(reducedMotion).isNotNull();
+            org.assertj.core.api.Assertions.assertThat(reducedMotion.attr("media")).isEqualTo("(prefers-reduced-motion: reduce)");
+            org.assertj.core.api.Assertions.assertThat(reducedMotion.attr("srcset")).isEqualTo(reducedMotionUrl);
+        }
     }
 
     @Test void pageJumpRedirectsToZeroBasedPage() throws Exception {
