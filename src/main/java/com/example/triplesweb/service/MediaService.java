@@ -6,8 +6,12 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeOembedClient;
 import com.example.triplesweb.media.LocalMediaCatalog;
+import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.example.triplesweb.repository.MediaRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.util.ISODuration;
@@ -30,6 +34,7 @@ public class MediaService {
     private final YoutubeOembedClient oembed;
     private final YoutubeDataApiClient yt;
     private final LocalMediaCatalog localCatalog;
+    private final MediaCatalogCache catalogCache;
 
     @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
     private String officialChannelId;
@@ -80,7 +85,51 @@ public class MediaService {
 
     @Transactional(readOnly = true)
     public List<MediaDto> listAll() {
-        return localCatalog.appendMissing(mediaRepository.findAllWithArtists().stream().map(this::toDto).toList());
+        return copyAll(cachedAll());
+    }
+
+    private List<MediaDto> cachedAll() {
+        List<MediaDto> hit = catalogCache.get();
+        if (hit != null) return hit;
+        List<MediaDto> loaded = localCatalog.appendMissing(
+                mediaRepository.findAllWithArtists().stream().map(this::toDto).toList());
+        catalogCache.put(loaded);
+        return loaded;
+    }
+
+    private static List<MediaDto> copyAll(List<MediaDto> source) {
+        List<MediaDto> copy = new ArrayList<>(source.size());
+        for (MediaDto video : source) copy.add(copyOf(video));
+        return copy;
+    }
+
+    private static MediaDto copyOf(MediaDto source) {
+        return MediaDto.builder()
+                .id(source.getId())
+                .tab(source.getTab())
+                .youtubeId(source.getYoutubeId())
+                .channelId(source.getChannelId())
+                .subsection(source.getSubsection())
+                .title(source.getTitle())
+                .views(source.getViews())
+                .viewCountFmt(source.getViewCountFmt())
+                .duration(source.getDuration())
+                .description(source.getDescription())
+                .artistNames(source.getArtistNames())
+                .publishedOn(source.getPublishedOn())
+                .addFirst(source.isAddFirst())
+                .build();
+    }
+
+    private void evictCatalog() {
+        catalogCache.evict();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                catalogCache.evict();
+            }
+        });
     }
 
     public void addMedia(String tab, MediaDto dto, boolean addFirst) {
@@ -100,14 +149,18 @@ public class MediaService {
                 .viewCount(dto.getViews()!=null?dto.getViews():0L)
                 .description(storeAdminDescription(dto.getDescription()))
                 .publishedOn(parseDate(dto.getPublishedOn()))
+                .subsection(MediaSubsection.storedKey(storedTab, dto.getSubsection()))
                 .sortOrder(sortOrder).build();
         entity.setArtists(resolveArtists(artistNames));
         mediaRepository.save(entity);
+        evictCatalog();
     }
     public boolean remove(String tab,String youtubeId) {
         Optional<Media> existing=mediaRepository.findByTabAndYoutubeIdIgnoreCase(tab,youtubeId);
         if(existing.isEmpty()) return false;
-        mediaRepository.delete(existing.get()); return true;
+        mediaRepository.delete(existing.get());
+        evictCatalog();
+        return true;
     }
     public Map<String,Object> makeYoutubeInfo(String urlOrId) {
         String id=YoutubeIdExtractor.extract(urlOrId);
@@ -135,7 +188,7 @@ public class MediaService {
             Map<String,Object> info=makeYoutubeInfo(ytId);
             if(info.get("publishedOn")!=null) publishedOn=info.get("publishedOn").toString();
         } catch(Exception ignored) {}
-        MediaDto dto=MediaDto.builder().youtubeId(ytId).title(title).duration(dur).views(views).viewCountFmt(NumberFormat.getInstance().format(views)).description(description).artistNames(artistNames==null?"":artistNames).publishedOn(publishedOn).build();
+        MediaDto dto=MediaDto.builder().youtubeId(ytId).title(title).duration(dur).views(views).viewCountFmt(NumberFormat.getInstance().format(views)).description(description).artistNames(artistNames==null?"":artistNames).publishedOn(publishedOn).subsection(form.getSubsection()).build();
         addMedia(tab,dto,form.isAddFirst(),artistNames);
     }
     private Set<Artist> resolveArtists(String names) {
@@ -180,6 +233,8 @@ public class MediaService {
             MediaDto dto = MediaDto.builder()
                     .tab(media.getTab())
                     .youtubeId(media.getYoutubeId())
+                    .channelId(media.getChannelId())
+                    .subsection(media.getSubsection())
                     .title(media.getMediaTitle())
                     .views(views)
                     .viewCountFmt(numberFormat.format(views))
@@ -213,6 +268,7 @@ public class MediaService {
     private MediaDto toDto(Media m) {
         long views=m.getViewCount()!=null?m.getViewCount():0L;
         MediaDto dto = localCatalog.applyTabOverride(MediaDto.builder().id(m.getId()).tab(m.getTab()).youtubeId(m.getYoutubeId()).channelId(m.getChannelId())
+                .subsection(m.getSubsection())
                 .title(m.getMediaTitle()).duration(m.getMediaDur()).views(views)
                 .viewCountFmt(NumberFormat.getInstance().format(views)).description(visibleDescription(m.getDescription()))
                 .artistNames(m.getArtistNames()).publishedOn(m.getPublishedOn()==null?"":m.getPublishedOn().toString()).build());
@@ -249,6 +305,7 @@ public class MediaService {
             media.setTab(next);
             changed++;
         }
+        if (changed > 0) evictCatalog();
         return changed;
     }
 
@@ -258,7 +315,7 @@ public class MediaService {
         return mvIds.contains(youtubeId.toLowerCase(Locale.ROOT));
     }
 
-    public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames, String tab) {
+    public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames, String tab, String subsection) {
         if (youtubeId == null || youtubeId.isBlank()) return false;
         Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(youtubeId.trim());
         if (existing.isEmpty()) return false;
@@ -268,6 +325,8 @@ public class MediaService {
         media.setArtists(resolveArtists(artistNames));
         String nextTab = mediaTab(tab);
         if (nextTab != null) media.setTab(MediaTabClassifier.correctMvTab(nextTab, media.getMediaTitle()));
+        media.setSubsection(MediaSubsection.storedKey(nextTab != null ? nextTab : media.getTab(), subsection));
+        evictCatalog();
         return true;
     }
 

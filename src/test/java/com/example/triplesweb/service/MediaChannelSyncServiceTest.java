@@ -144,7 +144,7 @@ class MediaChannelSyncServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new MediaChannelSyncService(youtube, namu, mediaRepository, artistRepository, transactionManager);
+        service = new MediaChannelSyncService(youtube, namu, mediaRepository, artistRepository, transactionManager, new com.example.triplesweb.media.MediaCatalogCache());
         ReflectionTestUtils.setField(service, "handle", "triplescosmos");
         ReflectionTestUtils.setField(service, "channelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         ReflectionTestUtils.setField(service, "latestPages", 3);

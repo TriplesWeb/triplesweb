@@ -175,6 +175,26 @@ public class YoutubeDataApiClient {
         return searchVideoIds(query, null, maxPages, maxPages > 1 ? "viewCount" : "date");
     }
 
+    /** 검색 한 페이지. {@code order}는 date 또는 viewCount. */
+    public SearchPage searchVideoPage(String query, String channelId, String pageToken, String order) {
+        if (!hasApiKey() || query == null || query.isBlank()) return null;
+        String sort = order == null || order.isBlank() ? "date" : order.trim();
+        SearchResponse response = requestSearch(query, channelId, pageToken, sort);
+        if (response == null) return null;
+        List<String> ids = new ArrayList<>();
+        if (response.getItems() != null) {
+            for (SearchResponse.Item item : response.getItems()) {
+                if (item == null || item.getId() == null) continue;
+                String videoId = item.getId().getVideoId();
+                if (videoId != null && videoId.matches("^[a-zA-Z0-9_-]{11}$")) ids.add(videoId);
+            }
+        }
+        String next = response.getNextPageToken();
+        return new SearchPage(ids, next == null ? "" : next);
+    }
+
+    public record SearchPage(List<String> videoIds, String nextPageToken) {}
+
     private List<String> searchVideoIds(String query, String channelId, int maxPages, String order) {
         if (!hasApiKey() || query == null || query.isBlank()) return List.of();
         List<String> ids = new ArrayList<>();

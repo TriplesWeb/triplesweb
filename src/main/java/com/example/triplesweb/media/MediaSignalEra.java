@@ -72,8 +72,14 @@ public enum MediaSignalEra {
     }
 
     public static boolean matches(String publishedOn, String title, String eraKey) {
+        return matches(publishedOn, title, eraKey, null);
+    }
+
+    public static boolean matches(String publishedOn, String title, String eraKey, String stored) {
         MediaSignalEra wanted = fromKey(eraKey);
         if (wanted == null) return true;
+        MediaSignalEra pinned = fromKey(stored);
+        if (pinned != null) return pinned == wanted;
         return from(publishedOn, title) == wanted;
     }
 

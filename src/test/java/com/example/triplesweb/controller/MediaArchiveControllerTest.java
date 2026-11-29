@@ -196,7 +196,7 @@ class MediaArchiveControllerTest {
     void ajaxSavesReturnNoNavigationAndTraditionalAddReturnsToTheOriginalPage() throws Exception {
         String youtubeId = "HwTZTz9j2e0";
         String returnTo = "/media?tab=signal&page=2&sort=oldest&cols=5";
-        when(media.updateDetails(youtubeId, null, null, "", "external")).thenReturn(true);
+        when(media.updateDetails(youtubeId, null, null, "", "external", null)).thenReturn(true);
         mvc.perform(post("/media_update").param("youtubeId", youtubeId).param("tab", "external")
                         .param("returnTo", returnTo).header("X-Requested-With", "XMLHttpRequest"))
                 .andExpect(status().isNoContent());
@@ -216,7 +216,7 @@ class MediaArchiveControllerTest {
                         .param("tab", "behind").param("returnTo", returnTo)
                         .param("description", "설명").param("publishedOn", "2026-11-23").param("artistNames", "윤서연"))
                 .andExpect(redirectedUrl(returnTo));
-        verify(media).updateDetails("HwTZTz9j2e0", "설명", "2026-11-23", "윤서연", "behind");
+        verify(media).updateDetails("HwTZTz9j2e0", "설명", "2026-11-23", "윤서연", "behind", null);
 
         mvc.perform(post("/media_update").param("youtubeId", "HwTZTz9j2e0")
                         .param("tab", "behind").param("returnTo", "//example.com/media"))
@@ -454,7 +454,7 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select("section.media-feature")).isNotEmpty();
         assertThat(document.select("section.media-feature[hidden]")).isEmpty();
-        assertThat(document.select(".media-feature.is-collapsed")).isEmpty();
+        assertThat(document.select(".media-feature.is-collapsed")).isNotEmpty();
         assertThat(document.select(".media-feature__hero.is-empty")).isNotEmpty();
         assertThat(document.select(".media-feature__still[data-no-placeholder]")).isNotEmpty();
         assertThat(document.select("#mediaPlaylist")).isNotEmpty();

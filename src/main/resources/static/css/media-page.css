@@ -276,6 +276,20 @@ body.media-page {
 }
 
 .media-feature { gap: 16px; padding-bottom: 40px; }
+.media-feature.is-collapsed .media-feature__layout,
+.media-feature.is-collapsed .media-suggest { display: none; }
+.media-feature__toggle {
+    margin-left: auto;
+    width: 2rem;
+    height: 2rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #fff;
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+}
 .media-archive { gap: 20px; padding-bottom: 48px; }
 
 .media-feature__head,

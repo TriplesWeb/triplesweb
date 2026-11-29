@@ -15,7 +15,10 @@ public class MediaDto {
     private Long id;
     @NotBlank private String tab;
     @NotBlank private String youtubeId;
+    /** 유튜브 채널 ID. 외부 콘텐츠 속탭을 가릴 때 쓴다. */
     private String channelId;
+    /** 관리자가 지정한 속탭 키. 비어 있으면 자동 분류. */
+    private String subsection;
     /** 저장 시 비어 있으면 유튜브 메타데이터로 채운다. */
     @Size(max = 200) private String title;
     private Long views;

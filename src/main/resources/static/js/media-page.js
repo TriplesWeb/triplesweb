@@ -233,7 +233,9 @@
             const seq = ++filterSeq;
             const y = window.scrollY;
             try {
-                const response = await fetch(url, { credentials: 'same-origin' });
+                const fetchUrl = new URL(url, location.href);
+            fetchUrl.searchParams.set('partial', '1');
+            const response = await fetch(fetchUrl.pathname + fetchUrl.search, { credentials: 'same-origin' });
                 if (seq !== filterSeq) return;
                 if (!response.ok) throw new Error(String(response.status));
                 const html = await response.text();
@@ -443,6 +445,16 @@
     }
 
     document.addEventListener('click', (event) => {
+        const featureToggle = event.target.closest('.media-feature__toggle');
+        if (featureToggle) {
+            const feature = featureToggle.closest('.media-feature');
+            const collapsed = featureToggle.getAttribute('aria-expanded') === 'true';
+            feature?.classList.toggle('is-collapsed', collapsed);
+            featureToggle.setAttribute('aria-expanded', String(!collapsed));
+            featureToggle.setAttribute('aria-label', collapsed ? '재생목록 펼치기' : '재생목록 접기');
+            featureToggle.textContent = collapsed ? '+' : '−';
+            return;
+        }
         const toggle = event.target.closest('[data-media-playlist-toggle]');
         if (!toggle) return;
         const collapsed = toggle.getAttribute('aria-expanded') === 'true';
@@ -914,6 +926,7 @@
         const date = document.getElementById('mediaEditDate');
         const desc = document.getElementById('mediaEditDesc');
         if (tab) tab.value = video.tab || 'contents';
+        syncSubsectionField(document.getElementById('mediaEditForm'), video.subsection || '');
         if (id) id.value = video.youtubeId || '';
         if (date) {
             date.value = String(video.publishedOn || '').slice(0, 10);
@@ -1428,7 +1441,63 @@
             window.MemberSelectionSummary?.paintArtistMeta(form);
         }
         window.UnitCheckboxGroup?.setChecks(form.querySelector('[data-unit-checks]'), []);
+        syncSubsectionField(form, '');
     }
+
+    const subsectionChoices = {
+        signal: [
+            { key: 'gapyeong', label: '가평 HAUS' },
+            { key: 'seongsu', label: '성수/여의도/남산' },
+            { key: 'allHaus', label: '모두 HAUS' },
+            { key: 'debut24', label: '24명 데뷔 이후' }
+        ],
+        secret: [{ key: 's1', label: '시즌1' }, { key: 's2', label: '시즌2' }],
+        fancam: [{ key: 'group', label: '단체' }, { key: 'solo', label: '개인' }],
+        external: [
+            { key: 'chaeyeon', label: '채연 유튜브' },
+            { key: 'badge', label: '배지전쟁' },
+            { key: 'hayeon', label: '하연 유튜브' },
+            { key: 'guest', label: '게스트' }
+        ],
+        contents: [
+            { key: 'teaser', label: '티저' },
+            { key: 'clip', label: '클립' },
+            { key: 'live', label: '라이브' },
+            { key: 'cover', label: '커버곡' }
+        ]
+    };
+
+    function syncSubsectionField(form, selected) {
+        if (!form) return;
+        const field = form.querySelector('[data-subsection-field]');
+        const select = form.querySelector('[name=subsection]');
+        const tab = form.querySelector('[name=tab]');
+        if (!field || !select || !tab) return;
+        const choices = subsectionChoices[tab.value] || [];
+        const show = choices.length > 0;
+        field.hidden = !show;
+        select.disabled = !show;
+        select.replaceChildren();
+        if (!show) return;
+        const auto = document.createElement('option');
+        auto.value = '';
+        auto.textContent = '자동';
+        select.append(auto);
+        choices.forEach((choice) => {
+            const option = document.createElement('option');
+            option.value = choice.key;
+            option.textContent = choice.label;
+            select.append(option);
+        });
+        select.value = choices.some((choice) => choice.key === selected) ? selected : '';
+    }
+
+    document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {
+        syncSubsectionField(event.target.form, '');
+    });
+    document.getElementById('mediaEditTab')?.addEventListener('change', (event) => {
+        syncSubsectionField(event.target.form, '');
+    });
 
     function openAddModal() {
         const dialog = document.getElementById('mediaAddModal');
