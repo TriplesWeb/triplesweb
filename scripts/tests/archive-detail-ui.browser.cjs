@@ -685,6 +685,46 @@ ${chemistryModals}
     assert.ok(coldMs < 1000);
     assert.match(await viewerImage.getAttribute('src'), /\/cold\.jpg\?w=1600&cached=1$/);
     console.log(`PASS: 저장된 썸네일 없는 사진의 원본 표시 ${coldMs}ms (테스트 응답 지연 300ms)`);
+
+    // 큰 사진 선요청은 현재 사진이 뜬 뒤에만 하고, 범위를 벗어난 요청은 중단한다.
+    await mobile.click('#archiveDetail .ar-detail-close');
+    const seen = [];
+    const failed = [];
+    let releaseCurrentLarge;
+    const currentLarge = new Promise(resolve => { releaseCurrentLarge = resolve; });
+    const heldLarge = new Promise(() => { /* 범위를 벗어날 때까지 응답하지 않는다. */ });
+    await mobile.route('**/uploads/q*.jpg*', async route => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      const large = searchParams.get('w') === '1600';
+      seen.push(pathname + (large ? ':large' : ':thumb'));
+      if (large && pathname.endsWith('/q0.jpg')) await currentLarge;
+      if (large && !pathname.endsWith('/q0.jpg')) await heldLarge.catch(() => {});
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="320" fill="#555"/></svg>'
+      }).catch(() => {});
+    });
+    mobile.on('requestfailed', request => failed.push(request.url()));
+    await opener.evaluate(button => {
+      const card = button.closest('article');
+      card.dataset.url = '/uploads/q0.jpg';
+      card.dataset.images = '["/uploads/q0.jpg","/uploads/q1.jpg","/uploads/q2.jpg","/uploads/q3.jpg","/uploads/q4.jpg"]';
+    });
+    const q0Large = mobile.waitForRequest(request => request.url().includes('/q0.jpg') && request.url().includes('w=1600'));
+    await opener.tap();
+    await q0Large;
+    await mobile.waitForTimeout(300);
+    assert.ok(!seen.some(item => item.endsWith(':large') && !item.startsWith('/uploads/q0')),
+      '현재 큰 사진이 뜨기 전에 양옆 큰 사진을 요청했다: ' + seen.join(','));
+    const q1Large = mobile.waitForRequest(request => request.url().includes('/q1.jpg') && request.url().includes('w=1600'));
+    releaseCurrentLarge();
+    await q1Large;
+    for (let step = 0; step < 3; step += 1) await mobile.locator('#archiveDetailNext').tap();
+    await mobile.waitForFunction(() => document.getElementById('archiveDetailCount').textContent.startsWith('4'));
+    await mobile.waitForTimeout(400);
+    assert.ok(failed.some(url => url.includes('/q1.jpg') && url.includes('w=1600')),
+      '범위를 벗어난 큰 사진 요청이 중단되지 않았다: ' + failed.join(','));
+    console.log('PASS: 양옆 큰 사진은 현재 사진 뒤에 요청하고 범위를 벗어난 요청은 중단');
   } finally {
     await browser.close();
   }

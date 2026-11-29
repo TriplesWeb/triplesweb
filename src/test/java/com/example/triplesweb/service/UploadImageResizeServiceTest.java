@@ -29,6 +29,38 @@ import static org.mockito.Mockito.verify;
 class UploadImageResizeServiceTest {
     @TempDir Path temp;
 
+    @Test void scheduleRegistersOneBackgroundTaskPerFileAndWidth() throws Exception {
+        Path source = temp.resolve("images/lazy.png");
+        Files.createDirectories(source.getParent());
+        ImageIO.write(new BufferedImage(1800, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        var tasks = new ArrayList<Runnable>();
+        var service = new UploadImageResizeService(temp.toString(), tasks::add);
+
+        assertThat(service.scheduleJpegVariant(source, 480)).isTrue();
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+        assertThat(service.scheduleJpegVariant(source, 1600)).isTrue();
+        assertThat(tasks).hasSize(2);
+        assertThat(service.findCachedJpegVariant(source, 480)).isNull();
+
+        tasks.forEach(Runnable::run);
+        assertThat(service.findCachedJpegVariant(source, 480)).isNotNull();
+        assertThat(service.findCachedJpegVariant(source, 1600)).isNotNull();
+        // 이미 만들어졌으면 다시 등록하지 않는다.
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+        assertThat(tasks).hasSize(2);
+    }
+
+    @Test void scheduleDropsWorkWhenQueueRejects() throws Exception {
+        Path source = temp.resolve("images/full.png");
+        Files.createDirectories(source.getParent());
+        ImageIO.write(new BufferedImage(900, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        var service = new UploadImageResizeService(temp.toString(), task -> {
+            throw new java.util.concurrent.RejectedExecutionException();
+        });
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+    }
+
     @Test void createsCachedJpegVariantSmallerThanSource() throws Exception {
         Path source = temp.resolve("images/2026-11-25/big.png");
         Files.createDirectories(source.getParent());

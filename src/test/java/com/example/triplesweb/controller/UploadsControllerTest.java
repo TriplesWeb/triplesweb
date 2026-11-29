@@ -32,7 +32,7 @@ class UploadsControllerTest {
 
     @BeforeEach
     void setUp() {
-        resize = new UploadImageResizeService(temp.toString());
+        resize = new UploadImageResizeService(temp.toString(), task -> { });
     }
 
     @ParameterizedTest
@@ -144,6 +144,30 @@ class UploadsControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
         assertThat(temp.resolve("thumbs")).doesNotExist();
+    }
+
+    @Test void cachedMissRegistersBackgroundGenerationOnce() throws Exception {
+        Path original = temp.resolve("lazy.png");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(1800, 600,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "png", original.toFile());
+        var tasks = new java.util.ArrayList<Runnable>();
+        var lazy = new UploadImageResizeService(temp.toString(), tasks::add);
+        var mvc = MockMvcBuilders.standaloneSetup(new UploadsController(temp.toString(), "", lazy)).build();
+
+        mvc.perform(get("/uploads/lazy.png").param("w", "480").param("cached", "1"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/uploads/lazy.png").param("w", "480").param("cached", "1"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/uploads/lazy.png").param("w", "1600").param("cached", "1"))
+                .andExpect(status().isOk());
+        assertThat(tasks).hasSize(2);
+        assertThat(temp.resolve("thumbs")).doesNotExist();
+
+        tasks.forEach(Runnable::run);
+        mvc.perform(get("/uploads/lazy.png").param("w", "480").param("cached", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, max-age=604800"));
+        assertThat(tasks).hasSize(2);
     }
 
     private static ResponseEntity<Resource> serve(

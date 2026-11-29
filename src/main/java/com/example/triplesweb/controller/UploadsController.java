@@ -160,7 +160,11 @@ public class UploadsController {
         try {
             Path variant = cachedOnly ? imageResizeService.findCachedJpegVariant(local, width)
                     : imageResizeService.ensureJpegVariant(local, width);
-            if (variant == null) return null;
+            if (variant == null) {
+                // 업로드 때 변형이 만들어지지 않은 기존 사진은 다음 요청부터 쓰도록 뒤에서 만든다.
+                if (cachedOnly) imageResizeService.scheduleJpegVariant(local, width);
+                return null;
+            }
             if (!variant.toRealPath().startsWith(uploadRootReal)) return null;
             return variant;
         } catch (IOException ignored) {
