@@ -293,6 +293,12 @@
             const imageStatus = document.getElementById('decorationImageStatus');
             const list = document.getElementById('decorationList');
             let originalImage = '';
+            const setDecorationDate = value => {
+                const input = document.getElementById('decorationDate');
+                if (!input) return;
+                input.value = value ? String(value).slice(0, 10) : '';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            };
 
             document.getElementById('addPaneDecoration').addEventListener('click', () => {
                 if (pane) pane.hidden = false;
@@ -345,7 +351,7 @@
                 document.getElementById('decorationId').value=item.id;
                 document.getElementById('decorationTitle').value=item.title;
                 document.getElementById('decorationKind').value=item.kind;
-                setDateInput('decorationDate', item.eventDate);
+                setDecorationDate(item.eventDate);
                 document.getElementById('decorationUnit').value=item.unitName||'';
                 document.getElementById('decorationDescription').value=item.description||'';
                 document.getElementById('decorationColor').value=item.color||'#00f5d4';
