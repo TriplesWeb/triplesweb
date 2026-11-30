@@ -194,7 +194,7 @@ public class MediaChannelSyncService {
                     upsert(candidateIds.size(), videos, officialSet, namuIds, namuExternalIds, mvIds,
                             fallbackIds, allowedIds, handles, externalPages > 0, formats, hashtagUploads,
                             memberIds, popularIds));
-            catalogCache.evict();
+            catalogCache.evictAndWarm();
             return result;
         } finally {
             lock.unlock();

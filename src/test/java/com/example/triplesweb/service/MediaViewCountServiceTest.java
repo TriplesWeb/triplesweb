@@ -62,7 +62,7 @@ class MediaViewCountServiceTest {
         assertThat(media.getPublishedOn()).isEqualTo(LocalDate.of(2024, 5, 6));
         assertThat(media.getMediaDur()).isEqualTo("3:11");
         verify(youtube, times(1)).fetchLive(any());
-        verify(mediaCatalogCache).evict();
+        verify(mediaCatalogCache).evictAndWarm();
     }
 
     @Test
