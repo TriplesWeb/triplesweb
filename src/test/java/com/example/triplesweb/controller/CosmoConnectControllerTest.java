@@ -30,10 +30,10 @@ class CosmoConnectControllerTest {
     @MockitoBean com.example.triplesweb.service.ChemistryGroupService chemistryGroupService;
 
     @Test void anonymousCannotSendCodesOrReplaceCredentials() throws Exception {
-        mvc.perform(post("/api/gravity/connect/email").header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/email").header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"owner@example.com\"}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/gravity/connect/verify").header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/verify").header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(login);
@@ -41,29 +41,29 @@ class CosmoConnectControllerTest {
 
     @Test void loginSendAndVerifyReturnsOnlyConnectionStatus() throws Exception {
         var session = new MockHttpSession();
-        mvc.perform(post("/api/gravity/connect/admin-login").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/admin-login").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"test-password\"}"))
                 .andExpect(status().isOk());
-        mvc.perform(post("/api/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"owner@example.com\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.sent").value(true));
-        mvc.perform(post("/api/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                 .andExpect(status().isOk()).andExpect(content().json("{\"connected\":true}", true));
         verify(login).sendCode(eq("owner@example.com"), anyString());
         verify(login).verifyCode(eq("owner@example.com"), eq("123456"), anyString());
         // One-time challenge cannot be replayed.
-        mvc.perform(post("/api/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test void sameOriginHeaderAndSessionChallengeAreRequired() throws Exception {
         var session = adminSession();
-        mvc.perform(post("/api/gravity/connect/email").session(session)
+        mvc.perform(post("/api/cosmo/gravity/connect/email").session(session)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"owner@example.com\"}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(login);
@@ -71,21 +71,21 @@ class CosmoConnectControllerTest {
 
     @Test void resendCooldownAndAttemptLimitAreEnforced() throws Exception {
         var session = adminSession();
-        mvc.perform(post("/api/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"owner@example.com\"}"))
                 .andExpect(status().isOk());
-        mvc.perform(post("/api/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"owner@example.com\"}"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"))
                 .andExpect(jsonPath("$.retryAfterSeconds").value(greaterThan(0)));
         doThrow(new IllegalStateException("인증 실패")).when(login).verifyCode(anyString(), anyString(), anyString());
         for (int attempt = 0; attempt < 5; attempt++) {
-            mvc.perform(post("/api/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
+            mvc.perform(post("/api/cosmo/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
                     .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                     .andExpect(status().isServiceUnavailable());
         }
-        mvc.perform(post("/api/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                 .andExpect(status().isTooManyRequests());
         verify(login, times(5)).verifyCode(anyString(), anyString(), anyString());
@@ -93,38 +93,38 @@ class CosmoConnectControllerTest {
 
     @Test void chemistryLoginAndGravityLogoutShareSession() throws Exception {
         var session = new MockHttpSession();
-        mvc.perform(post("/api/chemistry/admin/login").session(session)
+        mvc.perform(post("/api/about/chemistry/admin/login").session(session)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"test-password\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.admin").value(true))
                 .andExpect(jsonPath("$.token").doesNotExist());
-        mvc.perform(get("/api/gravity/connect/status").session(session))
+        mvc.perform(get("/api/cosmo/gravity/connect/status").session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(true));
         // 토큰 헤더만으로는 더 이상 인증되지 않는다 (세션 전용).
-        mvc.perform(get("/api/gravity/connect/status").header("X-About-Admin-Token", "ignored"))
+        mvc.perform(get("/api/cosmo/gravity/connect/status").header("X-About-Admin-Token", "ignored"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(false));
-        mvc.perform(post("/api/gravity/connect/admin-logout").session(session)
+        mvc.perform(post("/api/cosmo/gravity/connect/admin-logout").session(session)
                 .header("X-Gravity-Connect", "1"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(false));
-        mvc.perform(get("/api/chemistry/admin/status").session(session))
+        mvc.perform(get("/api/about/chemistry/admin/status").session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(false));
     }
 
     @Test void gravityLoginIsRecognizedByChemistry() throws Exception {
         var session = new MockHttpSession();
-        mvc.perform(post("/api/gravity/connect/admin-login").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/admin-login").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"test-password\"}"))
                 .andExpect(status().isOk());
-        mvc.perform(get("/api/chemistry/admin/status").session(session))
+        mvc.perform(get("/api/about/chemistry/admin/status").session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(true));
     }
 
     @Test void nullInputsAreRejectedWithoutCallingUpstream() throws Exception {
         var session = adminSession();
-        mvc.perform(post("/api/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":null}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post("/api/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":null}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(login);
@@ -139,14 +139,14 @@ class CosmoConnectControllerTest {
         var session = adminSession();
         doThrow(new IllegalStateException("인증 서버 접근 거부" )).doNothing()
                 .when(login).sendCode(anyString(), anyString());
-        mvc.perform(post("/api/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"owner@example.com\"}"))
                 .andExpect(status().isServiceUnavailable());
-        mvc.perform(post("/api/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/verify").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"123456\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("이메일 인증번호를 다시 요청해 주세요."));
-        mvc.perform(post("/api/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
+        mvc.perform(post("/api/cosmo/gravity/connect/email").session(session).header("X-Gravity-Connect", "1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"owner@example.com\"}"))
                 .andExpect(status().isOk());
         verify(login, times(2)).sendCode(anyString(), anyString());

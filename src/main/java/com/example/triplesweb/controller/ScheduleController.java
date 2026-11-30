@@ -120,13 +120,13 @@ public class ScheduleController {
         return scheduleFocus(id);
     }
 
-    @GetMapping("/add")
+    @GetMapping("/schedule/new")
     public String addScheduleForm(HttpServletRequest request, HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         return "redirect:/schedule?add=true";
     }
 
-    @PostMapping("/schedule/add")
+    @PostMapping("/schedule")
     public ResponseEntity<ScheduleForm> addSchedule(@RequestParam String title,
                                                     @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
                                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
@@ -139,13 +139,13 @@ public class ScheduleController {
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 
-    @GetMapping("/edit/{id}")
+    @GetMapping("/schedule/{id}/edit")
     public String editScheduleForm(@PathVariable Long id, HttpServletRequest request, HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         return scheduleFocus(id) + "&edit=true";
     }
 
-    @PostMapping("/edit/{id}")
+    @PostMapping("/schedule/{id}/edit")
     public ResponseEntity<?> editSchedule(@PathVariable Long id,
                                           @RequestParam String title,
                                           @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -159,7 +159,7 @@ public class ScheduleController {
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 
-    @PostMapping("/delete/{id}")
+    @PostMapping("/schedule/{id}/delete")
     public String deleteSchedule(@PathVariable Long id,
                                  HttpServletRequest request,
                                  HttpSession session) {

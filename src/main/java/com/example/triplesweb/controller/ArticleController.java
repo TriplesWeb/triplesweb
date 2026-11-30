@@ -43,10 +43,7 @@ import java.util.stream.Collectors;
 
 @Controller
 @RequiredArgsConstructor
-@RequestMapping({
-        "/article/{category}",
-        "/{category:trade|sell}"
-})
+@RequestMapping("/cosmo/{category:trade|sell}")
 public class ArticleController {
 
     private final ArticleService articleService;
@@ -80,7 +77,7 @@ public class ArticleController {
         if ("info".equals(category) || "notice".equals(category)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return "redirect:/trade";
+        return "redirect:/cosmo/trade";
     }
 
     @InitBinder("article")
@@ -598,7 +595,7 @@ public class ArticleController {
     }
 
     /** 수정 저장 */
-    @PostMapping("/{id}")
+    @PostMapping("/{id}/edit")
     public String updateArticle(@PathVariable("category") String category,
                                 @PathVariable("id") Long id,
                                 @ModelAttribute("article") Article newarticle,
@@ -953,12 +950,11 @@ public class ArticleController {
         model.addAttribute("isMarketBoard", isObjektBoard(category));
         model.addAttribute("isTrade", isTradeBoard(category));
         model.addAttribute("isSell", isSellBoard(category));
-        // 교환/거래 링크·폼은 /trade·/sell, 그 외 게시판은 /article/{category}
         model.addAttribute("boardBase", boardPath(category));
     }
 
     private static String boardPath(String category) {
-        return isObjektBoard(category) ? "/" + category : "/article/" + category;
+        return "/cosmo/" + category;
     }
 
     private static LinkedSides resolveLinkedSides(String category,

@@ -38,7 +38,7 @@ function headline(attrs = {}) {
     : '<h1>아카이브</h1>';
   const hasStats = Boolean(stats);
   const toolbar = home ? '' : `<div class="ar-headline-toolbar">
-        ${back ? '<a class="site-back-link site-back-link--chip ar-back-folders" href="/archive">← 목록으로</a>' : ''}
+        ${back ? '<a class="site-back-link site-back-link--chip ar-back-folders" href="/media/archive">← 목록으로</a>' : ''}
         <div class="ar-headline-actions">
           ${upload ? '<button type="button" class="site-btn site-btn--primary site-btn--sm ar-submit ar-home-upload" data-admin-only>사진 추가</button>' : ''}
         </div>
@@ -104,10 +104,10 @@ body.site-admin-enabled button[data-admin-only] { display: inline-flex !importan
     <button type="button" class="site-btn site-btn--primary site-btn--sm ar-submit ar-home-upload" data-admin-only>사진 추가</button>
   </div>
   <section class="ar-folders" aria-label="아카이브 폴더">
-    ${folder({ extraClass: ' is-group', href: '/archive?folder=s', color: '#f5c518', label: 'tripleS', count: '3' })}
-    ${folder({ extraClass: ' is-parent', href: '/archive?folder=units', color: '#a78bfa', label: '디멘션' })}
-    ${folder({ extraClass: ' is-solo', href: '/archive?folder=s&members=윤서연', color: '#22aeff', label: 'S1 윤서연', bundledArt: '/images/archive/member-folders/1.png' })}
-    ${folder({ extraClass: ' is-solo', href: '/archive?folder=s&members=정혜린', color: '#ff8ad4', label: 'S2 정혜린', bundledArt: '/images/archive/member-folders/2.png' })}
+    ${folder({ extraClass: ' is-group', href: '/media/archive?folder=s', color: '#f5c518', label: 'tripleS', count: '3' })}
+    ${folder({ extraClass: ' is-parent', href: '/media/archive?folder=units', color: '#a78bfa', label: '디멘션' })}
+    ${folder({ extraClass: ' is-solo', href: '/media/archive?folder=s&members=윤서연', color: '#22aeff', label: 'S1 윤서연', bundledArt: '/images/archive/member-folders/1.png' })}
+    ${folder({ extraClass: ' is-solo', href: '/media/archive?folder=s&members=정혜린', color: '#ff8ad4', label: 'S2 정혜린', bundledArt: '/images/archive/member-folders/2.png' })}
   </section>
 </main>
 <script>${browseJs}</script>
@@ -129,7 +129,7 @@ ${siteUi}
     ${headline({ back: true, folderTitle: '디멘션', color: '#a78bfa' })}
   </section>
   <section class="ar-folders" aria-label="아카이브 폴더">
-    ${folder({ href: '/archive?folder=s&members=윤서연&members=정혜린', color: '#22aeff', label: 'Aura', bundledArt: '/images/archive/unit-folders/42.png' })}
+    ${folder({ href: '/media/archive?folder=s&members=윤서연&members=정혜린', color: '#22aeff', label: 'Aura', bundledArt: '/images/archive/unit-folders/42.png' })}
   </section>
 </main>
 </body></html>`;
@@ -150,10 +150,10 @@ ${siteUi}
     ${headline({ back: true, folderTitle: '케미', color: '#7dd3fc' })}
   </section>
   <section class="ar-folders" aria-label="아카이브 폴더">
-    ${folder({ extraClass: ' is-combo', href: '/archive?folder=combo-2', color: '#7dd3fc', label: '2명 케미', count: '1' })}
-    ${folder({ extraClass: ' is-combo', href: '/archive?folder=combo-3', color: '#a5b4fc', label: '3명 케미', count: '1' })}
-    ${folder({ extraClass: ' is-combo', href: '/archive?folder=combo-4', color: '#c4b5fd', label: '4명 케미', count: '1' })}
-    ${folder({ extraClass: ' is-combo', href: '/archive?folder=combo-5', color: '#86efac', label: '5명 이상', count: '1' })}
+    ${folder({ extraClass: ' is-combo', href: '/media/archive?folder=combo-2', color: '#7dd3fc', label: '2명 케미', count: '1' })}
+    ${folder({ extraClass: ' is-combo', href: '/media/archive?folder=combo-3', color: '#a5b4fc', label: '3명 케미', count: '1' })}
+    ${folder({ extraClass: ' is-combo', href: '/media/archive?folder=combo-4', color: '#c4b5fd', label: '4명 케미', count: '1' })}
+    ${folder({ extraClass: ' is-combo', href: '/media/archive?folder=combo-5', color: '#86efac', label: '5명 이상', count: '1' })}
   </section>
 </main>
 </body></html>`;
@@ -174,7 +174,7 @@ ${siteUi}
     ${headline({ back: true, folderTitle: '시선강탈', color: '#7dd3fc', upload: true })}
   </section>
   <section class="ar-panel ar-toolbar">
-    <form class="ar-filters" id="archiveFilterForm" method="get" action="/archive">
+    <form class="ar-filters" id="archiveFilterForm" method="get" action="/media/archive">
       <input type="hidden" name="folder" value="combo-2">
       <div class="ar-filter-tools">
         <label class="ar-sort">
@@ -202,7 +202,7 @@ ${siteUi}
           </label>
           <button type="submit" class="ar-submit">검색</button>
         </div>
-        <a class="site-btn site-btn--reset ar-reset" href="/archive">초기화</a>
+        <a class="site-btn site-btn--reset ar-reset" href="/media/archive">초기화</a>
       </div>
     </form>
     <div class="ar-member-panel" id="archiveMemberPanel" hidden>
@@ -380,7 +380,7 @@ ${siteUi}
       };
     });
     assert.deepEqual(home.labels, ['tripleS', '디멘션', 'S1 윤서연', 'S2 정혜린']);
-    assert.equal(home.memberHref, '/archive?folder=s&members=윤서연');
+    assert.equal(home.memberHref, '/media/archive?folder=s&members=윤서연');
     assert.deepEqual(home.memberArt, [{ loaded: true, mask: 'none' }, { loaded: true, mask: 'none' }]);
     assert.equal(home.headlineGlow, 'none');
     assert.equal(home.comboArt, false, '초기 화면에 케미·유닛 폴더 이미지가 보인다');
@@ -437,8 +437,8 @@ ${siteUi}
     });
     assert.equal(units.title, '디멘션');
     assert.deepEqual(units.labels, ['Aura']);
-    assert.equal(units.back, '/archive');
-    assert.equal(units.href, '/archive?folder=s&members=윤서연&members=정혜린');
+    assert.equal(units.back, '/media/archive');
+    assert.equal(units.href, '/media/archive?folder=s&members=윤서연&members=정혜린');
     assert.equal(units.artLoaded, true, '유닛 폴더 이미지를 불러오지 못했다');
     assert.equal(units.artMask, 'none', '유닛 폴더 이미지에 별도 폴더 모양이 씌워져 있다');
     await page.screenshot({ path: path.join(artifactDir, 'archive-units-index.png'), fullPage: true });
@@ -542,7 +542,7 @@ ${siteUi}
     assert.equal(view.bodyCopyOnly, true, '폴더 보기 헤드라인이 제목 전용이 아니다');
     assert.equal(view.pageMax, '1440px', '폴더 보기 폭이 홈과 다르다: ' + view.pageMax);
     assert.equal(view.backText, '← 목록으로');
-    assert.equal(view.backHref, '/archive');
+    assert.equal(view.backHref, '/media/archive');
     assert.ok(view.backRadius >= 16, '목록으로가 알약 버튼이 아니다: ' + view.backRadius);
     assert.ok(view.backBg.includes('13, 14, 18') || view.backBg.includes('rgba(13, 14, 18'), '목록으로 배경이 site-btn 계열이 아니다: ' + view.backBg);
     assert.ok(view.backColor.includes('185, 202, 196') || view.backColor.includes('b9cac4'), '목록으로 기본색이 muted가 아니다: ' + view.backColor);

@@ -79,16 +79,16 @@ public class MemberSpotlightService {
                     "오브젝트",
                     "이 멤버의 최신 오브젝트예요.",
                     "이 멤버의 오브젝트가 없습니다.",
-                    "/cosmo/objekt?member=" + objektQuery,
+                    "/cosmo/objekts?member=" + objektQuery,
                     objektCards(newestObjekts, name, objektQuery));
             objektFeed.put("objektFeed", true);
             feeds.add(objektFeed);
-            feeds.add(combinedArchiveFeed(imageIndex, videoIndex, name, "/archive?members=" + encoded, !single));
+            feeds.add(combinedArchiveFeed(imageIndex, videoIndex, name, "/media/archive?members=" + encoded, !single));
             feeds.add(feed(
                     "공식 미디어",
                     "이 멤버가 포함된 공식 미디어예요.",
                     "이 멤버의 공식 미디어가 없습니다.",
-                    "/media?artist=" + encoded,
+                    "/media/official?artist=" + encoded,
                     mediaCards(media.getOrDefault(artist.getArtistId(), List.of()))));
             feeds.add(feed(
                     "일정",
@@ -204,8 +204,8 @@ public class MemberSpotlightService {
             if (!MemberPortraitOptions.objektIncludesMember(objektText(objekt), name)) continue;
             String id = text(objekt.get("id"));
             String href = id.isBlank()
-                    ? "/cosmo/objekt?member=" + objektQuery
-                    : "/cosmo/objekt/detail/" + URLEncoder.encode(id, StandardCharsets.UTF_8);
+                    ? "/cosmo/objekts?member=" + objektQuery
+                    : "/cosmo/objekts/" + URLEncoder.encode(id, StandardCharsets.UTF_8);
             String image = firstNonBlank(text(objekt.get("thumbnailImage")), text(objekt.get("frontImage")));
             // 멤버 탭에서는 시즌·번호만 보여 컬렉션ID(시즌+멤버+번호) 중복을 피한다.
             String number = firstNonBlank(text(objekt.get("collectionNo")), text(objekt.get("collectionNumber")));
@@ -224,7 +224,7 @@ public class MemberSpotlightService {
                     ? ""
                     : "https://img.youtube.com/vi/" + item.getYoutubeId() + "/hqdefault.jpg";
             String meta = joinMeta("공식 미디어", item.getTabLabel(), item.getViewCountFmt() == null ? "" : "조회수 " + item.getViewCountFmt());
-            cards.add(card(item.getTitle(), "/media/" + item.normalizedTab() + "/" + item.getYoutubeId(),
+            cards.add(card(item.getTitle(), "/media/official/" + item.getYoutubeId(),
                     !image.isBlank(), image, meta, !image.isBlank()));
         }
         return cards;

@@ -89,7 +89,7 @@ class SiteSearchServiceTest {
         assertThat(page.getMembers()).extracting(SiteSearchService.Member::getName)
                 .containsExactly("윤서연");
         assertThat(page.getMembers().get(0).getEngName()).isEqualTo("SeoYeon");
-        assertThat(page.getMembers().get(0).getProfileUrl()).isEqualTo("/triples/artist?tab=member-1");
+        assertThat(page.getMembers().get(0).getProfileUrl()).isEqualTo("/about/members?tab=member-1");
         assertThat(page.getMembers().get(0).getProfileImage()).isEqualTo("/images/image-upload-pending.png");
     }
 
@@ -108,11 +108,11 @@ class SiteSearchServiceTest {
                 .labelEn("Eye Catchers").memberA("서연").memberB("카에데").build()));
 
         assertThat(tab(search.search("assemble", "about"), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/triples/album/14");
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/albums/14");
         assertThat(tab(search.search("AAA", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/triples/unit?tab=unit-3");
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/units?tab=unit-3");
         assertThat(tab(search.search("시선강탈", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/triples/chemistry?pair=42");
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/chemistry?pair=42");
         assertThat(tab(search.search("Eye Catchers", null), "about").getHits())
                 .extracting(SiteSearchService.Hit::getKind).containsExactly("케미");
         assertThat(search.search("카에데", null).getTabs())
@@ -185,13 +185,13 @@ class SiteSearchServiceTest {
 
         SiteSearchService.Page mediaPage = search.search("서연", "media");
         assertThat(tab(mediaPage, "media").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .contains("/archive?q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
-                        "/media/mv/abcdefghijk");
+                .contains("/media/archive?q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
+                        "/media/official/abcdefghijk");
         assertThat(tab(mediaPage, "info").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .containsExactly("/shop/5");
+                .containsExactly("/info/goods/5");
         SiteSearchService.Page infoPage = search.search("서연", "info");
         assertThat(tab(infoPage, "info").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .containsExactly("/shop/5");
+                .containsExactly("/info/goods/5");
         SiteSearchService.Page schedulePage = search.search("서연", "schedule");
         assertThat(tab(schedulePage, "schedule").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .contains("/schedule");
@@ -300,7 +300,7 @@ class SiteSearchServiceTest {
                 .containsExactly("지연 6", "지연 5", "지연 4", "지연 3", "지연 2");
         assertThat(cosmo.getHits()).extracting(SiteSearchService.Hit::getKind).contains("교환");
         assertThat(cosmo.isHasMore()).isTrue();
-        assertThat(cosmo.getMoreHref()).isEqualTo("/cosmo/objekt?search=%EC%A7%80%EC%97%B0");
+        assertThat(cosmo.getMoreHref()).isEqualTo("/cosmo/objekts?search=%EC%A7%80%EC%97%B0");
 
         when(objekts.findCollections("triples")).thenReturn(List.of(
                 objekt("1", "2026-01-01"), objekt("2", "2026-02-01"),

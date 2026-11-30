@@ -67,7 +67,7 @@
     request = new AbortController();
     let remote = [];
     try {
-      const response = await fetch('/cosmo/collection/suggest?q=' + encodeURIComponent(query), {
+      const response = await fetch('/cosmo/profiles/suggest?q=' + encodeURIComponent(query), {
         headers: { Accept: 'application/json' }, signal: request.signal
       });
       if (response.ok) {
@@ -116,7 +116,13 @@
       cancel();
     }
   });
-  form.addEventListener('submit', cancel);
+  form.addEventListener('submit', (event) => {
+    cancel();
+    const nickname = input.value.trim();
+    if (!nickname) return;
+    event.preventDefault();
+    location.assign('/cosmo/profiles/' + encodeURIComponent(nickname) + '/collection');
+  });
   document.addEventListener('pointerdown', (event) => {
     if (!panel.contains(event.target)) cancel();
   });

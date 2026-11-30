@@ -103,7 +103,7 @@
                 <ul class="main-upcoming-list">
                     {{#upcomingSchedules}}
                     <li>
-                        <a href="/schedule" class="main-upcoming-item" style="--schedule-color: {{color}}">
+                        <a href="{{href}}" class="main-upcoming-item" style="--schedule-color: {{color}}">
                             <span class="main-upcoming-date">{{dateLabel}}</span>
                             <span class="main-upcoming-body">
                                 <span class="main-upcoming-title">{{displayTitle}}</span>
@@ -142,7 +142,7 @@
                     tripleS(트리플에스)는 모드하우스가 결성한 대한민국의 24인조 걸그룹이다. 팬 투표 '그래비티(Gravity)'로 유닛인 '디멘션(Dimension)' 구성과 활동 방향을 정하며, 국내 최다 인원 걸그룹으로 활동하고 있다.
                 </p>
                 <div>
-                    <a href="/triples/artist" class="inline-flex items-center gap-1 text-xs text-primary-container hover:underline font-medium">
+                    <a href="/about/members" class="inline-flex items-center gap-1 text-xs text-primary-container hover:underline font-medium">
                         트리플에스에 대해 더 알고 싶다면 <span class="material-symbols-outlined text-sm">arrow_forward</span>
                     </a>
                 </div>
@@ -157,23 +157,23 @@
                     <span class="material-symbols-outlined text-primary-container text-xl">photo_library</span>
                     <h3 class="text-base font-bold text-on-surface">아카이브</h3>
                 </div>
-                <a href="/archive" class="text-xs text-on-surface-variant hover:text-primary-container flex items-center gap-0.5 transition-colors">
+                <a href="/media/archive" class="text-xs text-on-surface-variant hover:text-primary-container flex items-center gap-0.5 transition-colors">
                     전체보기 <span class="material-symbols-outlined text-sm">chevron_right</span>
                 </a>
             </div>
             <nav class="site-section-tabs mb-4" aria-label="아카이브 종류">
-                <a class="site-section-tab" href="/archive">사진</a>
-                <a class="site-section-tab" href="/archive?type=video">영상</a>
+                <a class="site-section-tab" href="/media/archive">사진</a>
+                <a class="site-section-tab" href="/media/archive?type=video">영상</a>
             </nav>
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {{#recentPhotos}}
-                    <a href="/archive" class="main-archive-card group block rounded-xl overflow-hidden border border-outline-variant/30 bg-black/30 no-underline">
+                    <a href="/media/archive" class="main-archive-card group block rounded-xl overflow-hidden border border-outline-variant/30 bg-black/30 no-underline">
                         <img src="{{previewUrl}}" alt="{{title}}" referrerpolicy="no-referrer" loading="lazy" decoding="async" class="aspect-[4/3] w-full object-cover transition-transform duration-300 group-hover:scale-105">
                         <span class="block truncate px-2.5 py-2 text-xs font-medium text-on-surface">{{title}}</span>
                     </a>
                 {{/recentPhotos}}
                 {{#recentVideos}}
-                    <a href="/archive?type=video" class="main-archive-card group block rounded-xl overflow-hidden border border-outline-variant/30 bg-black/30 no-underline">
+                    <a href="/media/archive?type=video" class="main-archive-card group block rounded-xl overflow-hidden border border-outline-variant/30 bg-black/30 no-underline">
                         {{#thumbnailUrl}}<img src="{{thumbnailUrl}}" alt="{{title}}" referrerpolicy="no-referrer" loading="lazy" class="aspect-[4/3] w-full object-cover transition-transform duration-300 group-hover:scale-105">{{/thumbnailUrl}}
                         {{^thumbnailUrl}}<span class="main-video-placeholder aspect-[4/3] w-full flex items-center justify-center text-xs text-on-surface-variant">영상</span>{{/thumbnailUrl}}
                         <span class="block truncate px-2.5 py-2 text-xs font-medium text-on-surface">{{title}}</span>

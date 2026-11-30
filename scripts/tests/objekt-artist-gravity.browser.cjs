@@ -13,12 +13,12 @@ const {chromium}=require('playwright');const base=path.resolve(__dirname,'../..'
     return route.fulfill({contentType:'text/html',body:'<div class="member-activities"><h2>선택한 멤버 콘텐츠</h2><article class="artist-content-card">최근 콘텐츠</article></div>'});
    }
    if(u.pathname.endsWith('/admin/status'))return route.fulfill({contentType:'application/json',body:'{"configured":false,"isAdmin":false}'});
-   if(['/triples/artist','/triples/members','/cosmo/gravity'].includes(u.pathname))return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(base,'build/perf-pages',u.pathname.includes('artist')?'artist.html':u.pathname.includes('members')?'members.html':'gravity.html'),'utf8')});
+   if(['/about/members','/about/members','/cosmo/gravity'].includes(u.pathname))return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(base,'build/perf-pages',u.pathname.includes('artist')?'artist.html':u.pathname.includes('members')?'members.html':'gravity.html'),'utf8')});
    const file=path.resolve(base,'src/main/resources/static','.'+u.pathname);
    if(file.startsWith(path.join(base,'src/main/resources/static')+path.sep)&&fs.existsSync(file)&&fs.statSync(file).isFile())return route.fulfill({path:file,contentType:u.pathname.endsWith('.css')?'text/css':u.pathname.endsWith('.js')?'application/javascript':undefined});
    return route.fulfill({status:404,body:''});
   });
-  await page.goto('https://perf.test/triples/artist');
+  await page.goto('https://perf.test/about/members');
   await page.waitForFunction(()=>typeof window.__artistActivateTab==='function');
   assert.equal(calls.length,0);assert.equal(await page.locator('.member-activities').count(),0);
   assert.equal(await page.locator('#member-7 img[data-member-src]').first().getAttribute('src'),null);
@@ -41,10 +41,10 @@ const {chromium}=require('playwright');const base=path.resolve(__dirname,'../..'
   assert.equal(await page.locator('.nav-tab-btn.is-active').count(),1);
   assert.equal(new URL(page.url()).searchParams.get('tab'),'member-24');
   fs.mkdirSync('/tmp/objekt-ui',{recursive:true});await page.screenshot({path:'/tmp/objekt-ui/artist-desktop.png',fullPage:true});
-  await page.goto('https://perf.test/triples/artist?tab=member-3');await page.locator('#member-3 .member-activities').waitFor();
+  await page.goto('https://perf.test/about/members?tab=member-3');await page.locator('#member-3 .member-activities').waitFor();
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.screenshot({path:'/tmp/objekt-ui/artist-mobile.png',fullPage:true});
-  await page.goto('https://perf.test/triples/members?tab=member-3');
+  await page.goto('https://perf.test/about/members?tab=member-3');
   await page.locator('#member-3 .member-activities').waitFor();
   assert.equal(await page.locator('#triples-tab').count(),1);assert.equal(await page.locator('[data-member-tab]').count(),24);
   assert.equal(await page.locator('#groupImageDisplay').count(),1);
@@ -53,7 +53,7 @@ const {chromium}=require('playwright');const base=path.resolve(__dirname,'../..'
   await page.setViewportSize({width:1280,height:1000});
   await page.screenshot({path:'/tmp/objekt-ui/members-restored-desktop.png',fullPage:true});
   // Chromium은 HTTP 404 네비게이션을 예외로 올려 page.goto가 실패하므로 fetch로 상태를 확인한다.
-  assert.equal(await page.evaluate(async () => (await fetch('/triples/overview')).status),404);
+  assert.equal(await page.evaluate(async () => (await fetch('/about')).status),404);
   await page.goto('https://perf.test/cosmo/gravity');
   const shown=()=>page.locator('#gvGrid .gv-card:not([hidden])');
   await page.getByRole('button',{name:'진행 상태',exact:true}).click();await page.getByRole('option',{name:'진행 중',exact:true}).click();assert.equal(await shown().count(),1);

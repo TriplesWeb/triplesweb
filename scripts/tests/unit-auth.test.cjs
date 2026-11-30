@@ -23,7 +23,7 @@ async function page(serverAdmin, options = {}) {
     return elements.get(id);
   }
   let init, token = 'stale-browser-token', reloaded = false, assigned;
-  let current = new URL(options.url || 'https://example.test/triples/unit');
+  let current = new URL(options.url || 'https://example.test/about/units');
   const tabs = options.tabs ? options.tabs.map(id => element(String(id))) : [];
   const location = {
     get href() { return current.href; },
@@ -120,7 +120,7 @@ test('cancelling the save confirmation keeps the editor open without navigation'
 
 test('hiding a unit returns to the list without an invalid tab target', async () => {
   const p = await page(true, { tabs: [1, 14],
-    url: 'https://example.test/triples/unit?tab=unit-14', saved: { unitId: 14, visible: false } });
+    url: 'https://example.test/about/units?tab=unit-14', saved: { unitId: 14, visible: false } });
   p.element('unitEditId').value = '14';
   await p.element('unitEditForm').events.submit({ preventDefault() {} });
   assert.equal(new URL(p.assigned()).searchParams.has('tab'), false);

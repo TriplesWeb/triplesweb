@@ -25,7 +25,8 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/archive/sources")
+// TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+@RequestMapping({"/api/media/archive/sources", "/api/archive/sources"})
 @RequiredArgsConstructor
 public class ArchiveSourceApiController {
 

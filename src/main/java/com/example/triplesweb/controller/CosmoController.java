@@ -24,7 +24,6 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.client.RestClientException;
@@ -42,7 +41,6 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Controller
-@RequestMapping("/cosmo")
 @RequiredArgsConstructor
 public class CosmoController {
 
@@ -60,7 +58,7 @@ public class CosmoController {
     private final ObjektLiveSettings live;
     private final ObjektDescriptionRepository descriptions;
 
-    @GetMapping("/objekt")
+    @GetMapping("/cosmo/objekts")
     public String indexCosmoObjekt(
             @RequestParam(defaultValue = "") String search,
             @RequestParam(required = false) List<String> member,
@@ -114,7 +112,7 @@ public class CosmoController {
     }
 
     /** 무한 스크롤용: 필터를 유지한 채 다음 20개만 JSON으로 반환한다. */
-    @GetMapping("/objekt/more")
+    @GetMapping("/cosmo/objekts/more")
     @ResponseBody
     public ResponseEntity<Map<String, Object>> moreCosmoObjekt(
             @RequestParam(defaultValue = "1") int page,
@@ -145,7 +143,7 @@ public class CosmoController {
     /**
      * 브라우저 라이브 폴링용. 메모리 스냅샷만 돌려 외부 API와 페이지 렌더를 다시 하지 않는다.
      */
-    @GetMapping("/objekt/pulse")
+    @GetMapping("/cosmo/objekts/pulse")
     @ResponseBody
     public Map<String, Object> objektPulse(
             @RequestParam(name = "key", required = false) List<String> keys
@@ -431,13 +429,13 @@ public class CosmoController {
         return out;
     }
 
-    @GetMapping("/event")
+    @GetMapping("/info/events")
     public String indexCosmoEvent(Model model) {
         model.addAttribute("eventSections", eventService.listGroupedBySection());
         return "cosmo/event";
     }
 
-    @GetMapping("/event/{id:[0-9]+}")
+    @GetMapping("/info/events/{id:[0-9]+}")
     public String cosmoEventDetail(@PathVariable("id") long eventId, Model model) {
         try {
             Event event = eventService.getDetail(eventId);

@@ -2156,7 +2156,7 @@
         try {
             const headers = authHeaders();
             headers["Idempotency-Key"] = uploadIdempotencyKey;
-            const response = await fetch(uploadForm.dataset.uploadUrl || "/archive/upload", {
+            const response = await fetch(uploadForm.dataset.uploadUrl || "/media/archive/upload", {
                 method: "POST",
                 body,
                 headers,
@@ -2386,8 +2386,8 @@
         if (!await window.SiteFeedback.confirm(label + noun + "을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.")) return;
         const doneBusy = window.SiteFeedback.beginBusy();
         try {
-            const response = await fetch("/archive/" + encodeURIComponent(id), {
-                method: "DELETE", headers: authHeaders(), credentials: "same-origin"
+            const response = await fetch("/media/archive/" + encodeURIComponent(id) + "/delete", {
+                method: "POST", headers: authHeaders(), credentials: "same-origin"
             });
             if (response.ok) {
                 removeCardFromGrid(id);
@@ -2497,7 +2497,7 @@
         if (button) button.disabled = true;
         const doneBusy = window.SiteFeedback.beginBusy();
         try {
-            const response = await fetch("/archive/" + encodeURIComponent(editForm.dataset.id), {
+            const response = await fetch("/media/archive/" + encodeURIComponent(editForm.dataset.id) + "/edit", {
                 method: "POST", body, headers: authHeaders(), credentials: "same-origin"
             });
             if (response.ok) {

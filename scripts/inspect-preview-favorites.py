@@ -8,7 +8,7 @@ client=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 with client.open(url+"/__preview/login",timeout=20) as response:
     csrf=re.search(r'name="csrf" value="([^"]+)"',response.read().decode()).group(1)
 with client.open(urllib.request.Request(url+"/__preview/login",data=urllib.parse.urlencode({"password":env["CHEMISTRY_ADMIN_PASSWORD"],"csrf":csrf}).encode()),timeout=30) as response:response.read()
-base=url+"/cosmo/objekt/detail/hayeoncc367z"
+base=url+"/cosmo/objekts/hayeoncc367z"
 try:
     with client.open(urllib.request.Request(base,headers={"Accept":"application/json"}),timeout=30) as response:item=json.load(response)
     csrf=next(c.value for c in jar if c.name.endswith("XSRF-TOKEN"))

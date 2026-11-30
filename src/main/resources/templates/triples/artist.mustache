@@ -131,7 +131,7 @@
                             <span class="text-xl font-semibold text-[#b9cac4] block whitespace-nowrap">소속 유닛</span>
                             <div class="artist-unit-chips">
                                 {{#displayAffiliatedUnit}}
-                                <a href="/triples/unit/{{unit.unitId}}" class="artist-unit-chip" title="{{unit.unitName}}">
+                                <a href="/about/units/{{unit.unitId}}" class="artist-unit-chip" title="{{unit.unitName}}">
                                     <img class="artist-unit-chip-photo" data-member-src="{{unit.displayUnitImage}}" alt="" referrerpolicy="no-referrer" loading="lazy">
                                     <span class="artist-unit-chip-name">{{unit.unitName}}</span>
                                 </a>
@@ -146,7 +146,7 @@
                             <span class="text-xl font-semibold text-[#b9cac4] block whitespace-nowrap">참여 OST</span>
                             <div class="artist-unit-chips">
                                 {{#displayOstAlbums}}
-                                <a href="/triples/album/{{albumId}}" class="artist-unit-chip" title="{{albumName}}">
+                                <a href="/about/albums/{{albumId}}" class="artist-unit-chip" title="{{albumName}}">
                                     <img class="artist-unit-chip-photo" src="{{displayAlbumImage}}" alt="" referrerpolicy="no-referrer" loading="lazy">
                                     <span class="artist-unit-chip-name">{{albumName}}</span>
                                 </a>
@@ -184,7 +184,7 @@
                         {{/hasSignOrBiteRow}}
                     </div>
                 </div>
-                <div class="artist-feed-slot" data-artist-feed-url="/triples/artist/{{artistId}}/feeds">
+                <div class="artist-feed-slot" data-artist-feed-url="/about/members/{{artistId}}/feeds">
                     <p class="artist-feed-status" role="status" aria-live="polite">멤버를 선택하면 콘텐츠를 불러옵니다.</p>
                     <button type="button" class="artist-mode-btn" data-artist-feed-retry hidden>다시 불러오기</button>
                 </div>

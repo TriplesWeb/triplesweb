@@ -43,17 +43,19 @@ class ArticleUploadCsrfTest {
     }
 
     @Test void uploadWithoutCsrfIsForbidden() throws Exception {
-        mvc.perform(multipart("/api/article/trade/uploadFile").file(file()))
+        mvc.perform(multipart("/api/cosmo/trade/files").file(file()))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(storage);
     }
 
     @Test void uploadWithValidCsrfSucceeds() throws Exception {
         when(storage.saveWithMeta(any(), eq("trade"))).thenReturn(meta());
-        mvc.perform(multipart("/api/article/trade/uploadFile")
+        mvc.perform(multipart("/api/cosmo/trade/files")
                         .file(file())
                         .with(csrf()))
                 .andExpect(status().isOk());
-        verify(storage).saveWithMeta(any(), eq("trade"));
+        mvc.perform(multipart("/api/article/trade/uploadFile").file(file()).with(csrf()))
+                .andExpect(status().isOk());
+        verify(storage, org.mockito.Mockito.times(2)).saveWithMeta(any(), eq("trade"));
     }
 }

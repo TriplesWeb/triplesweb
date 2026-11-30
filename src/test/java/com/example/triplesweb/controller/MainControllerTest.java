@@ -71,7 +71,7 @@ class MainControllerTest {
                 .andExpect(content().string(containsString("\"start\":\"" + first + "\"")))
                 .andExpect(content().string(containsString("\"title\":\"달력 일정\"")))
                 .andExpect(content().string(not(containsString("\"rawEnd\""))))
-                .andExpect(content().string(containsString("/triples/album/14")))
+                .andExpect(content().string(containsString("/about/albums/14")))
                 .andExpect(content().string(containsString("LOVE&amp;POP pt.2")))
                 .andExpect(content().string(containsString("앨범 자세히 보기")))
                 .andExpect(content().string(containsString("컴백")))
@@ -80,9 +80,9 @@ class MainControllerTest {
                 .andExpect(content().string(containsString("src=\"/uploads/images/archive/photo.jpg?w&#x3D;480\"")))
                 .andExpect(content().string(not(containsString("src=\"/uploads/images/archive/photo.jpg\""))))
                 .andExpect(content().string(containsString("src=\"https://example.com/photo.jpg\"")))
-                .andExpect(content().string(containsString("/archive?type=video")))
+                .andExpect(content().string(containsString("/media/archive?type=video")))
                 .andExpect(content().string(containsString("Who is tripleS?")))
-                .andExpect(content().string(containsString("href=\"/triples/artist\"")))
+                .andExpect(content().string(containsString("href=\"/about/members\"")))
                 .andExpect(content().string(containsString("href=\"/artist\"")))
                 .andExpect(content().string(containsString("header-objekt-jump")));
         verifyNoInteractions(schedules, archives, albumService, artists);

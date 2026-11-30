@@ -77,7 +77,7 @@ public class MediaArchiveController {
     private final ChemistryGroupService chemistryGroupService;
     private final MediaGroupCast groupCast;
 
-    @GetMapping("/media")
+    @GetMapping("/media/official")
     public String mediaPage(@RequestParam(name = "tab", defaultValue = "all") String tab,
                             @RequestParam(name = "sort", defaultValue = "latest") String sort,
                             @RequestParam(required = false) String artist,
@@ -208,6 +208,11 @@ public class MediaArchiveController {
         model.addAttribute("shorts", shorts);
         model.addAttribute("hasShorts", shortsOnly || !shorts.isEmpty());
         model.addAttribute("shortsPreview", all && !shortsOnly && !shorts.isEmpty());
+        String edit = request.getParameter("edit");
+        if (!resultsPartial && edit != null && aboutAdminAuth.isAdmin(request, session)) {
+            media.findOne(MediaTab.MV, edit).ifPresent(video ->
+                    model.addAttribute("mediaEditVideoJson", catalogJson(List.of(video), true)));
+        }
         model.addAttribute("mediaCatalogJson", catalogJson(visibleCatalog(featured, recommendations, suggestions, shorts, videos), true));
         model.addAttribute("mediaPickCatalogJson", "[]");
         model.addAttribute("pickDateFilter", Map.of("from", "", "to", "", "hasDateFilter", false));
@@ -228,8 +233,8 @@ public class MediaArchiveController {
         model.addAttribute("mediaArchiveColumns", fiveColumns ? 5 : 3);
         model.addAttribute("mediaQuery", fiveColumns ? filterQuery + "&cols=5" : filterQuery);
         String requestQuery = request.getQueryString();
-        model.addAttribute("mediaEditReturnTo", requestQuery == null ? "/media" : "/media?" + requestQuery);
-        model.addAttribute("shortsTabHref", "/media?tab=shorts" + mediaQuery("", sortKey, query, selectedMembers, rangeStart, rangeEnd, false, null));
+        model.addAttribute("mediaEditReturnTo", requestQuery == null ? "/media/official" : "/media/official?" + requestQuery);
+        model.addAttribute("shortsTabHref", "/media/official?tab=shorts" + mediaQuery("", sortKey, query, selectedMembers, rangeStart, rangeEnd, false, null));
         model.addAttribute("signalEra", selectedEra == null ? "" : selectedEra.getKey());
         model.addAttribute("hasSignalEra", selectedEra != null);
         model.addAttribute("signalEras", signalEraTabs(sortKey, query, selectedMembers, rangeStart, rangeEnd, selectedEra, fiveColumns));
@@ -269,7 +274,8 @@ public class MediaArchiveController {
         return "archive/media";
     }
 
-    @GetMapping(value = "/media/pick-catalog.json", produces = "application/json")
+    // TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+    @GetMapping(value = {"/api/media/official/pick-catalog", "/media/pick-catalog.json"}, produces = "application/json")
     @ResponseBody
     public String pickCatalogJson(@RequestParam(defaultValue = "false") boolean includeShorts) {
         List<Artist> artists = artistRepository.findAll();
@@ -285,7 +291,7 @@ public class MediaArchiveController {
         return catalogJson(videos, false);
     }
 
-    @GetMapping(value = "/media/recommendations.json", produces = "application/json")
+    @GetMapping(value = {"/api/media/official/recommendations", "/media/recommendations.json"}, produces = "application/json")
     @ResponseBody
     public String playlistRecommendations(@RequestParam String youtubeId,
                                           @RequestParam(defaultValue = "") String tab) {
@@ -301,7 +307,7 @@ public class MediaArchiveController {
         return catalogJson(chosen, true);
     }
 
-    @GetMapping(value = "/media/youtube-members.json", produces = "application/json")
+    @GetMapping(value = {"/api/media/official/youtube-members", "/media/youtube-members.json"}, produces = "application/json")
     @ResponseBody
     public List<Map<String, Object>> youtubeMembers(@RequestParam String youtubeId,
                                                     @RequestParam(defaultValue = "") String tab) {
@@ -322,12 +328,10 @@ public class MediaArchiveController {
         return memberBadges(String.join(",", cast), artistRepository.findAll());
     }
 
-    @GetMapping("/media/{tab}/{youtubeId}")
-    public String mediaDetail(@PathVariable String tab,
-                              @PathVariable String youtubeId,
+    @GetMapping("/media/official/{youtubeId}")
+    public String mediaDetail(@PathVariable String youtubeId,
                               Model model) throws IOException {
-        MediaTab t = MediaTab.from(tab);
-        MediaDto video = media.findOne(t, youtubeId)
+        MediaDto video = media.findOne(MediaTab.MV, youtubeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
         MediaTab videoTab = MediaTab.from(video.getTab());
         model.addAttribute("currentTab", videoTab.getKey());
@@ -347,16 +351,16 @@ public class MediaArchiveController {
         return "archive/media_detail";
     }
 
-    @GetMapping("/media_new")
+    @GetMapping("/media/official/new")
     public String newMediaForm(@RequestParam(defaultValue = "mv") String tab,
                                HttpServletRequest request,
                                HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         String key = MediaTab.from(tab).getKey();
-        return "redirect:/media?tab=" + key + "&add=1";
+        return "redirect:/media/official?tab=" + key + "&add=1";
     }
 
-    @PostMapping("/media_new")
+    @PostMapping("/media/official/new")
     public Object createNewMedia(@ModelAttribute("form") MediaDto form,
                                  BindingResult binding,
                                  @RequestParam(value = "artistNames", required = false) List<String> artistNames,
@@ -409,27 +413,35 @@ public class MediaArchiveController {
                         .contentType(org.springframework.http.MediaType.TEXT_PLAIN)
                         .body(message);
             }
-            return "redirect:/media?tab=" + tab + "&add=1";
+            return "redirect:/media/official?tab=" + tab + "&add=1";
         }
 
         media.registerMedia(tab, form, String.join(",", selectedArtists));
         if (wantsAjax(request)) return org.springframework.http.ResponseEntity.noContent().build();
-        return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media?tab=" + tab);
+        return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media/official?tab=" + tab);
     }
 
-    @PostMapping("/media_delete")
+    @PostMapping("/media/official/{youtubeId}/delete")
     public String deleteMedia(@RequestParam String tab,
-                              @RequestParam String youtubeId,
+                              @PathVariable String youtubeId,
                               HttpServletRequest request,
                               HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         String t = MediaTab.from(tab).getKey();
         media.remove(t, youtubeId);
-        return "redirect:/media?tab=" + t;
+        return "redirect:/media/official?tab=" + t;
     }
 
-    @PostMapping("/media_update")
-    public Object updateMedia(@RequestParam String youtubeId,
+    @GetMapping("/media/official/{youtubeId}/edit")
+    public String editMediaForm(@PathVariable String youtubeId, HttpServletRequest request, HttpSession session) {
+        aboutAdminAuth.requireAdmin(request, session);
+        MediaDto video = media.findOne(MediaTab.MV, youtubeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
+        return "redirect:/media/official?tab=" + video.normalizedTab() + "&edit=" + video.getYoutubeId();
+    }
+
+    @PostMapping("/media/official/{youtubeId}/edit")
+    public Object updateMedia(@PathVariable String youtubeId,
                               @RequestParam(required = false) String description,
                               @RequestParam(required = false) String publishedOn,
                               @RequestParam(value = "artistNames", required = false) List<String> artistNames,
@@ -446,7 +458,7 @@ public class MediaArchiveController {
                     : org.springframework.http.ResponseEntity.status(404).body("수정할 영상을 찾을 수 없습니다.");
         }
         if (isMediaListLocation(returnTo)) return "redirect:" + returnTo;
-        return "redirect:/media?tab=" + normalizeTab(tab);
+        return "redirect:/media/official?tab=" + normalizeTab(tab);
     }
 
     private static boolean isMediaListLocation(String value) {
@@ -454,7 +466,7 @@ public class MediaArchiveController {
         try {
             URI uri = URI.create(value);
             return !uri.isAbsolute() && uri.getRawAuthority() == null
-                    && "/media".equals(uri.getRawPath()) && uri.getRawFragment() == null;
+                    && "/media/official".equals(uri.getRawPath()) && uri.getRawFragment() == null;
         } catch (IllegalArgumentException ignored) {
             return false;
         }
@@ -733,7 +745,7 @@ public class MediaArchiveController {
 
     private static String mediaPageJump(int go, HttpServletRequest request) {
         int target = Math.max(1, go);
-        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/media");
+        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/media/official");
         request.getParameterMap().forEach((name, values) -> {
             if (name == null || values == null || "go".equals(name) || "page".equals(name)) return;
             for (String value : values) {
@@ -755,9 +767,9 @@ public class MediaArchiveController {
     ) {
         String suffix = mediaQuery("", sort, query, members, from, to, false, null) + (fiveColumns ? "&cols=5" : "");
         List<Map<String, Object>> tabs = new ArrayList<>();
-        tabs.add(subTab("전체", "/media?tab=signal" + suffix, selected == null));
+        tabs.add(subTab("전체", "/media/official?tab=signal" + suffix, selected == null));
         for (MediaSignalEra era : MediaSignalEra.values()) {
-            tabs.add(subTab(era.getLabel(), "/media?tab=signal&era=" + era.getKey() + suffix, selected == era));
+            tabs.add(subTab(era.getLabel(), "/media/official?tab=signal&era=" + era.getKey() + suffix, selected == era));
         }
         return tabs;
     }
@@ -774,16 +786,16 @@ public class MediaArchiveController {
     ) {
         String suffix = mediaQuery("", sort, query, members, from, to, false, null) + (fiveColumns ? "&cols=5" : "");
         List<Map<String, Object>> tabs = new ArrayList<>();
-        tabs.add(subTab("전체", "/media?tab=" + tab + suffix, selected == null));
+        tabs.add(subTab("전체", "/media/official?tab=" + tab + suffix, selected == null));
         for (MediaSubsection.Choice choice : MediaSubsection.choices(tab)) {
-            tabs.add(subTab(choice.label(), "/media?tab=" + tab + "&sub=" + choice.key() + suffix, choice.key().equals(selected)));
+            tabs.add(subTab(choice.label(), "/media/official?tab=" + tab + "&sub=" + choice.key() + suffix, choice.key().equals(selected)));
         }
         return tabs;
     }
 
     private static List<Map<String, Object>> shortsCategoryTabs(MediaShortsCategory selected, String suffix) {
         List<Map<String, Object>> tabs = new ArrayList<>();
-        String base = "/media?tab=shorts";
+        String base = "/media/official?tab=shorts";
         tabs.add(subTab("전체", base + suffix, selected == null));
         for (MediaShortsCategory category : MediaShortsCategory.values()) {
             tabs.add(subTab(category.getLabel(), base + "&shortsCategory=" + category.getKey() + suffix, selected == category));

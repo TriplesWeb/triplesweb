@@ -40,18 +40,18 @@ class SearchControllerTest {
 
     @Test
     void keywordRendersAllSectionsWithoutTabs() throws Exception {
-        var hits = List.of(new SiteSearchService.Hit("HaYeon 323", "/cosmo/objekt/detail/hayeoncc323", "오브젝트", "Cream02"));
+        var hits = List.of(new SiteSearchService.Hit("HaYeon 323", "/cosmo/objekts/hayeoncc323", "오브젝트", "Cream02"));
         var empty = List.<SiteSearchService.Hit>of();
         var cosmo = new SiteSearchService.Tab("cosmo", "코스모",
-                "/search?keyword=323&tab=cosmo", "/cosmo/objekt?search=323", hits, true);
+                "/search?keyword=323&tab=cosmo", "/cosmo/objekts?search=323", hits, true);
         var media = new SiteSearchService.Tab("media", "미디어",
-                "/search?keyword=323&tab=media", "/archive/image_archive?q=323", empty, false);
+                "/search?keyword=323&tab=media", "/media/archive/image_archive?q=323", empty, false);
         var info = new SiteSearchService.Tab("info", "정보",
                 "/search?keyword=323&tab=info", "", empty, false);
         var schedule = new SiteSearchService.Tab("schedule", "일정",
                 "/search?keyword=323&tab=schedule", "/schedule", empty, false);
         var members = List.of(new SiteSearchService.Member("지연", "JiYeon",
-                "/images/image-upload-pending.png", "/triples/artist?tab=member-24"));
+                "/images/image-upload-pending.png", "/about/members?tab=member-24"));
         when(search.search("323", "cosmo")).thenReturn(
                 new SiteSearchService.Page("323", "cosmo", List.of(cosmo, media, info, schedule), members));
 
@@ -61,11 +61,11 @@ class SearchControllerTest {
                 .andExpect(content().string(containsString("search-member")))
                 .andExpect(content().string(containsString("지연")))
                 .andExpect(content().string(containsString("JiYeon")))
-                .andExpect(content().string(containsString("/triples/artist?tab=member-24")))
+                .andExpect(content().string(containsString("/about/members?tab=member-24")))
                 .andExpect(content().string(containsString("search-section")))
                 .andExpect(content().string(not(containsString("search-tabs"))))
                 .andExpect(content().string(containsString("HaYeon 323")))
-                .andExpect(content().string(containsString("/cosmo/objekt?search=323")))
+                .andExpect(content().string(containsString("/cosmo/objekts?search=323")))
                 .andExpect(content().string(containsString("코스모에서 더 보기")))
                 .andExpect(content().string(containsString("더보기")))
                 .andExpect(content().string(containsString("미디어")))
@@ -84,11 +84,11 @@ class SearchControllerTest {
 
     @Test
     void objektImagesRenderAndAbsentMembersAreNotShown() throws Exception {
-        var image = new SiteSearchService.Hit("지우 306Z", "/cosmo/objekt/detail/card", "오브젝트", "Cream02", true,
+        var image = new SiteSearchService.Hit("지우 306Z", "/cosmo/objekts/card", "오브젝트", "Cream02", true,
                 "https://example.org/thumb.jpg");
-        var missingImage = new SiteSearchService.Hit("지우 350Z", "/cosmo/objekt/detail/card2", "오브젝트", "", true, "");
+        var missingImage = new SiteSearchService.Hit("지우 350Z", "/cosmo/objekts/card2", "오브젝트", "", true, "");
         var hits = List.of(image, missingImage);
-        var cosmo = new SiteSearchService.Tab("cosmo", "코스모", "", "/cosmo/objekt?search=지우", hits, true);
+        var cosmo = new SiteSearchService.Tab("cosmo", "코스모", "", "/cosmo/objekts?search=지우", hits, true);
         when(search.search("지우", null)).thenReturn(new SiteSearchService.Page("지우", "cosmo", List.of(cosmo)));
         mvc.perform(get("/search").param("keyword", "지우"))
                 .andExpect(status().isOk())
@@ -100,14 +100,14 @@ class SearchControllerTest {
 
     @Test
     void matchingAboutSectionIsRendered() throws Exception {
-        var hit = new SiteSearchService.Hit("ASSEMBLE", "/triples/album/14", "앨범", "앨범");
+        var hit = new SiteSearchService.Hit("ASSEMBLE", "/about/albums/14", "앨범", "앨범");
         var about = new SiteSearchService.Tab("about", "About 트리플에스", "", "", List.of(hit), false);
         when(search.search("ASSEMBLE", null)).thenReturn(new SiteSearchService.Page("ASSEMBLE", "cosmo", List.of(about)));
 
         mvc.perform(get("/search").param("keyword", "ASSEMBLE"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-search-section=\"about\"")))
-                .andExpect(content().string(containsString("/triples/album/14")))
+                .andExpect(content().string(containsString("/about/albums/14")))
                 .andExpect(content().string(not(containsString("코스모 아이디로 보기"))));
     }
 }

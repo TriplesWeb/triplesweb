@@ -29,7 +29,7 @@ class MediaYoutubeSyncControllerTest {
     void anonymousCanReadSearchStatusAndKickSearch() throws Exception {
         when(sync.externalSearchReady()).thenReturn(false);
         when(sync.externalSearchRunning()).thenReturn(true);
-        mvc.perform(get("/api/media/youtube/search-status"))
+        mvc.perform(get("/api/media/official/youtube/search-status"))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"ready\":false,\"running\":true}", true));
         verify(sync).ensureExternalSearch();
@@ -37,14 +37,14 @@ class MediaYoutubeSyncControllerTest {
 
     @Test
     void anonymousCannotSync() throws Exception {
-        mvc.perform(post("/api/media/youtube/sync")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/media/official/youtube/sync")).andExpect(status().isForbidden());
         verifyNoInteractions(sync);
     }
 
     @Test
     void adminReceivesCounts() throws Exception {
         when(sync.syncFull()).thenReturn(new MediaChannelSyncService.Result(10, 4, 1, 5));
-        mvc.perform(post("/api/media/youtube/sync").sessionAttr(AboutAdminAuth.SESSION_ADMIN, true))
+        mvc.perform(post("/api/media/official/youtube/sync").sessionAttr(AboutAdminAuth.SESSION_ADMIN, true))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"scanned\":10,\"inserted\":4,\"updated\":1,\"skipped\":5}", true));
     }

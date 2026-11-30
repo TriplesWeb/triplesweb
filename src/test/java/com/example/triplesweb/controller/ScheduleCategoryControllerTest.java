@@ -66,25 +66,25 @@ class ScheduleCategoryControllerTest {
                 new org.springframework.security.web.csrf.DefaultCsrfToken("X-XSRF-TOKEN","_csrf","fixture-csrf"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).contains("addScheduleCategory","editScheduleCategory","#a78bfa","#fb923c","#22aeff","#f87171","#7dd3fc","🎂 윤서연 생일");
         assertThat(html).contains("id=\"addSchedulePager\"","add-schedule-picker","data-member-pager");
-        assertThat(html).contains("유닛·기념일 관리","/api/calendar-decorations/birthdays");
+        assertThat(html).contains("유닛·기념일 관리","/api/schedule/decorations/birthdays");
         Files.createDirectories(Path.of("build/filter-pages"));
         Files.writeString(Path.of("build/filter-pages/schedule.html"),html);
     }
     @Test void addAndEditReturnSavedIdAndAuthoritativePresentation() throws Exception {
         when(service.save(eq("윤서연 생일"),eq(day),isNull(),eq("윤서연"),eq(ScheduleCategory.ANNIVERSARY)))
                 .thenReturn(schedule(42,"윤서연 생일",ScheduleCategory.ANNIVERSARY));
-        mvc.perform(post("/schedule/add").param("title","윤서연 생일").param("start",day.toString()).param("artistNames","윤서연").param("category","ANNIVERSARY"))
+        mvc.perform(post("/schedule").param("title","윤서연 생일").param("start",day.toString()).param("artistNames","윤서연").param("category","ANNIVERSARY"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("42")).andExpect(jsonPath("$.category").value("ANNIVERSARY"))
                 .andExpect(jsonPath("$.displayTitle").value("🎂 윤서연 생일")).andExpect(jsonPath("$.color").value("#22aeff"));
         when(service.update(eq("42"),eq("방송"),eq(day),isNull(),eq("윤서연"),eq(ScheduleCategory.BROADCAST))).thenReturn(schedule(42,"방송",ScheduleCategory.BROADCAST));
-        mvc.perform(post("/edit/42").param("title","방송").param("startDate",day.toString()).param("artistNames","윤서연").param("category","BROADCAST"))
+        mvc.perform(post("/schedule/42/edit").param("title","방송").param("startDate",day.toString()).param("artistNames","윤서연").param("category","BROADCAST"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.color").value("#fb923c")).andExpect(jsonPath("$.displayTitle").value("방송"));
         verify(auth,times(2)).requireAdmin(any(),any());
     }
     @Test void rejectsUnknownCategoryAndNonAdminWrites() throws Exception {
-        mvc.perform(post("/schedule/add").param("title","일정").param("start",day.toString()).param("category","INVALID")).andExpect(status().isBadRequest());
+        mvc.perform(post("/schedule").param("title","일정").param("start",day.toString()).param("category","INVALID")).andExpect(status().isBadRequest());
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(auth).requireAdmin(any(),any());
-        mvc.perform(post("/schedule/add").param("title","일정").param("start",day.toString()).param("category","EVENT")).andExpect(status().isForbidden());
+        mvc.perform(post("/schedule").param("title","일정").param("start",day.toString()).param("category","EVENT")).andExpect(status().isForbidden());
         verify(service,never()).save(anyString(),any(),any(),anyString(),any());
     }
     @Test void titlesCannotBreakOutOfEmbeddedJson() throws Exception {
@@ -130,8 +130,8 @@ class ScheduleCategoryControllerTest {
         when(repository.existsById(42L)).thenReturn(true);
         mvc.perform(get("/schedule/42")).andExpect(redirectedUrl("/schedule?focus=42"));
         mvc.perform(get("/schedule/999")).andExpect(status().isNotFound());
-        mvc.perform(get("/add")).andExpect(redirectedUrl("/schedule?add=true"));
-        mvc.perform(get("/edit/42")).andExpect(redirectedUrl("/schedule?focus=42&edit=true"));
+        mvc.perform(get("/schedule/new")).andExpect(redirectedUrl("/schedule?add=true"));
+        mvc.perform(get("/schedule/42/edit")).andExpect(redirectedUrl("/schedule?focus=42&edit=true"));
         verify(auth, times(2)).requireAdmin(any(), any());
     }
 }

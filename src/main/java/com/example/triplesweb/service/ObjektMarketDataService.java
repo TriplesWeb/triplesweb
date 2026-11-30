@@ -281,7 +281,7 @@ public class ObjektMarketDataService {
                 latestOwner.put("nickname", latest.path("nickname").asText(""));
                 latestOwner.put("timestamp", Instant.parse(latest.path("timestamp").asText()).toString());
                 String name = latest.path("nickname").asText("");
-                if (!burned && !name.isBlank()) latestOwner.put("profileUrl", "/cosmo/profile/" + java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"));
+                if (!burned && !name.isBlank()) latestOwner.put("profileUrl", "/cosmo/profiles/" + java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"));
             }
         }
         long ttlMs = live != null ? live.historyTtlMs()

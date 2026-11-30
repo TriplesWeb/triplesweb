@@ -106,8 +106,8 @@ class ArticleObjektOrderingTest {
         var controller = new ArticleController(mock(ArticleService.class), mock(ArticleFileServiceImpl.class),
                 mock(DateTimeFormatService.class), mock(ArticleObjektService.class), mock(ObjektService.class), mock(ArtistSnapshotService.class));
         var model = new ExtendedModelMap();
-        assertThat(controller.showArticle("trade", 9L, model)).isEqualTo("redirect:/trade");
-        assertThat(controller.showArticle("sell", 11L, model)).isEqualTo("redirect:/sell");
+        assertThat(controller.showArticle("trade", 9L, model)).isEqualTo("redirect:/cosmo/trade");
+        assertThat(controller.showArticle("sell", 11L, model)).isEqualTo("redirect:/cosmo/sell");
     }
 
 }

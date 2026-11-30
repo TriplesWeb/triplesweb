@@ -35,7 +35,7 @@ class CalendarDecorationControllerTest {
         artist.setColor("#22aeff");
         when(artists.findAll()).thenReturn(List.of(artist));
 
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-08-01")
                         .param("end", "2026-08-31"))
                 .andExpect(status().isOk())
@@ -53,7 +53,7 @@ class CalendarDecorationControllerTest {
         artist.setBirthDate("2000-02-29");
         when(artists.findAll()).thenReturn(List.of(artist));
 
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-02-01")
                         .param("end", "2026-02-28"))
                 .andExpect(status().isOk())
@@ -62,7 +62,7 @@ class CalendarDecorationControllerTest {
 
     @Test
     void rejectsABirthdayRangeLongerThan400Days() throws Exception {
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-01-01")
                         .param("end", "2027-03-01"))
                 .andExpect(status().isBadRequest())

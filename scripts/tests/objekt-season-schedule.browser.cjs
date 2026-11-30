@@ -27,8 +27,8 @@ const urls={
    if(/\.(png|jpe?g|webp|gif)$/i.test(url.pathname)){
     return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')});
    }
-   if(url.pathname==='/api/artist/admin/status')return route.fulfill({json:{configured:true,admin:true}});
-    if(url.pathname==='/api/calendar-decorations/birthdays')return route.fulfill({status:503});
+   if(url.pathname==='/api/about/members/admin/status')return route.fulfill({json:{configured:true,admin:true}});
+    if(url.pathname==='/api/schedule/decorations/birthdays')return route.fulfill({status:503});
     if(url.pathname==='/api/schedule/events'){
      const start=url.searchParams.get('start'),end=url.searchParams.get('end');
      scheduleRanges.push({start,end});
@@ -38,7 +38,7 @@ const urls={
      scheduleUpdates.forEach((item,id)=>events.set(id,item));
      return route.fulfill({json:[...events.values()].filter(item=>item.start<end&&(item.end?item.end>start:item.start>=start))});
     }
-    if(url.pathname==='/api/calendar-decorations'){
+    if(url.pathname==='/api/schedule/decorations'){
      if(request.method()==='POST'){
       decorationPosts.push(request.headers());
       const saved={id:1,title:'테스트 유닛 스티커',kind:'UNIT',eventDate:decorationDate,color:'#00f5d4'};
@@ -47,7 +47,7 @@ const urls={
      }
      return route.fulfill({json:decorations});
     }
-   if(request.method()==='POST'&&(url.pathname==='/schedule/add'||url.pathname==='/edit/42')){
+   if(request.method()==='POST'&&(url.pathname==='/schedule'||url.pathname==='/schedule/42/edit')){
     const params=new URLSearchParams(request.postData());posts.push({params,headers:request.headers()});
     const category=params.get('category'),title=params.get('title'),start=params.get('start')||params.get('startDate');
     const color=category==='ANNIVERSARY'?'#22aeff':'#f87171',categoryLabel=category==='ANNIVERSARY'?'기념일':'발매';

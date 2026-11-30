@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '../..');
 const staticRoot = path.join(root, 'src/main/resources/static');
 const html = `<!doctype html><html><head><meta charset="utf-8">
 </head><body>
-<form id="objekt-search-form" action="/cosmo/objekt" method="get">
+<form id="objekt-search-form" action="/cosmo/objekts" method="get">
 <input type="hidden" name="page" value="0">
 <input type="hidden" name="group" id="objekt-member-group" value="all">
 <div id="member-dropdown">
@@ -59,13 +59,13 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
     const moreCalls = [];
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === '/' || url.pathname === '/cosmo/objekt') {
+      if (url.pathname === '/' || url.pathname === '/cosmo/objekts') {
         return route.fulfill({contentType: 'text/html', body: html});
       }
-      if (url.pathname === '/cosmo/objekt/supplies') {
+      if (url.pathname === '/cosmo/objekts/supplies') {
         return route.fulfill({contentType: 'application/json', body: JSON.stringify({})});
       }
-      if (url.pathname === '/cosmo/objekt/pulse') {
+      if (url.pathname === '/cosmo/objekts/pulse') {
         return route.fulfill({
           contentType: 'application/json',
           body: JSON.stringify({
@@ -81,7 +81,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
           })
         });
       }
-      if (url.pathname === '/cosmo/objekt/more') {
+      if (url.pathname === '/cosmo/objekts/more') {
         moreCalls.push(true);
         return route.fulfill({
           contentType: 'application/json',
@@ -110,8 +110,8 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
       return route.fulfill({status: 404, body: ''});
     });
 
-    await page.goto('https://live.test/cosmo/objekt', {waitUntil: 'load'});
-    await page.waitForResponse((response) => response.url().includes('/cosmo/objekt/pulse') && response.ok());
+    await page.goto('https://live.test/cosmo/objekts', {waitUntil: 'load'});
+    await page.waitForResponse((response) => response.url().includes('/cosmo/objekts/pulse') && response.ok());
     assert.equal(moreCalls.length, 0, '첫 pulse는 시그니처만 기억하고 목록을 다시 불러오지 않는다');
 
     count = 12;

@@ -37,9 +37,9 @@
 
     <section class="media-filters" aria-label="미디어 분류">
         <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
-            <a class="site-section-tab{{#isAll}} is-active{{/isAll}}" href="/media?tab=all" {{#isAll}}aria-current="page"{{/isAll}}>전체</a>
-            <a class="site-section-tab{{#isMV}} is-active{{/isMV}}" href="/media?tab=mv" {{#isMV}}aria-current="page"{{/isMV}}>MV</a>
-            <a class="site-section-tab{{#isSIGNAL}} is-active{{/isSIGNAL}}" href="/media?tab=signal" {{#isSIGNAL}}aria-current="page"{{/isSIGNAL}}>SIGNAL</a>
+            <a class="site-section-tab{{#isAll}} is-active{{/isAll}}" href="/media/official?tab=all" {{#isAll}}aria-current="page"{{/isAll}}>전체</a>
+            <a class="site-section-tab{{#isMV}} is-active{{/isMV}}" href="/media/official?tab=mv" {{#isMV}}aria-current="page"{{/isMV}}>MV</a>
+            <a class="site-section-tab{{#isSIGNAL}} is-active{{/isSIGNAL}}" href="/media/official?tab=signal" {{#isSIGNAL}}aria-current="page"{{/isSIGNAL}}>SIGNAL</a>
             {{#isSIGNAL}}
             <span class="media-era-tabs media-subtabs" role="group" aria-label="SIGNAL 시기">
                 {{#signalEras}}
@@ -47,8 +47,8 @@
                 {{/signalEras}}
             </span>
             {{/isSIGNAL}}
-            <a class="site-section-tab{{#isBehind}} is-active{{/isBehind}}" href="/media?tab=behind" {{#isBehind}}aria-current="page"{{/isBehind}}>비하인드</a>
-            <a class="site-section-tab{{#isSecret}} is-active{{/isSecret}}" href="/media?tab=secret" {{#isSecret}}aria-current="page"{{/isSecret}}>시크릿베이스</a>
+            <a class="site-section-tab{{#isBehind}} is-active{{/isBehind}}" href="/media/official?tab=behind" {{#isBehind}}aria-current="page"{{/isBehind}}>비하인드</a>
+            <a class="site-section-tab{{#isSecret}} is-active{{/isSecret}}" href="/media/official?tab=secret" {{#isSecret}}aria-current="page"{{/isSecret}}>시크릿베이스</a>
             {{#isSecret}}
             <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
@@ -56,7 +56,7 @@
                 {{/subsections}}
             </span>
             {{/isSecret}}
-            <a class="site-section-tab{{#isShorts}} is-active{{/isShorts}}" href="/media?tab=shorts" {{#isShorts}}aria-current="page"{{/isShorts}}>Shorts &amp; 릴스</a>
+            <a class="site-section-tab{{#isShorts}} is-active{{/isShorts}}" href="/media/official?tab=shorts" {{#isShorts}}aria-current="page"{{/isShorts}}>Shorts &amp; 릴스</a>
             {{#isShorts}}
             <span class="media-shorts-tabs media-subtabs" role="group" aria-label="Shorts 분류">
                 {{#shortsCategories}}
@@ -64,7 +64,7 @@
                 {{/shortsCategories}}
             </span>
             {{/isShorts}}
-            <a class="site-section-tab{{#isMusic}} is-active{{/isMusic}}" href="/media?tab=music" {{#isMusic}}aria-current="page"{{/isMusic}}>음방</a>
+            <a class="site-section-tab{{#isMusic}} is-active{{/isMusic}}" href="/media/official?tab=music" {{#isMusic}}aria-current="page"{{/isMusic}}>음방</a>
             {{#isMusic}}
             <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
@@ -72,7 +72,7 @@
                 {{/subsections}}
             </span>
             {{/isMusic}}
-            <a class="site-section-tab{{#isFancam}} is-active{{/isFancam}}" href="/media?tab=fancam" {{#isFancam}}aria-current="page"{{/isFancam}}>직캠</a>
+            <a class="site-section-tab{{#isFancam}} is-active{{/isFancam}}" href="/media/official?tab=fancam" {{#isFancam}}aria-current="page"{{/isFancam}}>직캠</a>
             {{#isFancam}}
             <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
@@ -80,7 +80,7 @@
                 {{/subsections}}
             </span>
             {{/isFancam}}
-            <a class="site-section-tab{{#isContents}} is-active{{/isContents}}" href="/media?tab=contents" {{#isContents}}aria-current="page"{{/isContents}}>기타 콘텐츠</a>
+            <a class="site-section-tab{{#isContents}} is-active{{/isContents}}" href="/media/official?tab=contents" {{#isContents}}aria-current="page"{{/isContents}}>기타 콘텐츠</a>
             {{#isContents}}
             <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
@@ -88,7 +88,7 @@
                 {{/subsections}}
             </span>
             {{/isContents}}
-            <a class="site-section-tab{{#isExternal}} is-active{{/isExternal}}" href="/media?tab=external" {{#isExternal}}aria-current="page"{{/isExternal}}>외부 콘텐츠</a>
+            <a class="site-section-tab{{#isExternal}} is-active{{/isExternal}}" href="/media/official?tab=external" {{#isExternal}}aria-current="page"{{/isExternal}}>외부 콘텐츠</a>
             {{#isExternal}}
             <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
@@ -99,7 +99,7 @@
         </nav>
 
         <section class="ar-panel ar-toolbar media-toolbar">
-            <form class="ar-filters" id="mediaFilterForm" method="get" action="/media">
+            <form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">
                 <input type="hidden" name="tab" value="{{currentTab}}">
                 {{#fiveMediaColumns}}<input type="hidden" name="cols" value="5">{{/fiveMediaColumns}}
                 {{#legacyShortsFilter}}<input type="hidden" name="kind" value="shorts">{{/legacyShortsFilter}}
@@ -140,7 +140,7 @@
                         {{/partials/ui/search-control}}
                     </div>
                     <div class="media-filter-end">
-                        <a class="site-btn site-btn--reset ar-reset" href="/media?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
+                        <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
                     </div>
                 </div>
             </form>
@@ -160,7 +160,7 @@
             <button type="button" class="media-feature__toggle" aria-expanded="false" aria-controls="mediaFeatureBody" aria-label="재생목록 펼치기">+</button>
         </div>
         <div class="media-feature__layout" id="mediaFeatureBody">
-            <a class="media-feature__hero is-empty" href="/media">
+            <a class="media-feature__hero is-empty" href="/media/official">
                 <img class="media-feature__still" alt="" data-yt-still="" data-no-placeholder="1">
                 <span class="media-feature__shade"></span>
                 <img class="media-feature__play" src="{{#asset}}/images/media/play-featured.svg{{/asset}}" width="60" height="60" alt="">
@@ -214,7 +214,7 @@
             {{#videos}}
             <article class="media-card">
                 <a class="media-card__link"
-                   href="/media/{{tab}}/{{youtubeId}}"
+                   href="/media/official/{{youtubeId}}"
                    data-site-toggle="modal"
                    data-site-target="#ytModal"
                    data-ytid="{{youtubeId}}">
@@ -264,7 +264,7 @@
             {{#shorts}}
             <article class="media-short">
                 <a class="media-short__open"
-                   href="/media/{{tab}}/{{youtubeId}}"
+                   href="/media/official/{{youtubeId}}"
                    data-site-toggle="modal"
                    data-site-target="#ytModal"
                    data-ytid="{{youtubeId}}"
@@ -427,7 +427,7 @@
             </div>
             <div class="site-modal-footer ar-detail-actions media-player-actions" data-admin-only>
                 <button type="button" class="media-player-edit" id="ytModalEdit">수정</button>
-                <form id="ytModalDelete" method="post" action="/media_delete" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
+                <form id="ytModalDelete" method="post" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
                     <input type="hidden" name="tab" id="ytDeleteTab" value="">
                     <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
                     <button type="submit">삭제</button>
@@ -440,7 +440,7 @@
 <div class="ar-dialog" id="mediaAddModal" hidden>
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
     <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="mediaAddLabel">
-        <form id="mediaAddForm" method="post" action="/media_new" novalidate>
+        <form id="mediaAddForm" method="post" action="/media/official/new" novalidate>
             <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">
             {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
             <div class="ar-dialog-head">
@@ -526,7 +526,7 @@
 <div class="ar-dialog" id="mediaEditModal" hidden>
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
     <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="mediaEditLabel">
-        <form id="mediaEditForm" method="post" action="/media_update">
+        <form id="mediaEditForm" method="post">
             {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
             <div class="ar-dialog-head">
                 <h2 id="mediaEditLabel">영상 정보 수정</h2>
@@ -594,6 +594,7 @@
     </div>
 </div>
 
+{{#mediaEditVideoJson}}<script type="application/json" id="mediaEditVideo">{{{mediaEditVideoJson}}}</script>{{/mediaEditVideoJson}}
 <script type="application/json" id="mediaCatalog">{{{mediaCatalogJson}}}</script>
 <script type="application/json" id="mediaPickCatalog">{{{mediaPickCatalogJson}}}</script>
 {{#chemistryNamesJson}}

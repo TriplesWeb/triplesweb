@@ -116,7 +116,7 @@ jobs:
             grep -Fxq 'FLYWAY_ENABLED=true' <<<"$RUNNING_FLAGS" &&
             curl -fsS --max-time 8 "$BASE_URL/actuator/health/readiness" >/dev/null &&
             [[ "$(curl -fsS --max-time 8 -o /dev/null -w '%{http_code}' "$BASE_URL/")" == 200 ]] &&
-            curl -fsS --max-time 8 "$BASE_URL/cosmo/objekt/pulse" |
+            curl -fsS --max-time 8 "$BASE_URL/cosmo/objekts/pulse" |
               python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("chainMints") is not True)' 2>/dev/null; then
             echo "skip=true"
           else

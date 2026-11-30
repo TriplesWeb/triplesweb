@@ -190,16 +190,16 @@ async function verifySchedule(page, posts) {
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort();
       if (request.method() === 'POST') {
-        assert.ok(['/api/artist/1', '/api/calendar-decorations/7'].includes(url.pathname));
+        assert.ok(['/api/about/members/1', '/api/schedule/decorations/7'].includes(url.pathname));
         posts.push(request);
-        if (url.pathname === '/api/artist/1') return route.fulfill({ status: 400, json: { message: 'Captured by fixture' } });
+        if (url.pathname === '/api/about/members/1') return route.fulfill({ status: 400, json: { message: 'Captured by fixture' } });
         return route.fulfill({ json: sticker });
       }
       if (request.method() !== 'GET') return route.abort();
       if (url.pathname === '/artist' || url.pathname === '/schedule') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture(url.pathname) });
-      if (url.pathname === '/api/artist/admin/status') return route.fulfill({ json: { configured: true, admin: true } });
-      if (url.pathname === '/api/artist/1') return route.fulfill({ json: artist });
-      if (url.pathname === '/api/calendar-decorations') return route.fulfill({ json: [sticker] });
+      if (url.pathname === '/api/about/members/admin/status') return route.fulfill({ json: { configured: true, admin: true } });
+      if (url.pathname === '/api/about/members/1') return route.fulfill({ json: artist });
+      if (url.pathname === '/api/schedule/decorations') return route.fulfill({ json: [sticker] });
       if (/^\/original-(profile|sign|sticker)\.png$/.test(url.pathname)) return route.fulfill({ contentType: 'image/png', body: png });
       if (/^\/(js|css)\/[\w-]+\.(js|css)$/.test(url.pathname)) {
         return route.fulfill({ path: path.join(resources, 'static', url.pathname) });

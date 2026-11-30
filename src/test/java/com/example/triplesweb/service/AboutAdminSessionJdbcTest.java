@@ -38,7 +38,7 @@ class AboutAdminSessionJdbcTest {
 
     @Test
     void adminLoginPersistsSessionRowsInJdbc() throws Exception {
-        var login = mvc.perform(post("/api/chemistry/admin/login")
+        var login = mvc.perform(post("/api/about/chemistry/admin/login")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"password\":\"session-jdbc-test\"}"))
@@ -54,7 +54,7 @@ class AboutAdminSessionJdbcTest {
         assertThat(login.getResponse().getCookie("JSESSIONID")).isNotNull();
         assertThat(login.getResponse().getCookie("JSESSIONID").getValue()).isNotBlank();
 
-        mvc.perform(get("/api/chemistry/admin/status").cookie(login.getResponse().getCookies()))
+        mvc.perform(get("/api/about/chemistry/admin/status").cookie(login.getResponse().getCookies()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.admin").value(true));
     }

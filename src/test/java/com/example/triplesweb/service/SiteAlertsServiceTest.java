@@ -23,7 +23,7 @@ class SiteAlertsServiceTest {
         when(live.dropWindow()).thenReturn(true);
         when(objekts.newestDrops()).thenReturn(List.of(
                 Map.of("label", "Cream02(CC) 350z 새 오브젝트 출시",
-                        "href", "/cosmo/objekt?season=cream02&kind=350z",
+                        "href", "/cosmo/objekts?season=cream02&kind=350z",
                         "collectionId", "Cream02 HaYeon 350z",
                         "createdAt", today)
         ));
@@ -34,7 +34,7 @@ class SiteAlertsServiceTest {
         List<Map<String, Object>> newest = (List<Map<String, Object>>) body.get("objekts");
         assertThat(newest).hasSize(1);
         assertThat(newest.get(0).get("label")).isEqualTo("Cream02(CC) 350z 새 오브젝트 출시");
-        assertThat(newest.get(0).get("href")).isEqualTo("/cosmo/objekt?season=cream02&kind=350z");
+        assertThat(newest.get(0).get("href")).isEqualTo("/cosmo/objekts?season=cream02&kind=350z");
         assertThat(newest.get(0).get("createdAt")).isEqualTo(today);
     }
 
@@ -48,7 +48,7 @@ class SiteAlertsServiceTest {
         when(live.dropWindow()).thenReturn(true);
         when(objekts.newestDrops()).thenReturn(List.of(
                 Map.of("label", "Cream02(CC) 334Z 새 오브젝트 출시",
-                        "href", "/cosmo/objekt?season=cream02&kind=334z",
+                        "href", "/cosmo/objekts?season=cream02&kind=334z",
                         "createdAt", "2026-11-10T09:00:00Z")
         ));
 
@@ -68,7 +68,7 @@ class SiteAlertsServiceTest {
         when(live.dropWindow()).thenReturn(false);
         when(objekts.newestDrops()).thenReturn(List.of(
                 Map.of("label", "Cream02(CC) 350z 새 오브젝트 출시",
-                        "href", "/cosmo/objekt?season=cream02&kind=350z",
+                        "href", "/cosmo/objekts?season=cream02&kind=350z",
                         "createdAt", today)
         ));
 
@@ -118,7 +118,7 @@ class SiteAlertsServiceTest {
         List<Map<String, Object>> drops = ObjektService.dropAlerts(List.of(hayeon, seoyeon, older));
         assertThat(drops).hasSize(2);
         assertThat(drops.get(0).get("label")).isEqualTo("Cream02(CC) 350z 새 오브젝트 출시");
-        assertThat(drops.get(0).get("href")).isEqualTo("/cosmo/objekt?season=cream02&kind=350z");
+        assertThat(drops.get(0).get("href")).isEqualTo("/cosmo/objekts?season=cream02&kind=350z");
         assertThat(drops.get(0).get("createdAt")).isEqualTo("2026-11-10T09:00:00Z");
         assertThat(drops.get(0).get("label").toString()).doesNotContain("HaYeon").doesNotContain("SeoYeon");
         assertThat(drops.get(1).get("label")).isEqualTo("Atom01(A) 101 새 오브젝트 출시");

@@ -167,7 +167,7 @@
     var cached = objektDetailCache.get(key);
     var fetchDetail = cached
       ? Promise.resolve(cached)
-      : fetch("/cosmo/objekt/detail/" + encodeURIComponent(key), {
+      : fetch("/cosmo/objekts/" + encodeURIComponent(key), {
           headers: { Accept: "application/json" },
           credentials: "same-origin",
           cache: "no-store"

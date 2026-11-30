@@ -171,7 +171,7 @@ public final class MemberSetCatalogJson {
         }
         json.append("],\"label\":").append(jsonString(label));
         if (id != null) {
-            json.append(",\"href\":").append(jsonString("/triples/chemistry?" + type + "=" + id));
+            json.append(",\"href\":").append(jsonString("/about/chemistry?" + type + "=" + id));
         }
         json.append('}');
         return false;

@@ -21,7 +21,7 @@
 
 <div class="site-container">
     <nav class="site-back" aria-label="미디어 목록으로">
-        <a href="/media?tab={{currentTab}}">← 미디어 목록</a>
+        <a href="/media/official?tab={{currentTab}}">← 미디어 목록</a>
     </nav>
     {{#video}}
         <div class="{{#shortsVideo}}media-detail-short{{/shortsVideo}}{{^shortsVideo}}site-ratio-16x9{{/shortsVideo}}">
@@ -36,13 +36,13 @@
 
         {{#description}}<div class="desc">{{.}}</div>{{/description}}
         {{#taggedArtists}}
-        <a class="tag-link" href="/triples/artist/{{artistId}}">{{name}}</a>
+        <a class="tag-link" href="/about/members/{{artistId}}">{{name}}</a>
         {{/taggedArtists}}
         {{#relatedSchedules}}
         <div class="schedule-box">
             <strong>{{title}}</strong>
             <div class="video-meta">{{start}} {{#end}}~ {{end}}{{/end}}</div>
-            <a class="tag-link" href="/schedule?focus={{id}}">연결된 일정 보기</a>
+            <a class="tag-link" href="/schedule/{{id}}">연결된 일정 보기</a>
         </div>
         {{/relatedSchedules}}
     {{/video}}
@@ -52,7 +52,7 @@
     <h5 style="margin-bottom:1rem">다른 영상</h5>
     <div class="related-grid">
         {{#related}}
-            <a class="related-card" href="/media/{{tab}}/{{youtubeId}}">
+            <a class="related-card" href="/media/official/{{youtubeId}}">
                 <div class="related-thumb">
                     <img src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="{{title}}">
                 </div>

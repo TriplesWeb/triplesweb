@@ -22,7 +22,8 @@ public class MediaYoutubeSyncController {
         this.sync = sync;
     }
 
-    @GetMapping("/api/media/youtube/search-status")
+    // TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+    @GetMapping({"/api/media/official/youtube/search-status", "/api/media/youtube/search-status"})
     public Map<String, Boolean> searchStatus() {
         sync.ensureExternalSearch();
         return Map.of(
@@ -30,7 +31,7 @@ public class MediaYoutubeSyncController {
                 "running", sync.externalSearchRunning());
     }
 
-    @PostMapping("/api/media/youtube/sync")
+    @PostMapping({"/api/media/official/youtube/sync", "/api/media/youtube/sync"})
     public MediaChannelSyncService.Result sync(HttpServletRequest request, HttpSession session) {
         admin.requireAdmin(request, session);
         return sync.syncFull();

@@ -81,7 +81,7 @@ public class SiteSearchService {
             active = "cosmo";
         }
         tabs.add(tabOf("cosmo", "코스모", cosmoResults.hasMoreObjekts()
-                ? "/cosmo/objekt?search=" + encode(query) : "", cosmoResults.hits(), query));
+                ? "/cosmo/objekts?search=" + encode(query) : "", cosmoResults.hits(), query));
         tabs.add(tabOf("media", "미디어", "", media.join(), query));
         tabs.add(tabOf("info", "정보", "", info.join(), query));
         tabs.add(tabOf("schedule", "일정", "", schedule.join(), query));
@@ -114,7 +114,7 @@ public class SiteSearchService {
     private static String moreOf(String id, String query) {
         String encoded = encode(query);
         return switch (id) {
-            case "cosmo" -> "/cosmo/objekt?search=" + encoded;
+            case "cosmo" -> "/cosmo/objekts?search=" + encoded;
             default -> "";
         };
     }
@@ -135,7 +135,7 @@ public class SiteSearchService {
                     blankTo(artist.getName(), artist.getEngName()),
                     blankTo(artist.getEngName(), ""),
                     artist.getDisplayProfileImage(),
-                    "/triples/artist?tab=member-" + artist.getArtistId()));
+                    "/about/members?tab=member-" + artist.getArtistId()));
         }
         return members;
     }
@@ -151,14 +151,14 @@ public class SiteSearchService {
         List<Hit> hits = new ArrayList<>();
         for (Album album : safeList(albums::listAll)) {
             if (contains(album.getAlbumName(), query)) {
-                hits.add(hit(album.getAlbumName(), "/triples/album/" + album.getAlbumId(), "앨범",
+                hits.add(hit(album.getAlbumName(), "/about/albums/" + album.getAlbumId(), "앨범",
                         blankTo(album.getReleaseDate(), "앨범")));
                 if (hits.size() >= LIMIT) return hits;
             }
         }
         for (Unit unit : safeList(units::listVisible)) {
             if (contains(unit.getUnitName(), query) || contains(unit.getSmallName(), query)) {
-                hits.add(hit(unit.getUnitName(), "/triples/unit?tab=unit-" + unit.getUnitId(), "유닛",
+                hits.add(hit(unit.getUnitName(), "/about/units?tab=unit-" + unit.getUnitId(), "유닛",
                         blankTo(unit.getSmallName(), "디멘션")));
                 if (hits.size() >= LIMIT) return hits;
             }
@@ -166,7 +166,7 @@ public class SiteSearchService {
         for (ChemistryDto item : safeList(chemistry::findAll)) {
             if (contains(item.getLabel(), query) || contains(item.getLabelEn(), query)) {
                 String pair = (blankTo(item.getMemberA(), "") + " · " + blankTo(item.getMemberB(), "")).trim();
-                String href = item.getId() == null ? "/triples/chemistry" : "/triples/chemistry?pair=" + item.getId();
+                String href = item.getId() == null ? "/about/chemistry" : "/about/chemistry?pair=" + item.getId();
                 hits.add(hit(blankTo(item.getLabel(), item.getLabelEn()), href, "케미", pair));
                 if (hits.size() >= LIMIT) return hits;
             }
@@ -206,7 +206,7 @@ public class SiteSearchService {
                 default -> "교환";
             };
             for (Article article : articleHits(category, query)) {
-                hits.add(hit(article.getTitle(), "/article/" + category + "/" + article.getId(), kind,
+                hits.add(hit(article.getTitle(), "/cosmo/" + category + "/" + article.getId(), kind,
                         blankTo(article.getUserId(), kind)));
                 if (hits.size() >= LIMIT) return new CosmoResults(hits, hasMoreObjekts);
             }
@@ -244,18 +244,18 @@ public class SiteSearchService {
     private List<Hit> mediaHits(String query) {
         List<DatedHit> hits = new ArrayList<>();
         for (Archive archive : archiveHits(MediaType.IMAGE, query)) {
-            hits.add(new DatedHit(hit(archive.getTitle(), "/archive?q=" + encode(archive.getTitle()), "사진",
+            hits.add(new DatedHit(hit(archive.getTitle(), "/media/archive?q=" + encode(archive.getTitle()), "사진",
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (Archive archive : archiveHits(MediaType.VIDEO, query)) {
-            hits.add(new DatedHit(hit(archive.getTitle(), "/archive?type=video&q=" + encode(archive.getTitle()), "영상",
+            hits.add(new DatedHit(hit(archive.getTitle(), "/media/archive?type=video&q=" + encode(archive.getTitle()), "영상",
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (MediaTab tab : MediaTab.values()) {
             for (MediaDto item : safeList(() -> media.allByTab(tab.getKey()))) {
                 if (!contains(item.getTitle(), query) && !contains(item.getArtistNames(), query)) continue;
                 hits.add(new DatedHit(hit(blankTo(item.getTitle(), item.getYoutubeId()),
-                        "/media/" + item.normalizedTab() + "/" + item.getYoutubeId(),
+                        "/media/official/" + item.getYoutubeId(),
                         tab.getKor(), blankTo(item.getArtistNames(), tab.getKor())), firstDate(item.getPublishedOn())));
             }
         }
@@ -276,13 +276,13 @@ public class SiteSearchService {
             List<EventListCard> cards = group.getEvents() == null ? List.of() : group.getEvents();
             for (EventListCard event : cards) {
                 if (!contains(event.getEventName(), query) && !contains(event.getRegionLabel(), query)) continue;
-                hits.add(new DatedHit(hit(event.getEventName(), "/cosmo/event/" + event.getEventId(), "공연/이벤트",
+                hits.add(new DatedHit(hit(event.getEventName(), "/info/events/" + event.getEventId(), "공연/이벤트",
                         blankTo(event.getEventDate(), group.getName())), firstDate(event.getEventDate())));
             }
         }
         for (ShopListCard card : safeList(shop::listCards)) {
             if (!contains(card.getEventName(), query)) continue;
-            hits.add(new DatedHit(hit(card.getEventName(), "/shop/" + card.getId(), "굿즈",
+            hits.add(new DatedHit(hit(card.getEventName(), "/info/goods/" + card.getId(), "굿즈",
                     blankTo(card.getSalesPeriod(), "굿즈")), firstDate(card.getSalesPeriod())));
         }
         return newest(hits, INFO_SCHEDULE_LIMIT);
