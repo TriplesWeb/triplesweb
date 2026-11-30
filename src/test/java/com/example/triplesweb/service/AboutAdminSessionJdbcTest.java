@@ -11,7 +11,6 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -37,9 +36,29 @@ class AboutAdminSessionJdbcTest {
     @Autowired JdbcTemplate jdbc;
 
     @Test
+    void anonymousStatusDoesNotCreateAJdbcSession() throws Exception {
+        Integer before = jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION", Integer.class);
+        for (String route : new String[]{"/api/about/members/admin/status", "/api/about/chemistry/admin/status",
+                "/api/artist/admin/status", "/api/chemistry/admin/status"}) {
+            var response = mvc.perform(get(route))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.configured").value(true))
+                    .andExpect(jsonPath("$.admin").value(false))
+                    .andReturn().getResponse();
+            assertThat(response.getCookie("JSESSIONID")).isNull();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION", Integer.class)).isEqualTo(before);
+    }
+
+    @Test
     void adminLoginPersistsSessionRowsInJdbc() throws Exception {
+        var csrf = mvc.perform(get("/api/about/chemistry/admin/status"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+        assertThat(csrf).isNotNull();
         var login = mvc.perform(post("/api/about/chemistry/admin/login")
-                        .with(csrf())
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"password\":\"session-jdbc-test\"}"))
                 .andExpect(status().isOk())

@@ -33,8 +33,8 @@ public class ChemistryApiController {
     }
 
     @GetMapping("/admin/status")
-    public Map<String, Object> adminStatus(HttpServletRequest request, HttpSession session) {
-        return aboutAdminAuth.status(request, session);
+    public Map<String, Object> adminStatus(HttpServletRequest request) {
+        return aboutAdminAuth.status(request, request.getSession(false));
     }
 
     @PostMapping("/admin/login")

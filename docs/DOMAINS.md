@@ -75,7 +75,7 @@ sequenceDiagram
   Sec->>Repo: findByUserId
   Sec->>Sec: BCrypt 검증
   Sec->>S: loginMember, userId, role
-  Sec-->>U: redirect /main
+  Sec-->>U: redirect /
 ```
 
 ### 핵심 구성요소
@@ -196,7 +196,7 @@ flowchart TB
 | 아티스트 목록·상세 | 이름, 영문, 국적, 생일, 프로필 이미지, 대표 컬러 |
 | 유닛 목록·상세 | 유닛명, 결성일, 상위/하위 유닛, 소속 멤버 |
 | 앨범 목록·상세 | 앨범 정보, 트랙리스트(타이틀곡·러닝타임), `AlbumType`(SUBUNIT/FULL_10/FULL_24) |
-| 멤버간 케미 | 2인 매트릭스, KO/EN, 관리자 CRUD·시드 (`/api/chemistry`) |
+| 멤버간 케미 | 2인 매트릭스, KO/EN, 관리자 CRUD·시드 (`/api/about/chemistry`) |
 | 시드 | 기동 시 앨범이 비어 있으면 `DataInitializer`가 대량 삽입 |
 
 ### 흐름
@@ -238,7 +238,7 @@ erDiagram
 | Entity | `Artist`, `Unit`, `UnitMember`, `Album`, `AlbumType`, `Track`, `Chemistry` |
 | Repository | `ArtistRepository`, `UnitRepository`, `AlbumRepository`, `ChemistryRepository` |
 | Service | `UnitService`, `AlbumService`, `ArtistAdminService`, `ChemistryService` |
-| Controller | `TriplesController` (`/triples/artist\|album\|unit\|chemistry`), `ChemistryApiController`, `ArtistApiController` |
+| Controller | `TriplesController` (`/about/members`, `/about/albums`, `/about/units`, `/about/chemistry`), `ChemistryApiController`, `ArtistApiController` |
 | Config | `DataInitializer` |
 | 뷰 | `templates/triples/*` (+ `partials/chemistry-modals`) |
 | Util | `TrackInfo` (시드용 트랙 상수) |
@@ -261,9 +261,9 @@ DB Entity가 아니라 **JSON 파일 카탈로그** + YouTube API 메타데이�
 | 기능 | 설명 |
 |------|------|
 | 탭별 목록 | `mv`, `signal`, `behind`, `secret`, `contents` (`MediaTab`) |
-| 상세 | `/media/{tab}/{youtubeId}` |
+| 상세 | `/media/official/{youtubeId}` |
 | 등록·삭제 | ADMIN — URL/ID 입력 후 API로 메타 조회 → JSON append/remove |
-| Resolve API | `/api/media/resolve` — oEmbed / Data API로 미리보기 메타 |
+| Resolve API | `/api/media/official/resolve` — oEmbed / Data API로 미리보기 메타 |
 
 ### 흐름
 
@@ -274,12 +274,12 @@ sequenceDiagram
   participant YT as YoutubeDataApiClient
   participant MS as MediaService
   participant J as videos.json
-  A->>C: POST /media_new
+  A->>C: POST /media/official/new
   C->>YT: video 메타
   YT-->>C: title, duration, thumb…
   C->>MS: add(tab, dto)
   MS->>J: write
-  C-->>A: redirect /media
+  C-->>A: redirect /media/official
 ```
 
 ```mermaid
@@ -317,7 +317,7 @@ C → Service → JSON 은 정상(파일 백엔드). Resolve는 Infra 직접 호
 
 | 기능 | 설명 |
 |------|------|
-| 이미지/영상 목록 | `/archive/image_archive`, `/archive/video_archive` (페이징·검색) |
+| 이미지/영상 목록 | `/media/archive`, `/media/archive?type=video` (페이징·검색) |
 | 업로드 | 이미지·영상 전용 엔드포인트, `SavedMeta` + `MediaType` |
 | 삭제 | ID 기준 삭제 (파일+DB) |
 
@@ -405,7 +405,7 @@ flowchart LR
 | 상세 | 이미지 슬라이드 |
 | 상품 등록 | ADMIN — 이미지 다중 업로드 후 `Shop`+`ShopImage` |
 | 장바구니 | 세션 `CART`에 ID 목록, 결제 없음 |
-| 이미지 업로드 API | ADMIN `/shop/uploadFile` |
+| 이미지 업로드 API | ADMIN `/api/info/goods/md-photo` |
 
 ### 흐름
 
@@ -464,7 +464,7 @@ flowchart LR
   Main --> View[main.mustache]
 ```
 
-경로: `GET /main` (앱 진입 홈).
+경로: `GET /` (앱 진입 홈).
 
 ---
 

@@ -95,7 +95,6 @@ public class MediaArchiveController {
                             @RequestParam(required = false) String cols,
                             @RequestParam(name = "page", defaultValue = "1") int page,
                             HttpServletRequest request,
-                            HttpSession session,
                             Model model) {
         if (go != null) return mediaPageJump(go, request);
         boolean resultsPartial = "1".equals(partial);
@@ -110,7 +109,8 @@ public class MediaArchiveController {
         int pageSize = fiveColumns ? FIVE_COLUMN_PAGE_SIZE : PAGE_SIZE;
         model.addAttribute("legacyShortsFilter", legacyShortsFilter);
 
-        model.addAttribute("isAdmin", aboutAdminAuth.isAdmin(request, session));
+        boolean isAdmin = aboutAdminAuth.isAdmin(request, request.getSession(false));
+        model.addAttribute("isAdmin", isAdmin);
         model.addAttribute("currentTab", tab);
         model.addAttribute("isAll", all);
         model.addAttribute("isMV", "mv".equals(tab));
@@ -192,7 +192,7 @@ public class MediaArchiveController {
         if (shortsOnly) {
             shorts = pageItems;
         } else if (all) {
-            MediaOrdering.sort(shortForm, "latest");
+            if (!"latest".equals(sortKey)) MediaOrdering.sort(shortForm, "latest");
             shorts = shortForm.stream().limit(SHORTS_PREVIEW).toList();
         }
         List<MediaDto> shown = new ArrayList<>(videos);
@@ -209,7 +209,7 @@ public class MediaArchiveController {
         model.addAttribute("hasShorts", shortsOnly || !shorts.isEmpty());
         model.addAttribute("shortsPreview", all && !shortsOnly && !shorts.isEmpty());
         String edit = request.getParameter("edit");
-        if (!resultsPartial && edit != null && aboutAdminAuth.isAdmin(request, session)) {
+        if (!resultsPartial && edit != null && isAdmin) {
             media.findOne(MediaTab.MV, edit).ifPresent(video ->
                     model.addAttribute("mediaEditVideoJson", catalogJson(List.of(video), true)));
         }
