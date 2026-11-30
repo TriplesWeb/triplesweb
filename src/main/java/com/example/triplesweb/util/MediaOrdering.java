@@ -4,7 +4,9 @@ import com.example.triplesweb.dto.MediaDto;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.function.Function;
 import java.util.List;
 import java.util.Locale;
 
@@ -16,24 +18,33 @@ public final class MediaOrdering {
         Comparator<MediaDto> newestId = Comparator.comparing(MediaOrdering::id, Comparator.reverseOrder());
         Comparator<MediaDto> oldestId = Comparator.comparing(MediaOrdering::id);
         switch (sort == null ? "latest" : sort) {
-            case "oldest" -> videos.sort(Comparator
-                    .comparing(MediaOrdering::published, Comparator.nullsLast(Comparator.naturalOrder()))
-                    .thenComparing(oldestId));
+            case "oldest" -> sortBy(videos, MediaOrdering::published, Comparator.naturalOrder(), oldestId);
             case "views" -> videos.sort(Comparator
                     .comparingLong(MediaOrdering::views).reversed()
                     .thenComparing(newestId));
-            case "short" -> videos.sort(Comparator
-                    .comparing(MediaOrdering::seconds, Comparator.nullsLast(Comparator.naturalOrder()))
-                    .thenComparing(oldestId));
-            case "long" -> videos.sort(Comparator
-                    .comparing(MediaOrdering::seconds, Comparator.nullsLast(Comparator.reverseOrder()))
-                    .thenComparing(newestId));
+            case "short" -> sortBy(videos, MediaOrdering::seconds, Comparator.naturalOrder(), oldestId);
+            case "long" -> sortBy(videos, MediaOrdering::seconds, Comparator.reverseOrder(), newestId);
             case "registered" -> videos.sort(newestId);
-            default -> videos.sort(Comparator
-                    .comparing(MediaOrdering::published, Comparator.nullsLast(Comparator.reverseOrder()))
-                    .thenComparing(newestId));
+            default -> sortBy(videos, MediaOrdering::published, Comparator.reverseOrder(), newestId);
         }
     }
+
+    private static <T> void sortBy(List<MediaDto> videos, Function<MediaDto, T> key,
+                                   Comparator<T> order, Comparator<MediaDto> tieBreaker) {
+        List<SortItem<T>> items = new ArrayList<>(videos.size());
+        for (MediaDto video : videos) {
+            items.add(new SortItem<>(video, key.apply(video)));
+        }
+        items.sort(Comparator.comparing(SortItem<T>::key, Comparator.nullsLast(order))
+                .thenComparing(SortItem::video, tieBreaker));
+        var target = videos.listIterator();
+        for (SortItem<T> item : items) {
+            target.next();
+            target.set(item.video());
+        }
+    }
+
+    private record SortItem<T>(MediaDto video, T key) {}
 
     public static boolean isShort(String duration) {
         Integer seconds = durationSeconds(duration);

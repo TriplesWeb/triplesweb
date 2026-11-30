@@ -7,6 +7,13 @@
     animation: main-hero-kenburns 22s ease-in-out infinite alternate;
     transition: transform .45s cubic-bezier(.22, 1, .36, 1);
 }
+.main-hero-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
 .main-hero-scrim {
     position: absolute;
     inset: 0;

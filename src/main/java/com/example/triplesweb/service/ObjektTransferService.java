@@ -16,6 +16,10 @@ import java.util.*;
 /** Page-scoped public account history. Resolves identity without loading the account's holdings. */
 @Service
 public class ObjektTransferService {
+    private static final long IDENTITY_TTL_NANOS = Duration.ofSeconds(30).toNanos();
+    private static final int IDENTITY_CACHE_SIZE = 256;
+
+    private final Map<String, Identity> identities = new LinkedHashMap<>(16, 0.75f, true);
     private final ObjektIndexClient index;
     private final RestClient cosmo;
     private final ArtistSnapshotService artistSnapshot;
@@ -40,14 +44,8 @@ public class ObjektTransferService {
             try { Instant.parse(timestamp); }
             catch (RuntimeException e) { throw new IllegalArgumentException("다음 페이지 정보가 올바르지 않습니다."); }
         }
-        JsonNode profile;
-        try { profile = cosmo.get().uri("/bff/v3/users/by-nickname/{nickname}", nickname).retrieve().body(JsonNode.class); }
-        catch (RestClientResponseException e) {
-            if (e.getStatusCode().value() == 404) return Map.of("status", "not_found");
-            throw e;
-        }
-        String address = profile == null ? "" : profile.path("address").asText("");
-        if (!address.matches("0x[0-9a-fA-F]{40}")) throw new IllegalStateException("계정을 확인하지 못했습니다.");
+        String address = addressFor(nickname);
+        if (address == null) return Map.of("status", "not_found");
         JsonNode response = index.accountHistory(address, timestamp, id);
         if (response.path("hide").asBoolean()) return Map.of("status", "hidden");
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -92,6 +90,32 @@ public class ObjektTransferService {
         result.put("hasNext", more);
         return result;
     }
+
+    private String addressFor(String nickname) {
+        synchronized (identities) {
+            Identity cached = identities.get(nickname);
+            if (cached != null && System.nanoTime() - cached.loadedAt() < IDENTITY_TTL_NANOS) {
+                return cached.address();
+            }
+        }
+
+        JsonNode profile;
+        try {
+            profile = cosmo.get().uri("/bff/v3/users/by-nickname/{nickname}", nickname).retrieve().body(JsonNode.class);
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() == 404) return null;
+            throw e;
+        }
+        String address = profile == null ? "" : profile.path("address").asText("");
+        if (!address.matches("0x[0-9a-fA-F]{40}")) throw new IllegalStateException("계정을 확인하지 못했습니다.");
+        synchronized (identities) {
+            identities.put(nickname, new Identity(address, System.nanoTime()));
+            if (identities.size() > IDENTITY_CACHE_SIZE) identities.remove(identities.keySet().iterator().next());
+        }
+        return address;
+    }
+
+    private record Identity(String address, long loadedAt) {}
 
     private static String safeImage(JsonNode node) {
         String value = node.asText("");
