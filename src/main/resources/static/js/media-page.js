@@ -1478,6 +1478,11 @@
             { key: 'challenge', label: '챌린지' },
             { key: 'signal-preview', label: '시그널 미리보기' }
         ],
+        shorts: [
+            { key: 'collaboration', label: '챌린지 품앗이' },
+            { key: 'challenge', label: '챌린지' },
+            { key: 'signal-preview', label: '시그널 미리보기' }
+        ],
         secret: [{ key: 's1', label: '시즌1' }, { key: 's2', label: '시즌2' }],
         fancam: [{ key: 'group', label: '단체' }, { key: 'solo', label: '개인' }],
         external: [
