@@ -74,36 +74,35 @@
                     </h2>
                     <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
                 </div>
-                <div class="site-modal-body space-y-3 p-4">
+                <div class="site-modal-body">
                     <div class="schedule-view-card">
-                        <span class="schedule-view-label">일정 제목</span>
                         <span id="modalScheduleCategory" class="schedule-category-label"></span>
-                        <h3 id="modalScheduleTitle" class="text-lg font-bold leading-snug text-white"></h3>
-                        <img id="modalScheduleImage" class="hidden mt-3 max-h-64 w-full rounded-xl object-contain" alt="일정 이미지">
-                        <div id="modalScheduleImages" class="mt-3 hidden flex flex-wrap gap-2"></div>
-                        <p id="modalScheduleDescription" class="hidden whitespace-pre-wrap text-sm leading-relaxed text-[#b9cac4]"></p>
+                        <h3 id="modalScheduleTitle" class="schedule-view-title"></h3>
+                        <img id="modalScheduleImage" class="schedule-view-image hidden" alt="일정 이미지">
+                        <div id="modalScheduleImages" class="schedule-view-images hidden"></div>
+                        <p id="modalScheduleDescription" class="schedule-view-desc hidden"></p>
                     </div>
-                    <div class="schedule-view-dates">
+                    <dl class="schedule-view-dates">
                         <div class="schedule-view-date">
-                            <span class="schedule-view-label">시작</span>
-                            <strong id="modalScheduleStart" class="text-brand"></strong>
+                            <dt>시작</dt>
+                            <dd id="modalScheduleStart"></dd>
                         </div>
                         <div class="schedule-view-date">
-                            <span class="schedule-view-label">종료</span>
-                            <strong id="modalScheduleEnd" class="text-white"></strong>
+                            <dt>종료</dt>
+                            <dd id="modalScheduleEnd"></dd>
                         </div>
-                    </div>
+                    </dl>
                 </div>
-                <div class="modal-footer flex justify-between">
-                    <div>
+                <div class="site-modal-footer schedule-view-footer">
+                    <div class="schedule-view-footer-start">
                         {{#isAdmin}}
-                        <form id="deleteForm" method="post" class="m-0 d-inline" data-confirm="이 일정을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.">
+                        <form id="deleteForm" method="post" data-confirm="이 일정을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.">
                             {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
                             <button type="submit" class="btn-custom-danger">삭제</button>
                         </form>
                         {{/isAdmin}}
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="schedule-view-actions">
                         {{#isAdmin}}
                         <button type="button" id="editBtn" class="md-btn md-btn-filled btn-custom-primary">수정하기</button>
                         {{/isAdmin}}
@@ -727,7 +726,7 @@
                         const img = document.createElement('img');
                         img.src = image.src;
                         img.alt = image.alt;
-                        img.className = 'h-16 w-16 rounded-lg object-contain';
+                        img.className = 'schedule-view-thumb';
                         modalImages.append(img);
                     });
                 }

@@ -29,6 +29,76 @@
 .fc .fc-event:hover{background:color-mix(in srgb,var(--schedule-color,#00f5d4) 22%,#101419)!important}
 .fc .fc-event .fc-event-main{color:inherit}
 .schedule-detail-item{border-left:3px solid var(--schedule-color,#00f5d4)!important}
+
+#viewScheduleModal .site-modal-dialog { width: min(100%, 34rem); }
+#viewScheduleModal .site-modal-header { padding: 1.05rem 1.2rem; }
+#viewScheduleModal .site-modal-title {
+    display: flex; align-items: center; gap: 0.5rem;
+    font-size: 1rem; letter-spacing: -0.01em;
+}
+#viewScheduleModal .site-modal-title .material-symbols-outlined {
+    font-size: 1.25rem; color: var(--schedule-color, #00f5d4);
+}
+#viewScheduleModal .site-modal-body {
+    display: flex; flex-direction: column; gap: 1.15rem;
+    padding: 1.2rem 1.25rem 1.3rem;
+}
+#viewScheduleModal .schedule-view-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 0.7rem;
+    margin: 0; min-width: 0;
+}
+#viewScheduleModal .schedule-view-title {
+    margin: 0; color: #f4f7f6; font-size: 1.35rem; font-weight: 750;
+    line-height: 1.4; letter-spacing: -0.02em; overflow-wrap: anywhere; word-break: keep-all;
+}
+#viewScheduleModal .schedule-view-desc {
+    margin: 0.15rem 0 0; color: #c9d8d2; font-size: 0.95rem; font-weight: 450;
+    line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#viewScheduleModal .schedule-view-image {
+    display: block; width: auto; max-width: 100%; max-height: 16rem; margin-top: 0.25rem;
+    border-radius: 0.9rem; object-fit: contain; background: rgba(13, 14, 18, 0.45);
+}
+#viewScheduleModal .schedule-view-images { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 0.2rem; }
+#viewScheduleModal .schedule-view-thumb {
+    width: 4.75rem; height: 4.75rem; object-fit: contain; border-radius: 0.75rem;
+    background: rgba(13, 14, 18, 0.45);
+}
+#viewScheduleModal .schedule-view-image.hidden,
+#viewScheduleModal .schedule-view-images.hidden,
+#viewScheduleModal .schedule-view-desc.hidden { display: none !important; }
+#viewScheduleModal .schedule-view-dates {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin: 0;
+}
+#viewScheduleModal .schedule-view-date {
+    display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; margin: 0;
+    padding: 0.8rem 0.9rem; border-radius: 0.85rem;
+    background: rgba(13, 14, 18, 0.55); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 3px solid var(--schedule-color, #00f5d4);
+}
+#viewScheduleModal .schedule-view-date dt {
+    margin: 0; color: #8ea39c; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em;
+}
+#viewScheduleModal .schedule-view-date dd {
+    margin: 0; color: #f4f7f6; font-size: 1.02rem; font-weight: 700;
+    line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+#viewScheduleModal .schedule-view-footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    padding: 0.95rem 1.15rem;
+}
+#viewScheduleModal .schedule-view-footer-start,
+#viewScheduleModal .schedule-view-actions { display: flex; align-items: center; gap: 0.55rem; }
+#viewScheduleModal .schedule-view-footer form { margin: 0; }
+#viewScheduleModal .schedule-view-footer :is(.btn-custom-primary, .btn-custom-secondary, .btn-custom-danger) {
+    width: auto; min-width: 4.75rem; white-space: nowrap; flex: 0 0 auto;
+}
+@media (max-width: 640px) {
+    #viewScheduleModal .schedule-view-dates { grid-template-columns: 1fr; }
+    #viewScheduleModal .schedule-view-title { font-size: 1.2rem; }
+    #viewScheduleModal .schedule-view-footer { flex-wrap: wrap; }
+    #viewScheduleModal .schedule-view-actions { margin-left: auto; }
+}
 .schedule-category-preview{--schedule-color:#00f5d4;margin-top:.6rem;padding:.65rem .8rem;border-left:3px solid var(--schedule-color);border-radius:.5rem;background:color-mix(in srgb,var(--schedule-color) 10%,#101419);color:var(--schedule-color);font-size:.85rem;overflow-wrap:anywhere}
 
 /* 월간 달력은 7열을 유지하고 긴 제목을 날짜 칸 안에서 줄바꿈한다. */
