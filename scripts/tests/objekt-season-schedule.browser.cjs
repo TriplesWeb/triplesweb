@@ -249,14 +249,15 @@ const urls={
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'일정 모바일 넘침');
   await page.screenshot({path:'/tmp/objekt-ui/schedule-categories-mobile.png',fullPage:true,timeout:15000});
    await page.setViewportSize({width:1280,height:1000});
-   await page.locator('#openDecorationManager').click();
+   await page.locator('[onclick="showAddModal()"]').click();
+   await page.locator('#addPaneDecoration').click();
    await page.getByText('등록된 유닛·기념일이 없습니다.', {exact:true}).waitFor();
    await page.locator('#decorationTitle').fill('테스트 유닛 스티커');
    await page.locator('#decorationDate').fill(decorationDate);
    await page.locator('#decorationForm button[type="submit"]').click();
    await page.locator('#decorationList').getByText('테스트 유닛 스티커', {exact:true}).waitFor();
    assert.equal(decorationPosts[0]['x-xsrf-token'],'fixture-csrf');
-   await page.locator('#decorationModal [data-ar-close]').click();
+   await page.locator('#addScheduleModal [data-ar-close]').first().click();
    await visibleScheduleEvent('테스트 유닛 스티커');
    await visibleScheduleEvent(longTitle);
    await page.goto('https://filters.test/fixture/schedule?focus=1');

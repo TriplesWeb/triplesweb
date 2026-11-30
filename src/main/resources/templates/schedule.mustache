@@ -32,10 +32,6 @@
 
             {{#isAdmin}}
             <div class="schedule-page-actions">
-                <button type="button" class="md-btn md-btn-tonal btn-custom-secondary" id="openDecorationManager">
-                    <span class="material-symbols-outlined">image</span>
-                    유닛·기념일 관리
-                </button>
                 <button type="button" class="md-btn md-btn-filled btn-custom-primary" onclick="showAddModal()">
                     <span class="material-symbols-outlined">add</span>
                     스케줄 추가
@@ -121,11 +117,18 @@
     <div class="ar-dialog" id="addScheduleModal" hidden>
         <div class="ar-dialog-backdrop" aria-hidden="true"></div>
         <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="addScheduleLabel">
+            <div class="ar-dialog-head">
+                <h2 id="addScheduleLabel">스케줄 추가</h2>
+                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+            </div>
+            {{#isAdmin}}
+            <div class="schedule-add-switch" role="tablist" aria-label="추가 종류">
+                <button type="button" id="addPaneSchedule" role="tab" data-add-pane="schedule" aria-selected="true" aria-controls="addSchedulePanel">일정</button>
+                <button type="button" id="addPaneDecoration" role="tab" data-add-pane="decoration" aria-selected="false" aria-controls="addDecorationPanel">유닛·기념일</button>
+            </div>
+            {{/isAdmin}}
+            <div id="addSchedulePanel" data-add-panel="schedule">
             <form id="addScheduleForm" method="post" action="/schedule/add">
-                <div class="ar-dialog-head">
-                    <h2 id="addScheduleLabel">새 스케줄 등록</h2>
-                    <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
-                </div>
                 <div class="ar-dialog-body">
                     <label class="ar-field">스케줄 제목
                         <input type="text" id="titleInput" name="title" maxlength="200" required>
@@ -165,6 +168,54 @@
                     <button type="submit" class="ar-submit">추가하기</button>
                 </div>
             </form>
+            </div>
+            {{#isAdmin}}
+            <div id="addDecorationPanel" data-add-panel="decoration" hidden>
+            <form id="decorationForm">
+                <div class="ar-dialog-body">
+                    <input type="hidden" id="decorationId">
+                    <label class="ar-field">제목
+                        <input id="decorationTitle" name="title" maxlength="120" required>
+                    </label>
+                    <div class="schedule-form-row">
+                        <label class="ar-field">구분
+                            <select id="decorationKind" name="kind"><option value="UNIT">유닛 일정</option><option value="ANNIVERSARY">기념일</option></select>
+                        </label>
+                        <label class="ar-field ar-date-field">날짜
+                            <input id="decorationDate" name="eventDate" type="date" required data-ar-cal lang="ko">
+                        </label>
+                    </div>
+                    <label class="ar-field">유닛명 (선택)
+                        <input id="decorationUnit" name="unitName" maxlength="80">
+                    </label>
+                    <label class="ar-check" for="decorationRepeatYearly"><input id="decorationRepeatYearly" name="repeatYearly" type="checkbox" value="true"> 매년 반복</label>
+                    <label class="ar-field">설명
+                        <textarea id="decorationDescription" name="description" rows="3" maxlength="500"></textarea>
+                    </label>
+                    <div class="schedule-form-row">
+                        <label class="ar-field">표시 색상
+                            <input id="decorationColor" name="color" type="color" value="#00f5d4">
+                        </label>
+                        <div class="ar-field">스티커 이미지
+                            <div class="file-drop" data-file-drop="single" data-file-label="스티커 이미지">
+                                <input id="decorationImage" name="image" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+                            </div>
+                            <p id="decorationImageStatus" role="status"></p>
+                        </div>
+                    </div>
+                    <label class="ar-check"><input id="decorationClearImage" type="checkbox"> 기존 이미지 제거</label>
+                </div>
+                <div class="ar-dialog-foot">
+                    <button type="button" id="decorationReset" class="ar-text-btn">새로 등록</button>
+                    <button type="submit" class="ar-submit">저장</button>
+                </div>
+            </form>
+            <div class="ar-dialog-body schedule-decoration-list">
+                <h3>등록된 항목</h3>
+                <div id="decorationList"><p>불러오는 중...</p></div>
+            </div>
+            </div>
+            {{/isAdmin}}
         </div>
     </div>
 
@@ -219,62 +270,6 @@
         </div>
     </div>
 
-    <!-- 유닛·기념일 이미지 관리 -->
-    {{#isAdmin}}
-    <div class="ar-dialog" id="decorationModal" hidden>
-        <div class="ar-dialog-backdrop" aria-hidden="true"></div>
-        <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="decorationLabel">
-            <div class="ar-dialog-head">
-                <h2 id="decorationLabel">유닛·기념일 관리</h2>
-                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
-            </div>
-            <form id="decorationForm">
-                <div class="ar-dialog-body">
-                    <input type="hidden" id="decorationId">
-                    <label class="ar-field">제목
-                        <input id="decorationTitle" name="title" maxlength="120" required>
-                    </label>
-                    <div class="schedule-form-row">
-                        <label class="ar-field">구분
-                            <select id="decorationKind" name="kind"><option value="UNIT">유닛 일정</option><option value="ANNIVERSARY">기념일</option></select>
-                        </label>
-                        <label class="ar-field ar-date-field">날짜
-                            <input id="decorationDate" name="eventDate" type="date" required data-ar-cal lang="ko">
-                        </label>
-                    </div>
-                    <label class="ar-field">유닛명 (선택)
-                        <input id="decorationUnit" name="unitName" maxlength="80">
-                    </label>
-                    <label class="ar-check" for="decorationRepeatYearly"><input id="decorationRepeatYearly" name="repeatYearly" type="checkbox" value="true"> 매년 반복</label>
-                    <label class="ar-field">설명
-                        <textarea id="decorationDescription" name="description" rows="3" maxlength="500"></textarea>
-                    </label>
-                    <div class="schedule-form-row">
-                        <label class="ar-field">표시 색상
-                            <input id="decorationColor" name="color" type="color" value="#00f5d4">
-                        </label>
-                        <div class="ar-field">스티커 이미지
-                            <div class="file-drop" data-file-drop="single" data-file-label="스티커 이미지">
-                                <input id="decorationImage" name="image" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
-                            </div>
-                            <p id="decorationImageStatus" role="status"></p>
-                        </div>
-                    </div>
-                    <label class="ar-check"><input id="decorationClearImage" type="checkbox"> 기존 이미지 제거</label>
-                </div>
-                <div class="ar-dialog-foot">
-                    <button type="button" id="decorationReset" class="ar-text-btn">새로 등록</button>
-                    <button type="submit" class="ar-submit">저장</button>
-                </div>
-            </form>
-            <div class="ar-dialog-body schedule-decoration-list">
-                <h3>등록된 항목</h3>
-                <div id="decorationList"><p>불러오는 중...</p></div>
-            </div>
-        </div>
-    </div>
-    {{/isAdmin}}
-
     {{#chemistryNamesJson}}
     <script type="application/json" id="memberChemistryNames">{{{chemistryNamesJson}}}</script>
     {{/chemistryNamesJson}}
@@ -291,7 +286,8 @@
     <script>
         {{#isAdmin}}
         function bindDecorationManager(refreshDecorations) {
-            const modal = document.getElementById('decorationModal');
+            const modal = document.getElementById('addScheduleModal');
+            const pane = document.getElementById('addDecorationPanel');
             const form = document.getElementById('decorationForm');
             const imageInput = document.getElementById('decorationImage');
             const clearImage = document.getElementById('decorationClearImage');
@@ -299,7 +295,8 @@
             const list = document.getElementById('decorationList');
             let originalImage = '';
 
-            document.getElementById('openDecorationManager').addEventListener('click', () => {
+            document.getElementById('addPaneDecoration').addEventListener('click', () => {
+                if (pane) pane.hidden = false;
                 window.FilePicker?.setOriginal(imageInput, originalImage);
                 scheduleModal(modal).show();
                 loadDecorations();
@@ -418,7 +415,9 @@
                     show() {
                         element.hidden = false;
                         document.body.style.overflow = 'hidden';
-                        element.querySelector('input:not([type="hidden"]), select, textarea')?.focus();
+                        const field = [...element.querySelectorAll('input:not([type="hidden"]), select, textarea')]
+                            .find(control => !control.closest('[hidden]'));
+                        field?.focus();
                     },
                     hide() {
                         if (element.hidden) return;
@@ -439,9 +438,19 @@
             }
             window.SiteUi.hideThen(element, callback);
         }
+        function selectAddPane(name) {
+            const modal = document.getElementById('addScheduleModal');
+            if (!modal) return;
+            modal.querySelectorAll('[data-add-pane]').forEach(button => {
+                button.setAttribute('aria-selected', button.dataset.addPane === name ? 'true' : 'false');
+            });
+            modal.querySelectorAll('[data-add-panel]').forEach(panel => {
+                panel.hidden = panel.dataset.addPanel !== name;
+            });
+        }
         function showAddModal() {
-            const modalElement = document.getElementById('addScheduleModal');
-            scheduleModal(modalElement).show();
+            selectAddPane('schedule');
+            scheduleModal(document.getElementById('addScheduleModal')).show();
         }
 
         function formatDate(dateValue) {
@@ -551,6 +560,9 @@
             bindScheduleMembers(document.getElementById('editScheduleForm'), 'edit-schedule-picker', 'editSchedulePager');
             bindCategoryPreview('add','titleInput','add-schedule-picker');
             bindCategoryPreview('edit','editTitleInput','edit-schedule-picker');
+            addModalElement.querySelectorAll('[data-add-pane]').forEach(button => {
+                button.addEventListener('click', () => selectAddPane(button.dataset.addPane));
+            });
             document.querySelectorAll('#addScheduleModal, #editScheduleModal').forEach(element => {
                 element.querySelectorAll('[data-ar-close]').forEach(button => {
                     button.addEventListener('click', event => {

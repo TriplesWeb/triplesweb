@@ -61,9 +61,15 @@
 #calendar .fc-event img { flex:none; }
 .schedule-detail-item img { max-width:100%; }
 
+.schedule-add-switch { display:flex; gap:.4rem; padding:.9rem 1.15rem 0; }
+.schedule-add-switch button {
+    border:1px solid rgba(255,255,255,.14); background:transparent; color:#b9cac4;
+    border-radius:999px; padding:.4rem .9rem; font:inherit; font-size:.85rem; font-weight:650; cursor:pointer;
+}
+.schedule-add-switch button[aria-selected="true"] { background:#00f5d4; color:#101419; border-color:transparent; }
 .schedule-form-row { display:grid; grid-template-columns:1fr 1fr; gap:.9rem; }
 .schedule-form-row .ar-date-field .ar-cal { width:100%; }
-#decorationModal .ar-field input[type="color"] {
+#addScheduleModal .ar-field input[type="color"] {
     width:100%; min-height:2.625rem; padding:.3rem; border-radius:.75rem;
     border:1px solid rgba(58, 74, 70, .6); background:rgba(13, 14, 18, .7);
 }
