@@ -135,6 +135,13 @@ class CosmoCollectionControllerTest {
                 .andExpect(jsonPath("$.items[1]").value("hayoon"));
     }
 
+    @Test void legacySuggestPathStillAnswers() throws Exception {
+        when(collections.suggestNicknames("hay", 8)).thenReturn(List.of("hayeonfan"));
+        mvc.perform(get("/cosmo/collection/suggest").param("q", "hay"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0]").value("hayeonfan"));
+    }
+
     @Test void suggestReturnsEmptyItemsWhenServiceHasNoMatches() throws Exception {
         when(collections.suggestNicknames("ha", 8)).thenReturn(List.of());
         mvc.perform(get("/cosmo/profiles/suggest").param("q", "ha"))

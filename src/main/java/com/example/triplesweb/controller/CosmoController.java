@@ -112,7 +112,7 @@ public class CosmoController {
     }
 
     /** 무한 스크롤용: 필터를 유지한 채 다음 20개만 JSON으로 반환한다. */
-    @GetMapping("/cosmo/objekts/more")
+    @GetMapping({"/cosmo/objekts/more", "/cosmo/objekt/more"})
     @ResponseBody
     public ResponseEntity<Map<String, Object>> moreCosmoObjekt(
             @RequestParam(defaultValue = "1") int page,
@@ -143,7 +143,7 @@ public class CosmoController {
     /**
      * 브라우저 라이브 폴링용. 메모리 스냅샷만 돌려 외부 API와 페이지 렌더를 다시 하지 않는다.
      */
-    @GetMapping("/cosmo/objekts/pulse")
+    @GetMapping({"/cosmo/objekts/pulse", "/cosmo/objekt/pulse"})
     @ResponseBody
     public Map<String, Object> objektPulse(
             @RequestParam(name = "key", required = false) List<String> keys

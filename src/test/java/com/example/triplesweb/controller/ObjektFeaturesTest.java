@@ -982,5 +982,12 @@ class ObjektFeaturesTest {
                 .andExpect(jsonPath("$.favoriteCount").value(4));
         verify(favorites).set(anyString(), any(), eq(true));
     }
-}
 
+    @Test void legacyDetailJsonGetStillAnswersWithoutRedirect() throws Exception {
+        var item = Map.<String,Object>of("id","uuid","slug","cream02-hayeon-367z","season","Cream02","collectionNo","367Z","member","HaYeon");
+        stubCatalog(List.of(item));
+        mvc.perform(get("/cosmo/objekt/detail/hayeoncc367z").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.detailUrl").value("/cosmo/objekts/hayeoncc367z"));
+    }
+}

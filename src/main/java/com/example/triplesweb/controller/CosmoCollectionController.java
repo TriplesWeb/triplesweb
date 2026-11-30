@@ -120,15 +120,16 @@ public class CosmoCollectionController {
         return "cosmo/collection";
     }
 
-    @GetMapping("/cosmo/profiles/suggest")
+    @GetMapping({"/cosmo/profiles/suggest", "/cosmo/collection/suggest"})
     @ResponseBody
     public Map<String, Object> suggest(@RequestParam(defaultValue = "") String q) {
         return Map.of("items", collections.suggestNicknames(q, 8));
     }
 
-    @GetMapping("/cosmo/profiles/{nickname}/collection/more")
+    @GetMapping({"/cosmo/profiles/{nickname}/collection/more", "/cosmo/collection/more"})
     @ResponseBody
-    public ResponseEntity<Map<String, Object>> more(@PathVariable String nickname,
+    public ResponseEntity<Map<String, Object>> more(@PathVariable(required = false) String nickname,
+                                                    @RequestParam(name = "nickname", required = false) String legacyNickname,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "") String member,
                                                     @RequestParam(required = false) List<String> season,
@@ -137,8 +138,10 @@ public class CosmoCollectionController {
                                                     @RequestParam(defaultValue = "all") String group,
                                                     @RequestParam(defaultValue = "all") String kind,
                                                     @RequestParam(defaultValue = "latest") String sort) {
+        if (nickname == null && legacyNickname == null) return ResponseEntity.badRequest().build();
+        String requestedNickname = nickname == null ? legacyNickname : nickname;
         try {
-            Map<String, Object> view = collections.search(nickname, Math.max(0, page), member,
+            Map<String, Object> view = collections.search(requestedNickname, Math.max(0, page), member,
                     season == null ? List.of() : season,
                     objektClass == null ? List.of() : objektClass,
                     query, group, kind, sort, false);

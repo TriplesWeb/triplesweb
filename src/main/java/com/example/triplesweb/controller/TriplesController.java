@@ -22,14 +22,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.http.MediaType;
 
 import java.util.List;
 
 @Controller
-@RequestMapping("/about")
 @RequiredArgsConstructor
 public class TriplesController {
 
@@ -44,7 +42,7 @@ public class TriplesController {
      * 멤버 소개(그룹 탭 포함).
      * 멤버별 오브젝트·아카이브·공식 미디어·일정은 탭 선택 시 로드한다.
      */
-    @GetMapping("/members")
+    @GetMapping("/about/members")
     @Transactional(readOnly = true)
     public String members(Model model) {
         return renderArtistPage(model, "멤버", "/about/members");
@@ -67,7 +65,7 @@ public class TriplesController {
     }
 
     /** 선택한 멤버의 콘텐츠만 요청 시 조회한다. 첫 화면에서는 전체 멤버 자료를 읽지 않는다. */
-    @GetMapping(value = "/members/{id:[0-9]+}/feeds", produces = MediaType.TEXT_HTML_VALUE)
+    @GetMapping(value = {"/about/members/{id:[0-9]+}/feeds", "/triples/artist/{id:[0-9]+}/feeds"}, produces = MediaType.TEXT_HTML_VALUE)
     @Transactional(readOnly = true)
     public String artistFeeds(@PathVariable("id") long id, Model model) {
         Artist artist = artistrepository.findById(id).orElseThrow(() -> new IllegalArgumentException("해당 멤버가 없습니다."));
@@ -76,7 +74,7 @@ public class TriplesController {
         return "triples/partials/artist-feeds";
     }
 
-    @GetMapping("/albums")
+    @GetMapping("/about/albums")
     public String indexTriplesAlbum(Model model) {
         model.addAttribute(
                 "albumSections",
@@ -85,19 +83,19 @@ public class TriplesController {
         return "triples/album";
     }
 
-    @GetMapping("/units")
+    @GetMapping("/about/units")
     public String indexTriplesUnit(Model model) {
         model.addAttribute("unit", unitService.listVisible());
         return "triples/unit";
     }
 
-    @GetMapping(value = "/chemistry", params = "lang!=en")
+    @GetMapping(value = "/about/chemistry", params = "lang!=en")
     public String indexTriplesChemistry(Model model) {
         addChemistryPageData(model, false);
         return "triples/chemistry";
     }
 
-    @GetMapping(value = "/chemistry", params = "lang=en")
+    @GetMapping(value = "/about/chemistry", params = "lang=en")
     public String indexTriplesChemistryEn(Model model) {
         addChemistryPageData(model, true);
         model.addAttribute("pageLang", "en");
@@ -112,7 +110,7 @@ public class TriplesController {
     }
 
     /** 3인 이상 탭용 멤버 피커 HTML 조각. */
-    @GetMapping(value = "/chemistry/picker", produces = MediaType.TEXT_HTML_VALUE)
+    @GetMapping(value = {"/about/chemistry/picker", "/triples/chemistry/picker"}, produces = MediaType.TEXT_HTML_VALUE)
     public String chemistryMemberPicker(
             @RequestParam(value = "lang", defaultValue = "ko") String lang,
             Model model
@@ -126,7 +124,7 @@ public class TriplesController {
     /**
      * 기존 아티스트 상세 링크를 해당 멤버 탭으로 연결한다.
      */
-    @GetMapping("/members/{id:[0-9]+}")
+    @GetMapping("/about/members/{id:[0-9]+}")
     public String triplesArtistDetail(
             @PathVariable("id") long artistId
     ) {
@@ -140,7 +138,7 @@ public class TriplesController {
         return "redirect:/about/members?tab=member-" + artistId;
     }
 
-    @GetMapping("/albums/{id:[0-9]+}")
+    @GetMapping("/about/albums/{id:[0-9]+}")
     public String triplesAlbumDetail(
             @PathVariable("id") long albumId,
             Model model
@@ -167,7 +165,7 @@ public class TriplesController {
     /**
      * 기존 유닛 상세 링크를 유닛 탭으로 연결한다.
      */
-    @GetMapping("/units/{id:[0-9]+}")
+    @GetMapping("/about/units/{id:[0-9]+}")
     public String triplesUnitDetail(
             @PathVariable("id") long unitId
     ) {

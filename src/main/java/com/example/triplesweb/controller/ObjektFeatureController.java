@@ -33,7 +33,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @Controller
-@RequestMapping("/cosmo/objekts")
 @RequiredArgsConstructor
 public class ObjektFeatureController {
     private static final int MEMBER_PAGE_SIZE = 20;
@@ -47,7 +46,7 @@ public class ObjektFeatureController {
     private final ArtistSnapshotService artistSnapshot;
     private final ObjektDownloadService downloads;
 
-    @GetMapping(value = "/{key}", produces = MediaType.TEXT_HTML_VALUE)
+    @GetMapping(value = "/cosmo/objekts/{key}", produces = MediaType.TEXT_HTML_VALUE)
     public String detail(@PathVariable String key, HttpServletRequest request) {
         Map<String, Object> item = findObjekt(key);
         String target = "redirect:/cosmo/objekts";
@@ -57,7 +56,7 @@ public class ObjektFeatureController {
     }
 
     /** 목록 모달용 상세 JSON. */
-    @GetMapping(value = "/{key}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping(value = {"/cosmo/objekts/{key}", "/cosmo/objekt/detail/{key}"}, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public Map<String, Object> detailJson(@PathVariable String key,
                                           HttpServletRequest request,
@@ -105,7 +104,7 @@ public class ObjektFeatureController {
         return body;
     }
 
-    @GetMapping("/{key}/download/{face}")
+    @GetMapping({"/cosmo/objekts/{key}/download/{face}", "/cosmo/objekt/detail/{key}/download/{face}"})
     public void download(@PathVariable String key, @PathVariable String face,
                          HttpServletRequest request, HttpServletResponse response) {
         Map<String, Object> item = findObjekt(key);
@@ -126,7 +125,7 @@ public class ObjektFeatureController {
         downloads.write(source, name.isBlank() ? ObjektLinks.key(item) : name, face, request, response);
     }
 
-    @GetMapping("/{key}/issued")
+    @GetMapping({"/cosmo/objekts/{key}/issued", "/cosmo/objekt/detail/{key}/issued"})
     @ResponseBody
     public Map<String,Object> issued(@PathVariable String key,@RequestParam(defaultValue="0") int offset) {
         Map<String,Object> item=findObjekt(key);
@@ -134,7 +133,7 @@ public class ObjektFeatureController {
         return marketData.issuedSupply(item,Math.max(0,offset),40);
     }
 
-    @GetMapping("/supplies")
+    @GetMapping({"/cosmo/objekts/supplies", "/cosmo/objekt/supplies"})
     @ResponseBody
     public Map<String,Object> supplies(@RequestParam(name="key") List<String> keys) {
         Map<String,Object> result=new LinkedHashMap<>();
@@ -145,7 +144,7 @@ public class ObjektFeatureController {
         return result;
     }
 
-    @PostMapping(value = "/{key}/description", produces = MediaType.TEXT_HTML_VALUE)
+    @PostMapping(value = {"/cosmo/objekts/{key}/description", "/cosmo/objekt/detail/{key}/description"}, produces = MediaType.TEXT_HTML_VALUE)
     public String saveDescription(@PathVariable String key,
                                   @RequestParam(required = false) String description,
                                   @RequestParam(required = false) String scope,
@@ -161,7 +160,7 @@ public class ObjektFeatureController {
         return "redirect:" + ObjektLinks.detail(item);
     }
 
-    @PostMapping(value = "/{key}/description", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = {"/cosmo/objekts/{key}/description", "/cosmo/objekt/detail/{key}/description"}, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseEntity<Map<String, Object>> saveDescriptionJson(@PathVariable String key,
             @RequestParam(defaultValue = "") String description,
@@ -181,7 +180,7 @@ public class ObjektFeatureController {
         return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(body);
     }
 
-    @GetMapping("/{key}/lookup")
+    @GetMapping({"/cosmo/objekts/{key}/lookup", "/cosmo/objekt/detail/{key}/lookup"})
     @ResponseBody
     public ResponseEntity<Map<String, Object>> serialLookup(@PathVariable String key, @RequestParam long serial,
             @RequestParam(defaultValue = "0") int page) {
@@ -206,7 +205,7 @@ public class ObjektFeatureController {
         return descriptionEntity(item, key).map(ObjektDescription::getDescription).orElse("");
     }
 
-    @PostMapping(value = "/{key}/favorite", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = {"/cosmo/objekts/{key}/favorite", "/cosmo/objekt/detail/{key}/favorite"}, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseEntity<Map<String, Object>> toggleFavoriteJson(@PathVariable String key, HttpSession session) {
         Map<String, Object> item = findObjekt(key);
@@ -217,7 +216,7 @@ public class ObjektFeatureController {
                 .body(favoriteState(session.getId(), item, key));
     }
 
-    @PostMapping(value = "/{key}/favorite", produces = MediaType.TEXT_HTML_VALUE)
+    @PostMapping(value = {"/cosmo/objekts/{key}/favorite", "/cosmo/objekt/detail/{key}/favorite"}, produces = MediaType.TEXT_HTML_VALUE)
     public String toggleFavorite(@PathVariable String key,
                                  @RequestParam(required = false) Boolean favorite, HttpSession session) {
         Map<String, Object> item = findObjekt(key);
@@ -226,7 +225,7 @@ public class ObjektFeatureController {
         return "redirect:/cosmo/objekts/" + encodePath(key);
     }
 
-    @PutMapping("/{key}/favorite")
+    @PutMapping({"/cosmo/objekts/{key}/favorite", "/cosmo/objekt/detail/{key}/favorite"})
     @ResponseBody
     public ResponseEntity<Map<String, Object>> setFavorite(@PathVariable String key,
             @RequestParam boolean favorite, HttpSession session) {
@@ -256,7 +255,7 @@ public class ObjektFeatureController {
         }
     }
 
-    @PostMapping("/favorites/remove")
+    @PostMapping({"/cosmo/objekts/favorites/remove", "/cosmo/objekt/favorites/remove"})
     public String removeFavorite(@RequestParam String key, HttpSession session) {
         Map<String, Object> item = findObjekt(key);
         if (item == null) favorites.remove(session.getId(), key);
@@ -264,7 +263,7 @@ public class ObjektFeatureController {
         return "redirect:/cosmo/objekts/favorites";
     }
 
-    @GetMapping("/{key}/owner")
+    @GetMapping({"/cosmo/objekts/{key}/owner", "/cosmo/objekt/detail/{key}/owner"})
     @ResponseBody
     public ResponseEntity<Map<String, Object>> owner(@PathVariable String key, @RequestParam long serial) {
         Map<String, Object> item = findObjekt(key);
@@ -286,7 +285,7 @@ public class ObjektFeatureController {
         }
     }
 
-    @GetMapping("/{key}/transfers")
+    @GetMapping({"/cosmo/objekts/{key}/transfers", "/cosmo/objekt/detail/{key}/transfers"})
     @ResponseBody
     public ResponseEntity<Map<String, Object>> transfers(@PathVariable String key,
             @RequestParam long serial, @RequestParam(defaultValue = "0") int page) {
@@ -303,7 +302,7 @@ public class ObjektFeatureController {
         }
     }
 
-    @GetMapping("/favorites")
+    @GetMapping("/cosmo/objekts/favorites")
     public String favorites(HttpSession session, Model model) {
         var favorites = favoriteRepository.findByVisitorKeyOrderByCreatedAtDesc(session.getId());
         List<Artist> artists = favorites.isEmpty() ? List.of() : artistSnapshot.findAll();

@@ -77,7 +77,7 @@ public class MediaArchiveController {
     private final ChemistryGroupService chemistryGroupService;
     private final MediaGroupCast groupCast;
 
-    @GetMapping("/media/official")
+    @GetMapping({"/media/official", "/media"})
     public String mediaPage(@RequestParam(name = "tab", defaultValue = "all") String tab,
                             @RequestParam(name = "sort", defaultValue = "latest") String sort,
                             @RequestParam(required = false) String artist,
@@ -360,7 +360,7 @@ public class MediaArchiveController {
         return "redirect:/media/official?tab=" + key + "&add=1";
     }
 
-    @PostMapping("/media/official/new")
+    @PostMapping({"/media/official/new", "/media_new"})
     public Object createNewMedia(@ModelAttribute("form") MediaDto form,
                                  BindingResult binding,
                                  @RequestParam(value = "artistNames", required = false) List<String> artistNames,
@@ -421,14 +421,15 @@ public class MediaArchiveController {
         return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media/official?tab=" + tab);
     }
 
-    @PostMapping("/media/official/{youtubeId}/delete")
+    @PostMapping({"/media/official/{youtubeId}/delete", "/media_delete"})
     public String deleteMedia(@RequestParam String tab,
-                              @PathVariable String youtubeId,
+                              @PathVariable(required = false) String youtubeId,
+                              @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,
                               HttpServletRequest request,
                               HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         String t = MediaTab.from(tab).getKey();
-        media.remove(t, youtubeId);
+        media.remove(t, writeYoutubeId(youtubeId, legacyYoutubeId));
         return "redirect:/media/official?tab=" + t;
     }
 
@@ -440,8 +441,9 @@ public class MediaArchiveController {
         return "redirect:/media/official?tab=" + video.normalizedTab() + "&edit=" + video.getYoutubeId();
     }
 
-    @PostMapping("/media/official/{youtubeId}/edit")
-    public Object updateMedia(@PathVariable String youtubeId,
+    @PostMapping({"/media/official/{youtubeId}/edit", "/media_update"})
+    public Object updateMedia(@PathVariable(required = false) String youtubeId,
+                              @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,
                               @RequestParam(required = false) String description,
                               @RequestParam(required = false) String publishedOn,
                               @RequestParam(value = "artistNames", required = false) List<String> artistNames,
@@ -452,13 +454,19 @@ public class MediaArchiveController {
                               HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         String names = artistNames == null ? "" : String.join(",", artistNames);
-        boolean updated = media.updateDetails(youtubeId, description, publishedOn, names, tab, subsection);
+        boolean updated = media.updateDetails(writeYoutubeId(youtubeId, legacyYoutubeId), description, publishedOn, names, tab, subsection);
         if (wantsAjax(request)) {
             return updated ? org.springframework.http.ResponseEntity.noContent().build()
                     : org.springframework.http.ResponseEntity.status(404).body("수정할 영상을 찾을 수 없습니다.");
         }
         if (isMediaListLocation(returnTo)) return "redirect:" + returnTo;
         return "redirect:/media/official?tab=" + normalizeTab(tab);
+    }
+
+    private static String writeYoutubeId(String youtubeId, String legacyYoutubeId) {
+        if (youtubeId != null) return youtubeId;
+        if (legacyYoutubeId != null) return legacyYoutubeId;
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "youtubeId is required");
     }
 
     private static boolean isMediaListLocation(String value) {

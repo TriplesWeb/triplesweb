@@ -36,18 +36,12 @@ class LegacyRedirectControllerTest {
                 Arguments.of("/triples/unit", "/about/units"),
                 Arguments.of("/triples/chemistry", "/about/chemistry"),
                 Arguments.of("/triples/chemistry-en", "/about/chemistry?lang=en"),
-                Arguments.of("/triples/chemistry/picker", "/about/chemistry/picker"),
                 Arguments.of("/cosmo/objekt", "/cosmo/objekts"),
-                Arguments.of("/cosmo/objekt/more", "/cosmo/objekts/more"),
-                Arguments.of("/cosmo/objekt/pulse", "/cosmo/objekts/pulse"),
                 Arguments.of("/cosmo/objekt/favorites", "/cosmo/objekts/favorites"),
-                Arguments.of("/cosmo/objekt/supplies", "/cosmo/objekts/supplies"),
                 Arguments.of("/cosmo/transfers", "/cosmo/objekts/transfers"),
-                Arguments.of("/cosmo/collection/suggest", "/cosmo/profiles/suggest"),
                 Arguments.of("/gravity", "/cosmo/gravity"),
                 Arguments.of("/archive", "/media/archive"),
                 Arguments.of("/archive/all", "/media/archive/all"),
-                Arguments.of("/archive/admin-forms", "/media/archive/admin-forms"),
                 Arguments.of("/archive/image_archive", "/media/archive"),
                 Arguments.of("/archive/video_archive", "/media/archive?type=video"),
                 Arguments.of("/archive/image_archive/all", "/media/archive/all"),
@@ -61,7 +55,6 @@ class LegacyRedirectControllerTest {
                 Arguments.of("/myposts", "/account/posts"),
                 Arguments.of("/mypage", "/account"),
                 Arguments.of("/triples/artist/12", "/about/members/12"),
-                Arguments.of("/triples/artist/12/feeds", "/about/members/12/feeds"),
                 Arguments.of("/triples/album/12", "/about/albums/12"),
                 Arguments.of("/triples/unit/12", "/about/units/12"),
                 Arguments.of("/cosmo/objekt/detail/slug", "/cosmo/objekts/slug"),
@@ -81,37 +74,33 @@ class LegacyRedirectControllerTest {
                 Arguments.of("/trade/new", "/cosmo/trade/new"),
                 Arguments.of("/trade/12", "/cosmo/trade/12"),
                 Arguments.of("/trade/12/edit", "/cosmo/trade/12/edit"),
-                Arguments.of("/trade/objekt-options", "/cosmo/trade/objekt-options"),
                 Arguments.of("/article/trade", "/cosmo/trade"),
                 Arguments.of("/article/trade/new", "/cosmo/trade/new"),
                 Arguments.of("/article/trade/12", "/cosmo/trade/12"),
                 Arguments.of("/article/trade/12/edit", "/cosmo/trade/12/edit"),
-                Arguments.of("/article/trade/objekt-options", "/cosmo/trade/objekt-options"),
                 Arguments.of("/sell", "/cosmo/sell"),
                 Arguments.of("/sell/new", "/cosmo/sell/new"),
                 Arguments.of("/sell/12", "/cosmo/sell/12"),
                 Arguments.of("/sell/12/edit", "/cosmo/sell/12/edit"),
-                Arguments.of("/sell/objekt-options", "/cosmo/sell/objekt-options"),
                 Arguments.of("/article/sell", "/cosmo/sell"),
                 Arguments.of("/article/sell/new", "/cosmo/sell/new"),
                 Arguments.of("/article/sell/12", "/cosmo/sell/12"),
-                Arguments.of("/article/sell/12/edit", "/cosmo/sell/12/edit"),
-                Arguments.of("/article/sell/objekt-options", "/cosmo/sell/objekt-options"),
-                Arguments.of("/cosmo/objekt/detail/slug/download/front", "/cosmo/objekts/slug/download/front"),
-                Arguments.of("/cosmo/objekt/detail/slug/issued", "/cosmo/objekts/slug/issued"),
-                Arguments.of("/cosmo/objekt/detail/slug/lookup", "/cosmo/objekts/slug/lookup"),
-                Arguments.of("/cosmo/objekt/detail/slug/owner", "/cosmo/objekts/slug/owner"),
-                Arguments.of("/cosmo/objekt/detail/slug/transfers", "/cosmo/objekts/slug/transfers")
+                Arguments.of("/article/sell/12/edit", "/cosmo/sell/12/edit")
         );
     }
 
     @Test
     void movesNicknameIntoThePathAndPreservesQuery() throws Exception {
-        for (String suffix : new String[]{"", "/more"}) {
-            mvc.perform(get(URI.create("/cosmo/collection" + suffix + "?nickname=Fan%20Club&page=2")))
-                    .andExpect(status().isMovedPermanently())
-                    .andExpect(redirectedUrl("/cosmo/profiles/Fan%20Club/collection" + suffix + "?nickname=Fan%20Club&page=2"));
-        }
+        mvc.perform(get(URI.create("/cosmo/collection?nickname=Fan%20Club&page=2")))
+                .andExpect(status().isMovedPermanently())
+                .andExpect(redirectedUrl("/cosmo/profiles/Fan%20Club/collection?nickname=Fan%20Club&page=2"));
+    }
+
+    @Test
+    void blankNicknameKeepsTheOtherQueryParameters() throws Exception {
+        mvc.perform(get(URI.create("/cosmo/collection?nickname=%20&member=SeoYeon&page=2")))
+                .andExpect(status().isMovedPermanently())
+                .andExpect(redirectedUrl("/cosmo/collection?member=SeoYeon&page=2"));
     }
 
     @Test

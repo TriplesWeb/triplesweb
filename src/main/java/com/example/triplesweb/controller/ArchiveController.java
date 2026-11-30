@@ -57,10 +57,10 @@ import java.time.format.DateTimeParseException;
 
 @Controller
 @RequiredArgsConstructor
-@RequestMapping("/media/archive")
+@RequestMapping({"/media/archive", "/archive"})
 public class ArchiveController {
 
-    private static final String FILTER_HEADER = "X-Archive-Filter";
+    static final String FILTER_HEADER = "X-Archive-Filter";
     private static final int DEFAULT_ARCHIVE_SIZE = 10;
     private static final List<Integer> ARCHIVE_SIZE_OPTIONS = List.of(10, 20, 30, 40, 50);
 
@@ -1411,7 +1411,7 @@ public class ArchiveController {
         }
     }
 
-    @PostMapping("/{id}/edit")
+    @PostMapping({"/{id}/edit", "/{id}"})
     @ResponseBody
     public ResponseEntity<?> updateArchive(@PathVariable long id,
                                            @RequestParam(value = "title", required = false) String title,
@@ -1454,6 +1454,12 @@ public class ArchiveController {
         aboutAdminAuth.requireAdmin(request, session);
         boolean ok = archiveService.delete(id);
         return ok ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseBody
+    public ResponseEntity<?> deleteLegacyArchive(@PathVariable long id, HttpServletRequest request, HttpSession session) {
+        return deleteArchive(id, request, session);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
