@@ -345,7 +345,7 @@
                 document.getElementById('decorationId').value=item.id;
                 document.getElementById('decorationTitle').value=item.title;
                 document.getElementById('decorationKind').value=item.kind;
-                document.getElementById('decorationDate').value=item.eventDate;
+                setDateInput('decorationDate', item.eventDate);
                 document.getElementById('decorationUnit').value=item.unitName||'';
                 document.getElementById('decorationDescription').value=item.description||'';
                 document.getElementById('decorationColor').value=item.color||'#00f5d4';
@@ -450,6 +450,13 @@
         function showAddModal() {
             selectAddPane('schedule');
             scheduleModal(document.getElementById('addScheduleModal')).show();
+        }
+
+        function setDateInput(id, value) {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.value = value ? String(value).slice(0, 10) : '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
         }
 
         function formatDate(dateValue) {
@@ -677,8 +684,8 @@
                 document.getElementById('editScheduleId').value = event.id;
                 document.getElementById('editTitleInput').value = event.extendedProps.rawTitle || event.title || '';
                 document.getElementById('editScheduleCategory').value = event.extendedProps.category || 'AUTO';
-                document.getElementById('editStartInput').value = event.startStr.slice(0, 10);
-                document.getElementById('editEndInput').value = getRawEnd(event).slice(0, 10);
+                setDateInput('editStartInput', event.startStr);
+                setDateInput('editEndInput', getRawEnd(event));
                 const artists = String(event.extendedProps.artistNames || '').split(',').map(name => name.trim()).filter(Boolean);
                 const editPicker = document.getElementById('edit-schedule-picker');
                 if (window.MemberPortraitPicker && editPicker) {
