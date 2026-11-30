@@ -154,3 +154,56 @@
 .member-portrait-picker .mpp-item[hidden] { display: none !important; }
 #addSchedulePager,
 #editSchedulePager { margin-top: .75rem; }
+
+
+/* 생일 byteS 캐릭터는 생일 일정 텍스트 영역 대신 날짜 칸 하단의 빈 공간에 표시 */
+#calendar .fc-daygrid-day-frame {
+    position: relative;
+    padding-bottom: 36px;
+}
+#calendar .birthday-character-harness {
+    position: absolute !important;
+    z-index: 3;
+    bottom: 4px;
+    left: 4px;
+    display: block !important;
+    width: auto !important;
+    max-width: calc(100% - 8px) !important;
+    margin: 0 !important;
+}
+#calendar .birthday-character-event {
+    display: block;
+    width: auto;
+    margin: 0;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+#calendar .birthday-character-event .fc-event-main,
+#calendar .birthday-character-event .fc-event-main-frame {
+    display: block;
+    width: auto;
+    padding: 0;
+}
+#calendar .birthday-character {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+#calendar .birthday-character__image {
+    display: block;
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+}
+#calendar .birthday-character-event:hover {
+    background: transparent !important;
+}
+@media (max-width: 600px) {
+    #calendar .fc-daygrid-day-frame { padding-bottom: 32px; }
+    #calendar .birthday-character__image {
+        width: 24px;
+        height: 24px;
+    }
+}
