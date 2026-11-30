@@ -913,6 +913,7 @@
             youtubeId: id,
             tab: trigger?.dataset.tab || '',
             tabLabel: trigger?.dataset.kind || '',
+            subsection: trigger?.dataset.subsection || '',
             title: trigger?.dataset.title || trigger?.querySelector('strong')?.textContent || '',
             description: '',
             publishedOn: '',
