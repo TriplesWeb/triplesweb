@@ -38,7 +38,8 @@ COPY --from=build /workspace/build/libs/triples.war /app/app.war
 # 케미 정적 파일은 배포 중 호스트 uploads/chemistry에 별도 동기화합니다.
 # 이미지에 수백 MB 정적 자산을 포함하지 않아 PR마다 재전송하지 않습니다.
 ENV SERVER_PORT=8080 \
-    FILE_UPLOAD_DIR=/app/uploads
+    FILE_UPLOAD_DIR=/app/uploads \
+    MALLOC_ARENA_MAX=2
 
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=50", "-XX:InitialRAMPercentage=5", "-XX:+ExitOnOutOfMemoryError", "-XX:+UseStringDeduplication", "-jar", "/app/app.war"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=40", "-XX:InitialRAMPercentage=5", "-XX:G1PeriodicGCInterval=30000", "-XX:+ExitOnOutOfMemoryError", "-XX:+UseStringDeduplication", "-jar", "/app/app.war"]

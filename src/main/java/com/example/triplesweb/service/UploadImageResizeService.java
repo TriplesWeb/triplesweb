@@ -20,7 +20,6 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -420,8 +419,8 @@ public class UploadImageResizeService {
             param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
             param.setCompressionQuality(quality);
         }
-        try (OutputStream out = Files.newOutputStream(target);
-             ImageOutputStream ios = ImageIO.createImageOutputStream(out)) {
+        // OutputStream 래퍼는 임시 캐시 파일(FileCacheImageOutputStream)을 만들므로 파일 스트림을 직접 쓴다.
+        try (ImageOutputStream ios = ImageIO.createImageOutputStream(target.toFile())) {
             writer.setOutput(ios);
             writer.write(null, new IIOImage(image, null, null), param);
         } finally {
