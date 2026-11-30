@@ -59,11 +59,20 @@
 #calendar .fc-event .fc-event-main,
 #calendar .fc-event .fc-event-main-frame { min-width:0; }
 #calendar .fc-event img { flex:none; }
-#decorationModal .site-modal-dialog { max-width:42rem; }
 .schedule-detail-item img { max-width:100%; }
 
-#addScheduleModal .site-modal-dialog,
-#editScheduleModal .site-modal-dialog { max-width: 42rem; }
+.schedule-form-row { display:grid; grid-template-columns:1fr 1fr; gap:.9rem; }
+.schedule-form-row .ar-date-field .ar-cal { width:100%; }
+#decorationModal .ar-field input[type="color"] {
+    width:100%; min-height:2.625rem; padding:.3rem; border-radius:.75rem;
+    border:1px solid rgba(58, 74, 70, .6); background:rgba(13, 14, 18, .7);
+}
+.ar-dialog .ar-check { display:flex; align-items:center; gap:.5rem; color:#b9cac4; font-size:.85rem; font-weight:650; }
+.schedule-decoration-list { border-top:1px solid rgba(255,255,255,.08); }
+.schedule-decoration-list h3 { margin:0; font-size:.95rem; }
+.schedule-decoration-list #decorationList { display:flex; flex-direction:column; gap:.5rem; }
+.schedule-decoration-list #decorationList p { margin:0; color:#b9cac4; font-size:.85rem; font-weight:500; }
+@media (max-width:640px) { .schedule-form-row { grid-template-columns:1fr; } }
 #addScheduleModal .member-portrait-picker,
 #editScheduleModal .member-portrait-picker { margin-top: .5rem; }
 .member-portrait-picker .mpp-item[hidden] { display: none !important; }

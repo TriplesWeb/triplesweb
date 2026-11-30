@@ -31,11 +31,11 @@ function fixture(page) {
       + '<script defer src="/js/artist.js"></script>';
   } else {
     const template = readTemplate('schedule');
-    const modal = extract(template, '<div class="site-modal" id="decorationModal"', '{{/isAdmin}}');
+    const modal = extract(template, '<div class="ar-dialog" id="decorationModal"', '{{/isAdmin}}');
     const manager = extract(template, 'function bindDecorationManager(', '{{/isAdmin}}');
-    body = '<link rel="stylesheet" href="/css/site-ui.css"><script defer src="/js/site-ui.js"></script>'
+    body = '<link rel="stylesheet" href="/css/archive-page.css"><script defer src="/js/site-ui.js"></script>'
       + '<button id="openDecorationManager" type="button">스티커 관리</button>' + modal
-      + '<script>' + manager + '\nfunction scheduleModal(element) { return window.SiteUi.modal(element); }\n'
+      + '<script>' + manager + '\nfunction scheduleModal(element) { return { show() { element.hidden = false; }, hide() { element.hidden = true; } }; }\n'
       + 'document.addEventListener("DOMContentLoaded", () => bindDecorationManager(() => {}));</script>';
   }
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'

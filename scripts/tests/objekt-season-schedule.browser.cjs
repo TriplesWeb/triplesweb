@@ -168,7 +168,7 @@ const urls={
   assert.equal(await page.locator('#addSchedulePreview').evaluate(el=>getComputedStyle(el).borderLeftColor),'rgb(34, 174, 255)');
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
-  await page.waitForFunction(()=>!document.getElementById('addScheduleModal').classList.contains('show'));
+  await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
   assert.equal(posts[0].params.get('category'),'ANNIVERSARY');
   assert.equal(posts[0].headers['x-xsrf-token'],'fixture-csrf');
   async function openEvent(title){
@@ -193,7 +193,7 @@ const urls={
   await page.locator('#editTitleInput').fill('새 음원 발매');
   await page.locator('#editScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
-  await page.waitForFunction(()=>!document.getElementById('editScheduleModal').classList.contains('show'));
+  await page.waitForFunction(()=>document.getElementById('editScheduleModal').hidden);
   assert.equal(posts[1].params.get('category'),'RELEASE');
   assert.equal(posts[1].headers['x-xsrf-token'],'fixture-csrf');
   await openEvent('새 음원 발매');
@@ -208,7 +208,7 @@ const urls={
   await page.locator('#addScheduleCategory').selectOption('FANSIGN');
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
-  await page.waitForFunction(()=>!document.getElementById('addScheduleModal').classList.contains('show'));
+  await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
   async function visibleScheduleEvent(title){
    let event=page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title}).first();
    try{await event.waitFor({state:'visible',timeout:3000});}
@@ -256,7 +256,7 @@ const urls={
    await page.locator('#decorationForm button[type="submit"]').click();
    await page.locator('#decorationList').getByText('테스트 유닛 스티커', {exact:true}).waitFor();
    assert.equal(decorationPosts[0]['x-xsrf-token'],'fixture-csrf');
-   await page.locator('#decorationModal .site-modal-close').click();
+   await page.locator('#decorationModal [data-ar-close]').click();
    await visibleScheduleEvent('테스트 유닛 스티커');
    await visibleScheduleEvent(longTitle);
    await page.goto('https://filters.test/fixture/schedule?focus=1');

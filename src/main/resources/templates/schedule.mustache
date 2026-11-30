@@ -118,126 +118,102 @@
         </div>
     </div>
 
-    <!-- 일정 등록 -->
-    <div class="site-modal" id="addScheduleModal" tabindex="-1" aria-labelledby="addScheduleLabel" aria-hidden="true">
-        <div class="site-modal-dialog">
-            <form id="addScheduleForm" method="post" action="/schedule/add" class="m-0 w-full">
-                <div class="site-modal-panel">
-                    <div class="site-modal-header">
-                        <h2 class="site-modal-title flex items-center gap-2 font-sora text-brand" id="addScheduleLabel">
-                            <span class="material-symbols-outlined">add_circle</span>
-                            새 스케줄 등록
-                        </h2>
-                        <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
-                    </div>
-                    <div class="site-modal-body space-y-3 p-4">
-                        <div>
-                            <label for="titleInput" class="site-label">스케줄 제목</label>
-                            <input type="text" class="site-field" id="titleInput" name="title" maxlength="200" required>
+    <div class="ar-dialog" id="addScheduleModal" hidden>
+        <div class="ar-dialog-backdrop" aria-hidden="true"></div>
+        <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="addScheduleLabel">
+            <form id="addScheduleForm" method="post" action="/schedule/add">
+                <div class="ar-dialog-head">
+                    <h2 id="addScheduleLabel">새 스케줄 등록</h2>
+                    <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+                </div>
+                <div class="ar-dialog-body">
+                    <label class="ar-field">스케줄 제목
+                        <input type="text" id="titleInput" name="title" maxlength="200" required>
+                    </label>
+                    <label class="ar-field">일정 분류
+                        <select id="addScheduleCategory" name="category">
+                            {{#scheduleCategories}}<option value="{{value}}" data-color="{{color}}">{{label}}</option>{{/scheduleCategories}}
+                        </select>
+                        <span class="schedule-category-preview" id="addSchedulePreview" aria-live="polite">일정 미리보기</span>
+                    </label>
+                    <label class="ar-field ar-date-field">시작 날짜
+                        <input type="date" id="startInput" name="start" required data-ar-cal lang="ko">
+                    </label>
+                    <label class="ar-field ar-date-field">종료 날짜 (선택)
+                        <input type="date" id="endInput" name="end" data-ar-cal lang="ko">
+                    </label>
+                    <div class="ar-field">출연 멤버
+                        <div class="member-portrait-picker is-compact" id="add-schedule-picker" role="group" aria-label="출연 멤버">
+                            {{>partials/member-portrait-picker}}
                         </div>
-                        <div>
-                            <label for="addScheduleCategory" class="site-label">일정 분류</label>
-                            <select id="addScheduleCategory" name="category" class="site-field">
-                                {{#scheduleCategories}}<option value="{{value}}" data-color="{{color}}">{{label}}</option>{{/scheduleCategories}}
-                            </select>
-                            <div class="schedule-category-preview" id="addSchedulePreview" aria-live="polite">일정 미리보기</div>
-                        </div>
-                        <div>
-                            <label for="startInput" class="site-label">시작 날짜</label>
-                            <input type="date" class="site-field font-mono" id="startInput" name="start" required data-ar-cal lang="ko">
-                        </div>
-                        <div>
-                            <label for="endInput" class="site-label">종료 날짜 (선택)</label>
-                            <input type="date" class="site-field font-mono" id="endInput" name="end" data-ar-cal lang="ko">
-                        </div>
-                        <div>
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="site-label">출연 멤버</p>
+                        <div class="ar-artist-editor">
+                            <div class="ar-picker-meta">
+                                <span><span data-picker-count>0</span>명 선택<span data-picker-summary hidden></span></span>
                                 <span class="ar-picker-meta-actions">
                                     <button type="button" class="ar-text-btn" data-picker-all>전체 선택</button>
                                     <button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button>
                                 </span>
                             </div>
-                            <div class="member-portrait-picker is-compact" id="add-schedule-picker" role="group" aria-label="출연 멤버">
-                                {{>partials/member-portrait-picker}}
-                            </div>
-                            <div class="ar-artist-editor">
-                                <div class="ar-picker-meta">
-                                    <span><span data-picker-count>0</span>명 선택 <span data-picker-summary hidden></span></span>
-                                </div>
-                                <div class="ar-artist-chips" data-artist-chips></div>
-                            </div>
-                            <div id="addSchedulePager" data-member-pager></div>
-                            <div id="addArtistInputs" data-artist-inputs></div>
+                            <div class="ar-artist-chips" data-artist-chips aria-label="선택한 멤버"></div>
                         </div>
+                        <div id="addSchedulePager" data-member-pager></div>
+                        <div id="addArtistInputs" data-artist-inputs></div>
                     </div>
-                    <div class="site-modal-footer">
-                        <button type="button" class="ar-text-btn" data-site-dismiss="modal">취소</button>
-                        <button type="submit" class="ar-submit">추가하기</button>
-                    </div>
+                </div>
+                <div class="ar-dialog-foot">
+                    <button type="button" class="ar-text-btn" data-ar-close>취소</button>
+                    <button type="submit" class="ar-submit">추가하기</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <!-- 일정 수정 -->
-    <div class="site-modal" id="editScheduleModal" tabindex="-1" aria-labelledby="editScheduleLabel" aria-hidden="true">
-        <div class="site-modal-dialog">
-            <form id="editScheduleForm" class="m-0 w-full">
-                <div class="site-modal-panel">
-                    <div class="site-modal-header">
-                        <h2 class="site-modal-title flex items-center gap-2 font-sora text-brand" id="editScheduleLabel">
-                            <span class="material-symbols-outlined">edit_calendar</span>
-                            스케줄 수정
-                        </h2>
-                        <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
-                    </div>
-                    <div class="site-modal-body space-y-3 p-4">
-                        <input type="hidden" id="editScheduleId" name="id">
-                        <div>
-                            <label for="editTitleInput" class="site-label">스케줄 제목</label>
-                            <input type="text" class="site-field" id="editTitleInput" name="title" maxlength="200" required>
+    <div class="ar-dialog" id="editScheduleModal" hidden>
+        <div class="ar-dialog-backdrop" aria-hidden="true"></div>
+        <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="editScheduleLabel">
+            <form id="editScheduleForm">
+                <div class="ar-dialog-head">
+                    <h2 id="editScheduleLabel">스케줄 수정</h2>
+                    <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+                </div>
+                <div class="ar-dialog-body">
+                    <input type="hidden" id="editScheduleId" name="id">
+                    <label class="ar-field">스케줄 제목
+                        <input type="text" id="editTitleInput" name="title" maxlength="200" required>
+                    </label>
+                    <label class="ar-field">일정 분류
+                        <select id="editScheduleCategory" name="category">
+                            {{#scheduleCategories}}<option value="{{value}}" data-color="{{color}}">{{label}}</option>{{/scheduleCategories}}
+                        </select>
+                        <span class="schedule-category-preview" id="editSchedulePreview" aria-live="polite">일정 미리보기</span>
+                    </label>
+                    <label class="ar-field ar-date-field">시작 날짜
+                        <input type="date" id="editStartInput" name="start" required data-ar-cal lang="ko">
+                    </label>
+                    <label class="ar-field ar-date-field">종료 날짜 (선택)
+                        <input type="date" id="editEndInput" name="end" data-ar-cal lang="ko">
+                    </label>
+                    <div class="ar-field">출연 멤버
+                        <div class="member-portrait-picker is-compact" id="edit-schedule-picker" role="group" aria-label="출연 멤버">
+                            {{>partials/member-portrait-picker}}
                         </div>
-                        <div>
-                            <label for="editScheduleCategory" class="site-label">일정 분류</label>
-                            <select id="editScheduleCategory" name="category" class="site-field">
-                                {{#scheduleCategories}}<option value="{{value}}" data-color="{{color}}">{{label}}</option>{{/scheduleCategories}}
-                            </select>
-                            <div class="schedule-category-preview" id="editSchedulePreview" aria-live="polite">일정 미리보기</div>
-                        </div>
-                        <div>
-                            <label for="editStartInput" class="site-label">시작 날짜</label>
-                            <input type="date" class="site-field font-mono" id="editStartInput" name="start" required data-ar-cal lang="ko">
-                        </div>
-                        <div>
-                            <label for="editEndInput" class="site-label">종료 날짜 (선택)</label>
-                            <input type="date" class="site-field font-mono" id="editEndInput" name="end" data-ar-cal lang="ko">
-                        </div>
-                        <div>
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="site-label">출연 멤버</p>
+                        <div class="ar-artist-editor">
+                            <div class="ar-picker-meta">
+                                <span><span data-picker-count>0</span>명 선택<span data-picker-summary hidden></span></span>
                                 <span class="ar-picker-meta-actions">
                                     <button type="button" class="ar-text-btn" data-picker-all>전체 선택</button>
                                     <button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button>
                                 </span>
                             </div>
-                            <div class="member-portrait-picker is-compact" id="edit-schedule-picker" role="group" aria-label="출연 멤버">
-                                {{>partials/member-portrait-picker}}
-                            </div>
-                            <div class="ar-artist-editor">
-                                <div class="ar-picker-meta">
-                                    <span><span data-picker-count>0</span>명 선택 <span data-picker-summary hidden></span></span>
-                                </div>
-                                <div class="ar-artist-chips" data-artist-chips></div>
-                            </div>
-                            <div id="editSchedulePager" data-member-pager></div>
-                            <div id="editArtistInputs" data-artist-inputs></div>
+                            <div class="ar-artist-chips" data-artist-chips aria-label="선택한 멤버"></div>
                         </div>
+                        <div id="editSchedulePager" data-member-pager></div>
+                        <div id="editArtistInputs" data-artist-inputs></div>
                     </div>
-                    <div class="site-modal-footer">
-                        <button type="button" class="ar-text-btn" data-site-dismiss="modal">취소</button>
-                        <button type="submit" class="ar-submit">수정 저장</button>
-                    </div>
+                </div>
+                <div class="ar-dialog-foot">
+                    <button type="button" class="ar-text-btn" data-ar-close>취소</button>
+                    <button type="submit" class="ar-submit">수정 저장</button>
                 </div>
             </form>
         </div>
@@ -245,47 +221,55 @@
 
     <!-- 유닛·기념일 이미지 관리 -->
     {{#isAdmin}}
-    <div class="site-modal" id="decorationModal" tabindex="-1" aria-labelledby="decorationLabel" aria-hidden="true">
-        <div class="site-modal-dialog">
-            <div class="site-modal-panel">
-                <div class="site-modal-header">
-                    <h2 id="decorationLabel" class="site-modal-title flex items-center gap-2 text-brand">
-                        <span class="material-symbols-outlined">image</span> 유닛·기념일 관리
-                    </h2>
-                    <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
-                </div>
-                <form id="decorationForm" class="m-0">
-                    <div class="site-modal-body space-y-3 p-4">
-                        <input type="hidden" id="decorationId">
-                        <div><label class="site-label" for="decorationTitle">제목</label><input id="decorationTitle" name="title" class="site-field" maxlength="120" required></div>
-                        <div class="grid grid-cols-2 gap-3">
-                            <div><label class="site-label" for="decorationKind">구분</label><select id="decorationKind" name="kind" class="site-field"><option value="UNIT">유닛 일정</option><option value="ANNIVERSARY">기념일</option></select></div>
-                            <div><label class="site-label" for="decorationDate">날짜</label><input id="decorationDate" name="eventDate" type="date" class="site-field" required></div>
-                        </div>
-                        <div><label class="site-label" for="decorationUnit">유닛명 (선택)</label><input id="decorationUnit" name="unitName" class="site-field" maxlength="80"></div>
-                        <label class="flex items-center gap-2 text-sm text-[#b9cac4]" for="decorationRepeatYearly"><input id="decorationRepeatYearly" name="repeatYearly" type="checkbox" value="true"> 매년 반복</label>
-                        <div><label class="site-label" for="decorationDescription">설명</label><textarea id="decorationDescription" name="description" class="site-field" rows="3" maxlength="500"></textarea></div>
-                        <div class="grid grid-cols-2 items-end gap-3">
-                            <div><label class="site-label" for="decorationColor">표시 색상</label><input id="decorationColor" name="color" type="color" value="#00f5d4" class="site-field h-11"></div>
-                            <div>
-                                <label class="site-label" for="decorationImage">스티커 이미지</label>
-                                <div class="file-drop" data-file-drop="single" data-file-label="스티커 이미지">
-                                    <input id="decorationImage" name="image" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" class="site-field">
-                                </div>
-                                <p id="decorationImageStatus" role="status"></p>
+    <div class="ar-dialog" id="decorationModal" hidden>
+        <div class="ar-dialog-backdrop" aria-hidden="true"></div>
+        <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="decorationLabel">
+            <div class="ar-dialog-head">
+                <h2 id="decorationLabel">유닛·기념일 관리</h2>
+                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+            </div>
+            <form id="decorationForm">
+                <div class="ar-dialog-body">
+                    <input type="hidden" id="decorationId">
+                    <label class="ar-field">제목
+                        <input id="decorationTitle" name="title" maxlength="120" required>
+                    </label>
+                    <div class="schedule-form-row">
+                        <label class="ar-field">구분
+                            <select id="decorationKind" name="kind"><option value="UNIT">유닛 일정</option><option value="ANNIVERSARY">기념일</option></select>
+                        </label>
+                        <label class="ar-field ar-date-field">날짜
+                            <input id="decorationDate" name="eventDate" type="date" required data-ar-cal lang="ko">
+                        </label>
+                    </div>
+                    <label class="ar-field">유닛명 (선택)
+                        <input id="decorationUnit" name="unitName" maxlength="80">
+                    </label>
+                    <label class="ar-check" for="decorationRepeatYearly"><input id="decorationRepeatYearly" name="repeatYearly" type="checkbox" value="true"> 매년 반복</label>
+                    <label class="ar-field">설명
+                        <textarea id="decorationDescription" name="description" rows="3" maxlength="500"></textarea>
+                    </label>
+                    <div class="schedule-form-row">
+                        <label class="ar-field">표시 색상
+                            <input id="decorationColor" name="color" type="color" value="#00f5d4">
+                        </label>
+                        <div class="ar-field">스티커 이미지
+                            <div class="file-drop" data-file-drop="single" data-file-label="스티커 이미지">
+                                <input id="decorationImage" name="image" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
                             </div>
+                            <p id="decorationImageStatus" role="status"></p>
                         </div>
-                        <label class="flex items-center gap-2 text-sm text-[#b9cac4]"><input id="decorationClearImage" type="checkbox"> 기존 이미지 제거</label>
                     </div>
-                    <div class="site-modal-footer">
-                        <button type="button" id="decorationReset" class="btn-custom-secondary">새로 등록</button>
-                        <button type="submit" class="md-btn md-btn-filled btn-custom-primary">저장</button>
-                    </div>
-                </form>
-                <div class="border-t border-white/10 p-4">
-                    <h3 class="mb-3 text-sm font-bold text-white">등록된 항목</h3>
-                    <div id="decorationList" class="space-y-2"><p class="text-sm text-[#b9cac4]">불러오는 중...</p></div>
+                    <label class="ar-check"><input id="decorationClearImage" type="checkbox"> 기존 이미지 제거</label>
                 </div>
+                <div class="ar-dialog-foot">
+                    <button type="button" id="decorationReset" class="ar-text-btn">새로 등록</button>
+                    <button type="submit" class="ar-submit">저장</button>
+                </div>
+            </form>
+            <div class="ar-dialog-body schedule-decoration-list">
+                <h3>등록된 항목</h3>
+                <div id="decorationList"><p>불러오는 중...</p></div>
             </div>
         </div>
     </div>
@@ -320,8 +304,11 @@
                 scheduleModal(modal).show();
                 loadDecorations();
             });
-            modal.addEventListener('site-modal:hidden', () => {
-                window.FilePicker?.reset(imageInput);
+            modal.querySelectorAll('[data-ar-close]').forEach(button => {
+                button.addEventListener('click', () => {
+                    scheduleModal(modal).hide();
+                    window.FilePicker?.reset(imageInput);
+                });
             });
 
             function decorationHeaders() {
@@ -351,8 +338,8 @@
                         const name=document.createElement('p'); name.className='truncate text-sm font-semibold text-white'; name.textContent=item.title;
                         const date=document.createElement('p'); date.className='text-xs text-[#b9cac4]'; date.textContent=item.eventDate + (item.unitName ? ' · '+item.unitName : '') + (item.repeatYearly ? ' · 매년 반복' : '');
                         label.append(name,date); row.appendChild(label);
-                        const edit=document.createElement('button'); edit.type='button'; edit.className='btn-custom-secondary text-xs'; edit.textContent='수정'; edit.addEventListener('click',()=>editDecoration(item));
-                        const remove=document.createElement('button'); remove.type='button'; remove.className='btn-custom-danger text-xs'; remove.textContent='삭제'; remove.addEventListener('click',()=>deleteDecoration(item.id));
+                        const edit=document.createElement('button'); edit.type='button'; edit.className='ar-text-btn'; edit.textContent='수정'; edit.addEventListener('click',()=>editDecoration(item));
+                        const remove=document.createElement('button'); remove.type='button'; remove.className='ar-text-btn'; remove.textContent='삭제'; remove.addEventListener('click',()=>deleteDecoration(item.id));
                         row.append(edit,remove); list.appendChild(row);
                     });
                 } catch(error) { list.textContent=error.message; }
@@ -426,9 +413,30 @@
         {{/isAdmin}}
 
         function scheduleModal(element) {
+            if (element?.classList.contains('ar-dialog')) {
+                return {
+                    show() {
+                        element.hidden = false;
+                        document.body.style.overflow = 'hidden';
+                        element.querySelector('input:not([type="hidden"]), select, textarea')?.focus();
+                    },
+                    hide() {
+                        if (element.hidden) return;
+                        element.hidden = true;
+                        if (!document.querySelector('.ar-dialog:not([hidden]), .site-modal.is-open')) {
+                            document.body.style.overflow = '';
+                        }
+                    }
+                };
+            }
             return window.SiteUi.modal(element);
         }
         function hideScheduleModalThen(element, callback = () => {}) {
+            if (element?.classList.contains('ar-dialog')) {
+                scheduleModal(element).hide();
+                callback();
+                return;
+            }
             window.SiteUi.hideThen(element, callback);
         }
         function showAddModal() {
@@ -543,7 +551,15 @@
             bindScheduleMembers(document.getElementById('editScheduleForm'), 'edit-schedule-picker', 'editSchedulePager');
             bindCategoryPreview('add','titleInput','add-schedule-picker');
             bindCategoryPreview('edit','editTitleInput','edit-schedule-picker');
-            // 모달 닫기 버튼과 Escape 처리 (배경 클릭은 닫지 않음).
+            document.querySelectorAll('#addScheduleModal, #editScheduleModal').forEach(element => {
+                element.querySelectorAll('[data-ar-close]').forEach(button => {
+                    button.addEventListener('click', event => {
+                        event.preventDefault();
+                        scheduleModal(element).hide();
+                    });
+                });
+            });
+            // 상세 모달 닫기 버튼과 Escape 처리 (배경 클릭은 닫지 않음).
             document.querySelectorAll('.site-modal').forEach(element => {
                 element.addEventListener('click', event => {
                     if (event.target.closest('[data-site-dismiss="modal"]')) {
