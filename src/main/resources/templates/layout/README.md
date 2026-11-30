@@ -20,7 +20,10 @@
 | Partial / 자산 | 역할 |
 |---|---|
 | `head-open` | `<!DOCTYPE>` + `<html class="dark">` + `<head>` + 전역 head |
-| `site-head` | favicon·폰트·`site.css`·`site-ui.css` |
+| `site-head` | favicon·폰트(`site-fonts`)·`site.css`·`site-ui.css` |
+| `site-fonts` | Pretendard core preload + 인라인 `@font-face` + 폴백 슬라이스 CSS(비차단). **생성물** — `scripts/fonts/README.md` 참고 |
+| `file-picker-assets` | `file-picker.css` + 지연 `file-picker.js`. 파일 선택기(`data-file-drop`)가 있는 화면만 `head-open` 바로 뒤에 포함 |
+| `date-calendar-assets` | `date-calendar.css`. `.ar-cal` 날짜 선택 달력이 있는 화면만 `head-open` 바로 뒤에 포함 |
 | `favicon` | 모바일/시즌필터/헤더/푸터/크롬 CSS·JS |
 | `header` | 전역 네비게이션 |
 | `footer` | 전역 푸터 |
@@ -38,6 +41,6 @@
 ## 규칙
 
 
-- `charset` / `viewport` / Pretendard / `site-ui.css` / 헤더·푸터 CSS는 페이지에 다시 넣지 않습니다.
+- `charset` / `viewport` / Pretendard(자체 호스팅) / `site-ui.css` / 헤더·푸터 CSS는 페이지에 다시 넣지 않습니다.
 - `body`에는 항상 `site-page`를 포함해 푸터가 아래로 붙게 합니다.
 - 영어 페이지는 컨트롤러에서 `pageLang=en` 등을 넣습니다 (`chemistry-en`).
