@@ -515,6 +515,8 @@ class MediaArchiveControllerTest {
         String json = mvc.perform(get("/api/media/official/pick-catalog"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+        mvc.perform(get("/media/pick-catalog.json"))
+                .andExpect(status().isOk()).andExpect(content().json(json, true));
         org.assertj.core.api.Assertions.assertThat(json).contains("영상 5");
         org.assertj.core.api.Assertions.assertThat(json).doesNotContain("영상 0");
         org.assertj.core.api.Assertions.assertThat(json).doesNotContain("\"description\"");

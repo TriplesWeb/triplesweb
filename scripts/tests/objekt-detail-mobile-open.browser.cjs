@@ -209,7 +209,7 @@ const details = {
       }
       if (url.pathname.includes("/download/")) {
         if (downloadError) return route.fulfill({status: downloadError, body: ""});
-        const [, key, side] = url.pathname.match(/detail\/([^/]+)\/download\/(front|back)$/);
+        const [, key, side] = url.pathname.match(/\/cosmo\/objekts\/([^/]+)\/download\/(front|back)$/);
         const isVideo = key === "cream02-kaede-504z" && side === "front";
         const prefix = key === "special-card" ? "Cream02-HaYeon-367Z" : "Cream02-Kaede-504Z";
         return route.fulfill({
