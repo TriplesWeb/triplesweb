@@ -468,6 +468,24 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void pinnedShortsCategoryOverridesTheTitleGuess() throws Exception {
+        MediaDto pinned = video(1, "shorts", "Episode regular challenge", "0:20", "2026-11-24");
+        pinned.setSubsection("signal-preview");
+        MediaDto guessed = video(2, "shorts", "Episode #SIGNAL_261124", "0:20", "2026-11-24");
+        when(media.allByTab("shorts")).thenReturn(List.of(pinned, guessed));
+
+        String preview = mvc.perform(get("/media").param("tab", "shorts").param("shortsCategory", "signal-preview"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(preview).select(".media-short__caption strong").eachText())
+                .containsExactlyInAnyOrder("Episode regular challenge", "Episode #SIGNAL_261124");
+
+        String challenge = mvc.perform(get("/media").param("tab", "shorts").param("shortsCategory", "challenge"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(challenge).select(".media-short__caption strong")).isEmpty();
+        assertThat(preview).contains("\"subsection\":\"signal-preview\"", "\"subsectionLabel\":\"시그널 미리보기\"");
+    }
+
+    @Test
     void shortsKindKeepsOnlyShortVideos() throws Exception {
         String html = mvc.perform(get("/media").param("kind", "shorts"))
                 .andExpect(status().isOk())
