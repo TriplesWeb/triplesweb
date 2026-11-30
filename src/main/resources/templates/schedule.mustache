@@ -694,18 +694,30 @@
                 },
                 eventContent: function(arg) {
                     const imageUrl = arg.event.extendedProps.imageUrl;
+                    const isUnitAnniversary = arg.event.extendedProps.kind === 'UNIT' && imageUrl;
                     if (!imageUrl) return true;
                     const wrap = document.createElement('span');
-                    wrap.className = 'inline-flex min-w-0 items-center gap-1';
+                    wrap.className = isUnitAnniversary
+                        ? 'unit-anniversary-event relative flex min-h-7 min-w-0 items-center overflow-hidden'
+                        : 'inline-flex min-w-0 items-center gap-1';
                     const image = document.createElement('img');
                     image.src = imageUrl;
                     image.alt = '';
                     image.loading = 'lazy';
-                    image.className = 'h-4 w-4 shrink-0 rounded object-contain';
-                    const label = document.createElement('span');
-                    label.className = 'fc-event-title min-w-0';
-                    label.textContent = arg.event.title || '';
-                    wrap.append(image, label);
+                    if (isUnitAnniversary) {
+                        image.className = 'unit-anniversary-event__logo pointer-events-none absolute inset-0 h-full w-full object-contain';
+                        image.setAttribute('aria-hidden', 'true');
+                        const label = document.createElement('span');
+                        label.className = 'fc-event-title relative z-10 min-w-0 font-bold';
+                        label.textContent = arg.event.title || '';
+                        wrap.append(image, label);
+                    } else {
+                        image.className = 'h-4 w-4 shrink-0 rounded object-contain';
+                        const label = document.createElement('span');
+                        label.className = 'fc-event-title min-w-0';
+                        label.textContent = arg.event.title || '';
+                        wrap.append(image, label);
+                    }
                     return { domNodes: [wrap] };
                 },
                 dateClick: function (info) {
