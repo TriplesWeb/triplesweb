@@ -6,6 +6,7 @@
     <link rel="stylesheet" href="{{#asset}}/css/artist-performance.css{{/asset}}">
     <link rel="stylesheet" href="{{#asset}}/css/member-portrait-picker.css{{/asset}}">
 
+    {{#openMemberImage}}<link rel="preload" as="image" href="{{openMemberImage}}" {{#openMemberImageSrcset}}imagesrcset="{{openMemberImageSrcset}}" imagesizes="(min-width: 1280px) 380px, (min-width: 1024px) 30vw, calc(100vw - 5rem)" {{/openMemberImageSrcset}}fetchpriority="high" referrerpolicy="no-referrer">{{/openMemberImage}}
     <title>트리플에스 커뮤니티 - ABOUT 트리플에스</title>
     <style>
         .artist-page .artist-edit-inline[hidden] { display: none !important; }

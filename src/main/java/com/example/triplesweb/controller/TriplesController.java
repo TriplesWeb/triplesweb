@@ -2,6 +2,7 @@
 package com.example.triplesweb.controller;
 
 import com.example.triplesweb.dto.GroupIntroDto;
+import com.example.triplesweb.view.AssetModelAdvice;
 import com.example.triplesweb.entity.Album;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Track;
@@ -71,8 +72,16 @@ public class TriplesController {
         model.addAttribute("groupBody", group.getBody());
         model.addAttribute("groupImage", group.getImageUrl());
         model.addAttribute("groupTabImage", group.getTabImageUrl());
-        model.addAttribute("opensMemberTab", tab.startsWith("member-")
-                && artistList.stream().anyMatch(artist -> tab.equals("member-" + artist.getArtistId())));
+        Artist opened = tab.startsWith("member-")
+                ? artistList.stream().filter(artist -> tab.equals("member-" + artist.getArtistId())).findFirst().orElse(null)
+                : null;
+        model.addAttribute("opensMemberTab", opened != null);
+        if (opened != null && opened.getDisplayProfileImage() != null && !opened.getDisplayProfileImage().isBlank()) {
+            // 본문 사진은 탭 JS가 켜지기 전에 받도록 head에서 미리 요청한다.
+            model.addAttribute("openMemberImage", opened.getDisplayProfileImage());
+            String srcset = AssetModelAdvice.srcset(opened.getDisplayProfileImage(), "360,480,720");
+            if (!srcset.isEmpty()) model.addAttribute("openMemberImageSrcset", srcset);
+        }
         return "triples/artist";
     }
 

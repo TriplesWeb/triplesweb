@@ -17,8 +17,9 @@ import java.util.stream.Collectors;
 @ControllerAdvice
 public class AssetModelAdvice {
 
+    // ImageIO에 WebP 리더가 없어 WebP는 ?w= 변형이 원본 바이트 그대로 나간다. 변형이 실제로 줄어드는 JPEG만 대상으로 한다.
     private static final Pattern RESPONSIVE_UPLOAD = Pattern.compile(
-            "^/uploads/(?!thumbs/)[^?#,\\s]+\\.(?:jpe?g|jfif|webp)$", Pattern.CASE_INSENSITIVE);
+            "^/uploads/(?!thumbs/)[^?#,\\s]+\\.(?:jpe?g|jfif)$", Pattern.CASE_INSENSITIVE);
 
     private final StaticAssetVersionService staticAssetVersionService;
 
@@ -38,10 +39,17 @@ public class AssetModelAdvice {
             String[] parts = frag.execute().split("\\|", 3);
             String url = parts[2];
             if (!RESPONSIVE_UPLOAD.matcher(url).matches()) return;
-            String candidates = Arrays.stream(parts[1].split(","))
-                    .map(width -> url + "?w=" + width + " " + width + "w")
-                    .collect(Collectors.joining(", "));
+            String candidates = srcset(url, parts[1]);
+            if (candidates.isEmpty()) return;
             out.write(parts[0] + "=\"" + candidates + "\"");
         };
+    }
+
+    /** 변형 가능한 업로드 JPEG의 srcset 값. 그 외(WebP 등)는 빈 문자열이라 원본 URL 하나만 쓴다. */
+    public static String srcset(String url, String widths) {
+        if (url == null || !RESPONSIVE_UPLOAD.matcher(url).matches()) return "";
+        return Arrays.stream(widths.split(","))
+                .map(width -> url + "?w=" + width + " " + width + "w")
+                .collect(Collectors.joining(", "));
     }
 }

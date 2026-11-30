@@ -55,7 +55,7 @@ class MainControllerTest {
         Album album = new Album();
         album.setAlbumId(14L);
         album.setAlbumName("LOVE&POP pt.2");
-        album.setAlbumImage("/uploads/images/album/cover.webp");
+        album.setAlbumImage("/uploads/images/album/cover.jpg");
         album.setAlbumInfo("끝나지 않을 영원한 트리플에스의 스토리");
         when(albumService.findLatestHomeHero()).thenReturn(HomeAlbumHero.from(album));
 
@@ -75,8 +75,8 @@ class MainControllerTest {
                 .andExpect(content().string(containsString("LOVE&amp;POP pt.2")))
                 .andExpect(content().string(containsString("앨범 자세히 보기")))
                 .andExpect(content().string(containsString("컴백")))
-                .andExpect(content().string(containsString("/uploads/images/album/cover.webp")))
-                .andExpect(content().string(containsString("/uploads/images/album/cover.webp?w=720 720w")))
+                .andExpect(content().string(containsString("/uploads/images/album/cover.jpg")))
+                .andExpect(content().string(containsString("/uploads/images/album/cover.jpg?w=720 720w")))
                 .andExpect(content().string(containsString("class=\"main-hero-image\" alt=\"\" loading=\"eager\" fetchpriority=\"high\"")))
                 .andExpect(content().string(containsString("아카이브")))
                 .andExpect(content().string(containsString("src=\"/uploads/images/archive/photo.jpg?w&#x3D;480\"")))
