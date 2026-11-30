@@ -60,7 +60,37 @@ public class SiteSearchService {
     private final ShopService shop;
     private final ScheduleService schedules;
 
+    /** 모든 분류를 한 번에 계산한다. */
     public Page search(String keyword, String tab) {
+        return buildPage(keyword, tab, false);
+    }
+
+    /**
+     * 첫 응답용. About·활성 분류만 계산하고 나머지 분류는 {@link #searchTab}으로 나중에 채우도록 비워 둔다.
+     * 활성 분류의 결과와 그 순서는 {@link #search}와 같다.
+     */
+    public Page searchInitial(String keyword, String tab) {
+        return buildPage(keyword, tab, true);
+    }
+
+    /** 한 분류의 결과만 계산한다. 첫 응답에서 미룬 분류를 채울 때 쓴다. */
+    public Tab searchTab(String keyword, String tabId) {
+        String query = keyword == null ? "" : keyword.trim();
+        String id = tabId == null ? "" : tabId.trim().toLowerCase(Locale.ROOT);
+        if (query.isEmpty() || !TAB_IDS.contains(id)) return null;
+        return switch (id) {
+            case "cosmo" -> {
+                CosmoResults cosmo = cosmoHits(query);
+                yield tabOf("cosmo", "코스모", cosmo.hasMoreObjekts()
+                        ? "/cosmo/objekt?search=" + encode(query) : "", cosmo.hits(), query);
+            }
+            case "media" -> tabOf("media", "미디어", "", mediaHits(query), query);
+            case "info" -> tabOf("info", "정보", "", infoHits(query), query);
+            default -> tabOf("schedule", "일정", "", scheduleHits(query), query);
+        };
+    }
+
+    private Page buildPage(String keyword, String tab, boolean deferInactive) {
         String query = keyword == null ? "" : keyword.trim();
         String active = normalizeTab(tab, query);
         if (query.isEmpty()) {
@@ -68,26 +98,30 @@ public class SiteSearchService {
         }
         List<Member> members = memberResults(query);
         CompletableFuture<List<Hit>> about = CompletableFuture.supplyAsync(() -> aboutHits(query));
-        CompletableFuture<CosmoResults> cosmo = CompletableFuture.supplyAsync(() -> cosmoHits(query));
-        CompletableFuture<List<Hit>> media = CompletableFuture.supplyAsync(() -> mediaHits(query));
-        CompletableFuture<List<Hit>> info = CompletableFuture.supplyAsync(() -> infoHits(query));
-        CompletableFuture<List<Hit>> schedule = CompletableFuture.supplyAsync(() -> scheduleHits(query));
+        Map<String, CompletableFuture<Tab>> pending = new java.util.LinkedHashMap<>();
+        for (String id : TAB_IDS) {
+            if (deferInactive && !id.equals(active) && !(id.equals("cosmo") && "about".equals(active))) continue;
+            pending.put(id, CompletableFuture.supplyAsync(() -> searchTab(query, id)));
+        }
         List<Hit> aboutResults = about.join();
-        CosmoResults cosmoResults = cosmo.join();
         List<Tab> tabs = new ArrayList<>();
         if (!aboutResults.isEmpty()) {
             tabs.add(tabOf("about", "About 트리플에스", "", aboutResults, query));
         } else if ("about".equals(active)) {
             active = "cosmo";
         }
-        tabs.add(tabOf("cosmo", "코스모", cosmoResults.hasMoreObjekts()
-                ? "/cosmo/objekt?search=" + encode(query) : "", cosmoResults.hits(), query));
-        tabs.add(tabOf("media", "미디어", "", media.join(), query));
-        tabs.add(tabOf("info", "정보", "", info.join(), query));
-        tabs.add(tabOf("schedule", "일정", "", schedule.join(), query));
+        for (String id : TAB_IDS) {
+            CompletableFuture<Tab> done = pending.get(id);
+            tabs.add(done != null ? done.join() : deferredTab(id, query));
+        }
         String activeTab = active;
         List<Tab> marked = tabs.stream().map(item -> item.withActive(item.id.equals(activeTab))).toList();
         return new Page(query, active, marked, members);
+    }
+
+    private Tab deferredTab(String id, String query) {
+        return new Tab(id, labelOf(id), "/search?keyword=" + encode(query) + "&tab=" + id, moreOf(id, query),
+                List.of(), false, true);
     }
 
     private Tab tabOf(String id, String label, String moreHref, List<Hit> hits, String query) {
@@ -418,6 +452,11 @@ public class SiteSearchService {
         public boolean isHasMembers() {
             return !members.isEmpty();
         }
+
+        /** 아직 가져오지 않은 분류가 있으면 true. 이때 '결과 없음'은 아직 단정할 수 없다. */
+        public boolean isHasPending() {
+            return tabs.stream().anyMatch(Tab::isDeferred);
+        }
     }
 
     @Getter
@@ -428,8 +467,14 @@ public class SiteSearchService {
         private final String moreHref;
         private final List<Hit> hits;
         private final boolean active;
+        private final boolean deferred;
 
         public Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active) {
+            this(id, label, href, moreHref, hits, active, false);
+        }
+
+        public Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active, boolean deferred) {
+            this.deferred = deferred;
             this.id = id;
             this.label = label;
             this.href = href;
@@ -454,8 +499,17 @@ public class SiteSearchService {
             return moreHref != null && !moreHref.isBlank();
         }
 
+        /** 첫 응답에서 계산을 미룬 분류. 결과는 {@link #loadHref}로 나중에 가져온다. */
+        public boolean isDeferred() {
+            return deferred;
+        }
+
+        public String getLoadHref() {
+            return href + "&partial=1";
+        }
+
         Tab withActive(boolean value) {
-            return new Tab(id, label, href, moreHref, hits, value);
+            return new Tab(id, label, href, moreHref, hits, value, deferred);
         }
     }
 
