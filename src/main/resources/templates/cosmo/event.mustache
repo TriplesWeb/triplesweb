@@ -1,4 +1,5 @@
 {{>layout/head-open}}
+{{>layout/file-picker-assets}}
 <link rel="stylesheet" href="{{#asset}}/css/site-tab-manager.css{{/asset}}">
 
 <link rel="stylesheet" href="{{#asset}}/css/about-admin.css{{/asset}}">
@@ -36,7 +37,7 @@
                     <li>
                         <div class="relative">
                             <a href="/info/events/{{eventId}}" class="block text-center no-underline text-[#e3e2e8] hover:text-[#00f5d4] transition-colors">
-                                <img src="{{displayEventImage}}" alt="{{eventName}}" loading="lazy" decoding="async" class="w-full h-auto rounded-lg mb-2 border border-[#3a4a46]/30">
+                                <img src="{{displayEventImage}}" {{#uploadVariants}}srcset|360,480,720|{{displayEventImage}}{{/uploadVariants}} sizes="(min-width: 1280px) 288px, (min-width: 1024px) 23vw, (min-width: 640px) 30vw, 43vw" width="360" height="540" alt="{{eventName}}" loading="lazy" decoding="async" class="w-full h-auto rounded-lg mb-2 border border-[#3a4a46]/30">
                                 <div class="text-sm sm:text-base font-semibold">{{eventName}}</div>
                                 <div class="text-xs text-[#8b9b95] mt-1 font-mono">{{eventDate}}</div>
                                 {{#regionLabel}}

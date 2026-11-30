@@ -40,6 +40,8 @@
       paintFrameMask(avatar, frame);
     };
     frame.hidden = false;
+    // Match the CSS mask request so it can reuse the frame image.
+    frame.crossOrigin = "anonymous";
     frame.src = FRAME_BASE + n + ".png";
     if (frame.complete && frame.naturalWidth) paintFrameMask(avatar, frame);
   }
