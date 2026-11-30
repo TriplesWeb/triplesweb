@@ -116,8 +116,10 @@ public class ScheduleController {
     }
 
     @GetMapping("/schedule/{id}")
-    public String getScheduleDetail(@PathVariable Long id) {
-        return scheduleFocus(id);
+    public String getScheduleDetail(@PathVariable Long id, HttpServletRequest request) {
+        String target = scheduleFocus(id);
+        String query = request.getQueryString();
+        return query == null || query.isEmpty() ? target : target + "&" + query;
     }
 
     @GetMapping("/schedule/new")

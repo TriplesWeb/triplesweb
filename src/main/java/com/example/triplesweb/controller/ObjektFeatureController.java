@@ -48,10 +48,12 @@ public class ObjektFeatureController {
     private final ObjektDownloadService downloads;
 
     @GetMapping(value = "/{key}", produces = MediaType.TEXT_HTML_VALUE)
-    public String detail(@PathVariable String key, HttpServletRequest request, HttpSession session, Model model) {
+    public String detail(@PathVariable String key, HttpServletRequest request) {
         Map<String, Object> item = findObjekt(key);
-        if (item == null) return "redirect:/cosmo/objekts";
-        return "redirect:/cosmo/objekts?objekt=" + ObjektLinks.encode(ObjektLinks.key(item));
+        String target = "redirect:/cosmo/objekts";
+        if (item != null) target += "?objekt=" + ObjektLinks.encode(ObjektLinks.key(item));
+        String query = request.getQueryString();
+        return query == null || query.isEmpty() ? target : target + (item == null ? "?" : "&") + query;
     }
 
     /** 목록 모달용 상세 JSON. */

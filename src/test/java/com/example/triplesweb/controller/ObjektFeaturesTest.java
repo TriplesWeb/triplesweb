@@ -287,10 +287,13 @@ class ObjektFeaturesTest {
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.message").exists());
     }
 
-    @Test void oldDetailPageOpensSharedCatalogModal() throws Exception {
+    @Test void detailOpensSharedCatalogModalAndKeepsFilters() throws Exception {
         stubCatalog(List.of(Map.of("id","uuid","slug","sample")));
         mvc.perform(get("/cosmo/objekts/sample").accept(MediaType.TEXT_HTML))
             .andExpect(redirectedUrl("/cosmo/objekts?objekt=sample"));
+        var filteredDetail = java.net.URI.create("/cosmo/objekts/sample?season=Cream&season=Binary&sort=oldest&search=A%2BB");
+        mvc.perform(get(filteredDetail).accept(MediaType.TEXT_HTML))
+            .andExpect(redirectedUrl("/cosmo/objekts?objekt=sample&season=Cream&season=Binary&sort=oldest&search=A%2BB"));
     }
 
     @Test void readableUrlsAndModalActionsAreConnected() throws Exception {

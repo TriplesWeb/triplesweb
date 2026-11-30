@@ -129,6 +129,8 @@ class ScheduleCategoryControllerTest {
     @Test void scheduleLinksOpenTheExistingCalendarAndManagerForms() throws Exception {
         when(repository.existsById(42L)).thenReturn(true);
         mvc.perform(get("/schedule/42")).andExpect(redirectedUrl("/schedule?focus=42"));
+        mvc.perform(get(java.net.URI.create("/schedule/42?artist=%EC%84%9C%EC%97%B0")))
+                .andExpect(redirectedUrl("/schedule?focus=42&artist=%EC%84%9C%EC%97%B0"));
         mvc.perform(get("/schedule/999")).andExpect(status().isNotFound());
         mvc.perform(get("/schedule/new")).andExpect(redirectedUrl("/schedule?add=true"));
         mvc.perform(get("/schedule/42/edit")).andExpect(redirectedUrl("/schedule?focus=42&edit=true"));
