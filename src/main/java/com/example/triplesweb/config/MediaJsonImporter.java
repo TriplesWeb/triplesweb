@@ -1,5 +1,6 @@
 package com.example.triplesweb.config;
 
+import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.repository.MediaRepository;
@@ -37,6 +38,7 @@ public class MediaJsonImporter implements ApplicationRunner {
 
     private final MediaRepository mediaRepository;
     private final ObjectMapper objectMapper;
+    private final MediaCatalogCache mediaCatalogCache;
 
     @Value("${media.catalog.path:}")
     private String catalogPath;
@@ -87,6 +89,7 @@ public class MediaJsonImporter implements ApplicationRunner {
                 }
             }
             if (imported > 0) {
+                mediaCatalogCache.evictAfterCommit();
                 log.info("Imported {} media rows from JSON catalog {}", imported, path);
             }
         } catch (Exception e) {

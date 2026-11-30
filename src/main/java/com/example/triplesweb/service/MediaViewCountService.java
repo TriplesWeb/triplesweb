@@ -2,6 +2,7 @@ package com.example.triplesweb.service;
 
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,6 +27,7 @@ public class MediaViewCountService {
     private final MediaRepository mediaRepository;
     private final YoutubeDataApiClient youtube;
     private final PlatformTransactionManager transactionManager;
+    private final MediaCatalogCache mediaCatalogCache;
     private final ReentrantLock lock = new ReentrantLock();
     private volatile long lastAttemptAt;
     private volatile int cursor;
@@ -73,21 +75,27 @@ public class MediaViewCountService {
     }
 
     private void apply(Map<String, YoutubeDataApiClient.LiveVideo> live) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+        Boolean changed = new TransactionTemplate(transactionManager).execute(status -> {
+            boolean updated = false;
             for (Media media : mediaRepository.findByYoutubeIdIn(live.keySet())) {
                 YoutubeDataApiClient.LiveVideo next = live.get(media.getYoutubeId());
                 if (next == null) continue;
                 if (next.viewCount() != null && !next.viewCount().equals(media.getViewCount())) {
                     media.setViewCount(next.viewCount());
+                    updated = true;
                 }
                 if (media.getPublishedOn() == null && next.publishedOn() != null) {
                     media.setPublishedOn(LocalDate.parse(next.publishedOn()));
+                    updated = true;
                 }
                 if (next.duration() != null && !next.duration().isBlank() && missingDuration(media.getMediaDur())) {
                     media.setMediaDur(next.duration());
+                    updated = true;
                 }
             }
+            return updated;
         });
+        if (Boolean.TRUE.equals(changed)) mediaCatalogCache.evict();
     }
 
     private static boolean missingDuration(String duration) {

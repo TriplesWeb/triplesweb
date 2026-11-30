@@ -16,50 +16,43 @@ public class ChemistryViewCache {
 
     private final ChemistryService chemistryService;
 
-    private volatile String theadKo;
-    private volatile String theadEn;
-    private volatile String tbodyKo;
-    private volatile String tbodyEn;
-    private volatile long expiresAt;
+    private volatile Snapshot snapshot;
 
     public ChemistryViewCache(ChemistryService chemistryService) {
         this.chemistryService = chemistryService;
     }
 
     public String thead(boolean english) {
-        ensureFresh();
-        return english ? theadEn : theadKo;
+        Snapshot current = currentSnapshot();
+        return english ? current.theadEn() : current.theadKo();
     }
 
     public String tbody(boolean english) {
-        ensureFresh();
-        return english ? tbodyEn : tbodyKo;
+        Snapshot current = currentSnapshot();
+        return english ? current.tbodyEn() : current.tbodyKo();
     }
 
-    public void invalidate() {
-        theadKo = null;
-        theadEn = null;
-        tbodyKo = null;
-        tbodyEn = null;
-        expiresAt = 0L;
+    public synchronized void invalidate() {
+        snapshot = null;
     }
 
-    private void ensureFresh() {
-        long now = System.currentTimeMillis();
-        if (tbodyKo != null && now < expiresAt) {
-            return;
-        }
-        synchronized (this) {
-            now = System.currentTimeMillis();
-            if (tbodyKo != null && now < expiresAt) {
-                return;
-            }
-            List<ChemistryDto> pairs = chemistryService.findAll();
-            theadKo = ChemistryMatrixHtml.thead(false);
-            theadEn = ChemistryMatrixHtml.thead(true);
-            tbodyKo = ChemistryMatrixHtml.tbody(pairs, false);
-            tbodyEn = ChemistryMatrixHtml.tbody(pairs, true);
-            expiresAt = System.currentTimeMillis() + TTL_MS;
-        }
+    private Snapshot currentSnapshot() {
+        Snapshot current = snapshot;
+        return fresh(current) ? current : refresh();
     }
+
+    private synchronized Snapshot refresh() {
+        if (fresh(snapshot)) return snapshot;
+        List<ChemistryDto> pairs = chemistryService.findAll();
+        snapshot = new Snapshot(ChemistryMatrixHtml.thead(false), ChemistryMatrixHtml.thead(true),
+                ChemistryMatrixHtml.tbody(pairs, false), ChemistryMatrixHtml.tbody(pairs, true),
+                System.currentTimeMillis() + TTL_MS);
+        return snapshot;
+    }
+
+    private static boolean fresh(Snapshot current) {
+        return current != null && System.currentTimeMillis() < current.expiresAt();
+    }
+
+    private record Snapshot(String theadKo, String theadEn, String tbodyKo, String tbodyEn, long expiresAt) {}
 }
