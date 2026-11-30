@@ -2,6 +2,8 @@ package com.example.triplesweb.media;
 
 import com.example.triplesweb.dto.MediaDto;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +25,19 @@ public class MediaCatalogCache {
 
     public void evict() {
         entries = new ConcurrentHashMap<>();
+    }
+
+    public void evictAfterCommit() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            evict();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                evict();
+            }
+        });
     }
 
     private static boolean fresh(Entry entry) {

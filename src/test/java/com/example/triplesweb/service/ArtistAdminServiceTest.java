@@ -3,6 +3,7 @@ package com.example.triplesweb.service;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
+import com.example.triplesweb.media.MediaCatalogCache;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 
 @DataJpaTest(properties = "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect")
 @ActiveProfiles("test")
@@ -22,6 +24,7 @@ class ArtistAdminServiceTest {
     @Autowired EntityManager em;
     @Autowired ArtistAdminService service;
     @MockitoBean FileStorageService fileStorageService;
+    @MockitoBean MediaCatalogCache mediaCatalogCache;
 
     @Test
     void savingUnchangedUnitsPreservesExistingLink() {
@@ -35,6 +38,7 @@ class ArtistAdminServiceTest {
         Artist saved = reload(artist.getArtistId());
         assertThat(saved.getAffiliatedUnit()).extracting(UnitMember::getId).containsExactly(linkId);
         assertThat(saved.getName()).isEqualTo("Updated");
+        verify(mediaCatalogCache).evictAfterCommit();
     }
 
     @Test
