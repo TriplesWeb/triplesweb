@@ -62,3 +62,9 @@
 #decorationModal .site-modal-dialog { max-width:42rem; }
 #decorationPreview { max-width:100%; margin-inline:auto; }
 .schedule-detail-item img { max-width:100%; }
+
+
+/* 유닛 기념일 로고 워터마크: 제목은 앞에, 로고는 뒤에 은은하게 표시 */
+#calendar .unit-anniversary-event { isolation:isolate; width:100%; min-height:1.8rem; padding:2px 4px; }
+#calendar .unit-anniversary-event__logo { z-index:0; opacity:.24; object-position:center; }
+#calendar .unit-anniversary-event .fc-event-title { overflow-wrap:anywhere; text-shadow:0 1px 3px rgba(0,0,0,.95); }
