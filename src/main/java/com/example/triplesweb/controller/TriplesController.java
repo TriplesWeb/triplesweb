@@ -2,6 +2,7 @@
 package com.example.triplesweb.controller;
 
 import com.example.triplesweb.dto.GroupIntroDto;
+import com.example.triplesweb.view.AssetModelAdvice;
 import com.example.triplesweb.entity.Album;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Track;
@@ -47,18 +48,18 @@ public class TriplesController {
      */
     @GetMapping("/members")
     @Transactional(readOnly = true)
-    public String members(Model model) {
-        return renderArtistPage(model, "멤버", "/triples/members");
+    public String members(@RequestParam(value = "tab", defaultValue = "") String tab, Model model) {
+        return renderArtistPage(model, "멤버", "/triples/members", tab);
     }
 
     /** 북마크 호환용. 내용은 /triples/members 와 동일. */
     @GetMapping("/artist")
     @Transactional(readOnly = true)
-    public String indexTriples(Model model) {
-        return renderArtistPage(model, "ABOUT 트리플에스", "/triples/artist");
+    public String indexTriples(@RequestParam(value = "tab", defaultValue = "") String tab, Model model) {
+        return renderArtistPage(model, "ABOUT 트리플에스", "/triples/artist", tab);
     }
 
-    private String renderArtistPage(Model model, String pageHeading, String artistBase) {
+    private String renderArtistPage(Model model, String pageHeading, String artistBase, String tab) {
         List<Artist> artistList = artistrepository.findAllWithUnits();
         albumService.attachOstAlbums(artistList);
         GroupIntroDto group = artistAdminService.getGroupIntro();
@@ -71,6 +72,16 @@ public class TriplesController {
         model.addAttribute("groupBody", group.getBody());
         model.addAttribute("groupImage", group.getImageUrl());
         model.addAttribute("groupTabImage", group.getTabImageUrl());
+        Artist opened = tab.startsWith("member-")
+                ? artistList.stream().filter(artist -> tab.equals("member-" + artist.getArtistId())).findFirst().orElse(null)
+                : null;
+        model.addAttribute("opensMemberTab", opened != null);
+        if (opened != null && opened.getDisplayProfileImage() != null && !opened.getDisplayProfileImage().isBlank()) {
+            // 본문 사진은 탭 JS가 켜지기 전에 받도록 head에서 미리 요청한다.
+            model.addAttribute("openMemberImage", opened.getDisplayProfileImage());
+            String srcset = AssetModelAdvice.srcset(opened.getDisplayProfileImage(), "360,480,720");
+            if (!srcset.isEmpty()) model.addAttribute("openMemberImageSrcset", srcset);
+        }
         return "triples/artist";
     }
 
