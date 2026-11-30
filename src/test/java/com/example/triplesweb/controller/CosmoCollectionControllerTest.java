@@ -28,7 +28,7 @@ class CosmoCollectionControllerTest {
     @Test void initialPageAndEmptySubmittedNicknameHaveDifferentMessages() throws Exception {
         mvc.perform(get("/cosmo/collection")).andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("없는 닉네임 입니다."))))
-                .andExpect(content().string(containsString("aria-label=\"연관닉\"")))
+                .andExpect(content().string(containsString("aria-label=\"연관 닉네임\"")))
                 .andExpect(content().string(containsString("collection-nickname-suggest.js?v=")));
         mvc.perform(get("/cosmo/collection").param("nickname", "")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("없는 닉네임 입니다.")));
@@ -36,9 +36,11 @@ class CosmoCollectionControllerTest {
     }
 
     @Test void missingNicknameAndNetworkFailureHaveDifferentMessages() throws Exception {
-        when(collections.search("없는사람", 0, "", List.of(), List.of(), "", "all", "all", "latest")).thenThrow(new IllegalArgumentException("없는 닉네임 입니다."));
+        when(collections.search("없는사람", 0, "", List.of(), List.of(), "", "all", "all", "latest")).thenThrow(new CosmoCollectionService.NicknameNotFoundException());
         mvc.perform(get("/cosmo/collection").param("nickname", "없는사람"))
-                .andExpect(status().isOk()).andExpect(content().string(containsString("없는 닉네임 입니다.")));
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-nickname-not-found")))
+                .andExpect(content().string(containsString("없는 닉네임 입니다.")));
         when(collections.search("테스트", 0, "", List.of(), List.of(), "", "all", "all", "latest")).thenThrow(new IllegalStateException("network"));
         mvc.perform(get("/cosmo/collection").param("nickname", "테스트"))
                 .andExpect(content().string(containsString("잠시 후 다시 검색")))

@@ -38,7 +38,7 @@ public class FileStorageServiceImpl implements FileStorageService {
     private final String uploadRoot;
     private final UploadSyncService uploadSyncService;
     private final UploadImageResizeService imageResizeService;
-    /** 카드 JPEG 미리 생성 전용. */
+    /** 업로드 이미지 변형 미리 생성 전용. */
     private final Executor cardWarmExecutor;
 
     @Autowired
@@ -73,7 +73,7 @@ public class FileStorageServiceImpl implements FileStorageService {
             t.setDaemon(true);
             return t;
         }, (task, executor) -> org.slf4j.LoggerFactory.getLogger(FileStorageServiceImpl.class)
-                .warn("카드 JPEG 미리 생성 대기열이 가득 찼거나 종료됨: 요청 시 생성으로 미룸"));
+                .warn("이미지 변형 미리 생성 대기열이 가득 찼거나 종료됨"));
     }
 
     @PreDestroy
@@ -156,8 +156,8 @@ public class FileStorageServiceImpl implements FileStorageService {
         // 공유 파일: 로컬 저장분을 원격 uploads에도 남긴다.
         String relative = normalizeSavedName(url);
         uploadSyncService.pushRelative(relative);
-        // 카드용 JPEG는 요청 스레드 밖에서 미리 만들어, 목록 첫 로딩이 ImageIO에 막히지 않게 한다.
-        warmCardVariant(newPath, isImage);
+        // 요청 스레드 밖에서 카드와 상세의 JPEG 변형을 준비한다.
+        warmImageVariants(newPath, isImage);
 
         return SavedMeta.builder()
                 .originalName(originalName)
@@ -190,14 +190,21 @@ public class FileStorageServiceImpl implements FileStorageService {
         }
     }
 
-    private void warmCardVariant(Path localFile, boolean isImage) {
+    private void warmImageVariants(Path localFile, boolean isImage) {
         if (!isImage || imageResizeService == null || localFile == null || cardWarmExecutor == null) return;
         cardWarmExecutor.execute(() -> {
             try {
+                boolean animatedGif = localFile.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif");
+                if (!animatedGif) {
+                    imageResizeService.ensureJpegVariant(localFile, UploadImageResizeService.PREVIEW_WIDTH);
+                }
                 imageResizeService.ensureJpegVariant(localFile, UploadImageResizeService.CARD_WIDTH);
+                if (!animatedGif) {
+                    imageResizeService.ensureJpegVariant(localFile, UploadImageResizeService.DETAIL_WIDTH);
+                }
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(FileStorageServiceImpl.class)
-                        .warn("카드 JPEG 미리 생성 실패 {}: {}", localFile.getFileName(), e.toString());
+                        .warn("이미지 변형 미리 생성 실패 {}: {}", localFile.getFileName(), e.toString());
             }
         });
     }

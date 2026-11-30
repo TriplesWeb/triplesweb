@@ -16,18 +16,56 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class UploadImageResizeServiceTest {
     @TempDir Path temp;
+
+    @Test void scheduleRegistersOneBackgroundTaskPerFileAndWidth() throws Exception {
+        Path source = temp.resolve("images/lazy.png");
+        Files.createDirectories(source.getParent());
+        ImageIO.write(new BufferedImage(1800, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        var tasks = new ArrayList<Runnable>();
+        var service = new UploadImageResizeService(temp.toString(), tasks::add);
+
+        assertThat(service.scheduleJpegVariant(source, 480)).isTrue();
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+        assertThat(service.scheduleJpegVariant(source, 1600)).isTrue();
+        assertThat(tasks).hasSize(2);
+        assertThat(service.findCachedJpegVariant(source, 480)).isNull();
+
+        tasks.forEach(Runnable::run);
+        assertThat(service.findCachedJpegVariant(source, 480)).isNotNull();
+        assertThat(service.findCachedJpegVariant(source, 1600)).isNotNull();
+        // 이미 만들어졌으면 다시 등록하지 않는다.
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+        assertThat(tasks).hasSize(2);
+    }
+
+    @Test void scheduleDropsWorkWhenQueueRejects() throws Exception {
+        Path source = temp.resolve("images/full.png");
+        Files.createDirectories(source.getParent());
+        ImageIO.write(new BufferedImage(900, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        var service = new UploadImageResizeService(temp.toString(), task -> {
+            throw new java.util.concurrent.RejectedExecutionException();
+        });
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+        assertThat(service.scheduleJpegVariant(source, 480)).isFalse();
+    }
 
     @Test void createsCachedJpegVariantSmallerThanSource() throws Exception {
         Path source = temp.resolve("images/2026-11-25/big.png");
@@ -84,7 +122,7 @@ class UploadImageResizeServiceTest {
 
     @Test void variantIsReadableByOtherAccounts() throws Exception {
         Path source = temp.resolve("perm.png");
-        ImageIO.write(new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        ImageIO.write(new BufferedImage(1800, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
 
         Path variant = new UploadImageResizeService(temp.toString()).ensureJpegVariant(source, 1600);
 
@@ -95,7 +133,7 @@ class UploadImageResizeServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"6401, 1600, 150", "800, 800, 600"})
+    @CsvSource({"6401, 1600, 150", "1800, 1600, 533"})
     void generatesDetailVariantWithoutUpscaling(int originalWidth, int expectedWidth, int expectedHeight) throws Exception {
         Path source = temp.resolve("detail.png");
         ImageIO.write(new BufferedImage(originalWidth, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
@@ -105,6 +143,16 @@ class UploadImageResizeServiceTest {
         BufferedImage output = ImageIO.read(variant.toFile());
         assertThat(output.getWidth()).isEqualTo(expectedWidth);
         assertThat(output.getHeight()).isEqualTo(expectedHeight);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {800, 1600})
+    void skipsDetailEncodingWhenOriginalFits(int width) throws Exception {
+        Path source = temp.resolve("fits.png");
+        ImageIO.write(new BufferedImage(width, 600, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        var service = new UploadImageResizeService(temp.toString());
+        assertThat(service.ensureJpegVariant(source, UploadImageResizeService.DETAIL_WIDTH)).isNull();
+        assertThat(temp.resolve("thumbs")).doesNotExist();
     }
 
     @ParameterizedTest
@@ -147,6 +195,50 @@ class UploadImageResizeServiceTest {
             assertThat(new Color(output.getRGB(width / 2, output.getHeight() / 4)).getRed()).isGreaterThan(200);
             assertThat(new Color(output.getRGB(width / 2, output.getHeight() * 3 / 4)).getBlue()).isGreaterThan(200);
             output.flush();
+        }
+    }
+
+    @Test void interactivePreviewWaitsForASlotAndSharesInFlightGeneration() throws Exception {
+        Path first = temp.resolve("first.jpg");
+        Path second = temp.resolve("second.jpg");
+        Path third = temp.resolve("third.jpg");
+        var input = new BufferedImage(192, 240, BufferedImage.TYPE_INT_RGB);
+        for (Path source : new Path[]{first, second, third}) ImageIO.write(input, "jpg", source.toFile());
+        var deferred = new ArrayList<Runnable>();
+        var service = spy(new UploadImageResizeService(temp.toString(), deferred::add));
+        var occupied = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            if (!third.equals(invocation.getArgument(0))) {
+                occupied.countDown();
+                if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("Preview slot was not released");
+            }
+            return invocation.callRealMethod();
+        }).when(service).createJpegVariant(any(), any(), eq(UploadImageResizeService.PREVIEW_WIDTH));
+
+        var executor = Executors.newFixedThreadPool(4);
+        try {
+            // Upload warming and interactive generation use the same preview slots.
+            var warming = executor.submit(() -> service.ensureJpegVariant(first, UploadImageResizeService.PREVIEW_WIDTH));
+            var interactive = executor.submit(() -> service.getOrCreatePreview(second));
+            assertThat(occupied.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(executor.submit(() -> service.getOrCreatePreview(third)).get(1, TimeUnit.SECONDS)).isNull();
+            assertThat(deferred).hasSize(1);
+
+            var waiting = executor.submit(() -> service.getOrCreatePreview(third));
+            var sharing = executor.submit(() -> service.getOrCreatePreview(first));
+            assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> waiting.get(50, TimeUnit.MILLISECONDS));
+            assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> sharing.get(50, TimeUnit.MILLISECONDS));
+            release.countDown();
+
+            assertThat(waiting.get(5, TimeUnit.SECONDS)).isEqualTo(temp.resolve("thumbs/third.card2-96.jpg"));
+            assertThat(sharing.get(5, TimeUnit.SECONDS)).isEqualTo(warming.get(5, TimeUnit.SECONDS));
+            assertThat(interactive.get(5, TimeUnit.SECONDS)).isNotNull();
+            verify(service, times(1)).createJpegVariant(eq(first), any(), eq(UploadImageResizeService.PREVIEW_WIDTH));
+            assertThat(deferred).hasSize(1);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
         }
     }
 

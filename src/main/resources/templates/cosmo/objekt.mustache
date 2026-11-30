@@ -2,7 +2,7 @@
     <title>트리플에스 커뮤니티 오브젝트</title>
 
     <link rel="stylesheet" href="{{#asset}}/css/member-portrait-picker.css{{/asset}}">
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{#asset}}/css/jetbrains-mono.css{{/asset}}">
     <link rel="stylesheet" href="{{#asset}}/css/objekt-filter.css{{/asset}}">
     <link rel="stylesheet" href="{{#asset}}/css/objekt-page.css{{/asset}}">
     <!-- Tailwind CSS 스크립트 -->
@@ -179,7 +179,15 @@
             </div>
             <section class="serial-panel" data-serial-panel data-url="" aria-labelledby="owner-heading">
 <h2 id="owner-heading">시리얼 소유자 찾기</h2>
-<form data-serial-lookup class="serial-search"><label for="serial-number">시리얼 번호<input id="serial-number" name="serial" type="number" min="1" max="9007199254740991" step="1" value="1" required inputmode="numeric"></label><button type="submit">조회 <span aria-hidden="true">↗</span></button></form>
+<form data-serial-lookup class="serial-search">
+    <label for="serial-number">시리얼 번호</label>
+    {{<partials/ui/search-control}}
+        {{$inputType}}number{{/inputType}}
+        {{$clearButton}}{{/clearButton}}
+        {{$inputAttributes}}id="serial-number" name="serial" min="1" max="9007199254740991" step="1" value="1" required inputmode="numeric" autocomplete="off"{{/inputAttributes}}
+        {{$leading}}{{<partials/ui/search-submit}}{{$buttonLabel}}시리얼 조회{{/buttonLabel}}{{/partials/ui/search-submit}}{{/leading}}
+    {{/partials/ui/search-control}}
+</form>
 <p class="serial-status" data-serial-status role="status" aria-live="polite"></p>
 <div class="serial-owner" data-serial-owner hidden></div>
 <div class="serial-history" data-serial-history hidden><div class="serial-history-heading"><h3>전송 내역</h3><span data-serial-count></span></div><ol data-serial-rows></ol><button type="button" class="serial-more" data-serial-more hidden>이전 전송 더 보기 ↓</button></div>

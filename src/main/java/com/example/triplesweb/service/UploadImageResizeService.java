@@ -3,6 +3,7 @@ package com.example.triplesweb.service;
 import net.coobird.thumbnailator.util.exif.ExifFilterUtils;
 import net.coobird.thumbnailator.util.exif.ExifUtils;
 import net.coobird.thumbnailator.util.exif.Orientation;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -32,8 +33,15 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
@@ -43,8 +51,10 @@ import java.util.regex.Pattern;
 @Service
 public class UploadImageResizeService {
 
+    public static final int PREVIEW_WIDTH = 96;
     public static final int CARD_WIDTH = 480;
-    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(360, CARD_WIDTH, 720, 1600);
+    public static final int DETAIL_WIDTH = 1600;
+    private static final Set<Integer> ALLOWED_WIDTHS = Set.of(PREVIEW_WIDTH, 360, CARD_WIDTH, 720, DETAIL_WIDTH);
     private static final String VARIANT_SUFFIX = ".card2-";
     private static final Pattern VARIANT_FILENAME = Pattern.compile(
             ".+\\.card(?:2)?-[0-9]+\\.jpg", Pattern.CASE_INSENSITIVE);
@@ -55,8 +65,71 @@ public class UploadImageResizeService {
     private final Path uploadRoot;
     private final ConcurrentHashMap<Path, CompletableFuture<Path>> inFlight = new ConcurrentHashMap<>();
 
+    /** 캐시 미스 때 변형을 만들 백그라운드 큐. 대기 수를 제한해 요청이 몰려도 메모리를 지킨다. */
+    private static final int BACKGROUND_QUEUE_SIZE = 64;
+    private final Executor backgroundExecutor;
+    private static final long PREVIEW_WAIT_MILLIS = 300;
+    // Pi 4에서 작은 JPEG 생성에 동시에 최대 두 코어를 사용한다.
+    private final Semaphore previewGeneration = new Semaphore(2, true);
+    private final Set<Path> scheduled = ConcurrentHashMap.newKeySet();
+
+    @Autowired
     public UploadImageResizeService(@Value("${file.upload-dir}") String uploadDir) {
+        this(uploadDir, newBackgroundExecutor());
+    }
+
+    public UploadImageResizeService(String uploadDir, Executor backgroundExecutor) {
         this.uploadRoot = Path.of(uploadDir).toAbsolutePath().normalize();
+        this.backgroundExecutor = backgroundExecutor;
+    }
+
+    private static Executor newBackgroundExecutor() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(BACKGROUND_QUEUE_SIZE), runnable -> {
+                    Thread thread = new Thread(runnable, "upload-variant-lazy");
+                    thread.setDaemon(true);
+                    return thread;
+                }, new ThreadPoolExecutor.AbortPolicy());
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
+    @jakarta.annotation.PreDestroy
+    void shutdownBackground() {
+        if (backgroundExecutor instanceof ExecutorService service) service.shutdownNow();
+    }
+
+    /**
+     * 변형이 없을 때 응답을 막지 않고 백그라운드에서 만들도록 등록한다.
+     * 같은 파일·폭이 이미 대기 중이면 다시 등록하지 않고, 큐가 가득 차면 버린다.
+     *
+     * @return 새로 등록했으면 true
+     */
+    public boolean scheduleJpegVariant(Path original, int maxWidth) {
+        Path variant;
+        try {
+            variant = variantPath(original, maxWidth);
+            if (variant == null || isCurrent(original, variant)) return false;
+        } catch (IOException e) {
+            return false;
+        }
+        if (!scheduled.add(variant)) return false;
+        try {
+            backgroundExecutor.execute(() -> {
+                try {
+                    ensureJpegVariant(original, maxWidth);
+                } catch (Exception e) {
+                    org.slf4j.LoggerFactory.getLogger(UploadImageResizeService.class)
+                            .warn("이미지 변형 지연 생성 실패 {}: {}", original.getFileName(), e.toString());
+                } finally {
+                    scheduled.remove(variant);
+                }
+            });
+            return true;
+        } catch (RuntimeException rejected) {
+            scheduled.remove(variant);
+            return false;
+        }
     }
 
     public static boolean isAllowedWidth(int width) {
@@ -102,9 +175,77 @@ public class UploadImageResizeService {
      * @return 캐시된 축소 JPEG 경로. 만들 수 없으면 null.
      */
     public Path ensureJpegVariant(Path original, int maxWidth) throws IOException {
-        if (original == null || !Files.isRegularFile(original) || !isAllowedWidth(maxWidth)) {
-            return null;
+        return ensureJpegVariant(original, maxWidth, 0);
+    }
+
+    private Path ensureJpegVariant(Path original, int maxWidth, long deadline) throws IOException {
+        Path variant = variantPath(original, maxWidth);
+        if (variant == null) return null;
+        if (isCurrent(original, variant)) return variant;
+
+        CompletableFuture<Path> generation = new CompletableFuture<>();
+        CompletableFuture<Path> existing = inFlight.putIfAbsent(variant, generation);
+        if (existing != null) return awaitGeneration(existing, deadline);
+
+        try {
+            Path result = isCurrent(original, variant) ? variant : maxWidth == PREVIEW_WIDTH
+                    ? createPreview(original, variant, deadline)
+                    : createJpegVariant(original, variant, maxWidth);
+            generation.complete(result);
+            return result;
+        } catch (IOException | RuntimeException | Error ex) {
+            generation.completeExceptionally(ex);
+            throw ex;
+        } finally {
+            inFlight.remove(variant, generation);
         }
+    }
+
+    private Path createPreview(Path original, Path variant, long deadline) throws IOException {
+        try {
+            if (deadline == 0) previewGeneration.acquire();
+            else if (!previewGeneration.tryAcquire(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) return null;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for a preview generation slot", ex);
+        }
+        try {
+            return createJpegVariant(original, variant, PREVIEW_WIDTH);
+        } finally {
+            previewGeneration.release();
+        }
+    }
+
+    private static Path awaitGeneration(CompletableFuture<Path> existing, long deadline) throws IOException {
+        try {
+            return deadline == 0 ? existing.get() : existing.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException ex) {
+            return null;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for an image variant", ex);
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof IOException io) throw io;
+            if (ex.getCause() instanceof RuntimeException runtime) throw runtime;
+            if (ex.getCause() instanceof Error error) throw error;
+            throw new IOException("Image variant generation failed", ex);
+        }
+    }
+
+    public Path getOrCreatePreview(Path original) throws IOException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PREVIEW_WAIT_MILLIS);
+        Path preview = ensureJpegVariant(original, PREVIEW_WIDTH, deadline);
+        if (preview == null) scheduleJpegVariant(original, PREVIEW_WIDTH);
+        return preview;
+    }
+
+    public Path findCachedJpegVariant(Path original, int maxWidth) throws IOException {
+        Path variant = variantPath(original, maxWidth);
+        return variant != null && isCurrent(original, variant) ? variant : null;
+    }
+
+    private Path variantPath(Path original, int maxWidth) throws IOException {
+        if (original == null || !Files.isRegularFile(original) || !isAllowedWidth(maxWidth)) return null;
         Path mirror = mirrorDirectory(uploadRoot, original.toAbsolutePath().normalize());
         if (mirror == null || !supportsVariant(original.getFileName().toString())) return null;
 
@@ -114,32 +255,7 @@ public class UploadImageResizeService {
                 || !hasExpectedMirrorPath(uploadRoot, realRoot, mirror)) {
             return null;
         }
-        Path variant = mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
-        if (isCurrent(original, variant)) {
-            return variant;
-        }
-
-        CompletableFuture<Path> generation = new CompletableFuture<>();
-        CompletableFuture<Path> existing = inFlight.putIfAbsent(variant, generation);
-        if (existing != null) {
-            try {
-                return existing.join();
-            } catch (CompletionException ex) {
-                if (ex.getCause() instanceof IOException io) throw io;
-                throw ex;
-            }
-        }
-        try {
-            // 캐시 확인과 진행 중 작업 등록 사이에 생성이 끝났을 수 있다.
-            Path result = isCurrent(original, variant) ? variant : createJpegVariant(original, variant, maxWidth);
-            generation.complete(result);
-            return result;
-        } catch (IOException | RuntimeException | Error ex) {
-            generation.completeExceptionally(ex);
-            throw ex;
-        } finally {
-            inFlight.remove(variant, generation);
-        }
+        return mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
     }
 
     private static boolean supportsVariant(String filename) {
@@ -180,7 +296,7 @@ public class UploadImageResizeService {
             Files.createDirectories(variant.getParent());
             Path temp = Files.createTempFile(variant.getParent(), variant.getFileName() + "-", ".tmp");
             try {
-                writeJpeg(scaled, temp);
+                writeJpeg(scaled, temp, maxWidth == PREVIEW_WIDTH ? 0.40f : JPEG_QUALITY);
                 makeWorldReadable(temp);
                 try {
                     Files.move(temp, variant, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -216,16 +332,19 @@ public class UploadImageResizeService {
                 int sourceHeight = reader.getHeight(0);
                 int displayWidth = swapAxes ? sourceHeight : sourceWidth;
                 int displayHeight = swapAxes ? sourceWidth : sourceHeight;
+                if (maxWidth == DETAIL_WIDTH && displayWidth <= maxWidth) return null;
                 // 점 샘플링 계단 현상을 줄이도록 목표 폭의 2배까지만 건너뛰고, 나머지는 보간 축소한다.
-                int subsampling = displayWidth / (maxWidth * 2);
+                int displayEdge = maxWidth == PREVIEW_WIDTH ? Math.max(displayWidth, displayHeight) : displayWidth;
+                int subsampling = displayEdge / (maxWidth * 2);
                 ImageReadParam param = reader.getDefaultReadParam();
                 if (subsampling >= 2) {
                     param.setSourceSubsampling(subsampling, subsampling, 0, 0);
                 }
                 BufferedImage source = reader.read(0, param);
                 try {
-                    int width = Math.min(maxWidth, displayWidth);
-                    int height = Math.max(1, (int) Math.round(displayHeight * (width / (double) displayWidth)));
+                    double scale = Math.min(1.0, maxWidth / (double) displayEdge);
+                    int width = Math.max(1, (int) Math.round(displayWidth * scale));
+                    int height = Math.max(1, (int) Math.round(displayHeight * scale));
                     BufferedImage scaled = scaleToSize(source, swapAxes ? height : width, swapAxes ? width : height);
                     if (orientation == null || orientation == Orientation.TOP_LEFT) return scaled;
                     try {
@@ -290,7 +409,7 @@ public class UploadImageResizeService {
         return rgb;
     }
 
-    private static void writeJpeg(BufferedImage image, Path target) throws IOException {
+    private static void writeJpeg(BufferedImage image, Path target, float quality) throws IOException {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
         if (!writers.hasNext()) {
             throw new IOException("JPEG writer unavailable");
@@ -299,7 +418,7 @@ public class UploadImageResizeService {
         ImageWriteParam param = writer.getDefaultWriteParam();
         if (param.canWriteCompressed()) {
             param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-            param.setCompressionQuality(JPEG_QUALITY);
+            param.setCompressionQuality(quality);
         }
         try (OutputStream out = Files.newOutputStream(target);
              ImageOutputStream ios = ImageIO.createImageOutputStream(out)) {

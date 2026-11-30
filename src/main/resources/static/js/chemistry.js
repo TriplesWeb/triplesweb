@@ -160,15 +160,26 @@
   }
 
   /**
-   * 연속 <br>는 문단 간격용으로 유지하고, 불필요한 공백만 정리한다.
-   * (예전엔 문장 중간 개행을 공백으로 바꿨는데, 에디터에서 Enter로 줄 간격을
-   * 벌리려는 의도와 충돌해서 개행은 그대로 둔다.)
+   * 모달 설명 줄바꿈 정리.
+   * - 단일 <br>: 같은 문단 안 줄바꿈으로 유지
+   * - 연속 <br>(빈 줄): 문단(<p.chem-desc-para>)으로 나눠 좁은 간격(CSS)만 보이게
+   * sanitize 이후·표시 직전에만 적용하므로 저장 데이터는 바꾸지 않는다.
    */
   function softenDescriptionBreaks(html) {
-    return String(html || "")
+    const trimmed = String(html || "")
       .replace(/(?:\s*<br\s*\/?>\s*){3,}/gi, "<br><br>")
       .replace(/^(?:\s*<br\s*\/?>\s*)+/i, "")
-      .replace(/(?:\s*<br\s*\/?>\s*)+$/i, "");
+      .replace(/(?:\s*<br\s*\/?>\s*)+$/i, "")
+      .trim();
+    if (!trimmed) return "";
+    const parts = trimmed
+      .split(/(?:\s*<br\s*\/?>\s*){2,}/i)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length <= 1) return trimmed;
+    return parts
+      .map((part) => '<p class="chem-desc-para">' + part + "</p>")
+      .join("");
   }
 
   let isAdmin = false;

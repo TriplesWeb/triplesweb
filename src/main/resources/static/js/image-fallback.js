@@ -19,8 +19,17 @@
     return src.includes("image-upload-pending.png") || img.dataset.ph === "1";
   }
 
+  function reducedMotionPreview(img) {
+    return img.parentElement?.querySelector("source[data-reduced-motion-preview]");
+  }
+
   function applyPlaceholder(img) {
     if (isChemistryImage(img) || alreadyPlaceholder(img)) return;
+    const reducedMotionSource = reducedMotionPreview(img);
+    if (reducedMotionSource && window.matchMedia(reducedMotionSource.media).matches) {
+      if (reducedMotionSource.getAttribute("srcset") !== PLACEHOLDER) reducedMotionSource.srcset = PLACEHOLDER;
+      return;
+    }
     img.dataset.ph = "1";
     img.src = PLACEHOLDER;
   }
@@ -29,7 +38,8 @@
     if (img.hasAttribute("data-member-src")) return;
     if (isChemistryImage(img) || alreadyPlaceholder(img)) return;
     const src = (img.getAttribute("src") || img.getAttribute("data-unit-src") || "").trim();
-    if (!src) applyPlaceholder(img);
+    const failedPreview = img.complete && img.currentSrc && !img.naturalWidth && reducedMotionPreview(img);
+    if (!src || failedPreview) applyPlaceholder(img);
   }
 
   document.addEventListener(

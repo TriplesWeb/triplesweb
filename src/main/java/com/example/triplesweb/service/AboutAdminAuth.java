@@ -87,6 +87,7 @@ public class AboutAdminAuth {
     }
 
     public boolean isAdmin(HttpServletRequest request, HttpSession session) {
+        if (session == null) return false;
         if (Boolean.TRUE.equals(session.getAttribute(SESSION_ADMIN))) {
             return true;
         }

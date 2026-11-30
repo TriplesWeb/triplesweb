@@ -43,7 +43,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   #mobile-menu nav,#mobile-menu .mobile-nav-panel:not(.hidden){display:flex;flex-direction:column}
   #mobile-menu nav{padding:1rem 1.1rem 1.4rem;gap:.35rem}
   /* 폼 자체가 필드 크롬 — 왼쪽 돋보기·오른쪽 X가 flex로 세로 중앙 정렬 */
-  #mobile-menu form[role=search],
+  #mobile-menu .mobile-menu-search{margin:0 0 .75rem}
+  #mobile-menu form[role=search]:not(.mobile-menu-search),
   #mobile-menu .site-search{
     display:flex!important;position:relative;align-items:center;gap:.5rem;
     width:100%;min-width:0;flex:0 0 auto;min-height:44px;height:44px;
@@ -114,7 +115,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   form :is(input,select,textarea){min-width:0;max-width:100%}
 
   /* Shared form controls: full-width stack on small screens */
-  .site-field,.ar-search,.ar-filters select,.form-control,.objekt-search-input,.tr-search input,
+  .site-field,.ar-search,.ar-filters select,.form-control,.objekt-search-input,
   .ar-date-toggle,.ar-date-popover input[type=date],.ar-field input[type=text],.ar-field input[type=search],.ar-field input[type=file]{
     min-height:44px;border-radius:.75rem;border-color:rgba(58,74,70,.6);background:rgba(13,14,18,.7);color:#e3e2e8
   }
@@ -133,7 +134,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   main form:has(.site-search)>select,
   main form:has(.site-search)>.site-search,
   .ar-filters>.site-search,.ar-filters>.ar-search-wrap,.ar-filters>.ar-select,.ar-filters>.ar-date-filter,
-  .ar-filters>select,.ar-filters>.ar-submit,.objekt-search-row>.objekt-search,.objekt-search-row>.objekt-reset-button{
+  .ar-filters>select,.ar-filters>.ar-submit,.objekt-search-row>.objekt-search,.objekt-search-row>.objekt-workspace-search,.objekt-search-row>.objekt-reset-button{
     flex:1 1 100%;width:100%!important;max-width:100%;min-width:0
   }
   .ar-filters>.ar-select select,.ar-filters select{width:100%}

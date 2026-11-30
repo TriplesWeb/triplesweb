@@ -1,5 +1,6 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.dto.ArtistAdminDto;
 import com.example.triplesweb.dto.GroupIntroDto;
 import com.example.triplesweb.entity.Artist;
@@ -48,6 +49,7 @@ public class ArtistAdminService {
     private final UnitService unitService;
     private final SiteContentRepository siteContentRepository;
     private final FileStorageService fileStorageService;
+    private final MediaCatalogCache mediaCatalogCache;
 
     @Transactional(readOnly = true)
     public GroupIntroDto getGroupIntro() {
@@ -157,6 +159,7 @@ public class ArtistAdminService {
             }
         });
 
+        boolean mediaCastChanged = !Objects.equals(artist.getName(), trimmedName);
         artist.setName(trimmedName);
         artist.setEngName(trimmedEng);
         artist.setNationality(trimmedNation);
@@ -200,7 +203,9 @@ public class ArtistAdminService {
         }
 
         syncUnits(artist, unitIds);
-        return toDto(artistRepository.save(artist));
+        Artist saved = artistRepository.save(artist);
+        if (mediaCastChanged) mediaCatalogCache.evictAfterCommit();
+        return toDto(saved);
     }
 
     private void syncUnits(Artist artist, List<Long> unitIds) {

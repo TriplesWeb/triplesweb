@@ -1,4 +1,5 @@
 {{>layout/head-open}}
+{{>layout/date-calendar-assets}}
 
 <link rel="stylesheet" href="{{#asset}}/css/bootstrap-compat.css{{/asset}}">
 <link rel="stylesheet" href="{{#asset}}/css/archive-page.css{{/asset}}">
@@ -135,10 +136,9 @@
                         </div>
                     </div>
                     <div class="ar-search-row media-filter-search">
-                        <label class="ar-search-wrap">
-                            <span class="material-symbols-outlined objekt-search-glyph" aria-hidden="true">search</span>
-                            <input class="ar-search" type="search" name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
-                        </label>
+                        {{<partials/ui/search-control}}
+                            {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
+                        {{/partials/ui/search-control}}
                     </div>
                     <div class="media-filter-end">
                         <a class="site-btn site-btn--reset ar-reset" href="/media?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
@@ -288,6 +288,18 @@
                         </span>
                     </span>
                 </a>
+                <div class="media-short__actions" data-admin-only>
+                    <button type="button" class="site-btn site-btn--primary site-btn--sm" data-media-edit
+                            data-ytid="{{youtubeId}}"
+                            data-tab="{{tab}}"
+                            data-kind="{{tabLabel}}"
+                            data-subsection="{{subsection}}"
+                            data-title="{{title}}"
+                            data-duration="{{duration}}"
+                            data-views="{{viewCountFmt}}"
+                            data-published="{{publishedLabel}}"
+                            aria-label="영상 정보 수정">수정</button>
+                </div>
             </article>
             {{/shorts}}
         </div>
@@ -336,10 +348,10 @@
                                 <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
                             </button>
                         </div>
-                        <label class="ar-search-wrap">
-                            <span class="material-symbols-outlined" aria-hidden="true">search</span>
-                            <input class="ar-search" id="mediaPickSearch" type="search" placeholder="영상 제목 검색" aria-label="재생목록 영상 검색" autocomplete="off" autocapitalize="off" spellcheck="false">
-                        </label>
+                        {{<partials/ui/search-control}}
+                            {{$controlClass}} search-control--compact media-pick-search{{/controlClass}}
+                            {{$inputAttributes}}id="mediaPickSearch" placeholder="영상 제목 검색" aria-label="재생목록 영상 검색" autocomplete="off" autocapitalize="off" spellcheck="false"{{/inputAttributes}}
+                        {{/partials/ui/search-control}}
                         <div class="objekt-filter ar-sort">
                             <span class="objekt-filter-label">분류</span>
                             <span class="ar-sort-control">
@@ -383,7 +395,7 @@
                     <button type="button" class="mpp-item" data-value="{{value}}" data-name="{{label}}" data-frame="{{frame}}" style="--artist-color:{{color}}" aria-pressed="false" title="{{label}}">
                         <span class="artist-tab-avatar">
                             <img class="artist-tab-photo" src="{{image}}" referrerpolicy="no-referrer" alt="" loading="lazy">
-                            <img class="artist-tab-frame" src="" alt="" aria-hidden="true">
+                            <img class="artist-tab-frame" crossorigin="anonymous" alt="" aria-hidden="true">
                             <span class="artist-tab-shine" aria-hidden="true"></span>
                         </span>
                         <span class="artist-tab-label">{{label}}</span>
@@ -485,7 +497,7 @@
                         <button type="button" class="mpp-item" data-value="{{value}}" data-name="{{label}}" data-frame="{{frame}}" style="--artist-color:{{color}}" aria-pressed="false" title="{{label}}">
                             <span class="artist-tab-avatar">
                                 <img class="artist-tab-photo" src="{{image}}" referrerpolicy="no-referrer" alt="" loading="lazy">
-                                <img class="artist-tab-frame" src="" alt="" aria-hidden="true">
+                                <img class="artist-tab-frame" crossorigin="anonymous" alt="" aria-hidden="true">
                                 <span class="artist-tab-shine" aria-hidden="true"></span>
                             </span>
                             <span class="artist-tab-label">{{label}}</span>
@@ -567,7 +579,7 @@
                         <button type="button" class="mpp-item" data-value="{{value}}" data-name="{{label}}" data-frame="{{frame}}" style="--artist-color:{{color}}" aria-pressed="false" title="{{label}}">
                             <span class="artist-tab-avatar">
                                 <img class="artist-tab-photo" src="{{image}}" referrerpolicy="no-referrer" alt="" loading="lazy">
-                                <img class="artist-tab-frame" src="" alt="" aria-hidden="true">
+                                <img class="artist-tab-frame" crossorigin="anonymous" alt="" aria-hidden="true">
                                 <span class="artist-tab-shine" aria-hidden="true"></span>
                             </span>
                             <span class="artist-tab-label">{{label}}</span>

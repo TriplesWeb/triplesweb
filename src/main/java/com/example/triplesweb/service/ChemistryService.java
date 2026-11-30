@@ -42,7 +42,6 @@ public class ChemistryService {
     private volatile List<ChemistryDto> listCache;
     private volatile long listCacheExpiresAt;
 
-    @Transactional(readOnly = true)
     public List<ChemistryDto> findAll() {
         long now = System.currentTimeMillis();
         List<ChemistryDto> cached = listCache;
@@ -66,9 +65,24 @@ public class ChemistryService {
         }
     }
 
+    private void invalidateListCacheAfterCommit() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            invalidateListCache();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidateListCache();
+            }
+        });
+    }
+
     private void invalidateListCache() {
-        listCache = null;
-        listCacheExpiresAt = 0L;
+        synchronized (this) {
+            listCacheExpiresAt = 0L;
+            listCache = null;
+        }
         ChemistryViewCache cache = viewCache.getIfAvailable();
         if (cache != null) {
             cache.invalidate();
@@ -122,7 +136,7 @@ public class ChemistryService {
         applyImages(entity, image, images, keepImageUrlsJson, imageOrderJson, clearImage);
 
         ChemistryDto saved = toDto(chemistryRepository.save(entity));
-        invalidateListCache();
+        invalidateListCacheAfterCommit();
         return saved;
     }
 
@@ -168,7 +182,7 @@ public class ChemistryService {
     private void hardDelete(Chemistry entity) {
         List<String> previous = ChemistryImages.resolve(entity.getImagesJson(), entity.getImageUrl(), objectMapper);
         chemistryRepository.delete(entity);
-        invalidateListCache();
+        invalidateListCacheAfterCommit();
         for (String url : previous) {
             deleteManagedImageAfterCommit(url);
         }

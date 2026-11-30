@@ -208,7 +208,7 @@
       document.getElementById('class-dropdown')?.classList.toggle('is-filtered', hasClass);
       document.getElementById('kind-dropdown')?.classList.toggle('is-filtered', hasKind);
       document.getElementById('sort-dropdown')?.classList.toggle('is-filtered', hasSort);
-      workspace?.querySelector('.objekt-search')?.classList.toggle('is-filtered', hasSearch);
+      workspace?.querySelector('.objekt-workspace-search')?.classList.toggle('is-filtered', hasSearch);
     }
 
     function bindExclusiveFacet(type) {
@@ -301,9 +301,12 @@
       }
       if (item.thumbnailImage) {
         const img = document.createElement('img');
-        img.src = item.thumbnailImage;
         img.alt = '';
+        img.width = 48;
+        img.height = 72;
         img.loading = 'lazy';
+        img.decoding = 'async';
+        img.src = item.thumbnailImage;
         el.appendChild(img);
       } else {
         const fallback = document.createElement('span');
@@ -389,7 +392,7 @@
       return tradeSplit ? (input.dataset.side || 'have') : 'have';
     }
 
-    function card(item, checked) {
+    function card(item, checked, prioritizeImage) {
       const label = document.createElement('label');
       label.className = 'objekt-option cursor-pointer rounded-lg border p-2 hover:border-teal-300/50 '
         + (checked ? 'border-teal-300/60 bg-teal-400/10' : 'border-white/10');
@@ -420,9 +423,11 @@
       label.appendChild(box);
       if (item.thumbnailImage) {
         const img = document.createElement('img');
-        img.src = item.thumbnailImage;
         img.alt = item.collectionId || '';
-        img.loading = 'lazy';
+        img.loading = prioritizeImage ? 'eager' : 'lazy';
+        if (prioritizeImage) img.fetchPriority = 'high';
+        else img.decoding = 'async';
+        img.src = item.thumbnailImage;
         img.className = 'mb-2 aspect-[2/3] w-full rounded object-cover';
         label.appendChild(img);
       }
@@ -513,7 +518,7 @@
         (data.items || []).forEach((item) => {
           if (!item || !item.id) return;
           itemCache.set(String(item.id), item);
-          const cardEl = card(item, false);
+          const cardEl = card(item, false, !list.firstElementChild);
           // Keep objekt id on checkbox for later sync.
           const box = cardEl.querySelector('input.objekt-checkbox');
           if (box) box.dataset.objektId = String(item.id);

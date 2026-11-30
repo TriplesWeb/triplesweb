@@ -38,6 +38,12 @@ public enum MediaShortsCategory {
         return null;
     }
 
+    /** 저장된 속탭이 있으면 그 분류를 쓰고, 없으면 제목과 채널로 가른다. */
+    public static MediaShortsCategory effective(String title, String channelId, String stored) {
+        MediaShortsCategory pinned = fromKey(stored);
+        return pinned != null ? pinned : fromVideo(title, channelId);
+    }
+
     public static MediaShortsCategory fromVideo(String title, String channelId) {
         String text = title == null ? "" : title;
         if (SIGNAL.matcher(text).find()) return SIGNAL_PREVIEW;

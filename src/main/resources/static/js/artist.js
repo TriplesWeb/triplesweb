@@ -156,7 +156,15 @@
         btn.classList.add('is-active');btn.setAttribute('aria-selected','true');btn.tabIndex=0;
         activePane=targetPane;activeButton=btn;
       }
-      targetPane.querySelectorAll('img[data-member-src]').forEach(image => {image.src = image.dataset.memberSrc;image.removeAttribute('data-member-src');});
+      targetPane.querySelectorAll('img[data-member-src]').forEach(image => {
+        if (image.loading !== 'lazy') image.fetchPriority = 'high';
+        if (image.dataset.memberSrcset) {
+          image.srcset = image.dataset.memberSrcset;
+          delete image.dataset.memberSrcset;
+        }
+        image.src = image.dataset.memberSrc;
+        delete image.dataset.memberSrc;
+      });
       loadMemberFeeds(targetPane);
       if (options && options.scrollToContent) {
         scrollToMemberContent();

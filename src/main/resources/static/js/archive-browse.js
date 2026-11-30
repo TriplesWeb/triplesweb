@@ -444,7 +444,7 @@
         // 멤버 선택 패널이 없는 폴더의 숨은 members 값은 폴더 자체를 유지한다.
         const hasSelectedMembers = panel && window.MemberPortraitPicker
             && MemberPortraitPicker.selectedValues(panel).length > 0;
-        const query = form.querySelector('.ar-search')?.value.trim();
+        const query = form.querySelector('[name=q]')?.value.trim();
         const dates = [...form.querySelectorAll('[data-date-filter] input[type="date"]')].some(input => input.value);
         const source = form.querySelector('input[name="source"]')?.value.trim();
         reset.hidden = !(query || hasSelectedMembers || dates || source);
@@ -480,7 +480,7 @@
             form?.requestSubmit();
         }, 280);
     }
-    form?.querySelector('.ar-search')?.addEventListener('input', () => {
+    form?.querySelector('[name=q]')?.addEventListener('input', () => {
         updateResetButton();
         scheduleFilterSubmit();
     });

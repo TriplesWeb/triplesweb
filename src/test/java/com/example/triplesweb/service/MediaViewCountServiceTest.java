@@ -2,6 +2,7 @@ package com.example.triplesweb.service;
 
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.repository.MediaRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +33,8 @@ class MediaViewCountServiceTest {
     private YoutubeDataApiClient youtube;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private MediaCatalogCache mediaCatalogCache;
 
     @Test
     void replacesStoredCountAndSkipsAnotherCallInsideTheInterval() {
@@ -48,7 +51,7 @@ class MediaViewCountServiceTest {
         when(youtube.fetchLive(any())).thenReturn(Map.of(
                 "abcdefghijk", new YoutubeDataApiClient.LiveVideo(3456L, "2024-05-06", "4:02")));
 
-        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager);
+        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager, mediaCatalogCache);
         ReflectionTestUtils.setField(service, "refreshMs", 60_000L);
         ReflectionTestUtils.setField(service, "batchSize", 50);
 
@@ -59,6 +62,7 @@ class MediaViewCountServiceTest {
         assertThat(media.getPublishedOn()).isEqualTo(LocalDate.of(2024, 5, 6));
         assertThat(media.getMediaDur()).isEqualTo("3:11");
         verify(youtube, times(1)).fetchLive(any());
+        verify(mediaCatalogCache).evict();
     }
 
     @Test
@@ -74,7 +78,7 @@ class MediaViewCountServiceTest {
         when(mediaRepository.findAllYoutubeIds()).thenReturn(List.of("abcdefghijk"));
         when(youtube.fetchLive(any())).thenReturn(Map.of());
 
-        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager);
+        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager, mediaCatalogCache);
         ReflectionTestUtils.setField(service, "refreshMs", 60_000L);
         ReflectionTestUtils.setField(service, "batchSize", 50);
 
@@ -91,7 +95,7 @@ class MediaViewCountServiceTest {
         when(mediaRepository.findAllYoutubeIds()).thenReturn(ids);
         when(youtube.fetchLive(any())).thenReturn(Map.of());
 
-        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager);
+        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager, mediaCatalogCache);
         ReflectionTestUtils.setField(service, "refreshMs", 0L);
         ReflectionTestUtils.setField(service, "batchSize", 50);
 

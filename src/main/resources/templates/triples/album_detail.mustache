@@ -13,7 +13,7 @@
     <div class="album-detail-body p-6 lg:p-8 space-y-8">
     <div id="albumDetailTable" class="grid grid-cols-1 md:grid-cols-12 gap-8 items-start border-b border-[#3a4a46]/30 pb-8 min-w-0">
              <div id="albumImage" class="md:col-span-4 lg:col-span-3 flex flex-col items-center gap-4 w-full min-w-0">
-                 <img src="{{displayAlbumImage}}" width="300" height="300" alt="{{albumName}}" class="w-full max-w-[260px] aspect-square object-cover rounded-2xl border border-[#3a4a46]/40 shadow-2xl" />
+                 <img src="{{displayAlbumImage}}" {{#uploadVariants}}srcset|360,480,720|{{displayAlbumImage}}{{/uploadVariants}} sizes="(min-width: 768px) 260px, min(315px, calc(100vw - 5rem))" width="300" height="300" loading="eager" fetchpriority="high" alt="{{albumName}}" class="w-full max-w-[260px] aspect-square object-cover rounded-2xl border border-[#3a4a46]/40 shadow-2xl" />
                  {{#hasMusicVideo}}
                  <div class="album-mv w-full max-w-[260px] min-w-0">
                      <div class="site-ratio-16x9 rounded-xl overflow-hidden border border-[#3a4a46]/40 shadow-lg">
@@ -51,7 +51,7 @@
                 <div class="flex items-center gap-3 overflow-x-auto pb-1">
                     {{#orderedArtists}}
                         <a href="/triples/artist/{{artistId}}" class="bg-white/5 hover:bg-white/10 border border-[#3a4a46]/30 hover:border-[#00f5d4]/50 text-[#b9cac4] hover:text-[#00f5d4] flex items-center gap-3 px-4 py-2 rounded-xl transition-all shrink-0 no-underline">
-                            <img src="{{displayProfileImage}}" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{name}}" style="box-shadow:0 0 0 2px {{color}}33">
+                            <img src="{{displayProfileImage}}" {{#uploadVariants}}srcset|360|{{displayProfileImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" loading="lazy" decoding="async" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{name}}" style="box-shadow:0 0 0 2px {{color}}33">
                             <span class="text-sm font-bold">{{name}}</span>
                         </a>
                     {{/orderedArtists}}
@@ -64,13 +64,13 @@
                 <div class="flex items-center gap-3 overflow-x-auto pb-1">
                     {{#subUnits}}
                         <a href="/triples/unit/{{unitId}}" class="bg-transparent border border-[#3a4a46]/30 text-[#b9cac4] hover:text-[#00f5d4] flex items-center gap-3 px-4 py-2 rounded-xl transition-all shrink-0 no-underline">
-                            <img src="{{displayUnitImage}}" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{unitName}}">
+                            <img src="{{displayUnitImage}}" {{#uploadVariants}}srcset|360|{{displayUnitImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" loading="lazy" decoding="async" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{unitName}}">
                             <span class="unitMember-item text-xs font-bold">{{unitName}}</span>
                         </a>
                     {{/subUnits}}
                     {{^subUnits}}
                         <a href="/triples/unit/{{unitId}}" class="bg-white/5 hover:bg-white/10 border border-[#3a4a46]/30 hover:border-[#00f5d4]/50 text-[#b9cac4] hover:text-[#00f5d4] flex items-center gap-3 px-4 py-2 rounded-xl transition-all shrink-0 no-underline">
-                            <img src="{{displayUnitImage}}" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{unitName}}">
+                            <img src="{{displayUnitImage}}" {{#uploadVariants}}srcset|360|{{displayUnitImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" loading="lazy" decoding="async" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{unitName}}">
                             <span class="text-sm font-bold">{{unitName}}</span>
                         </a>
                     {{/subUnits}}

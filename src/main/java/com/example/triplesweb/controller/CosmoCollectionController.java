@@ -107,6 +107,9 @@ public class CosmoCollectionController {
             model.addAttribute("classChoices", classChoices);
             model.addAttribute("hasSeasonFilter", seasonChoices.stream().anyMatch(choice -> Boolean.TRUE.equals(choice.get("selected"))));
             model.addAttribute("hasClassFilter", classChoices.stream().anyMatch(choice -> Boolean.TRUE.equals(choice.get("selected"))));
+        } catch (CosmoCollectionService.NicknameNotFoundException ex) {
+            model.addAttribute("nicknameNotFound", true);
+            model.addAttribute("collectionError", ex.getMessage());
         } catch (IllegalArgumentException ex) {
             model.addAttribute("collectionError", ex.getMessage());
         } catch (RuntimeException ex) {
