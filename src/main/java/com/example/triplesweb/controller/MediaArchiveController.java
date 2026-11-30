@@ -167,7 +167,8 @@ public class MediaArchiveController {
         }
         MediaShortsCategory selectedShortsCategory = shortsTab ? MediaShortsCategory.fromKey(shortsCategory) : null;
         if (selectedShortsCategory != null) {
-            filtered.removeIf(video -> MediaShortsCategory.fromVideo(video.getTitle(), video.getChannelId()) != selectedShortsCategory);
+            filtered.removeIf(video -> MediaShortsCategory.effective(
+                    video.getTitle(), video.getChannelId(), video.getSubsection()) != selectedShortsCategory);
         }
         MediaOrdering.sort(filtered, sortKey);
         List<MediaDto> longForm = new ArrayList<>();

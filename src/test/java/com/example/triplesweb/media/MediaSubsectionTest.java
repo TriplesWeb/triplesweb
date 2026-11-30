@@ -83,4 +83,16 @@ class MediaSubsectionTest {
         assertThat(MediaSubsection.keepNotable("tripleS 인터뷰", "", 80_000L, 1_000L)).isTrue();
         assertThat(MediaSubsection.keepNotable("tripleS 인터뷰", "", 1_000L, 1_000L)).isFalse();
     }
+
+    @Test
+    void storesAChosenShortsCategoryAndIgnoresAnUnknownOne() {
+        assertThat(MediaSubsection.storedKey("shorts", "signal-preview")).isEqualTo("signal-preview");
+        assertThat(MediaSubsection.storedKey("shorts", "collaboration")).isEqualTo("collaboration");
+        assertThat(MediaSubsection.storedKey("shorts", "")).isNull();
+        assertThat(MediaSubsection.storedKey("shorts", "s1")).isNull();
+        assertThat(MediaShortsCategory.effective("일반 챌린지", null, "collaboration"))
+                .isEqualTo(MediaShortsCategory.COLLABORATION);
+        assertThat(MediaShortsCategory.effective("Episode #SIGNAL", null, null))
+                .isEqualTo(MediaShortsCategory.SIGNAL_PREVIEW);
+    }
 }
