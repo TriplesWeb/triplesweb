@@ -864,6 +864,11 @@
                 },
                 eventDidMount: function(info) {
                     info.el.style.setProperty('--schedule-color',info.event.extendedProps.color||'#00f5d4');
+                    if (info.event.extendedProps.kind === 'BIRTHDAY') {
+                        const harness = info.el.closest('.fc-daygrid-event-harness');
+                        if (harness) harness.classList.add('birthday-character-harness');
+                        info.el.classList.add('birthday-character-event');
+                    }
                 },
                 eventContent: function(arg) {
                     const props = arg.event.extendedProps;
@@ -876,7 +881,9 @@
                         ? props.members.map(member => member.title || member.artistName || '생일 캐릭터')
                         : [arg.event.title || (isBirthday ? '생일 캐릭터' : '')];
                     const wrap = document.createElement('span');
-                    wrap.className = 'inline-flex min-w-0 items-center gap-1';
+                    wrap.className = isBirthday
+                        ? 'birthday-character inline-flex min-w-0 items-center gap-1'
+                        : 'inline-flex min-w-0 items-center gap-1';
                     if (isBirthday) {
                         wrap.title = arg.event.title || '멤버 생일';
                         wrap.setAttribute('aria-label', wrap.title);
@@ -887,7 +894,7 @@
                         image.alt = labels[index] || labels[0] || '';
                         image.loading = 'lazy';
                         image.className = isBirthday
-                            ? 'h-6 w-6 shrink-0 rounded object-contain'
+                            ? 'birthday-character__image h-6 w-6 shrink-0 rounded object-contain'
                             : 'h-4 w-4 shrink-0 rounded object-contain';
                         wrap.append(image);
                     });
