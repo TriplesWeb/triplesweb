@@ -88,9 +88,9 @@ public class UploadsController {
             } catch (IOException e) {
                 return ResponseEntity.notFound().build();
             }
-            Path variant = maybeVariant(local, width, cachedOnly);
-            if (variant != null || !requireVariant) {
-                return fileResponse(variant, local, cachedOnly, request, response);
+            VariantSelection variant = maybeVariant(local, width, cachedOnly);
+            if (variant.path() != null || !requireVariant) {
+                return fileResponse(variant.path(), local, variant.temporaryFallback(), request, response);
             }
         }
 
@@ -118,10 +118,10 @@ public class UploadsController {
                 .build();
     }
 
-    private ResponseEntity<Resource> fileResponse(Path preferred, Path fallback, boolean cachedOnly,
+    private ResponseEntity<Resource> fileResponse(Path preferred, Path fallback, boolean temporaryFallback,
                                                   HttpServletRequest request, HttpServletResponse response) {
         Path local = preferred != null ? preferred : fallback;
-        String cacheControl = preferred == null && cachedOnly
+        String cacheControl = preferred == null && temporaryFallback
                 ? "public, no-cache" : cacheControl(local, request);
         long lastModified;
         try {
@@ -157,24 +157,37 @@ public class UploadsController {
                 : "public, max-age=86400";
     }
 
-    private Path maybeVariant(Path local, Integer width, boolean cachedOnly) {
-        if (width == null || imageResizeService == null) return null;
+    private record VariantSelection(Path path, boolean temporaryFallback) {
+        private static final VariantSelection NONE = new VariantSelection(null, false);
+        private static final VariantSelection FALLBACK = new VariantSelection(null, true);
+    }
+
+    private VariantSelection maybeVariant(Path local, Integer width, boolean cachedOnly) {
+        if (width == null || imageResizeService == null) return VariantSelection.NONE;
         try {
             if (width == UploadImageResizeService.PREVIEW_WIDTH) {
                 Path preview = imageResizeService.getOrCreatePreview(local);
-                return preview != null && preview.toRealPath().startsWith(uploadRootReal) ? preview : null;
+                return preview != null && preview.toRealPath().startsWith(uploadRootReal)
+                        ? new VariantSelection(preview, false) : VariantSelection.FALLBACK;
             }
-            Path variant = cachedOnly ? imageResizeService.findCachedJpegVariant(local, width)
-                    : imageResizeService.ensureJpegVariant(local, width);
-            if (variant == null) {
-                // 업로드 때 변형이 만들어지지 않은 기존 사진은 다음 요청부터 쓰도록 뒤에서 만든다.
-                if (cachedOnly) imageResizeService.scheduleJpegVariant(local, width);
-                return null;
+            if (cachedOnly) {
+                Path variant = imageResizeService.findCachedJpegVariant(local, width);
+                if (variant == null) {
+                    // 업로드 때 변형이 만들어지지 않은 기존 사진은 다음 요청부터 쓰도록 뒤에서 만든다.
+                    imageResizeService.scheduleJpegVariant(local, width);
+                    return VariantSelection.FALLBACK;
+                }
+                return variant.toRealPath().startsWith(uploadRootReal)
+                        ? new VariantSelection(variant, false) : VariantSelection.FALLBACK;
             }
-            if (!variant.toRealPath().startsWith(uploadRootReal)) return null;
-            return variant;
+            UploadImageResizeService.VariantResult result = imageResizeService.requestJpegVariant(local, width);
+            if (result == null || result.path() == null) {
+                return result != null && result.timedOut() ? VariantSelection.FALLBACK : VariantSelection.NONE;
+            }
+            return result.path().toRealPath().startsWith(uploadRootReal)
+                    ? new VariantSelection(result.path(), false) : VariantSelection.NONE;
         } catch (IOException ignored) {
-            return null;
+            return VariantSelection.FALLBACK;
         }
     }
 
