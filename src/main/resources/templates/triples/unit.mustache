@@ -3,6 +3,7 @@
 <link rel="stylesheet" href="{{#asset}}/css/triples.css{{/asset}}">
 
     <title>트리플에스 커뮤니티 - 트리플에스 디멘션</title>
+    {{#unit}}{{#-first}}{{#displayUnitImage}}<link rel="preload" as="image" href="{{displayUnitImage}}" {{#uploadVariants}}imagesrcset|360,480,720|{{displayUnitImage}}{{/uploadVariants}} imagesizes="(min-width: 1280px) 380px, (min-width: 1024px) 30vw, calc(100vw - 5rem)" fetchpriority="high">{{/displayUnitImage}}{{/-first}}{{/unit}}
 </head><body class="site-page bg-[#0d0e12] text-[#e3e2e8] min-h-screen about-admin-page">
 {{>layout/header}}
 
@@ -22,7 +23,7 @@
             <div class="unit-tabs" id="triplesUnitTabs" role="tablist">
                 {{#unit}}
                     <button class="nav-tab-btn unit-tab-btn" id="unit-tab-{{unitId}}" data-target="#unit-{{unitId}}" type="button" role="tab" title="{{unitName}}">
-                        <img src="{{displayUnitImage}}" {{#uploadVariants}}srcset|360|{{displayUnitImage}}{{/uploadVariants}} sizes="48px" width="48" height="48" decoding="async" alt="{{unitName}}" loading="lazy">
+                        <img data-lazy-src="{{displayUnitImage}}" {{#uploadVariants}}data-lazy-srcset|360|{{displayUnitImage}}{{/uploadVariants}} data-lazy-priority="low" sizes="48px" width="48" height="48" alt="{{unitName}}">
                         <span>{{smallName}}</span>
                     </button>
                 {{/unit}}

@@ -100,6 +100,7 @@
         return;
       }
       frame.onload = () => paintFrameMask(avatar, frame);
+      frame.loading = "lazy";
       frame.src = "/images/artist/tab-frames/" + n + ".png";
       frame.hidden = false;
       if (frame.complete && frame.naturalWidth) paintFrameMask(avatar, frame);

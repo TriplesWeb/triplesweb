@@ -14,15 +14,40 @@
 
   function mascotFrameSrc(index) {
     const n = String(index).padStart(2, "0");
-    return MASCOT_FRAME_BASE + n + ".png";
+    return MASCOT_FRAME_BASE + n + ".webp";
   }
 
+  // 첫 화면 대역폭 보호: 프레임은 load 이후 유휴 시점에 받고, 전부 도착했을 때만 인트로를 재생한다.
+  // 시간 안에 못 받으면 애니메이션 없이 마지막 프레임만 보여 준다.
+  const MASCOT_PRELOAD_DELAY_MS = 1500;
+  const MASCOT_PRELOAD_TIMEOUT_MS = 6000;
+
   function preloadMascotFrames() {
+    const loads = [];
     for (let i = 1; i <= MASCOT_FRAME_COUNT; i++) {
-      const img = new Image();
-      img.decoding = "async";
-      img.src = mascotFrameSrc(i);
+      loads.push(new Promise((resolve) => {
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = () => resolve(true);
+        img.onerror = () => resolve(false);
+        img.src = mascotFrameSrc(i);
+      }));
     }
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(false), MASCOT_PRELOAD_TIMEOUT_MS));
+    return Promise.race([Promise.all(loads).then((r) => r.every(Boolean)), timeout]);
+  }
+
+  function whenIdleAfterLoad(fn) {
+    // load 직후에는 지연 로딩 이미지가 먼저 받도록 한 박자 늦춘 뒤 유휴 시점에 시작한다.
+    const run = () => setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(fn, { timeout: 1500 });
+      } else {
+        fn();
+      }
+    }, MASCOT_PRELOAD_DELAY_MS);
+    if (document.readyState === "complete") run();
+    else window.addEventListener("load", run, { once: true });
   }
 
   function waitWordmarkReady(wordmark) {
@@ -103,7 +128,6 @@
     const wordmark = document.getElementById("sss-wordmark");
     if (!wrap || !mascot) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    preloadMascotFrames();
     try {
       sessionStorage.removeItem("sss-mascot-intro-seen");
       sessionStorage.removeItem("sss-mascot-intro-seen-v2");
@@ -114,7 +138,13 @@
       return;
     }
 
-    waitWordmarkReady(wordmark).then(() => {
+    const framesReady = new Promise((resolve) => whenIdleAfterLoad(() => resolve(preloadMascotFrames())));
+    Promise.all([waitWordmarkReady(wordmark), framesReady]).then((res) => {
+      if (!res[1]) {
+        mascot.src = mascotFrameSrc(MASCOT_REST_FRAME);
+        wrap.classList.add("is-ready");
+        return;
+      }
       requestAnimationFrame(() => {
         const fly = measureMascotFlyFromS(wrap, wordmark);
         if (!(fly.x > 8)) {

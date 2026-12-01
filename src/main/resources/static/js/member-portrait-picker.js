@@ -40,6 +40,8 @@
       paintFrameMask(avatar, frame);
     };
     frame.hidden = false;
+    // 숨겨진 모달·화면 밖 프레임은 보일 때까지 받지 않는다.
+    frame.loading = "lazy";
     // Match the CSS mask request so it can reuse the frame image.
     frame.crossOrigin = "anonymous";
     frame.src = FRAME_BASE + n + ".png";
@@ -101,7 +103,7 @@
         }
         btn.remove();
       };
-      const src = (img.getAttribute("src") || "").trim();
+      const src = (img.getAttribute("src") || img.getAttribute("data-lazy-src") || "").trim();
       if (!src || src.indexOf("image-upload-pending") >= 0 || src === PLACEHOLDER) {
         drop();
         return;
@@ -138,10 +140,12 @@
     const picker = resolvePicker(root);
     if (!picker) return;
     picker.querySelectorAll(".artist-tab-photo").forEach((img) => {
-      const src = (img.getAttribute("src") || "").trim();
+      const src = (img.getAttribute("src") || img.getAttribute("data-lazy-src") || "").trim();
       if (!src) return;
+      img.removeAttribute("data-lazy-src");
       img.loading = "eager";
       img.decoding = "async";
+      if (!img.getAttribute("src")) img.src = src;
       const warm = new Image();
       warm.decoding = "async";
       warm.src = src;
