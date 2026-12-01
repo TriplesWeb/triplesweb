@@ -191,10 +191,12 @@ const urls={
   assert.equal(await page.locator('#modalScheduleCategory').textContent(),'발매');
   await page.locator('#viewScheduleModal button[data-site-dismiss=modal]').first().click();
   // 실제 등록으로 FullCalendar가 긴 제목의 높이와 배치를 다시 계산하게 한다.
+  // 매월 1일에는 오늘(day)의 기본 일정들과 겹쳐 +more 팝오버로 접히므로, 1일 실행 시 2일을 사용한다.
   const longTitle='윤서연 온라인 팬사인회 및 새 앨범 발매 기념 행사';
+  const longTitleDay=day.slice(0,8)+(day.endsWith('-01')?'02':'01');
   await page.locator('[onclick="showAddModal()"]').click();
   await page.locator('#titleInput').fill(longTitle);
-  await page.locator('#startInput').fill(day.slice(0,8)+'01');
+  await page.locator('#startInput').fill(longTitleDay);
   await page.locator('#addScheduleCategory').selectOption('FANSIGN');
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
