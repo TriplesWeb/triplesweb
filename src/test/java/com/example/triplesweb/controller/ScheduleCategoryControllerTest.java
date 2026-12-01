@@ -66,7 +66,8 @@ class ScheduleCategoryControllerTest {
                 new org.springframework.security.web.csrf.DefaultCsrfToken("X-XSRF-TOKEN","_csrf","fixture-csrf"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).contains("addScheduleCategory","editScheduleCategory","#a78bfa","#fb923c","#22aeff","#f87171","#7dd3fc","🎂 윤서연 생일");
         assertThat(html).contains("id=\"addSchedulePager\"","add-schedule-picker","data-member-pager");
-        assertThat(html).contains("유닛·기념일 관리","/api/schedule/decorations/birthdays");
+        assertThat(html).contains("addPaneDecoration","유닛·기념일","/api/schedule/decorations/birthdays");
+        assertThat(html).doesNotContain("openDecorationManager").doesNotContain("id=\"decorationModal\"");
         Files.createDirectories(Path.of("build/filter-pages"));
         Files.writeString(Path.of("build/filter-pages/schedule.html"),html);
     }

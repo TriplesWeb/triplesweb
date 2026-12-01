@@ -99,6 +99,10 @@ public final class MediaSubsection {
             MediaSignalEra era = MediaSignalEra.fromKey(raw);
             return era == null ? null : era.getKey();
         }
+        if ("shorts".equals(tab)) {
+            MediaShortsCategory category = MediaShortsCategory.fromKey(raw);
+            return category == null ? null : category.getKey();
+        }
         return normalize(tab, raw);
     }
 

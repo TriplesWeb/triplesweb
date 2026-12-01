@@ -1,5 +1,6 @@
 package com.example.triplesweb.dto;
 
+import com.example.triplesweb.media.MediaShortsCategory;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
@@ -53,6 +54,10 @@ public class MediaDto {
             MediaSignalEra pinned = MediaSignalEra.fromKey(subsection);
             MediaSignalEra era = pinned != null ? pinned : MediaSignalEra.from(publishedOn, title);
             return era == null ? "" : era.getLabel();
+        }
+        if (MediaTab.SHORTS.getKey().equals(tab)) {
+            MediaShortsCategory category = MediaShortsCategory.effective(title, channelId, subsection);
+            return category == null ? "" : category.getLabel();
         }
         String key = MediaSubsection.effectiveKey(tab, title, channelId, subsection);
         if (key == null || key.isBlank()) return "";

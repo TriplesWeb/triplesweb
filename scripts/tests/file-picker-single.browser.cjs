@@ -31,11 +31,14 @@ function fixture(page) {
       + '<script defer src="/js/artist.js"></script>';
   } else {
     const template = readTemplate('schedule');
-    const modal = extract(template, '<div class="site-modal" id="decorationModal"', '{{/isAdmin}}');
+    const panel = extract(template, '<div id="addDecorationPanel"', '{{/isAdmin}}');
     const manager = extract(template, 'function bindDecorationManager(', '{{/isAdmin}}');
-    body = '<link rel="stylesheet" href="/css/site-ui.css"><script defer src="/js/site-ui.js"></script>'
-      + '<button id="openDecorationManager" type="button">스티커 관리</button>' + modal
-      + '<script>' + manager + '\nfunction scheduleModal(element) { return window.SiteUi.modal(element); }\n'
+    body = '<link rel="stylesheet" href="/css/archive-page.css"><script defer src="/js/site-ui.js"></script>'
+      + '<button id="addPaneDecoration" type="button">유닛·기념일</button>'
+      + '<div class="ar-dialog" id="addScheduleModal" hidden><div class="ar-dialog-backdrop" aria-hidden="true"></div>'
+      + '<div class="ar-dialog-panel" role="dialog" aria-modal="true"><button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>'
+      + panel + '</div></div>'
+      + '<script>' + manager + '\nfunction scheduleModal(element) { return { show() { element.hidden = false; }, hide() { element.hidden = true; } }; }\n'
       + 'document.addEventListener("DOMContentLoaded", () => bindDecorationManager(() => {}));</script>';
   }
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -142,8 +145,8 @@ async function verifyArtist(page, posts) {
 
 async function verifySchedule(page, posts) {
   await page.goto(origin + '/schedule');
-  const open = page.getByRole('button', { name: '스티커 관리' });
-  const modal = page.locator('#decorationModal');
+  const open = page.getByRole('button', { name: '유닛·기념일' });
+  const modal = page.locator('#addScheduleModal');
   const field = picker(page, 'decorationImage');
   const clear = page.locator('#decorationClearImage');
   await open.click();

@@ -162,7 +162,10 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-playlist__head .media-playlist-add")).hasSize(1);
         assertThat(document.select("article.media-card .media-card__edit.site-btn--primary[data-admin-only]")).hasSize(24);
         assertThat(document.select("article.media-card .media-card__delete")).isEmpty();
-        assertThat(document.select(".media-short__actions, [data-short-add]")).isEmpty();
+        assertThat(document.select("[data-short-add]")).isEmpty();
+        assertThat(document.select(".media-short__actions [data-media-edit]")).hasSize(5);
+        assertThat(document.select(".media-short__actions [data-media-edit]").eachAttr("data-tab"))
+                .containsOnly("shorts");
         assertThat(document.select("#mediaAddModal")).hasSize(1);
         assertThat(document.select("#mediaAddOpen.ar-submit")).hasSize(1);
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
@@ -266,6 +269,9 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document shortsPage = Jsoup.parse(shorts);
+        assertThat(shortsPage.select(".media-short__actions [data-media-edit]")).hasSize(1);
+        assertThat(shortsPage.select(".media-short__actions [data-media-edit]").attr("data-ytid"))
+                .isEqualTo(shortClip.getYoutubeId());
         assertThat(shortsPage.select(".media-short__thumb .media-card__time").text()).isEqualTo("1:39");
         assertThat(shortsPage.select(".media-short__meta").text()).contains("조회수 10", "2026.10.24").doesNotContain("1:39");
         assertThat(shortsPage.select(".media-short__meta time").attr("datetime")).isEqualTo("2026-10-24");
@@ -465,6 +471,24 @@ class MediaArchiveControllerTest {
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(Jsoup.parse(filtered).select(".media-short__caption strong").eachText()).containsExactly(scope[1]);
         }
+    }
+
+    @Test
+    void pinnedShortsCategoryOverridesTheTitleGuess() throws Exception {
+        MediaDto pinned = video(1, "shorts", "Episode regular challenge", "0:20", "2026-11-24");
+        pinned.setSubsection("signal-preview");
+        MediaDto guessed = video(2, "shorts", "Episode #SIGNAL_261124", "0:20", "2026-11-24");
+        when(media.allByTab("shorts")).thenReturn(List.of(pinned, guessed));
+
+        String preview = mvc.perform(get("/media/official").param("tab", "shorts").param("shortsCategory", "signal-preview"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(preview).select(".media-short__caption strong").eachText())
+                .containsExactlyInAnyOrder("Episode regular challenge", "Episode #SIGNAL_261124");
+
+        String challenge = mvc.perform(get("/media/official").param("tab", "shorts").param("shortsCategory", "challenge"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(challenge).select(".media-short__caption strong")).isEmpty();
+        assertThat(preview).contains("\"subsection\":\"signal-preview\"", "\"subsectionLabel\":\"시그널 미리보기\"");
     }
 
     @Test
