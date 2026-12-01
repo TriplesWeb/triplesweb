@@ -36,7 +36,7 @@
             {{#artist}}
             <button class="nav-tab-btn" id="{{engName}}-tab" data-target="#member-{{artistId}}" data-member-tab type="button" role="tab" aria-label="{{name}}" style="--artist-color: {{color}};">
                 <span class="artist-tab-avatar">
-                    <img class="artist-tab-photo" src="{{displayProfileImage}}" {{#uploadVariants}}srcset|360|{{displayProfileImage}}{{/uploadVariants}} sizes="66px" width="66" height="66" referrerpolicy="no-referrer" alt="{{name}}" loading="lazy" decoding="async">
+                    <img class="artist-tab-photo" data-lazy-src="{{displayProfileImage}}" {{#uploadVariants}}data-lazy-srcset|360|{{displayProfileImage}}{{/uploadVariants}} data-lazy-priority="low" sizes="66px" width="66" height="66" referrerpolicy="no-referrer" alt="{{name}}">
                     <img class="artist-tab-frame" crossorigin="anonymous" alt="" aria-hidden="true" loading="lazy" decoding="async">
                     <span class="artist-tab-shine" aria-hidden="true"></span>
                 </span>

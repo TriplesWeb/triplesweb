@@ -759,6 +759,8 @@
                 windowResize: function() {
                     const maximum=window.matchMedia('(max-width: 600px)').matches ? 2 : 3;
                     if(calendar.getOption('dayMaxEvents')!==maximum)calendar.setOption('dayMaxEvents',maximum);
+                    // 넓은 화면에서 연 +more 팝오버가 좁은 화면으로 리사이즈될 때 이전 left 좌표로 화면 밖으로 넘치지 않게 닫는다.
+                    document.querySelectorAll('#calendar .fc-popover-close').forEach(btn => btn.click());
                 },
                 eventDidMount: function(info) {
                     info.el.style.setProperty('--schedule-color',info.event.extendedProps.color||'#00f5d4');

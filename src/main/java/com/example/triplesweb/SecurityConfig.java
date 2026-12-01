@@ -7,7 +7,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -25,7 +31,36 @@ import java.util.function.Supplier;
 @EnableWebSecurity
 public class SecurityConfig {
 
+    /** 정적 리소스·업로드 이미지(GET/HEAD): 공유 캐시 대상이므로 XSRF-TOKEN·JSESSIONID 쿠키를 만들지 않는다. */
+    private static final String[] STATIC_PATTERNS = {
+            "/css/**", "/js/**", "/fonts/**", "/images/**", "/uploads/**",
+            "/favicon.ico", "/favicon.png", "/favicon.svg", "/apple-touch-icon.png"
+    };
+
     @Bean
+    @Order(1)
+    public SecurityFilterChain staticResourceFilterChain(HttpSecurity http) throws Exception {
+        RequestMatcher[] matchers = new RequestMatcher[STATIC_PATTERNS.length * 2];
+        for (int i = 0; i < STATIC_PATTERNS.length; i++) {
+            matchers[i * 2] = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, STATIC_PATTERNS[i]);
+            matchers[i * 2 + 1] = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.HEAD, STATIC_PATTERNS[i]);
+        }
+        http
+                .securityMatcher(new OrRequestMatcher(matchers))
+                .csrf(csrf -> csrf.disable())
+                .headers(h -> h.frameOptions(f -> f.sameOrigin()))
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(rc -> rc.disable())
+                .securityContext(sc -> sc.disable())
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .formLogin(login -> login.disable())
+                .httpBasic(basic -> basic.disable())
+                .logout(logout -> logout.disable());
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain filterChain(HttpSecurity http, @Value("${app.csrf.cookie-name:XSRF-TOKEN}") String cookieName) throws Exception {
         CookieCsrfTokenRepository tokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
         tokenRepository.setCookieName(cookieName);

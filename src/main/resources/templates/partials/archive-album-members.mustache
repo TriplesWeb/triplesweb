@@ -1,13 +1,13 @@
 {{#memberBadges}}
 {{#hasArtist}}
 <a href="/about/members/{{artistId}}" class="unit-member-chip" style="--member-color: {{color}};" title="{{name}}">
-    {{#hasPortrait}}<img src="{{portrait}}" alt="{{name}}" referrerpolicy="no-referrer">{{/hasPortrait}}
+    {{#hasPortrait}}<img src="{{portrait}}" alt="{{name}}" loading="lazy" decoding="async" referrerpolicy="no-referrer">{{/hasPortrait}}
     <span>{{name}}</span>
 </a>
 {{/hasArtist}}
 {{^hasArtist}}
 <span class="unit-member-chip" style="--member-color: {{color}};" title="{{name}}">
-    {{#hasPortrait}}<img src="{{portrait}}" alt="{{name}}" referrerpolicy="no-referrer">{{/hasPortrait}}
+    {{#hasPortrait}}<img src="{{portrait}}" alt="{{name}}" loading="lazy" decoding="async" referrerpolicy="no-referrer">{{/hasPortrait}}
     <span>{{name}}</span>
 </span>
 {{/hasArtist}}

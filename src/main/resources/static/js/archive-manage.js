@@ -197,7 +197,8 @@
     function memberChip(button, name) {
         const color = memberColor(button);
         const symbol = archiveSymbolLogo(button?.dataset.frame);
-        const portrait = button?.querySelector('.artist-tab-photo')?.getAttribute('src') || '';
+        const portraitImg = button?.querySelector('.artist-tab-photo');
+        const portrait = portraitImg?.getAttribute('src') || portraitImg?.getAttribute('data-lazy-src') || '';
         const image = symbol || portrait;
         const chip = document.createElement('span');
         chip.className = 'archive-member-chip' + (symbol ? ' archive-symbol-chip' : '');
@@ -1960,10 +1961,21 @@
             window.MemberPortraitPicker?.warmPicker?.(picker);
         });
     }
-    const scheduleIdle = window.requestIdleCallback
-        ? (cb) => window.requestIdleCallback(cb, { timeout: 1200 })
-        : (cb) => setTimeout(cb, 180);
-    scheduleIdle(warmArchiveMemberPickers);
+    // 첫 화면 대역폭을 보호하려고 load 이후 첫 조작 또는 6초 뒤에 한 번만 데운다.
+    let archiveWarmed = false;
+    function warmArchiveMemberPickersOnce() {
+        if (archiveWarmed) return;
+        archiveWarmed = true;
+        ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.removeEventListener(name, warmArchiveMemberPickersOnce, true));
+        warmArchiveMemberPickers();
+    }
+    ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.addEventListener(name, warmArchiveMemberPickersOnce, { capture: true, passive: true, once: true }));
+    const scheduleWarmAfterLoad = () => setTimeout(() => {
+        if (window.requestIdleCallback) window.requestIdleCallback(warmArchiveMemberPickersOnce, { timeout: 2000 });
+        else warmArchiveMemberPickersOnce();
+    }, 6000);
+    if (document.readyState === 'complete') scheduleWarmAfterLoad();
+    else window.addEventListener('load', scheduleWarmAfterLoad, { once: true });
 
     function defaultUploadArtists() {
         const fromPage = document.querySelector("[data-archive-kind]")?.dataset.defaultArtists;
