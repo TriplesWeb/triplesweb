@@ -239,6 +239,24 @@ public class UploadImageResizeService {
         return preview;
     }
 
+    /**
+     * 목록·카드에서 가장 먼저 요청되는 미리보기(96)와 카드(480) 변형이 없으면 만든다.
+     * 업로드 때 변형을 만들지 못한 예전 사진을 첫 방문자가 기다리지 않게 하려는 용도다.
+     *
+     * @return 새로 만든 변형이 하나라도 있으면 true
+     */
+    public boolean ensureStandardVariants(Path original) throws IOException {
+        boolean animatedGif = original.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif");
+        boolean created = false;
+        if (!animatedGif && findCachedJpegVariant(original, PREVIEW_WIDTH) == null) {
+            created |= ensureJpegVariant(original, PREVIEW_WIDTH) != null;
+        }
+        if (findCachedJpegVariant(original, CARD_WIDTH) == null) {
+            created |= ensureJpegVariant(original, CARD_WIDTH) != null;
+        }
+        return created;
+    }
+
     public Path findCachedJpegVariant(Path original, int maxWidth) throws IOException {
         Path variant = variantPath(original, maxWidth);
         return variant != null && isCurrent(original, variant) ? variant : null;
@@ -258,7 +276,7 @@ public class UploadImageResizeService {
         return mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
     }
 
-    private static boolean supportsVariant(String filename) {
+    public static boolean supportsVariant(String filename) {
         String lower = filename.toLowerCase(Locale.ROOT);
         return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".jfif")
                 || lower.endsWith(".png") || lower.endsWith(".gif") || lower.endsWith(".bmp")

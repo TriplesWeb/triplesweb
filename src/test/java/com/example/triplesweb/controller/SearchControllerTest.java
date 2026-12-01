@@ -45,14 +45,14 @@ class SearchControllerTest {
         var cosmo = new SiteSearchService.Tab("cosmo", "코스모",
                 "/search?keyword=323&tab=cosmo", "/cosmo/objekts?search=323", hits, true);
         var media = new SiteSearchService.Tab("media", "미디어",
-                "/search?keyword=323&tab=media", "/media/archive/image_archive?q=323", empty, false);
+                "/search?keyword=323&tab=media", "/media/archive?q=323", empty, false);
         var info = new SiteSearchService.Tab("info", "정보",
                 "/search?keyword=323&tab=info", "", empty, false);
         var schedule = new SiteSearchService.Tab("schedule", "일정",
                 "/search?keyword=323&tab=schedule", "/schedule", empty, false);
         var members = List.of(new SiteSearchService.Member("지연", "JiYeon",
                 "/images/image-upload-pending.png", "/about/members?tab=member-24"));
-        when(search.search("323", "cosmo")).thenReturn(
+        when(search.searchInitial("323", "cosmo")).thenReturn(
                 new SiteSearchService.Page("323", "cosmo", List.of(cosmo, media, info, schedule), members));
 
         String body = mvc.perform(get("/search").param("keyword", "323").param("tab", "cosmo"))
@@ -89,7 +89,7 @@ class SearchControllerTest {
         var missingImage = new SiteSearchService.Hit("지우 350Z", "/cosmo/objekts/card2", "오브젝트", "", true, "");
         var hits = List.of(image, missingImage);
         var cosmo = new SiteSearchService.Tab("cosmo", "코스모", "", "/cosmo/objekts?search=지우", hits, true);
-        when(search.search("지우", null)).thenReturn(new SiteSearchService.Page("지우", "cosmo", List.of(cosmo)));
+        when(search.searchInitial("지우", null)).thenReturn(new SiteSearchService.Page("지우", "cosmo", List.of(cosmo)));
         mvc.perform(get("/search").param("keyword", "지우"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("멤버 검색 결과"))))
@@ -102,12 +102,55 @@ class SearchControllerTest {
     void matchingAboutSectionIsRendered() throws Exception {
         var hit = new SiteSearchService.Hit("ASSEMBLE", "/about/albums/14", "앨범", "앨범");
         var about = new SiteSearchService.Tab("about", "About 트리플에스", "", "", List.of(hit), false);
-        when(search.search("ASSEMBLE", null)).thenReturn(new SiteSearchService.Page("ASSEMBLE", "cosmo", List.of(about)));
+        when(search.searchInitial("ASSEMBLE", null)).thenReturn(new SiteSearchService.Page("ASSEMBLE", "cosmo", List.of(about)));
 
         mvc.perform(get("/search").param("keyword", "ASSEMBLE"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-search-section=\"about\"")))
                 .andExpect(content().string(containsString("/about/albums/14")))
                 .andExpect(content().string(not(containsString("코스모 아이디로 보기"))));
+    }
+
+    @Test
+    void deferredSectionsRenderLoadersAndPartialReturnsOnlyThatSection() throws Exception {
+        var hit = new SiteSearchService.Hit("지우 306Z", "/cosmo/objekts/card", "오브젝트", "Cream02");
+        var cosmo = new SiteSearchService.Tab("cosmo", "코스모", "/search?keyword=%EC%A7%80%EC%9A%B0&tab=cosmo", "",
+                List.of(hit), true);
+        var media = new SiteSearchService.Tab("media", "미디어", "/search?keyword=%EC%A7%80%EC%9A%B0&tab=media", "",
+                List.of(), false, true);
+        when(search.searchInitial("지우", null)).thenReturn(
+                new SiteSearchService.Page("지우", "cosmo", List.of(cosmo, media)));
+        mvc.perform(get("/search").param("keyword", "지우"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("지우 306Z")))
+                .andExpect(content().string(containsString(
+                        "data-search-load=\"/search?keyword=%EC%A7%80%EC%9A%B0&tab=media&partial=1\"")))
+                .andExpect(content().string(containsString("불러오는 중")))
+                .andExpect(content().string(containsString("search-page.js")))
+                // 미룬 분류가 있으면 '결과 없음'은 숨겨 둔 채로 두었다가 스크립트가 판단한다.
+                .andExpect(content().string(not(containsString("사이트 전체에서 검색 결과가 없습니다."))));
+
+        var loaded = new SiteSearchService.Tab("media", "미디어", "/search?keyword=%EC%A7%80%EC%9A%B0&tab=media", "",
+                List.of(new SiteSearchService.Hit("지우 MV", "/media/official/abc", "MV", "")), false);
+        when(search.searchTab("지우", "media")).thenReturn(loaded);
+        mvc.perform(get("/search").param("keyword", "지우").param("tab", "media").param("partial", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-search-section=\"media\"")))
+                .andExpect(content().string(containsString("지우 MV")))
+                .andExpect(content().string(not(containsString("data-search-load"))))
+                .andExpect(content().string(not(containsString("<html"))));
+
+        mvc.perform(get("/search").param("keyword", "지우").param("tab", "nope").param("partial", "1"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void allDeferredWithoutHitsKeepsEmptyMessageHiddenForScript() throws Exception {
+        var cosmo = new SiteSearchService.Tab("cosmo", "코스모", "/search?keyword=zz&tab=cosmo", "", List.of(), true);
+        var media = new SiteSearchService.Tab("media", "미디어", "/search?keyword=zz&tab=media", "", List.of(), false, true);
+        when(search.searchInitial("zz", null)).thenReturn(new SiteSearchService.Page("zz", "cosmo", List.of(cosmo, media)));
+        mvc.perform(get("/search").param("keyword", "zz"))
+                .andExpect(content().string(containsString("hidden data-search-empty")))
+                .andExpect(content().string(containsString("사이트 전체에서 검색 결과가 없습니다.")));
     }
 }
