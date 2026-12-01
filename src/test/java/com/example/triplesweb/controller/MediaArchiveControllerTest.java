@@ -293,7 +293,7 @@ class MediaArchiveControllerTest {
                 .anyMatch(title -> title.contains("Baby Flower"))
                 .noneMatch(title -> title.contains("말아주는"));
         assertThat(musicPage.select(".media-card__kind").eachText()).contains("음방 · 인가");
-        assertThat(musicPage.select("a[href=/media?tab=music] + .media-subtabs .site-section-tab").eachText())
+        assertThat(musicPage.select(".media-tabbar .media-subtabs .site-section-tab").eachText())
                 .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가");
         assertThat(musicPage.select(".media-shorts")).isEmpty();
     }
@@ -310,7 +310,8 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select(".media-era-tabs .site-section-tab").eachText())
                 .containsExactly("전체", "가평 HAUS", "도쿄 HAUS", "성수/여의도/남산", "모두 HAUS", "24명 데뷔 이후");
-        assertThat(document.select(".media-tabs > a[href*=tab=signal] + .media-era-tabs")).hasSize(1);
+        assertThat(document.select(".media-tabbar .media-era-tabs")).hasSize(1);
+        assertThat(document.select(".media-tabs > a[href*=tab=signal][aria-current=page]")).hasSize(1);
         assertThat(document.select(".media-era-tabs a[aria-current=page]").text()).isEqualTo("가평 HAUS");
         assertThat(document.select("input[name=era]").attr("value")).isEqualTo("gapyeong");
         assertThat(document.select(".media-archive .media-card__title").eachText())
@@ -340,7 +341,7 @@ class MediaArchiveControllerTest {
     void secretSubtabsSitBesideTheParentTab() throws Exception {
         String html = mvc.perform(get("/media").param("tab", "secret"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(html).select("a[href=/media?tab=secret] + .media-subtabs .site-section-tab").eachText())
+        assertThat(Jsoup.parse(html).select(".media-tabbar .media-subtabs .site-section-tab").eachText())
                 .containsExactly("전체", "시즌1", "시즌2");
     }
 
