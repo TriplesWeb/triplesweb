@@ -1306,7 +1306,7 @@
         return `<span class="objekt-member-chip">${mark}<span class="objekt-member-name">${escapeHtml(item.memberDisplay || member)}</span></span>`;
     }
 
-    function buildCard(item) {
+    function buildCard(item, index) {
         const collectionId = item.collectionId || '';
         const member = item.member || item.memberName || '';
         const collectionNo = item.collectionNo || item.collectionNumber || '';
@@ -1321,7 +1321,7 @@
                  data-season="${attr(item.seasonKey || season)}" data-class="${attr(item.classKey || klass)}" data-artist="${attr(item.artist || '')}" data-collection-no="${attr(collectionNo)}"
                  data-number="${attr(item.numberValue || '')}" data-date="${attr(item.createdAt || '')}" data-member="${attr(member)}" data-search="${attr(item.searchText || '')}"${Number.isFinite(item.mintCount) ? ` data-supply-count="${attr(item.mintCount)}" data-supply-done="true"` : ''}>
             <button type="button" class="objekt-open-detail" aria-label="${attr(collectionId)} 상세 보기">
-                <img src="${attr(thumb)}" alt="${attr(collectionId)}" loading="lazy" decoding="async" class="objekt-image" onerror="this.onerror=null;this.src='${attr(front)}';">
+                <img data-lazy-src="${attr(thumb)}" data-lazy-priority="${index > 1 ? 'low' : 'high'}" alt="${attr(collectionId)}" class="objekt-image" onerror="this.onerror=null;this.src='${attr(front)}';">
             </button>
             <div class="card-body objekt-card-body">
                 <div class="objekt-card-badges">
@@ -1361,7 +1361,7 @@
     function renderLoadedCards(items) {
         if (!grid) return;
         const wrap = document.createElement('div');
-        wrap.innerHTML = items.map(buildCard).join('');
+        wrap.innerHTML = items.map((item, i) => buildCard(item, i)).join('');
         const fragment = document.createDocumentFragment();
         while (wrap.firstChild) fragment.appendChild(wrap.firstChild);
         grid.replaceChildren(fragment);
@@ -1437,7 +1437,7 @@
             const items = Array.isArray(data.items) ? data.items : [];
             if (items.length) {
                 const wrap = document.createElement('div');
-                wrap.innerHTML = items.map(buildCard).join('');
+                wrap.innerHTML = items.map((item, i) => buildCard(item, loadedCount + i)).join('');
                 const fragment = document.createDocumentFragment();
                 while (wrap.firstChild) fragment.appendChild(wrap.firstChild);
                 grid.appendChild(fragment);
