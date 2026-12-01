@@ -49,8 +49,7 @@
         </div>
     </section>
     <section class="collection-filter-panel" aria-label="보유 오브젝트 필터">
-        <form class="collection-filter-form" method="get" action="/cosmo/collection" id="collection-filter-form">
-            <input type="hidden" name="nickname" value="{{nickname}}">
+        <form class="collection-filter-form" method="get" action="/cosmo/profiles/{{nicknameEncoded}}/collection" id="collection-filter-form">
             <input type="hidden" name="page" value="0">
             <input type="hidden" name="group" id="collection-group-input" value="{{selectedGroup}}">
             <input type="hidden" name="member" id="collection-member-input" value="{{selectedMember}}">
@@ -170,7 +169,7 @@
                         {{$inputAttributes}}name="q" value="{{searchQuery}}" placeholder="전체 오브젝트에서 검색..." aria-label="보유 오브젝트 검색" autocomplete="off"{{/inputAttributes}}
                         {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
                     {{/partials/ui/search-control}}
-                    <a class="objekt-reset-button" href="/cosmo/collection?nickname={{nicknameEncoded}}">
+                    <a class="objekt-reset-button" href="/cosmo/profiles/{{nicknameEncoded}}/collection">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2.6 8.4M3 4v6h6"/></svg>
                         초기화
                     </a>
@@ -648,7 +647,7 @@
     const params = currentFilterParams();
     params.set('page', '0');
     try {
-      const res = await fetch(`/cosmo/collection/more?${params.toString()}`, {
+      const res = await fetch(`${form.getAttribute('action')}/more?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         credentials: 'same-origin',
         cache: 'no-store',
@@ -703,7 +702,7 @@
     try {
       const params = new URLSearchParams(activeFilters);
       params.set('page', String(pending ? 0 : nextPage));
-      const res = await fetch(`/cosmo/collection/more?${params.toString()}`, {
+      const res = await fetch(`${form.getAttribute('action')}/more?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         credentials: 'same-origin',
         cache: 'no-store',

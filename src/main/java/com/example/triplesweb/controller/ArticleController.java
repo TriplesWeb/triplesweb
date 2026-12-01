@@ -43,10 +43,6 @@ import java.util.stream.Collectors;
 
 @Controller
 @RequiredArgsConstructor
-@RequestMapping({
-        "/article/{category}",
-        "/{category:trade|sell}"
-})
 public class ArticleController {
 
     private final ArticleService articleService;
@@ -80,7 +76,7 @@ public class ArticleController {
         if ("info".equals(category) || "notice".equals(category)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return "redirect:/trade";
+        return "redirect:/cosmo/trade";
     }
 
     @InitBinder("article")
@@ -98,7 +94,7 @@ public class ArticleController {
         return showArticleForm(category, selectedObjektIds, null, null, null, null, model);
     }
 
-    @GetMapping("/new")
+    @GetMapping("/cosmo/{category:trade|sell}/new")
     public String showArticleForm(@PathVariable("category") String category,
                                   @RequestParam(value = "selectedObjektIds", required = false) List<String> selectedObjektIds,
                                   @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
@@ -123,7 +119,7 @@ public class ArticleController {
     }
 
     /** 생성 */
-    @PostMapping("/new")
+    @PostMapping({"/cosmo/{category:trade|sell}/new", "/{category:trade|sell}/new", "/article/{category:trade|sell}/new"})
     public String createArticle(@PathVariable("category") String category,
                                 @Valid @ModelAttribute("articleForm") ArticleForm form,
                                 BindingResult bindingResult,
@@ -292,7 +288,7 @@ public class ArticleController {
         return selected.contains(id) || selected.contains(collectionId) || selected.contains(slug);
     }
 
-    @GetMapping("/objekt-options")
+    @GetMapping({"/cosmo/{category:trade|sell}/objekt-options", "/{category:trade|sell}/objekt-options", "/article/{category:trade|sell}/objekt-options"})
     @ResponseBody
     public Map<String, Object> objektOptions(@RequestParam(defaultValue = "") String member,
                                              @RequestParam(defaultValue = "") String season,
@@ -376,7 +372,7 @@ public class ArticleController {
     /** 목록 */
 
     /** 목록 및 검색 */
-    @GetMapping
+    @GetMapping("/cosmo/{category:trade|sell}")
     public String indexArticle(
             @PathVariable("category") String category,
             Model model,
@@ -514,7 +510,7 @@ public class ArticleController {
 
 
     /** 상세 */
-    @GetMapping("/{id:[0-9]+}")
+    @GetMapping("/cosmo/{category:trade|sell}/{id:[0-9]+}")
     public String showArticle(@PathVariable("category") String category,
                               @PathVariable("id") Long id,
                               Model model) {
@@ -574,7 +570,7 @@ public class ArticleController {
 
 
     /** 수정 폼 */
-    @GetMapping("/{id}/edit")
+    @GetMapping("/cosmo/{category:trade|sell}/{id}/edit")
     public String editArticle(@PathVariable("category") String category,
                               @PathVariable("id") Long id,
                               Model model) {
@@ -598,7 +594,7 @@ public class ArticleController {
     }
 
     /** 수정 저장 */
-    @PostMapping("/{id}")
+    @PostMapping({"/cosmo/{category:trade|sell}/{id}/edit", "/{category:trade|sell}/{id}", "/article/{category:trade|sell}/{id}"})
     public String updateArticle(@PathVariable("category") String category,
                                 @PathVariable("id") Long id,
                                 @ModelAttribute("article") Article newarticle,
@@ -700,7 +696,7 @@ public class ArticleController {
     }
 
     /** 삭제 */
-    @PostMapping("/{id}/delete")
+    @PostMapping({"/cosmo/{category:trade|sell}/{id}/delete", "/{category:trade|sell}/{id}/delete", "/article/{category:trade|sell}/{id}/delete"})
     public String deleteArticle(@PathVariable("id") Long id,
                                 @PathVariable("category") String category) {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
@@ -953,12 +949,11 @@ public class ArticleController {
         model.addAttribute("isMarketBoard", isObjektBoard(category));
         model.addAttribute("isTrade", isTradeBoard(category));
         model.addAttribute("isSell", isSellBoard(category));
-        // 교환/거래 링크·폼은 /trade·/sell, 그 외 게시판은 /article/{category}
         model.addAttribute("boardBase", boardPath(category));
     }
 
     private static String boardPath(String category) {
-        return isObjektBoard(category) ? "/" + category : "/article/" + category;
+        return "/cosmo/" + category;
     }
 
     private static LinkedSides resolveLinkedSides(String category,

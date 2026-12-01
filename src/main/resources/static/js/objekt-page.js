@@ -559,7 +559,7 @@
     });
 
     document.getElementById('objekt-reset').addEventListener('click', () => {
-        window.location.href = '/cosmo/objekt';
+        window.location.href = '/cosmo/objekts';
     });
 
     const grid = document.getElementById('objekt-card-grid');
@@ -677,7 +677,7 @@
         if (!key) return Promise.reject(new Error('missing key'));
         const existing = detailPrefetch.get(key);
         if (existing) return existing;
-        const request = fetch('/cosmo/objekt/detail/' + encodeURIComponent(key), {
+        const request = fetch('/cosmo/objekts/' + encodeURIComponent(key), {
             headers: csrfHeaders({ Accept: 'application/json' }),
             credentials: 'same-origin',
             cache: 'no-store'
@@ -712,7 +712,7 @@
 
     function startSerialPrefetch(key) {
         if (!key) return;
-        window.ObjektSerialLookup?.setCollection('/cosmo/objekt/detail/' + encodeURIComponent(key) + '/lookup');
+        window.ObjektSerialLookup?.setCollection('/cosmo/objekts/' + encodeURIComponent(key) + '/lookup');
         window.ObjektSerialLookup?.prefetch('1');
     }
 
@@ -998,22 +998,23 @@
         const actions = document.querySelector('.objekt-detail-actions');
         if (actions) actions.inert = false;
         document.getElementById('objektFavoriteStatus').hidden = true;
-        if (detailMemberLink) detailMemberLink.href = data.memberUrl || '/cosmo/objekt';
-        if (detailFullLink) detailFullLink.href = data.detailUrl || ('/cosmo/objekt/detail/' + encodeURIComponent(key));
+        if (detailMemberLink) detailMemberLink.href = data.memberUrl || '/cosmo/objekts';
+        if (detailFullLink) detailFullLink.href = data.detailUrl || ('/cosmo/objekts/' + encodeURIComponent(key));
         if (detailFavorite) detailFavorite.dataset.key = key;
-        if (detailTradeLink) detailTradeLink.href = data.tradeUrl || '/trade/new';
-        if (detailSellLink) detailSellLink.href = data.sellUrl || '/sell/new';
+        if (detailTradeLink) detailTradeLink.href = data.tradeUrl || '/cosmo/trade/new';
+        if (detailSellLink) detailSellLink.href = data.sellUrl || '/cosmo/sell/new';
         window.ObjektSerialLookup?.setCollection(
-            data.lookupUrl || ('/cosmo/objekt/detail/' + encodeURIComponent(key) + '/lookup')
+            data.lookupUrl || ('/cosmo/objekts/' + encodeURIComponent(key) + '/lookup')
         );
         window.ObjektSerialLookup?.prefetch('1');
         const card = document.querySelector('.objekt-card[data-objekt-key="' + CSS.escape(key) + '"]');
         window.ObjektIssued?.show(
-            data.issuedUrl || ('/cosmo/objekt/detail/' + encodeURIComponent(key) + '/issued'),
+            data.issuedUrl || ('/cosmo/objekts/' + encodeURIComponent(key) + '/issued'),
             data.mintCount ?? card?.dataset.supplyCount
         );
         const address = new URL(location.href);
-        address.searchParams.set('objekt', key);
+        address.pathname = '/cosmo/objekts/' + encodeURIComponent(key);
+        address.searchParams.delete('objekt');
         history.replaceState(history.state, '', address.pathname + address.search);
         isAdmin = Boolean(data.isAdmin);
         descriptionUrl = data.descriptionUrl || '';
@@ -1046,6 +1047,7 @@
         detailRequest++;
         if (detailFavorite) detailFavorite.dataset.key = '';
         const address = new URL(location.href);
+        address.pathname = '/cosmo/objekts';
         address.searchParams.delete('objekt');
         history.replaceState(history.state, '', address.pathname + address.search);
     }
@@ -1252,13 +1254,13 @@
         const status = document.getElementById('objektFavoriteStatus');
         status.hidden = true;
         detailFavorite.disabled = true;
-        const save = () => fetch('/cosmo/objekt/detail/' + encodeURIComponent(key) + '/favorite?favorite=' + desired, {
+        const save = () => fetch('/cosmo/objekts/' + encodeURIComponent(key) + '/favorite?favorite=' + desired, {
             method: 'PUT', headers: csrfHeaders({Accept:'application/json'}), credentials:'same-origin'
         });
         try {
             let response = await save();
             if (response.status === 403) {
-                await fetch('/api/artist/admin/status', {credentials:'same-origin', cache:'no-store', siteFeedbackSilent: true});
+                await fetch('/api/about/members/admin/status', {credentials:'same-origin', cache:'no-store', siteFeedbackSilent: true});
                 response = await save();
             }
             if (!response.ok) throw new Error(String(response.status));
@@ -1387,7 +1389,7 @@
         const params = currentFilterParams();
         params.set('page', '0');
         try {
-            const res = await fetch(`/cosmo/objekt/more?${params.toString()}`, {
+            const res = await fetch(`/cosmo/objekts/more?${params.toString()}`, {
                 headers: { Accept: 'application/json' },
                 credentials: 'same-origin',
                 cache: 'no-store'
@@ -1426,7 +1428,7 @@
         try {
             const params = currentFilterParams();
             params.set('page', String(nextPage));
-            const res = await fetch(`/cosmo/objekt/more?${params.toString()}`, {
+            const res = await fetch(`/cosmo/objekts/more?${params.toString()}`, {
                 headers: { Accept: 'application/json' },
                 credentials: 'same-origin',
                 cache: 'no-store'

@@ -35,7 +35,7 @@
                 <ul class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6 list-none p-0 m-0">
                     {{#shops}}
                     <li class="relative">
-                        <a href="/shop/{{id}}" class="block text-center no-underline text-[#e3e2e8] hover:text-[#00f5d4] transition-colors">
+                        <a href="/info/goods/{{id}}" class="block text-center no-underline text-[#e3e2e8] hover:text-[#00f5d4] transition-colors">
                             <img data-lazy-src="{{displayCoverImage}}" {{#uploadVariants}}data-lazy-srcset|360,480,720|{{displayCoverImage}}{{/uploadVariants}} sizes="(min-width: 1280px) 288px, (min-width: 1024px) 23vw, (min-width: 640px) 30vw, 43vw" width="360" height="540" alt="{{eventName}}" class="w-full h-auto rounded-lg mb-2 border border-[#3a4a46]/30">
                             <div class="text-sm sm:text-base font-semibold">{{eventName}}</div>
                             <div class="text-xs text-[#8b9b95] mt-1 font-mono">{{salesPeriod}}</div>

@@ -5,10 +5,10 @@ const alertsWithDrops={
  catalogSig:'sig-1',catalogCount:2,dropWindow:true,
 
  objekts:[
-  {label:'Cream02 334Z 새 오브젝트 출시',href:'/cosmo/objekt?kind=334z',collectionId:'cc334',createdAt:'2026-11-15'},
-  {label:'Cream02 336Z 새 오브젝트 출시',href:'/cosmo/objekt?kind=336z',collectionId:'cc336',createdAt:'2026-11-15'},
-  {label:'Cream02 337Z 새 오브젝트 출시',href:'/cosmo/objekt?kind=337z',collectionId:'cc337',createdAt:'2026-11-15'},
-  {label:'Cream02 335Z 새 오브젝트 출시',href:'/cosmo/objekt?kind=335z',collectionId:'cc335',createdAt:'2026-11-15'}
+  {label:'Cream02 334Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=334z',collectionId:'cc334',createdAt:'2026-11-15'},
+  {label:'Cream02 336Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=336z',collectionId:'cc336',createdAt:'2026-11-15'},
+  {label:'Cream02 337Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=337z',collectionId:'cc337',createdAt:'2026-11-15'},
+  {label:'Cream02 335Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=335z',collectionId:'cc335',createdAt:'2026-11-15'}
  ]
 };
 const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekts:[]};
@@ -19,7 +19,7 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
   const page=await browser.newPage(); const errors=[]; const suggestionQueries=[]; page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url()); if(url.origin!=='https://header.test')return route.abort();
-   if(url.pathname==='/cosmo/collection/suggest'){
+   if(url.pathname==='/cosmo/profiles/suggest'){
     const q=url.searchParams.get('q'); suggestionQueries.push(q);
     if(q==='old') await new Promise(resolve=>setTimeout(resolve,300));
     return route.fulfill({contentType:'application/json',body:JSON.stringify({items:q.startsWith('new')?['newwave','newday']:['oldname']})}).catch(()=>{});
@@ -27,7 +27,7 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
    if(url.pathname==='/api/site/alerts'){
     return route.fulfill({contentType:'application/json',body:JSON.stringify(alertsPayload)});
    }
-   if(url.pathname==='/api/artist/admin/status'){
+   if(url.pathname==='/api/about/members/admin/status'){
     return route.fulfill({contentType:'application/json',body:JSON.stringify({configured:true,admin:false})});
    }
    if(url.pathname==='/'||url.pathname==='/home'){
@@ -55,7 +55,7 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
    const barCosmo=page.locator('.header-cosmo-wrap [data-cosmo-id-open]');
    const barAlerts=page.locator('.header-alerts-wrap [data-alerts-open]');
    assert.equal(await jump.count(),1,`모든 페이지에 오브젝트 바로가기가 있다 ${width}`);
-   assert.equal(await jump.getAttribute('href'),'/cosmo/objekt');
+   assert.equal(await jump.getAttribute('href'),'/cosmo/objekts');
    assert.equal(await jump.getAttribute('aria-label'),'오브젝트');
    if(!desktop){
     assert.equal(await jump.isVisible(),true,`모바일 바에 Objekt 버튼 ${width}`);
@@ -109,11 +109,11 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
     assert.equal(await page.locator('#siteAdminMobileBtn').count(),0,`전체 메뉴에 관리자 버튼 없음 ${width}`);
     const cosmoToggle=page.locator('.mobile-nav-toggle').filter({hasText:'코스모'});
     await cosmoToggle.click();
-    assert.equal(await page.locator('.mobile-nav-panel a[href="/trade"]').first().isVisible(),true);
+    assert.equal(await page.locator('.mobile-nav-panel a[href="/cosmo/trade"]').first().isVisible(),true);
     assert.equal(await page.locator('.mobile-nav-panel summary').count(),0);
     assert.equal(await page.locator('a[href="/community"]').count(),0);
     await page.screenshot({timeout:10000,animations:'disabled',path:`/tmp/objekt-ui/flat-menu-chromium-${width}.png`}).catch(error=>console.warn(`[preview] chromium ${width}px screenshot skipped: ${error.message}`));
-    assert.equal(await page.locator('.mobile-account a[href="/mypage"]').isVisible(),true);
+    assert.equal(await page.locator('.mobile-account a[href="/account"]').isVisible(),true);
     assert.equal(await page.locator('[data-mobile-menu-close]').count(),0,`전체 메뉴에 닫기 버튼 없음 ${width}`);
     await page.locator('#mobile-menu-btn').click();
     await page.waitForFunction(()=>document.getElementById('mobile-menu').classList.contains('hidden'));
@@ -168,10 +168,10 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
     const cosmo=page.locator('#navbar .relative').filter({has:page.locator('button',{hasText:'코스모'})});
     // 1024~1040px에서는 우측 계정/검색이 네비를 가려 :hover가 안 붙을 수 있음 — 넓은 폭에서 hover, 그 외는 패널만 연다.
     await cosmo.hover();
-    await cosmo.locator('a[href="/trade"]').first().waitFor({state:'visible',timeout:2000});
-    assert.equal(await cosmo.locator('a[href="/trade"]').first().isVisible(),true);
+    await cosmo.locator('a[href="/cosmo/trade"]').first().waitFor({state:'visible',timeout:2000});
+    assert.equal(await cosmo.locator('a[href="/cosmo/trade"]').first().isVisible(),true);
     assert.equal(await cosmo.locator('a[href="/cosmo/collection"]').isVisible(),true);
-    assert.equal(await cosmo.locator('a[href="/cosmo/transfers"]').count(),0);
+    assert.equal(await cosmo.locator('a[href="/cosmo/objekts/transfers"]').count(),0);
     assert.equal(await barCosmo.isVisible(),true,`데스크톱 코스모 아이디 ${width}`);
     assert.equal(await barAlerts.isVisible(),true,`데스크톱 종 ${width}`);
     if(width===1280){
@@ -199,15 +199,16 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
       assert.equal(await page.locator('[data-cosmo-id-panel]').isVisible(),true);
       await nickname.fill('neww');
       await page.waitForFunction(()=>!document.getElementById('site-cosmo-id-suggest').hidden);
-      await page.evaluate(()=>document.querySelector('[data-cosmo-id-input]').form.addEventListener('submit',e=>{e.preventDefault();e.target.dataset.submitted=e.target.elements.nickname.value},{once:true}));
+      await page.route('**/cosmo/profiles/*/collection', route => route.fulfill({status: 204}));
+      const keyboardRequest = page.waitForRequest('**/cosmo/profiles/newwave/collection');
       await nickname.press('ArrowDown');
       await nickname.press('Enter');
-      assert.equal(await nickname.evaluate(n=>n.form.dataset.submitted),'newwave','키보드로 선택한 닉네임을 검색한다');
+      await keyboardRequest;
       await nickname.fill('new');
       await page.waitForFunction(()=>document.querySelectorAll('#site-cosmo-id-suggest [role=option]').length===2);
-      await page.evaluate(()=>document.querySelector('[data-cosmo-id-input]').form.addEventListener('submit',e=>{e.preventDefault();e.target.dataset.submitted=e.target.elements.nickname.value},{once:true}));
+      const clickRequest = page.waitForRequest('**/cosmo/profiles/newday/collection');
       await suggestions.getByRole('option',{name:'newday'}).click();
-      assert.equal(await nickname.evaluate(n=>n.form.dataset.submitted),'newday','터치·클릭으로 선택한 닉네임을 검색한다');
+      await clickRequest;
       await page.keyboard.press('Escape');
     }
     assert.equal(await page.locator('#siteAdminBtn').isVisible(),true,`PC 관리자 로그인 버튼 ${width}`);
@@ -239,7 +240,7 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
     await page.setViewportSize({width,height:900});
     await page.goto('https://header.test/home',{waitUntil:'load'});
     const homeJump=page.locator('.header-objekt-jump');
-    assert.equal(await homeJump.getAttribute('href'),'/cosmo/objekt');
+    assert.equal(await homeJump.getAttribute('href'),'/cosmo/objekts');
     assert.equal(await homeJump.isVisible(),true,`홈 오브젝트 바로가기 ${width}`);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`home header overflow ${width}`);
   }

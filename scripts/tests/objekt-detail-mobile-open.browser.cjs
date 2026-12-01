@@ -30,7 +30,7 @@ body{margin:0;background:#0d0e12;color:#e3e2e8}
 <header class="site-header sticky top-0 z-50" id="top-header" style="height:64px;background:#16181f">헤더</header>
 <main class="main-content">
 <section class="card-box relative z-30" style="backdrop-filter:blur(12px);padding:1rem">
-<form id="objekt-search-form" action="/cosmo/objekt" method="get">
+<form id="objekt-search-form" action="/cosmo/objekts" method="get">
 <input type="hidden" name="page" value="0">
 <input type="hidden" name="group" id="objekt-member-group" value="all">
 <div id="member-dropdown">
@@ -116,10 +116,10 @@ body{margin:0;background:#0d0e12;color:#e3e2e8}
       <p id="objektFavoriteStatus" hidden></p>
       <div class="objekt-detail-actions">
         <button type="button" id="objektDetailFavorite">♡ 찜하기</button>
-        <a id="objektDetailMemberLink" href="/cosmo/objekt">멤버</a>
-        <a id="objektDetailTradeLink" href="/trade/new">교환</a>
-        <a id="objektDetailSellLink" href="/sell/new">거래</a>
-        <a id="objektDetailFullLink" href="/cosmo/objekt/detail/x">전체</a>
+        <a id="objektDetailMemberLink" href="/cosmo/objekts">멤버</a>
+        <a id="objektDetailTradeLink" href="/cosmo/trade/new">교환</a>
+        <a id="objektDetailSellLink" href="/cosmo/sell/new">거래</a>
+        <a id="objektDetailFullLink" href="/cosmo/objekts/x">전체</a>
       </div>
     </div>
   </div>
@@ -197,11 +197,11 @@ const details = {
     let downloadError = 0;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === "/trade") return route.fulfill({contentType: "text/html", body: marketHtml});
-      if (url.pathname === '/' || url.pathname === '/cosmo/objekt') {
+      if (url.pathname === "/cosmo/trade") return route.fulfill({contentType: "text/html", body: marketHtml});
+      if (url.pathname === '/' || url.pathname === '/cosmo/objekts') {
         return route.fulfill({contentType: 'text/html', body: html});
       }
-      if (url.pathname.startsWith('/cosmo/objekt/detail/') && (route.request().headers().accept || '').includes('application/json')) {
+      if (url.pathname.startsWith('/cosmo/objekts/') && (route.request().headers().accept || '').includes('application/json')) {
         const key = decodeURIComponent(url.pathname.split('/').pop());
         const body = details[key];
         if (!body) return route.fulfill({status: 404, body: '{}'});
@@ -209,7 +209,7 @@ const details = {
       }
       if (url.pathname.includes("/download/")) {
         if (downloadError) return route.fulfill({status: downloadError, body: ""});
-        const [, key, side] = url.pathname.match(/detail\/([^/]+)\/download\/(front|back)$/);
+        const [, key, side] = url.pathname.match(/\/cosmo\/objekts\/([^/]+)\/download\/(front|back)$/);
         const isVideo = key === "cream02-kaede-504z" && side === "front";
         const prefix = key === "special-card" ? "Cream02-HaYeon-367Z" : "Cream02-Kaede-504Z";
         return route.fulfill({
@@ -237,7 +237,7 @@ const details = {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     await page.emulateMedia({reducedMotion: 'no-preference'});
-    await page.goto('https://mobile.test/cosmo/objekt', {waitUntil: 'load'});
+    await page.goto('https://mobile.test/cosmo/objekts', {waitUntil: 'load'});
     assert.deepEqual(errors, [], '페이지 스크립트 오류: ' + errors.join('; '));
 
     await page.evaluate(() => {
@@ -259,7 +259,7 @@ const details = {
     assert.equal(await page.locator('#objektDetailModal').isVisible(), false);
     const unitCard = page.locator('[data-objekt-key="special-card"]');
     const trigger = unitCard.locator('.objekt-open-detail');
-    const prefetched = page.waitForRequest(req => req.url().includes('/detail/special-card'));
+    const prefetched = page.waitForRequest(req => req.url().includes('/cosmo/objekts/special-card'));
     await unitCard.locator('.objekt-member-chip').dispatchEvent('pointerdown', {button: 0});
     await prefetched;
     assert.equal(await page.locator('#objektDetailModal').isVisible(), false);
@@ -381,7 +381,7 @@ const details = {
     downloadError = 0;
     await expectDownload("Cream02-Kaede-504Z-front.mp4", tinyMp4);
 
-    await page.goto("https://mobile.test/trade");
+    await page.goto("https://mobile.test/cosmo/trade");
     await page.locator("[data-objekt-open]").tap();
     await page.locator("#marketObjektTitle").filter({hasText: "Cream02 Kaede 504Z"}).waitFor();
     await flip.tap();

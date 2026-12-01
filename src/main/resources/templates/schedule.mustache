@@ -120,7 +120,7 @@
     <!-- 일정 등록 -->
     <div class="site-modal" id="addScheduleModal" tabindex="-1" aria-labelledby="addScheduleLabel" aria-hidden="true">
         <div class="site-modal-dialog">
-            <form id="addScheduleForm" method="post" action="/schedule/add" class="m-0 w-full">
+            <form id="addScheduleForm" method="post" action="/schedule" class="m-0 w-full">
                 <div class="site-modal-panel">
                     <div class="site-modal-header">
                         <h2 class="site-modal-title flex items-center gap-2 font-sora text-brand" id="addScheduleLabel">
@@ -335,7 +335,7 @@
             }
             async function loadDecorations() {
                 try {
-                    const response = await fetch('/api/calendar-decorations', {credentials:'same-origin'});
+                    const response = await fetch('/api/schedule/decorations', {credentials:'same-origin'});
                     if (!response.ok) throw new Error('목록을 불러오지 못했습니다.');
                     const decorationItems = await response.json();
                     list.replaceChildren();
@@ -368,7 +368,7 @@
             async function deleteDecoration(id) {
                 if(!confirm('이 항목을 삭제할까요?')) return;
                 try {
-                    const response = await fetch('/api/calendar-decorations/' + id, {
+                    const response = await fetch('/api/schedule/decorations/' + id, {
                         method:'DELETE', headers:decorationHeaders(), credentials:'same-origin'
                     });
                     if (!response.ok) throw new Error('삭제하지 못했습니다.');
@@ -400,7 +400,7 @@
                 const submit = form.querySelector('button[type="submit"]');
                 submit.disabled = true;
                 try {
-                    const response = await fetch('/api/calendar-decorations' + (id ? '/' + id : ''), {
+                    const response = await fetch('/api/schedule/decorations' + (id ? '/' + id : ''), {
                         method:'POST', headers:decorationHeaders(), credentials:'same-origin', body:data
                     });
                     if (!response.ok) {
@@ -545,14 +545,14 @@
                     if (event.target.closest('[data-site-dismiss="modal"]')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element);
+                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
                     }
                 }, true);
                 element.addEventListener('keydown', event => {
                     if (event.key === 'Escape' && element.classList.contains('is-open')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element);
+                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
                     }
                 }, true);
             });
@@ -642,6 +642,13 @@
                 document.getElementById('editScheduleCategory').dispatchEvent(new Event('change'));
             }
 
+            function resetScheduleAddress() {
+                const address = new URL(location.href);
+                address.pathname = '/schedule';
+                address.searchParams.delete('focus');
+                history.replaceState(history.state, '', address);
+            }
+
             function openEventDetails(event) {
                 viewModalElement.style.setProperty('--schedule-color',event.extendedProps.color||'#00f5d4');
                 document.getElementById('modalScheduleCategory').textContent=event.extendedProps.categoryLabel||'일정';
@@ -663,9 +670,15 @@
                 document.getElementById('modalScheduleEnd').textContent = endValue === '-' ? '하루 일정' : endValue;
 
                 const isCalendarDecoration = Boolean(event.extendedProps.kind);
+                if (!isCalendarDecoration) {
+                    const address = new URL(location.href);
+                    address.pathname = '/schedule/' + encodeURIComponent(event.id);
+                    address.searchParams.delete('focus');
+                    history.replaceState(history.state, '', address);
+                }
                 const deleteForm = document.getElementById('deleteForm');
                 if (deleteForm) {
-                    deleteForm.action = `/delete/${encodeURIComponent(event.id)}`;
+                    deleteForm.action = `/schedule/${encodeURIComponent(event.id)}/delete`;
                     deleteForm.classList.toggle('hidden', isCalendarDecoration);
                 }
 
@@ -684,7 +697,7 @@
             const decorationSource = {
                 id: 'decorations',
                 async events() {
-                    const items = await fetchCalendarItems('/api/calendar-decorations');
+                    const items = await fetchCalendarItems('/api/schedule/decorations');
                     return items.map(item => toCalendarEvent({
                         ...item,
                         id: 'decoration-' + item.id,
@@ -716,7 +729,7 @@
                         const end = new Date(fetchInfo.end);
                         end.setDate(end.getDate() - 1);
                         const params = new URLSearchParams({ start: calendarDate(fetchInfo.start), end: calendarDate(end) });
-                        const birthdays = await fetchCalendarItems('/api/calendar-decorations/birthdays?' + params);
+                        const birthdays = await fetchCalendarItems('/api/schedule/decorations/birthdays?' + params);
                         return birthdays.filter(item => !selectedArtist || item.artistName === selectedArtist)
                             .map(item => toCalendarEvent({ ...item, displayTitle: '🎂 ' + item.title }));
                     }
@@ -847,7 +860,7 @@
                     (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(document.getElementById('add-schedule-picker')) : []).forEach(name => body.append('artistNames', name));
                     const doneBusy = window.SiteFeedback.beginBusy();
                     try {
-                        const response = await fetch('/schedule/add', {
+                        const response = await fetch('/schedule', {
                             method: 'POST',
                             headers: scheduleHeaders(),
                             credentials: 'same-origin',
@@ -899,7 +912,7 @@
                     (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(document.getElementById('edit-schedule-picker')) : []).forEach(name => body.append('artistNames', name));
                     const doneBusy = window.SiteFeedback.beginBusy();
                     try {
-                        const response = await fetch(`/edit/${encodeURIComponent(id)}`, {
+                        const response = await fetch(`/schedule/${encodeURIComponent(id)}/edit`, {
                             method: 'POST',
                             headers: scheduleHeaders(),
                             credentials: 'same-origin',

@@ -282,7 +282,7 @@
       return Boolean(state && state.admin);
     }
     try {
-      const res = await artistFetch("/api/artist/admin/status");
+      const res = await artistFetch("/api/about/members/admin/status");
       if (!res.ok) {
         applyAdminState({ configured: false, admin: false });
         return false;
@@ -310,7 +310,7 @@
       err.textContent = "";
     }
     try {
-      const res = await artistFetch("/api/artist/" + artistId);
+      const res = await artistFetch("/api/about/members/" + artistId);
       if (!res.ok) throw new Error(await readError(res, "멤버 정보를 불러오지 못했습니다."));
       const data = await res.json();
       document.getElementById("artistEditId").value = data.artistId;
@@ -445,7 +445,7 @@
         if (sigFile && !clearSig) fd.append("signatureImage", sigFile);
         const doneBusy = window.SiteFeedback.beginBusy();
         try {
-          const res = await artistFetch("/api/artist/" + id, { method: "POST", body: fd });
+          const res = await artistFetch("/api/about/members/" + id, { method: "POST", body: fd });
           if (!res.ok) {
             if (err) {
               err.textContent = await readError(res, "저장에 실패했습니다.");
@@ -459,7 +459,7 @@
             return;
           }
           const tab = "member-" + id;
-          const base = document.body.dataset.artistBase || "/triples/members";
+          const base = document.body.dataset.artistBase || "/about/members";
           window.location.href = base + "?tab=" + encodeURIComponent(tab);
         } catch (_) {
           if (err) {
@@ -496,7 +496,7 @@
         if (image && !clearImage) fd.append("image", image);
         const doneBusy = window.SiteFeedback.beginBusy();
         try {
-          const res = await artistFetch("/api/artist/group", { method: "POST", body: fd });
+          const res = await artistFetch("/api/about/members/group", { method: "POST", body: fd });
           if (!res.ok) {
             if (err) {
               err.textContent = await readError(res, "저장에 실패했습니다.");
@@ -509,7 +509,7 @@
             }
             return;
           }
-          const base = document.body.dataset.artistBase || "/triples/members";
+          const base = document.body.dataset.artistBase || "/about/members";
           window.location.href = base + "?tab=triples";
         } catch (_) {
           if (err) {

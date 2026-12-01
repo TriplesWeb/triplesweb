@@ -54,7 +54,7 @@
         const line = document.createElement('p'); line.textContent = value; result.append(line);
       };
       text(`#${data.serial} · ${data.nickname || '현재 공개된 COSMO 닉네임을 확인하지 못했습니다.'}`);
-      if (data.nickname && typeof data.profileUrl === 'string' && data.profileUrl.startsWith('/cosmo/profile/')) {
+      if (data.nickname && typeof data.profileUrl === 'string' && data.profileUrl.startsWith('/cosmo/profiles/')) {
         const link = document.createElement('a');
         link.href = data.profileUrl; link.textContent = `${data.nickname} 님의 오브젝트 보기 →`;
         link.className = 'inline-block text-teal-300 underline'; result.append(link);

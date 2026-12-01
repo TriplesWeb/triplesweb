@@ -58,7 +58,7 @@ async function page(initialAdmin, testOptions = {}) {
       if (url.endsWith('/verify') && testOptions.verifyFailure) {
         return { ok: false, status: 503, json: async () => ({ message: '인증 실패' }) };
       }
-      if (url.includes('/api/gravity/connect/')) {
+      if (url.includes('/api/cosmo/gravity/connect/')) {
         return { ok: true, json: async () => ({ configured: true, admin: serverAdmin, connected: Boolean(testOptions.connected) }) };
       }
       return { ok: true, json: async () => ({ configured: true, admin: serverAdmin }) };

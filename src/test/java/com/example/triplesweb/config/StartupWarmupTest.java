@@ -27,12 +27,12 @@ class StartupWarmupTest {
         server.start();
         try {
             MediaService media = mock(MediaService.class);
-            var warmup = new StartupWarmup(media, true, List.of("/", "/broken", "/media?tab=mv", "no-slash"), 0);
+            var warmup = new StartupWarmup(media, true, List.of("/", "/broken", "/media/official?tab=mv", "no-slash"), 0);
 
             warmup.run(server.getAddress().getPort());
 
             verify(media).warmCatalog();
-            assertThat(seen).containsExactly("/", "/broken", "/media?tab=mv");
+            assertThat(seen).containsExactly("/", "/broken", "/media/official?tab=mv");
         } finally {
             server.stop(0);
         }
@@ -52,9 +52,9 @@ class StartupWarmupTest {
             MediaService media = mock(MediaService.class);
             doThrow(new IllegalStateException("db down")).when(media).warmCatalog();
 
-            new StartupWarmup(media, true, List.of("/media"), 0).run(server.getAddress().getPort());
+            new StartupWarmup(media, true, List.of("/media/official"), 0).run(server.getAddress().getPort());
 
-            assertThat(seen).containsExactly("/media");
+            assertThat(seen).containsExactly("/media/official");
         } finally {
             server.stop(0);
         }

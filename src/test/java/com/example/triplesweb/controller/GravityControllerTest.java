@@ -35,7 +35,7 @@ class GravityControllerTest {
     @MockitoBean GravityService service;
 
     @Test void bothListRoutesRenderUnconfiguredStateWithoutFakeResults() throws Exception {
-        for (String path : new String[]{"/gravity", "/cosmo/gravity"}) {
+        for (String path : new String[]{"/cosmo/gravity", "/cosmo/gravity"}) {
             mvc.perform(get(path)).andExpect(status().isOk())
                     .andExpect(content().string(containsString("계정 연결")))
                     .andExpect(content().string(not(containsString("1,842,590"))));
@@ -140,7 +140,7 @@ class GravityControllerTest {
     }
 
     @Test void legacyAggregationEndpointDoesNotContactThirdParty() throws Exception {
-        mvc.perform(get("/api/gravity/polls/75/aggregated")).andExpect(status().isGone());
+        mvc.perform(get("/api/cosmo/gravity/polls/75/aggregated")).andExpect(status().isGone());
         verifyNoInteractions(service);
     }
 
@@ -154,15 +154,15 @@ class GravityControllerTest {
     @Test void pendingListRendersExistingNoticeWithRefreshGuidance() throws Exception {
         when(service.hasCosmoToken()).thenReturn(true);
         when(service.fetchGravityListForPage("tripleS")).thenReturn(Optional.empty());
-        mvc.perform(get("/gravity")).andExpect(status().isOk())
+        mvc.perform(get("/cosmo/gravity")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("그래비티 목록을 준비 중입니다. 잠시 후 새로고침해 주세요.")))
                 .andExpect(content().string(not(containsString("등록된 그래비티가 없습니다."))));
     }
 
     @Test void apiRejectsInvalidArtistAndReturnsSanitizedConfigurationError() throws Exception {
-        mvc.perform(get("/api/gravity?artistId=invalid")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/cosmo/gravity?artistId=invalid")).andExpect(status().isBadRequest());
         when(service.fetchGravityList("tripleS")).thenThrow(new IllegalStateException("COSMO 인증이 아직 연결되지 않았습니다."));
-        mvc.perform(get("/api/gravity")).andExpect(status().isServiceUnavailable())
+        mvc.perform(get("/api/cosmo/gravity")).andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.message").value("COSMO 인증이 아직 연결되지 않았습니다."));
     }
 

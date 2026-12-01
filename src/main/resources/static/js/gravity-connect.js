@@ -65,7 +65,7 @@
     }
     let response;
     try {
-      response = await fetch("/api/gravity/connect/" + path, options);
+      response = await fetch("/api/cosmo/gravity/connect/" + path, options);
     } catch (_) {
       throw new Error("서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
     }

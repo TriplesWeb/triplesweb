@@ -65,7 +65,7 @@
                                 <h4 class="font-semibold text-sm text-[#b9cac4] m-0">발매 앨범</h4>
                                 <div class="flex flex-wrap gap-3 pt-1">
                                     {{#displayAlbums}}
-                                        <a href="/triples/album/{{albumId}}" class="bg-white/5 hover:bg-white/10 border border-[#3a4a46]/30 hover:border-[#00f5d4]/40 text-[#b9cac4] hover:text-[#00f5d4] flex flex-col items-center p-2 rounded-xl transition-all shrink-0 no-underline">
+                                        <a href="/about/albums/{{albumId}}" class="bg-white/5 hover:bg-white/10 border border-[#3a4a46]/30 hover:border-[#00f5d4]/40 text-[#b9cac4] hover:text-[#00f5d4] flex flex-col items-center p-2 rounded-xl transition-all shrink-0 no-underline">
                                             <img data-unit-src="{{displayAlbumImage}}" {{#uploadVariants}}data-unit-srcset|360|{{displayAlbumImage}}{{/uploadVariants}} sizes="64px" width="64" height="64" loading="lazy" decoding="async" class="w-16 h-16 rounded-lg object-cover mb-1 border border-[#3a4a46]/30 shadow" alt="{{albumName}}">
                                             <span class="text-xs font-semibold text-center max-w-[80px] truncate">{{albumName}}</span>
                                         </a>
@@ -80,7 +80,7 @@
                                 <h4 class="font-semibold text-sm text-[#b9cac4] m-0">소속 멤버</h4>
                                 <div class="flex flex-wrap gap-3 pt-1">
                                     {{#unitMembers}}
-                                        <a href="/triples/artist/{{artist.artistId}}" class="unit-member-chip" style="--member-color: {{artist.color}};">
+                                        <a href="/about/members/{{artist.artistId}}" class="unit-member-chip" style="--member-color: {{artist.color}};">
                                             <img data-unit-src="{{artist.displayProfileImage}}" {{#uploadVariants}}data-unit-srcset|360|{{artist.displayProfileImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" loading="lazy" decoding="async" alt="{{artist.name}}" referrerpolicy="no-referrer">
                                             <span>{{artist.name}}</span>
                                         </a>

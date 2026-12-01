@@ -64,12 +64,6 @@ public class MainController {
         }
     }
 
-    /** 이전 URL 호환: {@code /main} → {@code /} */
-    @GetMapping("/main")
-    public String redirectMain() {
-        return "redirect:/";
-    }
-
     @GetMapping("/")
     public String mainPage(Model model) {
         Map<String, Object> snapshot = homeSnapshot;
@@ -147,6 +141,7 @@ public class MainController {
                 ? form.getDisplayTitle()
                 : Objects.toString(form.getTitle(), "");
         row.put("displayTitle", title);
+        row.put("href", "/schedule/" + form.getId());
         row.put("dateLabel", dateLabel(form));
         row.put("color", form.getColor() != null ? form.getColor() : "#00f5d4");
         if (form.getCategoryLabel() != null && !form.getCategoryLabel().isBlank()) {

@@ -428,7 +428,7 @@
     if (objekts.length) {
       const drop = document.createElement("a");
       drop.className = "site-header-popover__drop";
-      drop.href = "/cosmo/objekt";
+      drop.href = "/cosmo/objekts";
       drop.textContent = "오브젝트 드롭시간입니다";
       body.appendChild(drop);
       const list = document.createElement("ul");
@@ -436,7 +436,7 @@
       objekts.forEach((item) => {
         const li = document.createElement("li");
         const link = document.createElement("a");
-        link.href = item && item.href ? String(item.href) : "/cosmo/objekt";
+        link.href = item && item.href ? String(item.href) : "/cosmo/objekts";
         link.textContent = item && item.label ? String(item.label) : "오브젝트";
         li.appendChild(link);
         list.appendChild(li);

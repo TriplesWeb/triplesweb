@@ -254,7 +254,7 @@ ${site}${css}${siteUi}
 </main>
 <div class="ar-dialog" id="uploadModal" hidden>
   <div class="ar-dialog-panel">
-    <form id="archiveUploadForm" enctype="multipart/form-data" data-upload-url="/archive/upload/${kind}">
+    <form id="archiveUploadForm" enctype="multipart/form-data" data-upload-url="/media/archive/upload/${kind}">
       ${titleField}
       <label class="ar-field">${noun} 날짜<input type="date" name="registeredOn"></label>
       ${postArtists ? '<select name="source"><option value="COSMO_ROOM">코스모룸</option></select>' : ''}
@@ -387,7 +387,7 @@ async function assertPostArtists(page) {
   await page.addInitScript(() => {
     window.refreshArchiveGrid = async () => {};
   });
-  await page.route('**/archive/{upload/image,1}', route => route.request().method() === 'POST'
+  await page.route('**/media/archive/{upload/image,1/edit}', route => route.request().method() === 'POST'
     ? route.fulfill({ status: 200, body: 'ok' })
     : route.fallback());
   const files = ['first.svg', 'second.svg'].map(name => ({
@@ -424,7 +424,7 @@ async function assertPostArtists(page) {
         const unitSelected = !autoMatch || date >= '2025-06-01';
         assert.equal(await unit.isChecked(), unitSelected);
         await page.locator('#uploadPreview:not([hidden]):not([data-pending])').waitFor();
-        const body = await archiveSave(page, form, '/archive/upload/image');
+        const body = await archiveSave(page, form, '/media/archive/upload/image');
         assert.deepEqual(body.getAll('artistNames'), expected);
         assert.deepEqual(body.getAll('unitIds'), unitSelected ? ['7'] : []);
         assert.equal(body.getAll('file').length, count);
@@ -444,7 +444,7 @@ async function assertPostArtists(page) {
     await edit.locator('.mpp-item[data-value="혜린"]').click();
     await edit.locator('.ar-file-thumb').nth(1).click();
     assert.deepEqual(await checkedCast(edit), ['지연', '혜린']);
-    const body = await archiveSave(page, edit, '/archive/1');
+    const body = await archiveSave(page, edit, '/media/archive/1/edit');
     assert.equal(body.get('artistNames'), '지연,혜린');
     assert.deepEqual(body.getAll('unitIds'), ['7']);
     assert.deepEqual(JSON.parse(body.get('keepImageUrlsJson')), ['/portrait.svg', '/poster.svg']);
@@ -706,7 +706,7 @@ async function assertPostArtists(page) {
       };
     });
     let savedOrder;
-    await page.route('**/archive/1', async (route) => {
+    await page.route('**/media/archive/1/edit', async (route) => {
       if (route.request().method() === 'POST') {
         savedOrder = route.request().postData();
         return route.fulfill({ status: 200, body: 'ok' });
@@ -814,8 +814,8 @@ async function assertPostArtists(page) {
     await dialog.getByRole('button', { name: '삭제하기' }).click();
     assert.equal(await dialog.isVisible(), true);
     await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
-    await page.route('**/archive/1', route => {
-      assert.equal(route.request().method(), 'DELETE');
+    await page.route('**/media/archive/1/delete', route => {
+      assert.equal(route.request().method(), 'POST');
       return route.fulfill({ status: 200, body: 'ok' });
     });
     await dialog.getByRole('button', { name: '삭제하기' }).click();

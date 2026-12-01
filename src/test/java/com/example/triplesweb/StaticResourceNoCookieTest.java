@@ -32,6 +32,6 @@ class StaticResourceNoCookieTest {
     }
 
     @Test void postWithoutCsrfStillForbidden() throws Exception {
-        mvc.perform(post("/api/article/trade/uploadFile")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/cosmo/trade/files")).andExpect(status().isForbidden());
     }
 }

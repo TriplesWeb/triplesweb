@@ -123,7 +123,7 @@
         </div>
     </div>
 
-    <a href="/cosmo/objekt" class="header-objekt-jump" aria-label="오브젝트" title="오브젝트">
+    <a href="/cosmo/objekts" class="header-objekt-jump" aria-label="오브젝트" title="오브젝트">
         <span class="header-objekt-jump__cards" aria-hidden="true">
             <span class="header-objekt-jump__card header-objekt-jump__card--back"></span>
             <span class="header-objekt-jump__card header-objekt-jump__card--front"></span>
@@ -159,10 +159,10 @@
             <div id="site-user-menu-panel" data-user-menu-panel class="absolute right-0 top-full pt-1 hidden group-hover:block w-48 z-50">
                 <div class="bg-[#191b22]/95 border border-[#3a4a46]/50 rounded-xl shadow-2xl p-1.5 backdrop-blur-lg flex flex-col gap-0.5">
                     <p class="site-user-menu__level">Lv.{{level}} {{points}}P</p>
-                    <a class="px-3 py-2 text-xs text-[#b9cac4] hover:text-[#00f5d4] hover:bg-white/5 rounded-lg transition-colors flex items-center gap-2 text-decoration-none" href="/mypage">
+                    <a class="px-3 py-2 text-xs text-[#b9cac4] hover:text-[#00f5d4] hover:bg-white/5 rounded-lg transition-colors flex items-center gap-2 text-decoration-none" href="/account">
                         <span class="material-symbols-outlined text-[16px]">account_circle</span> 마이페이지
                     </a>
-                    <a class="px-3 py-2 text-xs text-[#b9cac4] hover:text-[#00f5d4] hover:bg-white/5 rounded-lg transition-colors flex items-center gap-2 text-decoration-none" href="/myposts">
+                    <a class="px-3 py-2 text-xs text-[#b9cac4] hover:text-[#00f5d4] hover:bg-white/5 rounded-lg transition-colors flex items-center gap-2 text-decoration-none" href="/account/posts">
                         <span class="material-symbols-outlined text-[16px]">edit_note</span> 작성한 글
                     </a>
                     <div class="h-px bg-[#3a4a46]/30 my-1"></div>
@@ -247,8 +247,8 @@
 
                 {{#member}}
                 <div class="mobile-account">
-                    <a href="/mypage">마이페이지</a>
-                    <a href="/myposts">작성한 글</a>
+                    <a href="/account">마이페이지</a>
+                    <a href="/account/posts">작성한 글</a>
                     <a href="/logout">로그아웃</a>
                 </div>
                 {{/member}}

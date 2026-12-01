@@ -7,11 +7,26 @@ import org.springframework.web.bind.annotation.GetMapping;
 /** 앞으로 추가할 기능은 읽기 전용 안내 화면만 제공한다. 기존 게시판에 쓰기 경로를 연결하지 않는다. */
 @Controller
 public class SitePagesController {
-    @GetMapping("/activities/voting")
+    @GetMapping("/info/voting")
     public String voting(Model model) { return pending(model, "총공"); }
 
     @GetMapping("/cosmo/group-orders")
-    public String groupOrders() { return "redirect:/trade"; }
+    public String groupOrders() { return "redirect:/cosmo/trade"; }
+
+    @GetMapping("/about")
+    public String about(Model model) { return pending(model, "그룹 입문"); }
+
+    @GetMapping("/account")
+    public String account(Model model) { return pending(model, "마이페이지"); }
+
+    @GetMapping("/terms")
+    public String terms(Model model) { return pending(model, "이용약관"); }
+
+    @GetMapping("/privacy")
+    public String privacy(Model model) { return pending(model, "개인정보처리방침"); }
+
+    @GetMapping("/policy")
+    public String policy(Model model) { return pending(model, "운영정책"); }
 
     private String pending(Model model, String title) {
         model.addAttribute("pageTitle", title);

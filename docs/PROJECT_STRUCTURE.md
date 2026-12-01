@@ -306,21 +306,21 @@ flowchart LR
 
 | 경로 패턴                          | 컨트롤러                       | 설명                   |
 | ------------------------------ | -------------------------- | -------------------- |
-| `GET /main`                    | `MainController`           | 홈 (최근 글·인기글·일정 JSON) |
+| `GET /`                    | `MainController`           | 홈 (최근 글·인기글·일정 JSON) |
 | `/login`, `/signup`, `/logout` | `LoginController`          | 인증                   |
-| `/mypage`, `/mypage_edit`      | `MyPageController`         | 마이페이지                |
-| `/myposts`, `/mycomments`      | `MyPost` / `MyComment`     | 내 글·댓글               |
+| `/account` | `SitePagesController` | 마이페이지 준비 중 |
+| `/account/posts` | `MyPostController` | 내 글 |
 | `/article/{category}/**`       | `ArticleController`        | 교환·거래 게시판 CRUD      |
 | `/popular`                     | `PopularArticleController` | 인기글                  |
-| `/triples/**`                  | `TriplesController`        | 아티스트·앨범·유닛           |
-| `/media`, `/media_new`, …      | `MediaArchiveController`   | 공식 미디어               |
-| `/archive/**`                  | `ArchiveController`        | 사진/영상 아카이브           |
+| `/about/**`                  | `TriplesController`        | 아티스트·앨범·유닛           |
+| `/media/official/**`      | `MediaArchiveController`   | 공식 미디어               |
+| `/media/archive/**`                  | `ArchiveController`        | 사진/영상 아카이브           |
 | `/schedule/**`                 | `ScheduleController`       | 일정                   |
-| `/shop/**`                     | `ShopController`           | 샵                    |
+| `/info/goods/**`                     | `ShopController`           | 샵                    |
 | `/search`                      | `SearchController`         | 검색                   |
 | `/api/articles/.../comments`   | `CommentApiController`     | 댓글 REST              |
-| `/api/article/.../uploadFile`  | `ArticleUploadController`  | 게시글 파일 업로드           |
-| `/api/media/resolve`           | `MediaResolveController`   | YouTube 메타 해석        |
+| `/api/cosmo/{trade\|sell}/files`  | `ArticleUploadController`  | 게시글 파일 업로드           |
+| `/api/media/official/resolve`           | `MediaResolveController`   | YouTube 메타 해석        |
 
 
 정적 업로드 URL: `/uploads/**` → 프로젝트 루트 `./uploads` (`WebMvcConfig`)
@@ -385,7 +385,7 @@ templates/
 ### 공식 미디어 등록 (ADMIN)
 
 ```
-POST /media_new
+POST /media/official/new
   → MediaArchiveController
   → Youtube API로 메타 조회
   → MediaService가 videos.json에 탭별 목록 append
@@ -428,7 +428,7 @@ Spring Boot start
 
 1. **패키지·이름 잔재**: 테스트 `com.example.illitweb`, `data/illitdb.`* — ILLIT 포크 흔적
 2. **UserDetailsService 이중 정의**: `SecurityConfig` 인라인 Bean + `CustomUserDetailsService` 클래스
-3. **헤더 메뉴 vs 실제 라우트**: `/cosmo/`*, `/sns` 등 UI만 있고 백엔드 미연결 가능 (`/triples/chemistry`는 API·시드 구현됨)
+3. **헤더 메뉴 vs 실제 라우트**: `/cosmo/`*, `/sns` 등 UI만 있고 백엔드 미연결 가능 (`/about/chemistry`는 API·시드 구현됨)
 4. **메인 카테고리 불일치**: 헤더는 `chat` 등, 메인 위젯은 `free`/`notice` 중심
 5. **CSRF disable** + 대용량 업로드 허용 — 운영 전 보안 재검토 필요
 6. **시크릿 평문** — DB/API 키 분리·로테이션
@@ -442,7 +442,7 @@ Spring Boot start
 1. MariaDB에 DB `triples` 생성, `application.properties`의 접속 정보 맞추기
 2. (선택) YouTube API 키 설정, `media.catalog.path` 디렉터리 준비
 3. `./gradlew bootRun`
-4. 브라우저 `http://localhost:8080/main`
+4. 브라우저 `http://localhost:8080/`
 5. 최초 기동 시 `DataInitializer`가 아티스트/앨범 시드 삽입 (앨범이 이미 있으면 스킵)
 
 관리자 기능(미디어 등록, 샵 상품 등록, 공지 작성)은 `Members.role = ROLE_ADMIN` 계정 필요.
@@ -606,7 +606,7 @@ erDiagram
 
 
 
-> **참고**: 공식 미디어(`/media`) 목록은 DB가 아니라 `media.catalog.path` JSON 파일에 저장됩니다.
+> **참고**: 공식 미디어(`/media/official`) 목록은 DB가 아니라 `media.catalog.path` JSON 파일에 저장됩니다.
 
 ---
 
@@ -628,7 +628,7 @@ sequenceDiagram
   Repo-->>Security: Members
   Security->>Security: BCrypt 검증
   Security->>Session: loginMember, userId, role
-  Security-->>Browser: 302 → /main
+  Security-->>Browser: 302 → /
 ```
 
 
@@ -668,12 +668,12 @@ sequenceDiagram
   participant Media as MediaService
   participant JSON as videos.json
 
-  Admin->>Ctrl: POST /media_new (ADMIN)
+  Admin->>Ctrl: POST /media/official/new (ADMIN)
   Ctrl->>YT: videoId로 메타 조회
   YT-->>Ctrl: title, duration, thumbnail…
   Ctrl->>Media: add(tab, MediaDto)
   Media->>JSON: 탭별 목록 append / write
-  Ctrl-->>Admin: redirect /media
+  Ctrl-->>Admin: redirect /media/official
 ```
 
 

@@ -154,10 +154,10 @@ public final class ChemistryMatrixHtml {
         if (artistIds != null) {
             Long id = artistIds.get(name);
             if (id != null) {
-                return "/triples/artist/" + id;
+                return "/about/members/" + id;
             }
         }
-        return "/triples/artist/" + (index + 1);
+        return "/about/members/" + (index + 1);
     }
 
     private static String memberLabel(String nameKo, boolean english) {

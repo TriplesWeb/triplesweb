@@ -224,15 +224,16 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     const page = await browser.newPage();
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === '/cosmo/objekt') {
+      if (url.pathname === '/cosmo/objekts') {
         return route.fulfill({ contentType: 'text/html', body: objektHtml });
       }
-      if (url.pathname === '/cosmo/collection/suggest') {
+      if (url.pathname === '/cosmo/profiles/suggest') {
         const query = url.searchParams.get('q').toLowerCase();
         return route.fulfill({ json: { items: nicknames.filter((name) => name.toLowerCase().startsWith(query)) } });
       }
-      if (url.pathname === '/cosmo/collection' && (url.searchParams.has('nickname') || route.request().resourceType() === 'fetch')) {
-        const nickname = url.searchParams.get('nickname');
+      const collection = url.pathname.match(/^\/cosmo\/profiles\/([^/]+)\/collection$/);
+      if (collection || (url.pathname === '/cosmo/collection' && route.request().resourceType() === 'fetch')) {
+        const nickname = collection ? decodeURIComponent(collection[1]) : '';
         const found = ['ott', ...nicknames].find((name) => name === nickname);
         const response = found
           ? suggestHtml.replace('<h1>Otti</h1>', '<h1>' + found + '</h1>')
@@ -241,7 +242,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
             '$1' + (nickname ? '<p class="gv-notice" data-nickname-not-found>없는 닉네임 입니다.</p>' : '') + '$2');
         return route.fulfill({ contentType: 'text/html', body: response });
       }
-      if (url.pathname === '/cosmo/collection/suggest-front') {
+      if (url.pathname === '/cosmo/profiles/suggest-front') {
         return route.fulfill({ contentType: 'text/html', body: suggestHtml });
       }
       if (url.pathname === '/' || url.pathname.endsWith('.html') || url.pathname === '/cosmo/collection') {
@@ -410,7 +411,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     }
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('https://collection-layout.test/cosmo/objekt', { waitUntil: 'load' });
+    await page.goto('https://collection-layout.test/cosmo/objekts', { waitUntil: 'load' });
     await page.locator('#season-toggle').click();
     await page.waitForFunction(() => {
       const list = document.querySelector('#season-menu .season-chip-list');
@@ -451,11 +452,11 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     }
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('https://collection-layout.test/cosmo/collection/suggest-front', { waitUntil: 'load' });
+    await page.goto('https://collection-layout.test/cosmo/profiles/suggest-front', { waitUntil: 'load' });
     const nicknameInput = page.locator('#collection-nickname-input');
     await nicknameInput.fill('ott');
     await page.locator('#collection-nickname-suggest [role="option"]').first().waitFor();
-    await page.waitForURL('**/cosmo/collection?nickname=ott');
+    await page.waitForURL('**/cosmo/profiles/ott/collection');
     await assertCollectionColumns(5);
     assert.equal(await page.locator('#collection-nickname-suggest mark').first().textContent(), 'Ott');
     await nicknameInput.press('ArrowDown');
@@ -494,7 +495,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     await page.screenshot({ path: shot('collection-nickname-suggest-front.png') });
 
     await nicknameInput.press('Enter');
-    await page.waitForURL('**/cosmo/collection?nickname=Otto');
+    await page.waitForURL('**/cosmo/profiles/Otto/collection');
     assert.equal(await page.locator('#cover-profile h1').textContent(), 'Otto');
     assert.equal(await nicknameInput.getAttribute('aria-expanded'), 'false');
     assert.equal(await nicknameInput.getAttribute('aria-activedescendant'), null);
@@ -503,7 +504,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     await page.getByRole('option', { name: 'Ottvi' }).waitFor();
     await page.locator('#cover-profile').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#collection-results .gv-notice').count(), 0);
-    assert.equal(new URL(page.url()).searchParams.get('nickname'), 'Otto');
+    assert.equal(new URL(page.url()).pathname, '/cosmo/profiles/Otto/collection');
     await nicknameInput.fill('Otto');
     await page.getByRole('heading', { name: 'Otto' }).waitFor();
     await nicknameInput.fill('ottv');
@@ -511,7 +512,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     await nicknameInput.press('Escape');
     await nicknameInput.press('Enter');
     await page.locator('#collection-results .gv-notice').waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('nickname'), 'ottv');
+    assert.equal(new URL(page.url()).pathname, '/cosmo/profiles/ottv/collection');
     await page.reload();
     await page.locator('#collection-results .gv-notice').waitFor();
 
@@ -527,7 +528,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     await page.waitForFunction(() =>
       document.getElementById('collection-nickname-input').getAttribute('aria-activedescendant') === 'collection-nickname-option-7');
     await page.getByRole('option', { name: 'Ottie' }).click();
-    await page.waitForURL('**/cosmo/collection?nickname=Ottie');
+    await page.waitForURL('**/cosmo/profiles/Ottie/collection');
     assert.equal(await page.locator('#cover-profile h1').textContent(), 'Ottie');
     await assertCollectionColumns(2);
     await page.reload();

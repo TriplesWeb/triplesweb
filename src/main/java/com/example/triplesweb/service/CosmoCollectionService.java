@@ -156,7 +156,7 @@ public class CosmoCollectionService {
         String filterQuery = filterQuery(memberKey, seasonKeys, classKeys, query == null ? "" : query.trim(), selectedGroup, kindKey, sortKey);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("nickname", found.nickname);
-        view.put("nicknameEncoded", nickEnc);
+        view.put("nicknameEncoded", nickEnc.replace("+", "%20"));
         view.put("profileImageUrl", GravityService.safeImage(found.image));
         view.put("hasProfileImage", !GravityService.safeImage(found.image).isBlank());
         view.put("ownedCount", snapshot.size());
@@ -176,7 +176,7 @@ public class CosmoCollectionService {
             view.put("kindOptions", facets.kindOptions());
             view.put("kindByClass", facets.numbersByClass());
         }
-        view.put("profileUrl", "/cosmo/profile/" + nickEnc.replace("+", "%20"));
+        view.put("profileUrl", "/cosmo/profiles/" + nickEnc.replace("+", "%20"));
         view.put("hasCards", !cards.isEmpty());
         view.put("page", safePage);
         view.put("pageDisplay", safePage == Integer.MAX_VALUE ? Integer.MAX_VALUE : safePage + 1);
@@ -626,7 +626,7 @@ public class CosmoCollectionService {
         card.put("hasSerial", serial > 0);
         card.put("serial", serial > 0 ? Long.toString(serial) : "");
         String slug = objekt.path("slug").asText("");
-        card.put("detailUrl", "/cosmo/objekt/detail/" + URLEncoder.encode(slug, StandardCharsets.UTF_8).replace("+", "%20"));
+        card.put("detailUrl", "/cosmo/objekts/" + URLEncoder.encode(slug, StandardCharsets.UTF_8).replace("+", "%20"));
         card.put("hasDetail", !slug.isBlank());
         return Map.copyOf(card);
     }

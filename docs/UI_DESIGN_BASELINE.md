@@ -45,8 +45,8 @@
 
 로컬 서버 기동 후 수동 비교용 경로:
 
-- `/main`, `/triples/artist`, `/triples/album`, `/triples/chemistry`
-- `/cosmo/objekt`, `/cosmo/gravity`, `/trade`, `/shop`
+- `/`, `/about/members`, `/about/albums`, `/about/chemistry`
+- `/cosmo/objekts`, `/cosmo/gravity`, `/cosmo/trade`, `/info/goods`
 
 ## Phase 1–4 적용 후 (동일 일자)
 

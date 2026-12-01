@@ -163,7 +163,7 @@
      // 교환·거래는 첨부 UI 없음
      if (!fileInput || !previewArea) return;
 
-     const UPLOAD_ENDPOINT = `/api/article/${category}/uploadFile`;
+     const UPLOAD_ENDPOINT = `/api/cosmo/${category}/files`;
      const FALLBACK_IMG    = '/images/no-image.png';
 
      const buildHeaders = () => (window.SiteUi && window.SiteUi.csrfHeaders)

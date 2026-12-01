@@ -46,7 +46,7 @@ ${read('css/media-page.css')}
     </div>
   </header>
   <section class="media-filters">
-    <form class="ar-filters" id="mediaFilterForm" method="get" action="/media">
+    <form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">
       <input type="hidden" name="tab" value="all">
       <div class="ar-sort">
         <span class="ar-sort-control">
@@ -76,7 +76,7 @@ ${read('css/media-page.css')}
       <span>FEATURED</span>
     </div>
     <div class="media-feature__layout">
-      <a class="media-feature__hero is-empty" href="/media">
+      <a class="media-feature__hero is-empty" href="/media/official">
         <img class="media-feature__still" alt="" data-yt-still="" data-no-placeholder="1">
         <span class="media-feature__shade"></span>
         <img class="media-feature__play" src="/images/media/play-featured.svg" width="60" height="60" alt="">
@@ -111,7 +111,7 @@ ${read('css/media-page.css')}
     </div>
     <div class="media-grid" data-cols="3">
       <article class="media-card">
-        <a class="media-card__link" href="/media/mv/vid000">
+        <a class="media-card__link" href="/media/official/vid000">
           <span class="media-card__thumb">
             <img src="https://img.youtube.com/vi/vid000/hqdefault.jpg" alt="">
             <span class="media-card__time">3:11</span>
@@ -129,7 +129,7 @@ ${read('css/media-page.css')}
   </section>
   <section class="media-shorts is-preview">
     <article class="media-short">
-      <a class="media-short__open" href="/media/shorts/qdQ6RN_aOO4" data-tab="shorts" data-kind="" data-title="'ANDLESS' in Chicago" data-duration="0:57">
+      <a class="media-short__open" href="/media/official/qdQ6RN_aOO4" data-tab="shorts" data-kind="" data-title="'ANDLESS' in Chicago" data-duration="0:57">
         <span class="media-short__thumb">
           <span class="media-card__time" aria-label="재생시간 0:57">0:57</span>
         </span>
@@ -217,7 +217,7 @@ ${read('css/media-page.css')}
         </aside>
       </div>
       <div class="site-modal-footer ar-detail-actions media-player-actions">
-        <form id="ytModalDelete" method="post" action="/media_delete" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
+        <form id="ytModalDelete" method="post" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
           <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
           <button type="submit">삭제</button>
         </form>
@@ -226,10 +226,10 @@ ${read('css/media-page.css')}
   </div>
 </div>
 <p id="ytModalTitle" hidden></p>
-<div class="ar-dialog" id="mediaAddModal" hidden><form id="mediaAddForm" method="post" action="/media_new">
+<div class="ar-dialog" id="mediaAddModal" hidden><form id="mediaAddForm" method="post" action="/media/official/new">
   <input id="mediaAddTitle" name="title" value="외부 영상"><input type="hidden" name="returnTo"><button type="submit">저장</button>
 </form></div>
-<div class="ar-dialog" id="mediaEditModal" hidden><form id="mediaEditForm" method="post" action="/media_update">
+<div class="ar-dialog" id="mediaEditModal" hidden><form id="mediaEditForm" method="post">
   <input type="hidden" name="youtubeId" value="HwTZTz9j2e0"><input type="hidden" name="returnTo"><button type="submit">저장</button>
 </form></div>
 <script type="application/json" id="mediaCatalog">${JSON.stringify(videos)}</script>
@@ -255,17 +255,17 @@ ${read('css/media-page.css')}
     const memberLookups = [];
     await page.route('https://media.test/**', async (route) => {
       const url = route.request().url();
-      if (url.endsWith('/media_new') || url.endsWith('/media_update')) {
-        assert.match(route.request().postData(), /\/media\?tab=signal&era=allHaus&sort=oldest/);
+      if (url.endsWith('/media/official/new') || new URL(url).pathname.endsWith('/edit')) {
+        assert.match(route.request().postData(), /\/media\/official\?tab=signal&era=allHaus&sort=oldest/);
         return route.fulfill({ status: 204 });
       }
-      if (url.endsWith('/media_delete')) {
+      if (new URL(url).pathname.endsWith('/delete')) {
         return route.fulfill({ status: 200, body: 'ok' });
       }
-      if (url.split('?')[0].endsWith('/media/pick-catalog.json')) {
+      if (url.split('?')[0].endsWith('/api/media/official/pick-catalog')) {
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify(videos) });
       }
-      if (url.includes('/media/youtube-members.json')) {
+      if (url.includes('/api/media/official/youtube-members')) {
         const id = new URL(url).searchParams.get('youtubeId');
         memberLookups.push(id);
         if (id !== videos[0].youtubeId) return route.fulfill({ json: [] });
@@ -275,13 +275,13 @@ ${read('css/media-page.css')}
           { name: '김채연', artistId: 4, portrait: '/portrait-c.png' }
         ] });
       }
-      if (url.includes('/api/media/youtube/search-status')) {
+      if (url.includes('/api/media/official/youtube/search-status')) {
         return route.fulfill({
           contentType: 'application/json',
           body: JSON.stringify({ ready: true, running: false })
         });
       }
-      if (url.includes('/api/artist/admin/status')) {
+      if (url.includes('/api/about/members/admin/status')) {
         return route.fulfill({
           contentType: 'application/json',
           body: JSON.stringify({ configured: true, admin: true })
@@ -317,7 +317,7 @@ ${read('css/media-page.css')}
     }, [videos[1], { ...videos[2], signalEra: 'gapyeong' }, { ...videos[0], signalEra: 'allHaus' }]);
     const artifactDir = fs.existsSync('/opt/cursor/artifacts') ? '/opt/cursor/artifacts' : '/tmp/objekt-ui';
     fs.mkdirSync(artifactDir, { recursive: true });
-    await page.goto('https://media.test/media');
+    await page.goto('https://media.test/media/official');
 
     assert.equal(await page.locator('text=채널 동기화').count(), 0);
     assert.equal(await page.locator('#mediaSort option[value=registered]').textContent(), '등록순');
@@ -358,7 +358,7 @@ ${read('css/media-page.css')}
     assert.equal(await page.locator('[data-media-cols-menu]').evaluate((node) => node.hidden), true);
     await page.locator('[data-media-cols-toggle]').click();
     await page.locator('[data-media-cols-option="5"]').click();
-    await page.waitForURL('**/media?**cols=5');
+    await page.waitForURL('**/media/official?**cols=5');
     assert.equal(await page.locator('.media-grid article.media-card').count(), 30);
     await page.locator('[data-media-cols-toggle]').click();
     await page.locator('[data-media-cols-option="4"]').click();
@@ -479,7 +479,7 @@ ${read('css/media-page.css')}
     await dialog.waitFor({ state: 'hidden' });
 
     releaseMemberLookup();
-    const fromHashtag = page.locator('#ytModalMembers a[href="/triples/artist/4"]');
+    const fromHashtag = page.locator('#ytModalMembers a[href="/about/members/4"]');
     await fromHashtag.waitFor();
     assert.equal(await fromHashtag.textContent(), '김채연');
     assert.equal(await page.locator('#ytModalMembers .unit-member-chip').count(), 3);
@@ -494,11 +494,11 @@ ${read('css/media-page.css')}
     const lineup = page.locator('#ytModalMembers .media-full-lineup');
     await lineup.waitFor();
     assert.equal(await lineup.textContent(), '24인 전체');
-    assert.equal(await lineup.getAttribute('href'), '/triples');
+    assert.equal(await lineup.getAttribute('href'), '/about/members');
     assert.equal(await page.locator('#ytModalMembers img').count(), 0);
     assert.deepEqual(memberLookups, [videos[0].youtubeId]);
 
-    await page.goto('https://media.test/media?tab=signal&era=allHaus');
+    await page.goto('https://media.test/media/official?tab=signal&era=allHaus');
     const playlist = page.locator('#mediaPlaylistList .media-playlist__item');
     assert.deepEqual(await playlist.evaluateAll((rows) => rows.map((row) => row.dataset.ytid)), ['vid000']);
     await page.locator('#mediaFilterForm .ar-sort-trigger').click();

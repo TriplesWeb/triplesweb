@@ -134,7 +134,7 @@
             return;
         }
         if (!groupPhotoTask) {
-            groupPhotoTask = fetch('/api/artist/group', { credentials: 'same-origin' })
+            groupPhotoTask = fetch('/api/about/members/group', { credentials: 'same-origin' })
                 .then((response) => response.ok ? response.json() : {})
                 .then((data) => data.tabImageUrl || data.imageUrl || '')
                 .catch(() => '');
@@ -148,7 +148,7 @@
     function showFullLineup() {
         const link = document.createElement('a');
         link.className = 'ar-detail-lineup';
-        link.href = '/triples';
+        link.href = '/about/members';
         link.setAttribute('aria-label', 'tripleS 24명');
         const photo = document.createElement('span');
         photo.className = 'ar-detail-lineup-photo';
