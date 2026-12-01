@@ -177,6 +177,11 @@
     if (pane) {
       pane.querySelectorAll("img[data-unit-src]").forEach(img => {
         const source = (img.getAttribute("data-unit-src") || "").trim();
+        if (img.loading !== "lazy") img.fetchPriority = "high";
+        if (img.dataset.unitSrcset) {
+          img.srcset = img.dataset.unitSrcset;
+          delete img.dataset.unitSrcset;
+        }
         img.src = source || window.__imagePlaceholder || "/images/image-upload-pending.png";
         img.removeAttribute("data-unit-src");
       });

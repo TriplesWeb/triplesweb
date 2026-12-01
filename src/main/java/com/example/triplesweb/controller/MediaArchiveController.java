@@ -95,7 +95,6 @@ public class MediaArchiveController {
                             @RequestParam(required = false) String cols,
                             @RequestParam(name = "page", defaultValue = "1") int page,
                             HttpServletRequest request,
-                            HttpSession session,
                             Model model) {
         if (go != null) return mediaPageJump(go, request);
         boolean resultsPartial = "1".equals(partial);
@@ -110,7 +109,7 @@ public class MediaArchiveController {
         int pageSize = fiveColumns ? FIVE_COLUMN_PAGE_SIZE : PAGE_SIZE;
         model.addAttribute("legacyShortsFilter", legacyShortsFilter);
 
-        model.addAttribute("isAdmin", aboutAdminAuth.isAdmin(request, session));
+        model.addAttribute("isAdmin", aboutAdminAuth.isAdmin(request, request.getSession(false)));
         model.addAttribute("currentTab", tab);
         model.addAttribute("isAll", all);
         model.addAttribute("isMV", "mv".equals(tab));
@@ -193,7 +192,7 @@ public class MediaArchiveController {
         if (shortsOnly) {
             shorts = pageItems;
         } else if (all) {
-            MediaOrdering.sort(shortForm, "latest");
+            if (!"latest".equals(sortKey)) MediaOrdering.sort(shortForm, "latest");
             shorts = shortForm.stream().limit(SHORTS_PREVIEW).toList();
         }
         List<MediaDto> shown = new ArrayList<>(videos);

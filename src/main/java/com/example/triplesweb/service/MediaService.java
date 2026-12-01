@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.text.NumberFormat;
 import java.time.LocalDate;
@@ -65,9 +66,16 @@ public class MediaService {
         }
         return mediaRepository.findByTabOrderBySortOrderAscIdAsc(tab.getKey()).stream().filter(v->!v.getYoutubeId().equalsIgnoreCase(excludeId)).limit(limit).map(this::toDto).toList();
     }
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> allByTab(String tab) {
-        if (localCatalog.affectsTab(tab)) return listAll().stream().filter(video -> tab.equals(video.getTab())).toList();
+        if (localCatalog.affectsTab(tab)) {
+            return copyAll(cachedAll().stream().filter(video -> tab.equals(video.getTab())).toList());
+        }
+        if (Arrays.stream(MediaTab.values()).noneMatch(value -> value.getKey().equals(tab))) return loadTab(tab);
+        return copyAll(catalogCache.getOrLoad(tab, () -> loadTab(tab)));
+    }
+
+    private List<MediaDto> loadTab(String tab) {
         List<Media> candidates = MediaTab.BEHIND.getKey().equals(tab)
                 ? mediaRepository.findAllWithArtistsByTabs(List.of(MediaTab.MV.getKey(), tab))
                 : mediaRepository.findAllWithArtistsByTab(tab);
@@ -83,18 +91,14 @@ public class MediaService {
         return MediaTab.MV.getKey().equals(tab) || MediaTab.BEHIND.getKey().equals(tab) || localCatalog.affectsTab(tab);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> listAll() {
         return copyAll(cachedAll());
     }
 
     private List<MediaDto> cachedAll() {
-        List<MediaDto> hit = catalogCache.get();
-        if (hit != null) return hit;
-        List<MediaDto> loaded = localCatalog.appendMissing(
-                mediaRepository.findAllWithArtists().stream().map(this::toDto).toList());
-        catalogCache.put(loaded);
-        return loaded;
+        return catalogCache.getOrLoad("all", () -> localCatalog.appendMissing(
+                mediaRepository.findAllWithArtists().stream().map(this::toDto).toList()));
     }
 
     private static List<MediaDto> copyAll(List<MediaDto> source) {

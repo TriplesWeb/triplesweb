@@ -29,6 +29,16 @@ const urls={
    }
    if(url.pathname==='/api/artist/admin/status')return route.fulfill({json:{configured:true,admin:true}});
     if(url.pathname==='/api/calendar-decorations/birthdays')return route.fulfill({status:503});
+    if(url.pathname==='/api/calendar-decorations/events'){
+     const start=url.searchParams.get('start'), end=url.searchParams.get('end');
+     return route.fulfill({json:decorations.filter(item=>item.eventDate>=start&&item.eventDate<=end).map(item=>({
+      ...item,
+      id:'decoration-'+item.id+'-'+item.eventDate.slice(0,4),
+      start:item.eventDate,
+      repeatYearly:false,
+      categoryLabel:item.kind==='UNIT'?'유닛':'기념일'
+     }))});
+    }
     if(url.pathname==='/api/schedule/events'){
      const start=url.searchParams.get('start'),end=url.searchParams.get('end');
      scheduleRanges.push({start,end});
@@ -158,7 +168,7 @@ const urls={
   assert.equal(await page.locator('#addSchedulePreview').evaluate(el=>getComputedStyle(el).borderLeftColor),'rgb(34, 174, 255)');
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
-  await page.waitForFunction(()=>!document.getElementById('addScheduleModal').classList.contains('show'));
+  await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
   assert.equal(posts[0].params.get('category'),'ANNIVERSARY');
   assert.equal(posts[0].headers['x-xsrf-token'],'fixture-csrf');
   async function openEvent(title){
@@ -183,7 +193,7 @@ const urls={
   await page.locator('#editTitleInput').fill('새 음원 발매');
   await page.locator('#editScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
-  await page.waitForFunction(()=>!document.getElementById('editScheduleModal').classList.contains('show'));
+  await page.waitForFunction(()=>document.getElementById('editScheduleModal').hidden);
   assert.equal(posts[1].params.get('category'),'RELEASE');
   assert.equal(posts[1].headers['x-xsrf-token'],'fixture-csrf');
   await openEvent('새 음원 발매');
@@ -198,7 +208,7 @@ const urls={
   await page.locator('#addScheduleCategory').selectOption('FANSIGN');
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
-  await page.waitForFunction(()=>!document.getElementById('addScheduleModal').classList.contains('show'));
+  await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
   async function visibleScheduleEvent(title){
    let event=page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title}).first();
    try{await event.waitFor({state:'visible',timeout:3000});}
@@ -239,14 +249,15 @@ const urls={
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'일정 모바일 넘침');
   await page.screenshot({path:'/tmp/objekt-ui/schedule-categories-mobile.png',fullPage:true,timeout:15000});
    await page.setViewportSize({width:1280,height:1000});
-   await page.locator('#openDecorationManager').click();
+   await page.locator('[onclick="showAddModal()"]').click();
+   await page.locator('#addPaneDecoration').click();
    await page.getByText('등록된 유닛·기념일이 없습니다.', {exact:true}).waitFor();
    await page.locator('#decorationTitle').fill('테스트 유닛 스티커');
    await page.locator('#decorationDate').fill(decorationDate);
    await page.locator('#decorationForm button[type="submit"]').click();
    await page.locator('#decorationList').getByText('테스트 유닛 스티커', {exact:true}).waitFor();
    assert.equal(decorationPosts[0]['x-xsrf-token'],'fixture-csrf');
-   await page.locator('#decorationModal .site-modal-close').click();
+   await page.locator('#addScheduleModal [data-ar-close]').first().click();
    await visibleScheduleEvent('테스트 유닛 스티커');
    await visibleScheduleEvent(longTitle);
    await page.goto('https://filters.test/fixture/schedule?focus=1');
