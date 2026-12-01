@@ -5,6 +5,7 @@ import com.example.triplesweb.entity.MediaType;
 import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.repository.CalendarDecorationRepository;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -37,7 +38,7 @@ class CalendarDecorationServiceTest {
         assertThat(service.findAll()).isEmpty();
         TransactionSynchronizationManager.initSynchronization();
         try {
-            service.create("New event", "UNIT", date, null, null, null, null);
+            service.create("New event", "UNIT", date, null, null, null, false, null);
             assertThat(service.findAll()).isEmpty();
             TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
         } finally {
@@ -54,7 +55,7 @@ class CalendarDecorationServiceTest {
                 "image", "sticker.png", "image/png", "not-an-image".getBytes());
 
         assertThatThrownBy(() -> service.create(
-                "유닛 데뷔", "UNIT", LocalDate.of(2026, 11, 14), "AAA", "", "#00f5d4", file))
+                "유닛 데뷔", "UNIT", LocalDate.of(2026, 11, 14), "AAA", "", "#00f5d4", false, file))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("파일 내용");
         verify(repository, never()).save(any());
@@ -78,19 +79,21 @@ class CalendarDecorationServiceTest {
             return saved;
         });
 
-        service.create("유닛 데뷔", "UNIT", LocalDate.of(2026, 11, 14), "AAA", "", "#00f5d4", file);
+        service.create("유닛 데뷔", "UNIT", LocalDate.of(2026, 11, 14), "AAA", "", "#00f5d4", true, file);
 
         verify(storage).saveWithMeta(file, "calendar");
-        verify(repository).save(any(CalendarDecoration.class));
+        ArgumentCaptor<CalendarDecoration> saved = ArgumentCaptor.forClass(CalendarDecoration.class);
+        verify(repository).save(saved.capture());
+        assertThat(saved.getValue().isRepeatYearly()).isTrue();
     }
 
     @Test
     void rejectsTextLongerThanTheDatabaseColumns() {
         LocalDate date = LocalDate.of(2026, 11, 14);
-        assertThatThrownBy(() -> service.create("유닛 데뷔", "UNIT", date, "가".repeat(81), "", null, null))
+        assertThatThrownBy(() -> service.create("유닛 데뷔", "UNIT", date, "가".repeat(81), "", null, false, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("80자");
-        assertThatThrownBy(() -> service.create("유닛 데뷔", "UNIT", date, "", "가".repeat(501), null, null))
+        assertThatThrownBy(() -> service.create("유닛 데뷔", "UNIT", date, "", "가".repeat(501), null, false, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("500자");
         verify(repository, never()).save(any());

@@ -435,7 +435,20 @@
         renderBoard();
       }
       board.hidden = !willOpen;
+      if (willOpen) requestAnimationFrame(placeBoard);
     });
+    const placeBoard = () => {
+      board.classList.remove("is-flip");
+      const bounds = board.closest(".ar-dialog-panel, .site-modal-panel");
+      const limitBottom = bounds ? bounds.getBoundingClientRect().bottom : window.innerHeight;
+      const limitTop = bounds ? bounds.getBoundingClientRect().top : 0;
+      const visibleSpan = (rect) => Math.max(0, Math.min(rect.bottom, limitBottom) - Math.max(rect.top, limitTop));
+      const below = board.getBoundingClientRect();
+      if (below.bottom <= limitBottom - 8 && below.top >= limitTop + 8) return;
+      board.classList.add("is-flip");
+      const above = board.getBoundingClientRect();
+      if (visibleSpan(above) < visibleSpan(below)) board.classList.remove("is-flip");
+    };
     input.addEventListener("click", (event) => event.preventDefault());
 
     syncFromNative();

@@ -36,6 +36,12 @@ public final class MemberPortraitOptions {
     public static List<String> koreanOrder() {
         return KOREAN_ORDER;
     }
+
+    /** byteS 파일 번호. 영문 식별자가 S1~S24 순서와 같을 때만 1~24를 반환한다. */
+    public static int biteImageNumber(String engName) {
+        int index = ENGLISH_ORDER.indexOf(normalize(engName));
+        return index < 0 ? 0 : index + 1;
+    }
     private static final List<String> SHORT_KOREAN_ORDER = List.of(
             "서연", "혜린", "지우", "채연", "유연", "수민", "나경", "유빈",
             "카에데", "다현", "코토네", "연지", "니엔", "소현", "신위", "마유",
