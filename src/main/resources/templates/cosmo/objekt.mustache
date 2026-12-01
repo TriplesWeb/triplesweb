@@ -25,12 +25,12 @@
                 <h2 class="objekt-head-title">오브젝트</h2>
                 <p class="objekt-head-sub">Objekt Archive</p>
             </div>
-            <a href="/cosmo/objekt/favorites" class="objekt-fav-link">
+            <a href="/cosmo/objekts/favorites" class="objekt-fav-link">
                 <span class="material-symbols-outlined text-[1rem]" aria-hidden="true">favorite</span>
                 찜 목록
             </a>
         </div>
-        <form id="objekt-search-form" action="/cosmo/objekt" method="get">
+        <form id="objekt-search-form" action="/cosmo/objekts" method="get">
         <input type="hidden" name="page" value="0">
         {{>partials/objekt-workspace}}
         </form>
@@ -70,7 +70,7 @@
                  data-season="{{seasonKey}}" data-class="{{classKey}}" data-artist="{{artist}}" data-collection-no="{{collectionNo}}"
                  data-number="{{numberValue}}" data-date="{{createdAt}}" data-member="{{member}}" data-search="{{searchText}}"{{#mintCountKnown}} data-supply-count="{{mintCount}}" data-supply-done="true"{{/mintCountKnown}}>
             <button type="button" class="objekt-open-detail" aria-label="{{collectionId}} 상세 보기">
-                <img src="{{thumbnailImage}}" alt="{{collectionId}}" loading="lazy" class="objekt-image" onerror="this.onerror=null;this.src='{{frontImage}}';">
+                <img {{#-first}}src="{{thumbnailImage}}" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="{{thumbnailImage}}" data-lazy-priority="low"{{/-first}} alt="{{collectionId}}" class="objekt-image" onerror="this.onerror=null;this.src='{{frontImage}}';">
             </button>
             <div class="card-body objekt-card-body">
                 <div class="objekt-card-badges">
@@ -171,10 +171,10 @@
 
             <p id="objektFavoriteStatus" role="status" aria-live="polite" hidden></p>
             <div class="objekt-detail-actions">
-                <a class="objekt-member-link" id="objektDetailMemberLink" href="/cosmo/objekt">이 멤버의 오브젝트 더 보기</a>
+                <a class="objekt-member-link" id="objektDetailMemberLink" href="/cosmo/objekts">이 멤버의 오브젝트 더 보기</a>
                 <div class="objekt-detail-post-links">
-                    <a class="objekt-trade-link" id="objektDetailTradeLink" href="/trade/new">교환 게시글 작성</a>
-                    <a class="objekt-sell-link" id="objektDetailSellLink" href="/sell/new">거래 게시글 작성</a>
+                    <a class="objekt-trade-link" id="objektDetailTradeLink" href="/cosmo/trade/new">교환 게시글 작성</a>
+                    <a class="objekt-sell-link" id="objektDetailSellLink" href="/cosmo/sell/new">거래 게시글 작성</a>
                 </div>
             </div>
             <section class="serial-panel" data-serial-panel data-url="" aria-labelledby="owner-heading">

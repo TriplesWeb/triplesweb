@@ -51,7 +51,7 @@ class MobilePageTemplatesTest {
         creamObjekt.put("class","Special");
         creamObjekt.put("season","Cream02");
         creamObjekt.put("seasonColor","#FF8389");
-        creamObjekt.put("memberHref","/cosmo/objekt/member?name=HaYeon");
+        creamObjekt.put("memberHref","/cosmo/objekts/member?name=HaYeon");
         creamObjekt.put("mintCountKnown",false);
         model.put("objekts",List.of(creamObjekt));
         creamObjekt.put("cardTitle","HaYeon 367Z");
@@ -64,11 +64,11 @@ class MobilePageTemplatesTest {
                 Map.entry("hasDetail",false))));
         model.put("hasCards",true);
         model.put("showObjektPicker",true);
-        model.put("objektKey","uuid"); model.put("memberUrl","/cosmo/objekt?member=HaYeon");model.put("lookupUrl","/lookup");model.put("favoriteDesired",true);
+        model.put("objektKey","uuid"); model.put("memberUrl","/cosmo/objekts?member=HaYeon");model.put("lookupUrl","/lookup");model.put("favoriteDesired",true);
         model.put("isOverviewTab",true);model.put("hasProfile",true);model.put("hasCollection",true);model.put("hasOverallProgress",true);model.put("hasStats",true);
         model.put("nickname","MobileFan");model.put("requestedNickname","MobileFan");model.put("ownedCount",3);model.put("uniqueCount",2);
         model.put("overallOwned",4);model.put("overallMissing",6);model.put("overallTotal",10);model.put("overallPercent",40);
-        model.put("overviewUrl","/cosmo/profile/MobileFan?tab=overview");model.put("membersTabUrl","/cosmo/profile/MobileFan?tab=members");model.put("transfersUrl","/cosmo/transfers?nickname=MobileFan");
+        model.put("overviewUrl","/cosmo/profiles/MobileFan?tab=overview");model.put("membersTabUrl","/cosmo/profiles/MobileFan?tab=members");model.put("transfersUrl","/cosmo/objekts/transfers?nickname=MobileFan");
         model.put("seasonStats",List.of(orbit("Cream02",50,1,2),orbit("Binary01",0,0,2)));
         model.put("classStats",List.of(orbit("Special",50,1,2),orbit("First",100,2,2)));
         int count=0;
@@ -124,14 +124,14 @@ class MobilePageTemplatesTest {
         assertThat(count).isGreaterThanOrEqualTo(30);
         var auth=new HashMap<>(model);auth.put("member",Map.of("userId",longText,"level",1,"points",100));
         String header=compiler.compile(Files.readString(root.resolve("layout/header.mustache"))).execute(auth);
-        assertThat(header).contains("header-objekt-jump").contains("href=\"/cosmo/objekt\"").contains("aria-label=\"오브젝트\"");
+        assertThat(header).contains("header-objekt-jump").contains("href=\"/cosmo/objekts\"").contains("aria-label=\"오브젝트\"");
         assertThat(header.indexOf("id=\"navbar\"")).isLessThan(header.indexOf("header-objekt-jump"));
         assertThat(header.indexOf("ml-auto")).isLessThan(header.indexOf("header-objekt-jump"));
         assertThat(header.indexOf("data-header-search")).isLessThan(header.indexOf("header-objekt-jump"));
         assertThat(header.indexOf("data-cosmo-id-open")).isLessThan(header.indexOf("header-objekt-jump"));
         var homeAuth=new HashMap<>(auth);homeAuth.put("isHomePage", true);
         String homeHeader=compiler.compile(Files.readString(root.resolve("layout/header.mustache"))).execute(homeAuth);
-        assertThat(homeHeader).contains("header-objekt-jump").contains("href=\"/cosmo/objekt\"");
+        assertThat(homeHeader).contains("header-objekt-jump").contains("href=\"/cosmo/objekts\"");
         Files.writeString(output.resolve("header-auth.html"),"<!doctype html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'><link rel='stylesheet' href='/css/gravity.css'><link rel='stylesheet' href='/css/site-mobile.css'><link rel='stylesheet' href='/css/site-header.css'><link rel='stylesheet' href='/css/search-control.css'></head><body>"+header+"<main><h1>모바일 메뉴</h1><input aria-label='검색' placeholder='검색'></main></body></html>");
         Files.writeString(output.resolve("header-bare.html"),"<!doctype html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'><link rel='stylesheet' href='/css/site-mobile.css'><link rel='stylesheet' href='/css/site-header.css'><link rel='stylesheet' href='/css/search-control.css'></head><body>"+header+"<main><h1>스타일 체계가 다른 화면의 메뉴</h1><input aria-label='검색' placeholder='검색'></main></body></html>");
         Files.writeString(output.resolve("header-home.html"),"<!doctype html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'><link rel='stylesheet' href='/css/gravity.css'><link rel='stylesheet' href='/css/site-mobile.css'><link rel='stylesheet' href='/css/site-header.css'><link rel='stylesheet' href='/css/search-control.css'></head><body class='main-page'>"+homeHeader+"<main><h1>홈</h1><input aria-label='검색' placeholder='검색'></main></body></html>");
@@ -159,18 +159,18 @@ class MobilePageTemplatesTest {
                 "name", "지연",
                 "engName", "JiYeon",
                 "profileImage", "/images/no-image.png",
-                "profileUrl", "/triples/artist?tab=member-24")));
+                "profileUrl", "/about/members?tab=member-24")));
         Map<String,Object> cosmoTab = new LinkedHashMap<>();
         cosmoTab.put("id", "cosmo"); cosmoTab.put("label", "코스모");
         cosmoTab.put("href", "/search?keyword=323&tab=cosmo"); cosmoTab.put("count", 1);
         cosmoTab.put("hasHits", true); cosmoTab.put("active", true); cosmoTab.put("hasMore", true);
-        cosmoTab.put("moreHref", "/cosmo/objekt?search=323");
-        cosmoTab.put("hits", List.of(Map.of("label","HaYeon 323","href","/cosmo/objekt/detail/hayeoncc323","kind","오브젝트","snippet","Cream02")));
+        cosmoTab.put("moreHref", "/cosmo/objekts?search=323");
+        cosmoTab.put("hits", List.of(Map.of("label","HaYeon 323","href","/cosmo/objekts/hayeoncc323","kind","오브젝트","snippet","Cream02")));
         Map<String,Object> mediaTab = new LinkedHashMap<>();
         mediaTab.put("id", "media"); mediaTab.put("label", "미디어");
         mediaTab.put("href", "/search?keyword=323&tab=media"); mediaTab.put("count", 0);
         mediaTab.put("hasHits", false); mediaTab.put("active", false); mediaTab.put("hasMore", true);
-        mediaTab.put("moreHref", "/archive/image_archive?q=323"); mediaTab.put("hits", List.of());
+        mediaTab.put("moreHref", "/media/archive/image_archive?q=323"); mediaTab.put("hits", List.of());
         Map<String,Object> infoTab = new LinkedHashMap<>();
         infoTab.put("id", "info"); infoTab.put("label", "정보");
         infoTab.put("href", "/search?keyword=323&tab=info"); infoTab.put("count", 0);
@@ -188,6 +188,6 @@ class MobilePageTemplatesTest {
     }
 
     private static Map<String,Object> orbit(String name,int percent,int owned,int total) {
-        return Map.of("member",name,"label",name,"percent",percent,"owned",owned,"total",total,"copies",owned,"hasTotal",true,"color","#8decd9","progressUrl","/cosmo/profile/MobileFan?tab=members","isEmpty",owned==0);
+        return Map.of("member",name,"label",name,"percent",percent,"owned",owned,"total",total,"copies",owned,"hasTotal",true,"color","#8decd9","progressUrl","/cosmo/profiles/MobileFan?tab=members","isEmpty",owned==0);
     }
 }

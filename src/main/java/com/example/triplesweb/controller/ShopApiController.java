@@ -27,7 +27,8 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/shop")
+// TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+@RequestMapping({"/api/info/goods", "/api/shop"})
 @RequiredArgsConstructor
 public class ShopApiController {
 

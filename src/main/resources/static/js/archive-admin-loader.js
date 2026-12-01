@@ -13,7 +13,7 @@
                 type: page.dataset.archiveKind,
                 folderHome: String(page.classList.contains('is-folder-home'))
             });
-            const response = await fetch('/archive/admin-forms?' + params, {
+            const response = await fetch('/media/archive/admin-forms?' + params, {
                 headers: window.AboutAdminAuth?.applyAuthHeaders({})
             });
             if (!response.ok) throw new Error('Admin forms: ' + response.status);

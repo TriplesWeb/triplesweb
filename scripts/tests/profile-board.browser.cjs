@@ -10,7 +10,7 @@ const base=path.resolve(__dirname,'../..');
   await page.addInitScript(()=>{window.refreshDelays=[];const native=setTimeout;window.setTimeout=(fn,delay,...args)=>{window.refreshDelays.push(delay);return native(fn,delay,...args);};});
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());if(url.origin!=='https://profile.test')return route.abort();
-   if(url.pathname==='/cosmo/profile/Fan'){
+   if(url.pathname==='/cosmo/profiles/Fan'){
     requests++;
     if(phase===2)return route.fulfill({status:503,body:'unavailable'});
     let html=phase===1?original.replace(/data-profile-version="[^"]*"/,'data-profile-version="incoming"').replaceAll('profile-checklist-card is-missing','profile-checklist-card is-owned'):original;
@@ -25,7 +25,7 @@ const base=path.resolve(__dirname,'../..');
    if(file.startsWith(path.join(base,'src/main/resources/static')+path.sep)&&fs.existsSync(file)&&fs.statSync(file).isFile())return route.fulfill({path:file,contentType:file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':undefined});
    return route.fulfill({status:404,body:''});
   });
-  await page.goto('https://profile.test/cosmo/profile/Fan?tab=members&member=HaYeon');
+  await page.goto('https://profile.test/cosmo/profiles/Fan?tab=members&member=HaYeon');
   assert.equal(await page.locator('.profile-summary-orbit').count(),2);
   assert.equal(await page.locator('.profile-summary-orbit .orbit-value').first().getAttribute('stroke-dasharray'),'50 100');
   await page.locator('.profile-season-fold>summary').click();await page.locator('.profile-checklist-group>summary').click();
@@ -71,7 +71,7 @@ const base=path.resolve(__dirname,'../..');
     assert.equal(await page.locator('.article-board-likes').count(),0);
     if(width===390||width===1280)await page.screenshot({path:`/tmp/objekt-ui/board-${category}-${width}.png`,fullPage:true});
    }
-   phase=0;await page.goto('https://profile.test/cosmo/profile/Fan?tab=members&member=HaYeon');
+   phase=0;await page.goto('https://profile.test/cosmo/profiles/Fan?tab=members&member=HaYeon');
   }
   console.log('통과: 보유 목록 자동 갱신·입고 반영·실패 시 목록 유지·펼침 유지·숨긴 탭 중지 / 시즌·클래스 원형 진행도 / 교환·거래 320·390·768·1280px');
  }finally{await browser.close();}

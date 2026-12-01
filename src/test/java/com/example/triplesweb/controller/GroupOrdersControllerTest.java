@@ -37,18 +37,6 @@ class GroupOrdersControllerTest {
         return a;
     }
 
-    @Test void groupOrdersRoutesRedirectToTrade() throws Exception {
-        mvc.perform(get("/article/group-orders")).andExpect(redirectedUrl("/trade"));
-        mvc.perform(get("/article/group-orders").param("type","content").param("keyword","모집"))
-            .andExpect(redirectedUrl("/trade"));
-        mvc.perform(get("/article/group-orders/new")).andExpect(redirectedUrl("/trade"));
-        mvc.perform(get("/article/group-orders/5")).andExpect(redirectedUrl("/trade"));
-        mvc.perform(get("/article/group-orders/5/edit")).andExpect(redirectedUrl("/trade"));
-        mvc.perform(post("/article/group-orders/new").param("title","분철").param("content","<p>본문</p>"))
-            .andExpect(redirectedUrl("/trade"));
-        verifyNoInteractions(articles);
-    }
-
     @Test void marketTabsKeepTradeAndSellWithoutGroupOrders() throws Exception {
         for (String category : List.of("trade", "sell")) {
             Article row = article(category);
@@ -59,19 +47,19 @@ class GroupOrdersControllerTest {
             when(articles.findCategoryBatchBefore(eq(category), any(), any(), anyLong(), anyInt()))
                 .thenReturn(List.of(row));
             when(links.groupByArticleId(anyList())).thenReturn(Map.of(5L, List.of(have)));
-            mvc.perform(get("/" + category)).andExpect(status().isOk())
-                .andExpect(content().string(containsString("href=\"/trade?")))
-                .andExpect(content().string(containsString("href=\"/sell?")))
+            mvc.perform(get("/cosmo/" + category)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/cosmo/trade?")))
+                .andExpect(content().string(containsString("href=\"/cosmo/sell?")))
                 .andExpect(content().string(not(containsString("href=\"/article/group-orders\""))))
                 .andExpect(content().string(not(containsString("분철"))))
-                .andExpect(content().string(containsString("href=\"/" + category + "?")))
+                .andExpect(content().string(containsString("href=\"/cosmo/" + category + "?")))
                 .andExpect(content().string(containsString("aria-current=\"page\"")))
                 .andExpect(content().string(not(containsString(">추천<"))))
                 .andExpect(content().string(containsString("objektSide=have")))
                 .andExpect(content().string(not(containsString("objektSide=all"))))
                 .andExpect(content().string(not(containsString(">전체</a>"))));
             if ("trade".equals(category)) {
-                mvc.perform(get("/" + category)).andExpect(status().isOk())
+                mvc.perform(get("/cosmo/" + category)).andExpect(status().isOk())
                     .andExpect(content().string(containsString("market-feed")))
                     .andExpect(content().string(containsString("market-feed-card")))
                     .andExpect(content().string(containsString("market-feed-badge is-wtt")))
@@ -89,7 +77,7 @@ class GroupOrdersControllerTest {
                     .andExpect(content().string(containsString("id=\"market-class-label\" class=\"truncate\">전체<")))
                     .andExpect(content().string(containsString("objekt-filter.css")));
             } else {
-                mvc.perform(get("/" + category)).andExpect(status().isOk())
+                mvc.perform(get("/cosmo/" + category)).andExpect(status().isOk())
                     .andExpect(content().string(containsString("market-feed")))
                     .andExpect(content().string(containsString("market-feed-card")))
                     .andExpect(content().string(not(containsString("article-board-heading is-market"))))
@@ -106,9 +94,6 @@ class GroupOrdersControllerTest {
         mvc.perform(get("/notice")).andExpect(status().isNotFound());
         mvc.perform(get("/article/info")).andExpect(status().isNotFound())
             .andExpect(content().string(not(containsString("class=\"market-tabs\""))));
-        for (String category : List.of("free", "chat", "all")) {
-            mvc.perform(get("/article/" + category)).andExpect(redirectedUrl("/trade"));
-        }
     }
 
     @Test void memberSearchContinuesPastTwoHundredAndLegacyAllMatchesWant() throws Exception {
@@ -137,16 +122,16 @@ class GroupOrdersControllerTest {
             return ids.contains(100L) ? Map.of(100L, List.of(want)) : Map.of();
         });
 
-        mvc.perform(get("/trade").param("member", "윤서연").param("objektSide", "all"))
+        mvc.perform(get("/cosmo/trade").param("member", "윤서연").param("objektSide", "all"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("오래된 교환 글")))
             .andExpect(content().string(containsString("Have와 Want 양쪽에서 선택한 멤버를 검색합니다")));
-        mvc.perform(get("/trade").param("member", "윤서연").param("objektSide", "have"))
+        mvc.perform(get("/cosmo/trade").param("member", "윤서연").param("objektSide", "have"))
             .andExpect(status().isOk())
             .andExpect(content().string(not(containsString("오래된 교환 글"))))
             .andExpect(content().string(containsString("market-member-picker is-filtered")))
             .andExpect(content().string(containsString("market-member-picker")));
-        mvc.perform(get("/trade").param("member", "윤서연").param("objektSide", "want"))
+        mvc.perform(get("/cosmo/trade").param("member", "윤서연").param("objektSide", "want"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("오래된 교환 글")));
         verify(articles, atLeastOnce()).findCategoryBatchBefore("trade", "writer", "", 101L, 100);
@@ -166,13 +151,13 @@ class GroupOrdersControllerTest {
         when(links.groupByArticleId(anyList())).thenReturn(Map.of(77L, List.of(have)));
         when(objekts.findCollections("triples")).thenReturn(List.of(
             Map.of("season", "Cream02", "class", "Z", "member", "Kotone")));
-        mvc.perform(get("/trade").param("season", "Cream02").param("class", "Z").param("objektSide", "have"))
+        mvc.perform(get("/cosmo/trade").param("season", "Cream02").param("class", "Z").param("objektSide", "have"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("크림02 지 교환")))
             .andExpect(content().string(containsString("name=\"season\" value=\"Cream02\" class=\"season-checkbox\" checked")))
             .andExpect(content().string(containsString("name=\"class\" value=\"Z\" class=\"class-checkbox\" checked")))
             .andExpect(content().string(containsString("초기화")));
-        mvc.perform(get("/trade").param("season", "Ever01").param("objektSide", "have"))
+        mvc.perform(get("/cosmo/trade").param("season", "Ever01").param("objektSide", "have"))
             .andExpect(status().isOk())
             .andExpect(content().string(not(containsString("크림02 지 교환"))));
     }
@@ -193,18 +178,18 @@ class GroupOrdersControllerTest {
         when(articles.findCategoryBatchBefore(eq("trade"), eq("writer"), eq(""), anyLong(), eq(100)))
             .thenReturn(List.of(post));
         when(links.groupByArticleId(anyList())).thenReturn(Map.of(88L, List.of(haveKotone, haveNakyoung)));
-        mvc.perform(get("/trade").param("member", "김나경").param("objektSide", "have"))
+        mvc.perform(get("/cosmo/trade").param("member", "김나경").param("objektSide", "have"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("코토네 김나경 교환")));
-        mvc.perform(get("/trade").param("member", "코토네"))
+        mvc.perform(get("/cosmo/trade").param("member", "코토네"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("코토네 김나경 교환")));
 
         when(links.groupByArticleId(anyList())).thenReturn(Map.of(88L, List.of(haveKotone, wantNakyoung)));
-        mvc.perform(get("/trade").param("member", "김나경").param("objektSide", "have"))
+        mvc.perform(get("/cosmo/trade").param("member", "김나경").param("objektSide", "have"))
             .andExpect(status().isOk())
             .andExpect(content().string(not(containsString("코토네 김나경 교환"))));
-        mvc.perform(get("/trade").param("member", "김나경").param("objektSide", "want"))
+        mvc.perform(get("/cosmo/trade").param("member", "김나경").param("objektSide", "want"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("코토네 김나경 교환")));
     }
@@ -226,24 +211,24 @@ class GroupOrdersControllerTest {
             .thenReturn(List.of(sellHave, sellWant));
         when(links.groupByArticleId(anyList())).thenReturn(Map.of(11L, List.of(have), 12L, List.of(want)));
 
-        mvc.perform(get("/sell"))
+        mvc.perform(get("/cosmo/sell"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("코토네 팝니다")))
             .andExpect(content().string(not(containsString("김나경 구합니다"))));
-        mvc.perform(get("/sell").param("objektSide", "want"))
+        mvc.perform(get("/cosmo/sell").param("objektSide", "want"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("김나경 구합니다")))
             .andExpect(content().string(not(containsString("코토네 팝니다"))));
-        mvc.perform(get("/sell").param("member", "김나경").param("objektSide", "have"))
+        mvc.perform(get("/cosmo/sell").param("member", "김나경").param("objektSide", "have"))
             .andExpect(status().isOk())
             .andExpect(content().string(not(containsString("김나경 구합니다"))))
             .andExpect(content().string(not(containsString("코토네 팝니다"))));
-        mvc.perform(get("/sell").param("member", "김나경").param("objektSide", "want"))
+        mvc.perform(get("/cosmo/sell").param("member", "김나경").param("objektSide", "want"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("김나경 구합니다")))
-            .andExpect(content().string(containsString("/sell/new?objektSide=want")));
-        mvc.perform(get("/sell"))
-            .andExpect(content().string(containsString("/sell/new?objektSide=have")));
+            .andExpect(content().string(containsString("/cosmo/sell/new?objektSide=want")));
+        mvc.perform(get("/cosmo/sell"))
+            .andExpect(content().string(containsString("/cosmo/sell/new?objektSide=have")));
     }
 
     @Test void sellMemberSearchFindsAnyObjektOnListingSide() throws Exception {
@@ -274,23 +259,23 @@ class GroupOrdersControllerTest {
             21L, List.of(haveSeoyeon, haveKotone, haveHayeon),
             22L, List.of(wantNakyoung, wantKotone)));
 
-        mvc.perform(get("/sell").param("member", "코토네"))
+        mvc.perform(get("/cosmo/sell").param("member", "코토네"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("테스트")))
             .andExpect(content().string(not(containsString("나경 구합니다"))))
             .andExpect(content().string(not(containsString(">분류<"))));
-        mvc.perform(get("/sell").param("member", "정하연"))
+        mvc.perform(get("/cosmo/sell").param("member", "정하연"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("테스트")));
-        mvc.perform(get("/sell").param("member", "김나경"))
+        mvc.perform(get("/cosmo/sell").param("member", "김나경"))
             .andExpect(status().isOk())
             .andExpect(content().string(not(containsString("테스트"))))
             .andExpect(content().string(not(containsString("나경 구합니다"))));
-        mvc.perform(get("/sell").param("member", "코토네").param("objektSide", "want"))
+        mvc.perform(get("/cosmo/sell").param("member", "코토네").param("objektSide", "want"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("나경 구합니다")))
             .andExpect(content().string(not(containsString("테스트"))));
-        mvc.perform(get("/sell").param("member", "김나경").param("objektSide", "want"))
+        mvc.perform(get("/cosmo/sell").param("member", "김나경").param("objektSide", "want"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("나경 구합니다")))
             .andExpect(content().string(not(containsString("테스트"))));
@@ -303,29 +288,29 @@ class GroupOrdersControllerTest {
         sell.setContent("<p>내용</p>");
         sell.setCategory("sell");
         when(articles.create(any())).thenReturn(sell);
-        mvc.perform(multipart("/sell/new")
+        mvc.perform(multipart("/cosmo/sell/new")
                 .param("title", "구매")
                 .param("content", "<p>내용</p>")
                 .param("selectedObjektIds", "want-uuid")
                 .param("sellListingSide", "want"))
-            .andExpect(redirectedUrl("/sell"));
+            .andExpect(redirectedUrl("/cosmo/sell"));
         verify(links).attachSelected(any(Article.class), eq(List.of()), eq(List.of("want-uuid")));
 
-        mvc.perform(multipart("/sell/new")
+        mvc.perform(multipart("/cosmo/sell/new")
                 .param("title", "판매")
                 .param("content", "<p>내용</p>")
                 .param("selectedObjektIds", "have-uuid")
                 .param("sellListingSide", "have"))
-            .andExpect(redirectedUrl("/sell"));
+            .andExpect(redirectedUrl("/cosmo/sell"));
         verify(links).attachSelected(any(Article.class), eq(List.of("have-uuid")), eq(List.of()));
-        mvc.perform(get("/sell/new").param("objektSide", "want"))
+        mvc.perform(get("/cosmo/sell/new").param("objektSide", "want"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("name=\"sellListingSide\" id=\"sellListingSide\" value=\"want\"")))
             .andExpect(content().string(containsString("id=\"sellListingWantBtn\"")))
             .andExpect(content().string(containsString("id=\"objektSellPreview\"")))
             .andExpect(content().string(containsString("구매 오브젝트")));
 
-        mvc.perform(multipart("/sell/new")
+        mvc.perform(multipart("/cosmo/sell/new")
                 .param("title", "빈 거래")
                 .param("content", "<p>내용</p>")
                 .param("sellListingSide", "have"))
@@ -344,15 +329,15 @@ class GroupOrdersControllerTest {
         trade.setContent("<p>내용</p>");
         trade.setCategory("trade");
         when(articles.create(any())).thenReturn(trade);
-        mvc.perform(multipart("/trade/new")
+        mvc.perform(multipart("/cosmo/trade/new")
                 .param("title", "교환")
                 .param("content", "<p>내용</p>")
                 .param("selectedHaveObjektIds", "have-uuid")
                 .param("selectedWantObjektIds", "want-uuid"))
-            .andExpect(redirectedUrl("/trade"));
+            .andExpect(redirectedUrl("/cosmo/trade"));
         verify(links).attachSelected(any(Article.class), eq(List.of("have-uuid")), eq(List.of("want-uuid")));
 
-        mvc.perform(multipart("/trade/new")
+        mvc.perform(multipart("/cosmo/trade/new")
                 .param("title", "교환")
                 .param("content", "<p>내용</p>")
                 .param("selectedHaveObjektIds", "have-uuid"))
@@ -361,17 +346,17 @@ class GroupOrdersControllerTest {
         verify(articles, times(1)).create(any());
 
         // 마켓은 제목·본문 없이 Have/Want만으로 등록 가능
-        mvc.perform(multipart("/trade/new")
+        mvc.perform(multipart("/cosmo/trade/new")
                 .param("title", "")
                 .param("content", "")
                 .param("selectedHaveObjektIds", "have-uuid")
                 .param("selectedWantObjektIds", "want-uuid"))
-            .andExpect(redirectedUrl("/trade"));
+            .andExpect(redirectedUrl("/cosmo/trade"));
         verify(articles, times(2)).create(any());
     }
 
     @Test void tradeNewFormPutsPickerFirstWithoutAuthorField() throws Exception {
-        mvc.perform(get("/trade/new"))
+        mvc.perform(get("/cosmo/trade/new"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("Have / Want")))
             .andExpect(content().string(containsString("data-default-open=\"true\"")))

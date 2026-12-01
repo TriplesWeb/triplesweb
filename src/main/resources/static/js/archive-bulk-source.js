@@ -1,5 +1,5 @@
 (() => {
-    const API = '/api/archive/bulk-source';
+    const API = '/api/media/archive/bulk-source';
     const toggleBtn = document.getElementById('archiveSourceBulkBtn');
     const bar = document.getElementById('archiveSourceBulkBar');
     const countEl = document.getElementById('archiveSourceBulkCount');

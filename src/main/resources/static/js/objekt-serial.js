@@ -56,7 +56,7 @@
   }
   function profile(name) {
     const node = el(name ? 'a' : 'span', '', name || '공개 닉네임 미확인');
-    if (name) node.href = `/cosmo/profile/${encodeURIComponent(name)}`; return node;
+    if (name) node.href = `/cosmo/profiles/${encodeURIComponent(name)}`; return node;
   }
   function date(value) {
     const result = new Date(value); if (!Number.isFinite(result.getTime())) throw new Error(); return result;

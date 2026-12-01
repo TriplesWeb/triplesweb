@@ -6,15 +6,15 @@
         <span>{{mediaPageCount}}개 표시</span>
     </p>
     <div class="ar-pager-nav" role="group" aria-label="페이지 번호">
-        {{#hasMediaPrev}}<a class="ar-pager-step" href="/media?page={{mediaPrevPage}}{{mediaQuery}}">이전</a>{{/hasMediaPrev}}
+        {{#hasMediaPrev}}<a class="ar-pager-step" href="/media/official?page={{mediaPrevPage}}{{mediaQuery}}">이전</a>{{/hasMediaPrev}}
         {{^hasMediaPrev}}<a class="ar-pager-step is-disabled" aria-disabled="true">이전</a>{{/hasMediaPrev}}
         <div class="ar-pages">
-            {{#mediaPages}}<a class="ar-pager-num{{#active}} is-current{{/active}}" href="/media?page={{num}}{{mediaQuery}}"{{#active}} aria-current="page"{{/active}}>{{num}}</a>{{/mediaPages}}
+            {{#mediaPages}}<a class="ar-pager-num{{#active}} is-current{{/active}}" href="/media/official?page={{num}}{{mediaQuery}}"{{#active}} aria-current="page"{{/active}}>{{num}}</a>{{/mediaPages}}
         </div>
-        {{#hasMediaNext}}<a class="ar-pager-step" href="/media?page={{mediaNextPage}}{{mediaQuery}}">다음</a>{{/hasMediaNext}}
+        {{#hasMediaNext}}<a class="ar-pager-step" href="/media/official?page={{mediaNextPage}}{{mediaQuery}}">다음</a>{{/hasMediaNext}}
         {{^hasMediaNext}}<a class="ar-pager-step is-disabled" aria-disabled="true">다음</a>{{/hasMediaNext}}
     </div>
-    <form class="ar-page-jump" method="get" action="/media" aria-label="페이지 이동">
+    <form class="ar-page-jump" method="get" action="/media/official" aria-label="페이지 이동">
         <input type="hidden" name="tab" value="{{currentTab}}">
         {{#fiveMediaColumns}}<input type="hidden" name="cols" value="5">{{/fiveMediaColumns}}
         <input type="hidden" name="sort" value="{{sort}}">

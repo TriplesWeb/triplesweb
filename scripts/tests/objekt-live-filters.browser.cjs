@@ -5,7 +5,7 @@ const html=`<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="/css/objekt-page.css">
 <style>.hidden{display:none}#objekt-card-grid{min-height:40px}</style>
 </head><body>
-<form id="objekt-search-form" action="/cosmo/objekt" method="get">
+<form id="objekt-search-form" action="/cosmo/objekts" method="get">
 <input type="hidden" name="page" value="0">
 <input type="hidden" name="group" id="objekt-member-group" value="all">
 <div id="member-dropdown">
@@ -85,8 +85,8 @@ const html=`<!doctype html><html><head><meta charset="utf-8">
   const moreCalls=[];
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
-   if(url.pathname==='/'||url.pathname==='/cosmo/objekt')return route.fulfill({contentType:'text/html',body:html});
-   if(url.pathname==='/cosmo/objekt/more'){
+   if(url.pathname==='/'||url.pathname==='/cosmo/objekts')return route.fulfill({contentType:'text/html',body:html});
+   if(url.pathname==='/cosmo/objekts/more'){
     moreCalls.push(Object.fromEntries(url.searchParams));
     const members=url.searchParams.getAll('member');
     const seasons=url.searchParams.getAll('season');
@@ -110,7 +110,7 @@ const html=`<!doctype html><html><head><meta charset="utf-8">
    }
    return route.fulfill({status:404,body:''});
   });
-  await page.goto('https://filters.test/cosmo/objekt',{waitUntil:'load'});
+  await page.goto('https://filters.test/cosmo/objekts',{waitUntil:'load'});
   assert.equal(await page.locator('.objekt-kind-select').inputValue(),'전체');
   assert.equal(await page.locator('#objekt-reset').isHidden(),true);
   await page.locator('.mpp-item').click();
@@ -147,7 +147,7 @@ const html=`<!doctype html><html><head><meta charset="utf-8">
   assert.ok(moreCalls.some(call=>call.kind==='101Z'));
 
   moreCalls.length=0;
-  const classWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekt/more'&&url.searchParams.get('class')==='First';}catch{return false;}});
+  const classWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekts/more'&&url.searchParams.get('class')==='First';}catch{return false;}});
   await page.locator('.class-checkbox[value="First"]').evaluate(el=>{el.checked=true;el.dispatchEvent(new Event('change',{bubbles:true}));});
   await classWait;
   await page.waitForFunction(()=>document.querySelector('.objekt-kind-option[data-value="101Z"]').hidden);
@@ -158,7 +158,7 @@ const html=`<!doctype html><html><head><meta charset="utf-8">
 
   moreCalls.length=0;
   await page.locator('#objekt-sort-toggle').click();
-  const oldestWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekt/more'&&url.searchParams.get('sort')==='oldest';}catch{return false;}});
+  const oldestWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekts/more'&&url.searchParams.get('sort')==='oldest';}catch{return false;}});
   await page.locator('#sort-menu [data-value="oldest"]').click();
   await oldestWait;
   assert.ok(moreCalls.some(call=>call.sort==='oldest'));
@@ -174,13 +174,13 @@ const html=`<!doctype html><html><head><meta charset="utf-8">
   });
   assert.equal(hit.coveredBy,'','마지막 멤버가 '+hit.coveredBy+'에 가려지면 안 된다');
   assert.equal(hit.open,true);
-  const lastMemberWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekt/more'&&url.searchParams.get('sort')==='last_member';}catch{return false;}});
+  const lastMemberWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekts/more'&&url.searchParams.get('sort')==='last_member';}catch{return false;}});
   await lastMember.click();
   await lastMemberWait;
   assert.ok(moreCalls.some(call=>call.sort==='last_member'));
 
   moreCalls.length=0;
-  const searchWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekt/more'&&url.searchParams.get('search')==='서연';}catch{return false;}});
+  const searchWait=page.waitForResponse(res=>{try{const url=new URL(res.url());return url.pathname==='/cosmo/objekts/more'&&url.searchParams.get('search')==='서연';}catch{return false;}});
   await page.locator('input[name="search"]').fill('서연');
   await searchWait;
   await page.waitForFunction(()=>document.querySelector('[data-objekt-key="서연"]'));

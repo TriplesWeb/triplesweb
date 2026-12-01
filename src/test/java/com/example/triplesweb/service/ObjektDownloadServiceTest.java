@@ -155,13 +155,13 @@ class ObjektDownloadServiceTest {
                 service.write(IMAGE, "Card", "back", request, response);
             }
         }).setAsyncSupported(true);
-        container.addServletMappingDecoded("/cosmo/objekt/detail/card/download/front", "download");
+        container.addServletMappingDecoded("/cosmo/objekts/card/download/front", "download");
         container.getPipeline().addValve(ObjektDownloadConnection.valve());
         tomcat.start();
         try {
             HttpClient browser = HttpClient.newHttpClient();
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"
-                    + tomcat.getConnector().getLocalPort() + "/cosmo/objekt/detail/card/download/front")).timeout(Duration.ofSeconds(6)).build();
+                    + tomcat.getConnector().getLocalPort() + "/cosmo/objekts/card/download/front")).timeout(Duration.ofSeconds(6)).build();
             var completed = browser.send(request, HttpResponse.BodyHandlers.ofByteArray());
             assertThat(completed.statusCode()).isEqualTo(200);
             assertThat(completed.body()).isEqualTo(WEBP);

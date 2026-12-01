@@ -400,7 +400,7 @@ public class ObjektService {
             String label = (seasonLabel.isEmpty() ? number : seasonLabel + " " + number) + " 새 오브젝트 출시";
             row.put("label", label);
             String seasonFilter = first(item, "seasonKey", "season");
-            row.put("href", "/cosmo/objekt?"
+            row.put("href", "/cosmo/objekts?"
                     + (seasonFilter.isBlank() ? "" : "season=" + encode(seasonFilter) + "&")
                     + "kind=" + encode(number));
             row.put("collectionId", first(item, "collectionId", "slug"));

@@ -24,21 +24,21 @@ public final class SiteNavigation {
 
     public static final List<Section> PRIMARY = List.of(
         new Section("about", "About 트리플에스", List.of(
-            link("그룹 입문", "/triples/overview"), link("멤버", "/triples/members"),
-            link("앨범", "/triples/album"), link("유닛 (디멘션)", "/triples/unit"),
-            link("케미씃트리", "/triples/chemistry")
+            link("그룹 입문", "/about"), link("멤버", "/about/members"),
+            link("앨범", "/about/albums"), link("유닛 (디멘션)", "/about/units"),
+            link("케미씃트리", "/about/chemistry")
         ), List.of()),
         new Section("cosmo", "코스모", List.of(
-            link("오브젝트", "/cosmo/objekt"), link("코스모 아이디 검색", "/cosmo/collection"),
-            link("교환/거래", "/trade"), link("그래비티", "/cosmo/gravity")
+            link("오브젝트", "/cosmo/objekts"), link("코스모 아이디 검색", "/cosmo/collection"),
+            link("교환/거래", "/cosmo/trade"), link("그래비티", "/cosmo/gravity")
         ), List.of()),
         new Section("media", "미디어", List.of(
-            link("아카이브", "/archive"),
-            link("공식 미디어", "/media")
+            link("아카이브", "/media/archive"),
+            link("공식 미디어", "/media/official")
         ), List.of()),
         new Section("info", "정보", List.of(
-            link("공연/이벤트", "/cosmo/event"), link("굿즈리스트", "/shop"),
-            link("총공", "/activities/voting")
+            link("공연/이벤트", "/info/events"), link("굿즈리스트", "/info/goods"),
+            link("총공", "/info/voting")
         ), List.of()),
         new Section("schedule", "일정", List.of(), List.of(), "/schedule")
     );

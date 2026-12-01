@@ -26,7 +26,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @RestController
-@RequestMapping("/api/calendar-decorations")
+// TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+@RequestMapping({"/api/schedule/decorations", "/api/calendar-decorations"})
 @RequiredArgsConstructor
 public class CalendarDecorationController {
     private static final Pattern BIRTH_DATE = Pattern.compile("(?:19|20)\\d{2}\\s*[./-]\\s*(\\d{1,2})\\s*[./-]\\s*(\\d{1,2})");

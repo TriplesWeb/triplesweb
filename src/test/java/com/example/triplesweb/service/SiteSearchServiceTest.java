@@ -89,7 +89,7 @@ class SiteSearchServiceTest {
         assertThat(page.getMembers()).extracting(SiteSearchService.Member::getName)
                 .containsExactly("윤서연");
         assertThat(page.getMembers().get(0).getEngName()).isEqualTo("SeoYeon");
-        assertThat(page.getMembers().get(0).getProfileUrl()).isEqualTo("/triples/artist?tab=member-1");
+        assertThat(page.getMembers().get(0).getProfileUrl()).isEqualTo("/about/members?tab=member-1");
         assertThat(page.getMembers().get(0).getProfileImage()).isEqualTo("/images/image-upload-pending.png");
     }
 
@@ -108,11 +108,11 @@ class SiteSearchServiceTest {
                 .labelEn("Eye Catchers").memberA("서연").memberB("카에데").build()));
 
         assertThat(tab(search.search("assemble", "about"), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/triples/album/14");
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/albums/14");
         assertThat(tab(search.search("AAA", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/triples/unit?tab=unit-3");
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/units?tab=unit-3");
         assertThat(tab(search.search("시선강탈", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/triples/chemistry?pair=42");
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/chemistry?pair=42");
         assertThat(tab(search.search("Eye Catchers", null), "about").getHits())
                 .extracting(SiteSearchService.Hit::getKind).containsExactly("케미");
         assertThat(search.search("카에데", null).getTabs())
@@ -185,13 +185,13 @@ class SiteSearchServiceTest {
 
         SiteSearchService.Page mediaPage = search.search("서연", "media");
         assertThat(tab(mediaPage, "media").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .contains("/archive?q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
-                        "/media/mv/abcdefghijk");
+                .contains("/media/archive?q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
+                        "/media/official/abcdefghijk");
         assertThat(tab(mediaPage, "info").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .containsExactly("/shop/5");
+                .containsExactly("/info/goods/5");
         SiteSearchService.Page infoPage = search.search("서연", "info");
         assertThat(tab(infoPage, "info").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .containsExactly("/shop/5");
+                .containsExactly("/info/goods/5");
         SiteSearchService.Page schedulePage = search.search("서연", "schedule");
         assertThat(tab(schedulePage, "schedule").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .contains("/schedule");
@@ -300,7 +300,7 @@ class SiteSearchServiceTest {
                 .containsExactly("지연 6", "지연 5", "지연 4", "지연 3", "지연 2");
         assertThat(cosmo.getHits()).extracting(SiteSearchService.Hit::getKind).contains("교환");
         assertThat(cosmo.isHasMore()).isTrue();
-        assertThat(cosmo.getMoreHref()).isEqualTo("/cosmo/objekt?search=%EC%A7%80%EC%97%B0");
+        assertThat(cosmo.getMoreHref()).isEqualTo("/cosmo/objekts?search=%EC%A7%80%EC%97%B0");
 
         when(objekts.findCollections("triples")).thenReturn(List.of(
                 objekt("1", "2026-01-01"), objekt("2", "2026-02-01"),
@@ -328,6 +328,69 @@ class SiteSearchServiceTest {
         assertThat(empty.getActiveTab()).isEqualTo("cosmo");
         assertThat(empty.getTabs()).extracting(SiteSearchService.Tab::getId)
                 .containsExactly("cosmo", "media", "info", "schedule");
+    }
+
+    @Test
+    void initialSearchDefersInactiveTabsAndLazyTabsMatchTheFullSearch() {
+        Archive photo = new Archive();
+        photo.setTitle("서연 직캠");
+        when(archives.searchLatestByType(eq(MediaType.IMAGE), eq("서연"), eq(8))).thenReturn(List.of(photo));
+        when(media.allByTab(anyString())).thenReturn(List.of());
+        when(media.allByTab("mv")).thenReturn(List.of(MediaDto.builder()
+                .tab("mv").youtubeId("abcdefghijk").title("서연 MV").artistNames("서연").build()));
+        Shop goods = new Shop();
+        goods.setId(5L);
+        goods.setTitle("서연 키링");
+        goods.setSalesPeriod("");
+        when(shop.listCards()).thenReturn(List.of(new ShopListCard(goods)));
+        when(schedules.findAll()).thenReturn(List.of(
+                new Schedule("서연 생일", LocalDate.of(2026, 8, 6), LocalDate.of(2026, 8, 6))));
+        when(objekts.findCollections("triples")).thenReturn(List.of(
+                Map.of("member", "서연", "collectionNo", "101", "season", "Atom01", "createdAt", "2026-01-01")));
+
+        SiteSearchService.Page full = search.search("서연", "cosmo");
+        SiteSearchService.Page initial = search.searchInitial("서연", "cosmo");
+
+        assertThat(initial.getTabs()).extracting(SiteSearchService.Tab::getId)
+                .containsExactlyElementsOf(full.getTabs().stream().map(SiteSearchService.Tab::getId).toList());
+        assertThat(tab(initial, "cosmo").isDeferred()).isFalse();
+        assertThat(tab(initial, "cosmo").getHits()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactlyElementsOf(tab(full, "cosmo").getHits().stream().map(SiteSearchService.Hit::getHref).toList());
+        assertThat(initial.isHasPending()).isTrue();
+        for (String id : List.of("media", "info", "schedule")) {
+            assertThat(tab(initial, id).isDeferred()).isTrue();
+            assertThat(tab(initial, id).getHits()).isEmpty();
+            assertThat(tab(initial, id).getLoadHref()).isEqualTo("/search?keyword=%EC%84%9C%EC%97%B0&tab=" + id + "&partial=1");
+            var lazy = search.searchTab("서연", id);
+            assertThat(lazy.isDeferred()).isFalse();
+            assertThat(lazy.getHits()).isNotEmpty();
+            assertThat(lazy.getHits()).extracting(SiteSearchService.Hit::getHref)
+                    .containsExactlyElementsOf(tab(full, id).getHits().stream().map(SiteSearchService.Hit::getHref).toList());
+            assertThat(lazy.getLabel()).isEqualTo(tab(full, id).getLabel());
+            assertThat(lazy.getMoreHref()).isEqualTo(tab(full, id).getMoreHref());
+        }
+        // 활성 분류를 바꾸면 그 분류만 첫 응답에 담긴다.
+        SiteSearchService.Page mediaActive = search.searchInitial("서연", "media");
+        assertThat(tab(mediaActive, "media").isDeferred()).isFalse();
+        assertThat(tab(mediaActive, "media").isActive()).isTrue();
+        assertThat(tab(mediaActive, "cosmo").isDeferred()).isTrue();
+        assertThat(search.searchTab("서연", "nope")).isNull();
+        assertThat(search.searchTab("  ", "media")).isNull();
+    }
+
+    @Test
+    void initialSearchKeepsAboutAndMembersInTheFirstResponse() {
+        Album album = new Album();
+        album.setAlbumId(14L);
+        album.setAlbumName("ASSEMBLE");
+        when(albums.listAll()).thenReturn(List.of(album));
+
+        SiteSearchService.Page page = search.searchInitial("assemble", "about");
+        assertThat(tab(page, "about").getHits()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactly("/about/albums/14");
+        assertThat(tab(page, "about").isDeferred()).isFalse();
+        assertThat(page.getActiveTab()).isEqualTo("about");
+        assertThat(search.searchInitial("assemble", null).isHasAny()).isTrue();
     }
 
     private static Map<String, Object> objekt(String number, String createdAt) {

@@ -7,7 +7,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
 <style>.is-hidden,.hidden{display:none!important}.objekt-dropdown-menu[hidden],.objekt-dropdown-menu.hidden{display:none!important;pointer-events:none!important}</style>
 </head><body class="collection-page">
 <main class="gravity-page">
-<form class="collection-filter-form" method="get" action="/cosmo/collection" id="collection-filter-form">
+<form class="collection-filter-form" method="get" action="/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8/collection" id="collection-filter-form">
   <input type="hidden" name="nickname" value="테스트">
   <input type="hidden" name="page" value="0">
   <input type="hidden" name="group" id="collection-group-input" value="all">
@@ -119,13 +119,13 @@ SCRIPT_PLACEHOLDER
     const firstRequestHeld = new Promise((resolve) => { releaseFirstRequest = resolve; });
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === '/' || url.pathname === '/cosmo/collection') {
+      if (url.pathname === '/' || url.pathname === '/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8/collection') {
         const body = url.searchParams.has('restore')
           ? pageHtml.replace('data-has-more="false"', 'data-has-more="true"')
           : pageHtml;
         return route.fulfill({ contentType: 'text/html', body });
       }
-      if (url.pathname === '/cosmo/collection/more') {
+      if (url.pathname === '/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8/collection/more') {
         if (url.searchParams.has('restore') && ++restoreRequests === 1) {
           await firstRequestHeld;
           return route.abort().catch(() => {});
@@ -185,7 +185,7 @@ SCRIPT_PLACEHOLDER
       return route.fulfill({ status: 404, body: '' });
     });
 
-    await page.goto('https://collection-filters.test/cosmo/collection?nickname=%ED%85%8C%EC%8A%A4%ED%8A%B8', { waitUntil: 'load' });
+    await page.goto('https://collection-filters.test/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8/collection', { waitUntil: 'load' });
 
     async function waitForMore(predicate) {
       await page.waitForFunction((expected) => {
@@ -314,7 +314,7 @@ SCRIPT_PLACEHOLDER
 
     const paginationStarted = page.waitForRequest((request) =>
       new URL(request.url()).searchParams.get('page') === '1');
-    await page.goto('https://collection-filters.test/cosmo/collection?nickname=테스트&restore=1');
+    await page.goto('https://collection-filters.test/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8/collection?restore=1');
     await page.locator('#collection-scroll-sentinel').scrollIntoViewIfNeeded();
     await paginationStarted;
     await page.evaluate(() => {

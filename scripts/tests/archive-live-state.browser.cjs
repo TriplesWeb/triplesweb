@@ -6,12 +6,12 @@ const script = fs.readFileSync(path.join(__dirname, '../../src/main/resources/st
 const adminLoader = fs.readFileSync(path.join(__dirname, '../../src/main/resources/static/js/archive-admin-loader.js'), 'utf8');
 const dateScript = fs.readFileSync(path.join(__dirname, '../../src/main/resources/static/js/date-range-filter.js'), 'utf8');
 const html = (query = '') => `<!doctype html><meta charset="utf-8"><body style="min-height:5000px">
-<main class="archive-page"><form id="archiveFilterForm" action="/archive">
+<main class="archive-page"><form id="archiveFilterForm" action="/media/archive">
 <input class="ar-search" name="q" value="${query}">
 <div data-date-filter><button type="button" data-date-toggle>날짜</button><div data-date-popover hidden>
 <input type="date" name="from" data-date-from><button type="submit">적용</button></div></div></form>
-<div class="ar-folder-tabs"><nav class="ar-type-tabs"><a href="/archive?type=video&q=${query}">영상</a></nav>
-<nav class="ar-source-tabs"><a href="/archive?source=official&q=${query}">공식</a></nav></div>
+<div class="ar-folder-tabs"><nav class="ar-type-tabs"><a href="/media/archive?type=video&q=${query}">영상</a></nav>
+<nav class="ar-source-tabs"><a href="/media/archive?source=official&q=${query}">공식</a></nav></div>
 <section id="archiveGrid"><article class="ar-card" data-id="1">${query || '전체'}</article></section>
 <nav class="ar-pager"></nav></main><script>${dateScript}</script><script>${script}</script>`;
 (async () => {
@@ -20,7 +20,7 @@ const html = (query = '') => `<!doctype html><meta charset="utf-8"><body style="
     const page = await browser.newPage();
     let pending = [];
     let requests = 0;
-    await page.route('**/archive**', route => {
+    await page.route('**/media/archive**', route => {
       if (!route.request().headers()['x-archive-filter']) return route.fulfill({ contentType: 'text/html', body: html() });
       requests++;
       pending.push(route);
@@ -41,7 +41,7 @@ const html = (query = '') => `<!doctype html><meta charset="utf-8"><body style="
       const fragment = markup.slice(markup.indexOf('<div class="ar-folder-tabs">'), markup.indexOf('</main>'));
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fragment });
     };
-    await page.goto('https://archive-live.test/archive');
+    await page.goto('https://archive-live.test/media/archive');
     await submit('new');
     await respond(await take(), 'new');
     await page.waitForURL('**q=new');
@@ -89,7 +89,7 @@ const html = (query = '') => `<!doctype html><meta charset="utf-8"><body style="
     await adminPage.route('https://archive-admin.test/**', route => {
       const pathname = new URL(route.request().url()).pathname;
       fetched.push(pathname);
-      if (pathname === '/archive/admin-forms') {
+      if (pathname === '/media/archive/admin-forms') {
         return route.fulfill({ contentType: 'text/html', body: '<div id="archiveAdminForms"><div id="uploadModal" hidden></div></div>' });
       }
       if (pathname === '/js/archive-manage.js') {
@@ -100,20 +100,20 @@ const html = (query = '') => `<!doctype html><meta charset="utf-8"><body style="
       }
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8"><body>
         <main class="is-folder-home" data-archive-kind="image">
-          <a class="ar-back-folders" href="/archive">이전</a>
+          <a class="ar-back-folders" href="/media/archive">이전</a>
           <button data-archive-add>사진 추가</button>
         </main>
         <div id="archiveAdminMount"><span data-admin-script="/js/archive-manage.js" hidden></span></div>
         <script>${script}</script><script>${adminLoader}</script>` });
     });
-    await adminPage.goto('https://archive-admin.test/archive?folder=units');
+    await adminPage.goto('https://archive-admin.test/media/archive?folder=units');
     await adminPage.waitForTimeout(1000);
-    assert.deepEqual(fetched, ['/archive'], '첫 진입에 뒤로가기 또는 관리자 리소스를 선요청한다');
+    assert.deepEqual(fetched, ['/media/archive'], '첫 진입에 뒤로가기 또는 관리자 리소스를 선요청한다');
     await adminPage.evaluate(() => document.body.classList.add('site-admin-enabled'));
     await adminPage.getByRole('button', { name: '사진 추가' }).click();
     await adminPage.locator('#uploadModal').waitFor({ state: 'attached' });
     await adminPage.waitForFunction(() => !document.getElementById('uploadModal').hidden, null, { timeout: 5000 });
-    assert.deepEqual(fetched, ['/archive', '/archive/admin-forms', '/js/archive-manage.js']);
+    assert.deepEqual(fetched, ['/media/archive', '/media/archive/admin-forms', '/js/archive-manage.js']);
     console.log('PASS: 아카이브 탭·스크롤·이전 요청 실패·날짜 적용');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

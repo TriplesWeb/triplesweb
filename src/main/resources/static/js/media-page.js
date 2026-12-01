@@ -196,7 +196,7 @@
                 if (String(value).trim() === '') return;
                 params.append(key, value);
             });
-            const action = form.getAttribute('action') || '/media';
+            const action = form.getAttribute('action') || '/media/official';
             const query = params.toString();
             return query ? action + (action.includes('?') ? '&' : '?') + query : action;
         }
@@ -310,7 +310,7 @@
             const requested = Number(formData.get('go'));
             const page = Number.isFinite(requested) ? Math.max(1, Math.trunc(requested)) : 1;
             if (page > 1) params.set('page', String(page));
-            applyResults('/media?' + params.toString(), true);
+            applyResults('/media/official?' + params.toString(), true);
         });
 
         function scheduleResults() {
@@ -389,7 +389,7 @@
             const max = 24;
             const tick = async () => {
                 try {
-                    const response = await fetch('/api/media/youtube/search-status', { credentials: 'same-origin' });
+                    const response = await fetch('/api/media/official/youtube/search-status', { credentials: 'same-origin' });
                     const type = response.headers.get('content-type') || '';
                     if (!response.ok || !type.includes('application/json')) return;
                     const status = await response.json();
@@ -491,7 +491,7 @@
         row.className = 'media-playlist__row';
         const link = document.createElement('a');
         link.className = 'media-playlist__item';
-        link.href = '/media/' + encodeURIComponent(item.tab || 'mv') + '/' + encodeURIComponent(item.youtubeId);
+        link.href = '/media/official/' + encodeURIComponent(item.youtubeId);
         link.dataset.ytid = item.youtubeId;
         link.dataset.tab = item.tab || 'mv';
         link.dataset.kind = item.tabLabel || '';
@@ -572,7 +572,7 @@
         hero.removeAttribute('data-ytid');
         hero.removeAttribute('data-site-toggle');
         hero.removeAttribute('data-site-target');
-        hero.href = '/media';
+        hero.href = '/media/official';
         const still = hero.querySelector('.media-feature__still');
         if (still) {
             still.dataset.ytStill = '';
@@ -591,7 +591,7 @@
     function suggestCard(item) {
         const card = document.createElement('a');
         card.className = 'media-suggest__card';
-        card.href = '/media/' + encodeURIComponent(item.tab || 'mv') + '/' + encodeURIComponent(item.youtubeId);
+        card.href = '/media/official/' + encodeURIComponent(item.youtubeId);
         card.dataset.siteToggle = 'modal';
         card.dataset.siteTarget = '#ytModal';
         card.dataset.ytid = item.youtubeId;
@@ -641,7 +641,7 @@
         recommendationRequest = request;
         try {
             const params = new URLSearchParams({ youtubeId, tab: anchor.tab || '' });
-            const response = await fetch('/media/recommendations.json?' + params, {
+            const response = await fetch('/api/media/official/recommendations?' + params, {
                 credentials: 'same-origin',
                 signal: request.signal
             });
@@ -748,7 +748,10 @@
         const deleteTab = document.getElementById('ytDeleteTab');
         const deleteId = document.getElementById('ytDeleteId');
         if (deleteTab) deleteTab.value = row.tab || '';
-        if (deleteId) deleteId.value = id;
+        if (deleteId) {
+            deleteId.value = id;
+            deleteId.form.action = '/media/official/' + encodeURIComponent(id) + '/delete';
+        }
         showModal(ytModal);
         loadModalMembers(row);
     }
@@ -763,7 +766,7 @@
         modalMembersRequest = request;
         try {
             const params = new URLSearchParams({ youtubeId: video.youtubeId, tab: video.tab || '' });
-            const response = await fetch('/media/youtube-members.json?' + params, {
+            const response = await fetch('/api/media/official/youtube-members?' + params, {
                 credentials: 'same-origin',
                 signal: request.signal
             });
@@ -802,7 +805,7 @@
         if (badges.length === 1 && badges[0].fullLineup) {
             const link = document.createElement('a');
             link.className = 'site-btn site-btn--secondary site-btn--sm media-full-lineup';
-            link.href = '/triples';
+            link.href = '/about/members';
             link.textContent = '24인 전체';
             members.append(link);
             members.dataset.memberCount = '24';
@@ -814,7 +817,7 @@
             chip.className = 'unit-member-chip';
             chip.style.setProperty('--member-color', badge.color || '#b9cac4');
             chip.title = badge.name || '';
-            if (badge.artistId) chip.href = '/triples/artist/' + encodeURIComponent(badge.artistId);
+            if (badge.artistId) chip.href = '/about/members/' + encodeURIComponent(badge.artistId);
             const photo = String(badge.portrait || badge.image || '');
             if (photo && !photo.includes('image-upload-pending')) {
                 const img = document.createElement('img');
@@ -933,7 +936,10 @@
         const desc = document.getElementById('mediaEditDesc');
         if (tab) tab.value = video.tab || 'contents';
         syncSubsectionField(document.getElementById('mediaEditForm'), video.subsection || '');
-        if (id) id.value = video.youtubeId || '';
+        if (id) {
+            id.value = video.youtubeId;
+            id.form.action = '/media/official/' + encodeURIComponent(video.youtubeId) + '/edit';
+        }
         if (date) {
             date.value = String(video.publishedOn || '').slice(0, 10);
             date.dispatchEvent(new Event('input'));
@@ -954,7 +960,7 @@
         featuredVideo = item;
         hero.classList.remove('is-empty');
         const tab = item.tab || 'mv';
-        hero.href = '/media/' + encodeURIComponent(tab) + '/' + encodeURIComponent(item.youtubeId);
+        hero.href = '/media/official/' + encodeURIComponent(item.youtubeId);
         hero.dataset.ytid = item.youtubeId;
         hero.dataset.siteToggle = 'modal';
         hero.dataset.siteTarget = '#ytModal';
@@ -1022,7 +1028,7 @@
     function loadPickCatalog() {
         if (Array.isArray(pickRows)) return Promise.resolve(pickRows);
         if (pickRowsPending) return pickRowsPending;
-        pickRowsPending = fetch('/media/pick-catalog.json?includeShorts=true', {
+        pickRowsPending = fetch('/api/media/official/pick-catalog?includeShorts=true', {
             credentials: 'same-origin',
             headers: { Accept: 'application/json' }
         }).then((response) => {
@@ -1397,7 +1403,7 @@
         }
         if (statusEl) statusEl.textContent = '영상 정보를 불러오는 중...';
         try {
-            const res = await fetch('/api/media/resolve?urlOrId=' + encodeURIComponent(url), { credentials: 'same-origin' });
+            const res = await fetch('/api/media/official/resolve?urlOrId=' + encodeURIComponent(url), { credentials: 'same-origin' });
             if (!res.ok) throw new Error('resolve failed');
             const data = await res.json();
             if (data.youtubeId) setField('mediaAddUrl', data.youtubeId);
@@ -1584,4 +1590,9 @@
     }
 
     if (window.__openMediaAdd) openAddModal();
+    const initialEdit = document.getElementById('mediaEditVideo');
+    if (initialEdit) {
+        const [video] = JSON.parse(initialEdit.textContent);
+        if (video) openEdit(video);
+    }
 })();

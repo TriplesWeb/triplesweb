@@ -57,10 +57,10 @@ import java.time.format.DateTimeParseException;
 
 @Controller
 @RequiredArgsConstructor
-@RequestMapping("/archive")
+@RequestMapping({"/media/archive", "/archive"})
 public class ArchiveController {
 
-    private static final String FILTER_HEADER = "X-Archive-Filter";
+    static final String FILTER_HEADER = "X-Archive-Filter";
     private static final int DEFAULT_ARCHIVE_SIZE = 10;
     private static final List<Integer> ARCHIVE_SIZE_OPTIONS = List.of(10, 20, 30, 40, 50);
 
@@ -147,29 +147,6 @@ public class ArchiveController {
         return "archive/admin";
     }
 
-    @GetMapping("/image_archive")
-    public String redirectImageArchive(HttpServletRequest request) {
-        return redirectWithQuery("/archive", request);
-    }
-
-    @GetMapping("/video_archive")
-    public String redirectVideoArchive(HttpServletRequest request) {
-        return redirectWithQuery("/archive?type=video", request);
-    }
-
-    @GetMapping({"/image_archive/all", "/video_archive/all"})
-    public String redirectBrowseArchive(HttpServletRequest request) {
-        return redirectWithQuery("/archive/all", request);
-    }
-
-    private static String redirectWithQuery(String path, HttpServletRequest request) {
-        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(path);
-        request.getParameterMap().forEach((name, values) -> {
-            if (name == null || values == null) return;
-            for (String value : values) builder.queryParam(name, value);
-        });
-        return "redirect:" + builder.build().encode().toUriString();
-    }
 
     private static String pageJumpRedirect(Integer go, HttpServletRequest request) {
         if (go == null) return null;
@@ -210,7 +187,7 @@ public class ArchiveController {
         model.addAttribute("hasArchives", !folders.isEmpty());
         model.addAttribute("defaultUploadArtists", "");
         model.addAttribute("hasArchiveBack", false);
-        model.addAttribute("archiveBackHref", "/archive");
+        model.addAttribute("archiveBackHref", "/media/archive");
         model.addAttribute("archiveFolderIndex", false);
         addCommonDateFlags(model);
         return "archive/archive";
@@ -236,7 +213,7 @@ public class ArchiveController {
         model.addAttribute("folderTitle", title);
         model.addAttribute("folderAccent", accent);
         model.addAttribute("hasArchiveBack", true);
-        model.addAttribute("archiveBackHref", "/archive");
+        model.addAttribute("archiveBackHref", "/media/archive");
         model.addAttribute("isAdmin", isAdmin);
         model.addAttribute("isAuthenticated", isAdmin);
         model.addAttribute("imageArchive", true);
@@ -409,12 +386,12 @@ public class ArchiveController {
         if (!browse && lockedFolderMembers && !selectedMembers.isEmpty()) {
             String typeQuery = type == MediaType.VIDEO ? "&type=video" : "";
             model.addAttribute("archiveHomePath",
-                    joinHref("/archive", folderQuery(folderKey, "") + membersQuery + typeQuery));
+                    joinHref("/media/archive", folderQuery(folderKey, "") + membersQuery + typeQuery));
         }
         String keptFilters = (type == MediaType.VIDEO ? "&type=video" : "") + folderQuery(folderKey, "")
                 + (q == null || q.isBlank() ? "" : "&q=" + URLEncoder.encode(q.trim(), StandardCharsets.UTF_8))
                 + memberQuery(selectedMembers) + dateQuery;
-        model.addAttribute("sourceTabs", sourceTabs(browse ? "/archive/all" : "/archive",
+        model.addAttribute("sourceTabs", sourceTabs(browse ? "/media/archive/all" : "/media/archive",
                 keptFilters + sizeQuery + sortQuery, sourceKey, archiveSourceService.listTabs(availableSources, isAdmin)));
         model.addAttribute("externalSource", externalView);
         return filterOnly ? "archive/filter" : "archive/archive";
@@ -470,7 +447,7 @@ public class ArchiveController {
     }
 
     private static String redirectToGroupFolder(HttpServletRequest request, List<String> members) {
-        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/archive");
+        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/media/archive");
         String type = request.getParameter("type");
         if (type != null && type.trim().equalsIgnoreCase("video")) builder.queryParam("type", "video");
         builder.queryParam("folder", "s");
@@ -691,11 +668,11 @@ public class ArchiveController {
         String keptChem = chemQuery == null ? "" : chemQuery;
         String filterQuery = qQuery + (memberQuery == null ? "" : memberQuery) + (dateQuery == null ? "" : dateQuery)
                 + keptFolder + keptSource + keptChem + keptSizeQuery + keptSortQuery;
-        String folderBase = browse ? "/archive/all" : "/archive";
-        model.addAttribute("archiveHomePath", browse ? folderBase : joinHref("/archive", keptFolder + typeQuery));
-        model.addAttribute("archiveFoldersPath", "/archive");
+        String folderBase = browse ? "/media/archive/all" : "/media/archive";
+        model.addAttribute("archiveHomePath", browse ? folderBase : joinHref("/media/archive", keptFolder + typeQuery));
+        model.addAttribute("archiveFoldersPath", "/media/archive");
         model.addAttribute("archivePath", folderBase);
-        model.addAttribute("archiveBrowsePath", "/archive/all");
+        model.addAttribute("archiveBrowsePath", "/media/archive/all");
         model.addAttribute("showArchiveBrowse", false);
         model.addAttribute("folderQuery", keptFolder);
         model.addAttribute("imageArchive", type == MediaType.IMAGE);
@@ -707,8 +684,8 @@ public class ArchiveController {
         model.addAttribute("dateFromLabel", "시작");
         model.addAttribute("dateToLabel", "끝");
         model.addAttribute("dateExactLabel", "이날");
-        model.addAttribute("imageTabHref", joinHref("/archive", filterQuery + pageQuery));
-        model.addAttribute("videoTabHref", joinHref("/archive?type=video", filterQuery + pageQuery));
+        model.addAttribute("imageTabHref", joinHref("/media/archive", filterQuery + pageQuery));
+        model.addAttribute("videoTabHref", joinHref("/media/archive?type=video", filterQuery + pageQuery));
         model.addAttribute("browseQuery", joinHref("", filterQuery));
         List<Map<String, Object>> archivePages = new ArrayList<>();
         int start = Math.max(0, current - 2);
@@ -805,9 +782,9 @@ public class ArchiveController {
 
     private String folderBackHref(String folder, List<String> selectedMembers, List<Unit> units) {
         if (folder != null && folder.toLowerCase(Locale.ROOT).startsWith("unit-")) {
-            return "/archive?folder=units";
+            return "/media/archive?folder=units";
         }
-        if (isComboFolder(folder)) return "/archive?folder=combos";
+        if (isComboFolder(folder)) return "/media/archive?folder=combos";
         if (folder != null && folder.equalsIgnoreCase("s")
                 && selectedMembers != null && !selectedMembers.isEmpty()) {
             List<ArchiveFolderClassifier.UnitMembers> snapshots = unitSnapshots(units);
@@ -815,14 +792,14 @@ public class ArchiveController {
                     ArchiveFolderClassifier.membersOf(String.join(",", selectedMembers)));
             // 디멘션에서 연 유닛 그룹은 유닛 목록으로, 솔로는 홈 카드로, 그 외 멤버 선택은 전체 폴더로.
             if (ArchiveFolderClassifier.isExactUnitMemberSet(wanted, snapshots)) {
-                return "/archive?folder=units";
+                return "/media/archive?folder=units";
             }
             ArchiveFolderClassifier.Match match = ArchiveFolderClassifier.classify(
                     String.join(",", selectedMembers), snapshots);
-            if (match.kind() == ArchiveFolderClassifier.Kind.SOLO) return "/archive";
-            return "/archive?folder=s";
+            if (match.kind() == ArchiveFolderClassifier.Kind.SOLO) return "/media/archive";
+            return "/media/archive?folder=s";
         }
-        return "/archive";
+        return "/media/archive";
     }
 
     private static List<String> comboMembers(String combo) {
@@ -1036,9 +1013,9 @@ public class ArchiveController {
 
     private List<Map<String, Object>> folderCards(List<Artist> artists) {
         List<Map<String, Object>> folders = new ArrayList<>();
-        folders.add(folderCard("s", "tripleS", "#2f8eb4", "/archive?folder=s", 0,
+        folders.add(folderCard("s", "tripleS", "#2f8eb4", "/media/archive?folder=s", 0,
                 "", ArchiveFolderClassifier.Kind.GROUP, true));
-        folders.add(parentCard("units", "디멘션", "#7c4dff", "/archive?folder=units", 0));
+        folders.add(parentCard("units", "디멘션", "#7c4dff", "/media/archive?folder=units", 0));
         for (int i = 0; i < MemberPortraitOptions.koreanOrder().size(); i++) {
             String name = MemberPortraitOptions.koreanOrder().get(i);
             String key = "s" + (i + 1);
@@ -1051,7 +1028,7 @@ public class ArchiveController {
                 }
             }
             folders.add(folderCard(key, "S" + (i + 1) + " " + name, color,
-                    "/archive?folder=s&members=" + URLEncoder.encode(name, StandardCharsets.UTF_8),
+                    "/media/archive?folder=s&members=" + URLEncoder.encode(name, StandardCharsets.UTF_8),
                     0, "",
                     ArchiveFolderClassifier.Kind.SOLO, false));
         }
@@ -1063,7 +1040,7 @@ public class ArchiveController {
         for (Unit unit : units == null ? List.<Unit>of() : units) {
             if (unit.getUnitId() == null) continue;
             String key = "unit-" + unit.getUnitId();
-            String href = "/archive?folder=unit-" + unit.getUnitId();
+            String href = "/media/archive?folder=unit-" + unit.getUnitId();
             String color = unitColor(unit, artists);
             folders.add(folderCard(key, unit.getUnitName(), color, href, 0, registeredUnitImage(unit),
                     ArchiveFolderClassifier.Kind.UNIT, false));
@@ -1294,16 +1271,16 @@ public class ArchiveController {
     private String folderRedirect(MediaType type, String artistNames, Long assignedUnitId) {
         String typeQuery = type == MediaType.VIDEO ? "type=video&" : "";
         if (assignedUnitId != null && assignedUnitId > 0) {
-            return "/archive?" + typeQuery + "folder=unit-" + assignedUnitId;
+            return "/media/archive?" + typeQuery + "folder=unit-" + assignedUnitId;
         }
         ArchiveFolderClassifier.Match match = ArchiveFolderClassifier.classify(artistNames, List.of());
         if (match.kind() == ArchiveFolderClassifier.Kind.OTHER || match.members().isEmpty()) {
-            return type == MediaType.VIDEO ? "/archive?type=video" : "/archive";
+            return type == MediaType.VIDEO ? "/media/archive?type=video" : "/media/archive";
         }
         if (match.kind() == ArchiveFolderClassifier.Kind.GROUP) {
-            return "/archive?" + typeQuery + "folder=s";
+            return "/media/archive?" + typeQuery + "folder=s";
         }
-        return "/archive?" + typeQuery + groupFolderQuery(match.members());
+        return "/media/archive?" + typeQuery + groupFolderQuery(match.members());
     }
 
     private static List<String> unitMembersOf(Unit unit) {
@@ -1317,7 +1294,7 @@ public class ArchiveController {
     }
 
     private static String groupFolderHref(List<String> members) {
-        return "/archive?" + groupFolderQuery(members);
+        return "/media/archive?" + groupFolderQuery(members);
     }
 
     private static String groupFolderQuery(List<String> members) {
@@ -1434,7 +1411,7 @@ public class ArchiveController {
         }
     }
 
-    @PostMapping("/{id}")
+    @PostMapping({"/{id}/edit", "/{id}"})
     @ResponseBody
     public ResponseEntity<?> updateArchive(@PathVariable long id,
                                            @RequestParam(value = "title", required = false) String title,
@@ -1471,12 +1448,18 @@ public class ArchiveController {
         }
     }
 
-    @DeleteMapping("/{id}")
+    @PostMapping("/{id}/delete")
     @ResponseBody
     public ResponseEntity<?> deleteArchive(@PathVariable long id, HttpServletRequest request, HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         boolean ok = archiveService.delete(id);
         return ok ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseBody
+    public ResponseEntity<?> deleteLegacyArchive(@PathVariable long id, HttpServletRequest request, HttpSession session) {
+        return deleteArchive(id, request, session);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

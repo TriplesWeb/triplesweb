@@ -52,7 +52,7 @@ public final class HomeAlbumHero {
                 title,
                 summarize(album.getAlbumInfo()),
                 ImageUrls.orPlaceholder(album.getAlbumImage()),
-                id > 0 ? "/triples/album/" + id : "/triples/album",
+                id > 0 ? "/about/albums/" + id : "/about/albums",
                 id > 0 ? "앨범 자세히 보기" : "발매 앨범 보기"
         );
     }
@@ -64,7 +64,7 @@ public final class HomeAlbumHero {
                 "발매 앨범",
                 "트리플에스의 발매 앨범을 확인해 보세요.",
                 "/uploads/images/andless.webp",
-                "/triples/album",
+                "/about/albums",
                 "발매 앨범 보기"
         );
     }

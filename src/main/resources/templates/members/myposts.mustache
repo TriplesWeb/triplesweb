@@ -1,0 +1,20 @@
+{{>layout/head-open}}
+<link rel="stylesheet" href="{{#asset}}/css/navigation-pages.css{{/asset}}">
+<title>{{keyword}} · tripleS</title>
+</head>
+<body class="site-page navigation-page">
+{{>layout/header}}
+<main class="navigation-content">
+    <h1>{{keyword}}</h1>
+    <ul>
+        {{#resultList}}
+        <li>
+            <span>{{boardName}}</span>
+            {{#href}}<a href="{{href}}">{{title}}</a>{{/href}}
+            {{^href}}{{title}}{{/href}}
+        </li>
+        {{/resultList}}
+    </ul>
+    {{^resultList}}<p>작성한 글이 없습니다.</p>{{/resultList}}
+</main>
+{{>layout/page-end}}

@@ -38,7 +38,8 @@ class AboutAdminSessionJdbcTest {
     @Test
     void anonymousStatusDoesNotCreateAJdbcSession() throws Exception {
         Integer before = jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION", Integer.class);
-        for (String route : new String[]{"/api/artist/admin/status", "/api/chemistry/admin/status"}) {
+        for (String route : new String[]{"/api/about/members/admin/status", "/api/about/chemistry/admin/status",
+                "/api/artist/admin/status", "/api/chemistry/admin/status"}) {
             var response = mvc.perform(get(route))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.configured").value(true))
@@ -51,11 +52,11 @@ class AboutAdminSessionJdbcTest {
 
     @Test
     void adminLoginPersistsSessionRowsInJdbc() throws Exception {
-        var csrf = mvc.perform(get("/api/chemistry/admin/status"))
+        var csrf = mvc.perform(get("/api/about/chemistry/admin/status"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getCookie("XSRF-TOKEN");
         assertThat(csrf).isNotNull();
-        var login = mvc.perform(post("/api/chemistry/admin/login")
+        var login = mvc.perform(post("/api/about/chemistry/admin/login")
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -72,7 +73,7 @@ class AboutAdminSessionJdbcTest {
         assertThat(login.getResponse().getCookie("JSESSIONID")).isNotNull();
         assertThat(login.getResponse().getCookie("JSESSIONID").getValue()).isNotBlank();
 
-        mvc.perform(get("/api/chemistry/admin/status").cookie(login.getResponse().getCookies()))
+        mvc.perform(get("/api/about/chemistry/admin/status").cookie(login.getResponse().getCookies()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.admin").value(true));
     }

@@ -2,7 +2,7 @@
   window.SiteTabManager.create({
     id: "archiveSourceManageModal",
     trigger: "#archiveSourceManageBtn",
-    apiBase: "/api/archive/sources",
+    apiBase: "/api/media/archive/sources",
     listQuery: "?all=true",
     idKey: "id",
     nameKey: "label",

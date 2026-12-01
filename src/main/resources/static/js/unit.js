@@ -1,5 +1,5 @@
 (() => {
-  const API = "/api/unit";
+  const API = "/api/about/units";
   const auth = window.AboutAdminAuth;
   let adminConfigured = false;
   let isAdmin = false;
@@ -269,7 +269,7 @@
         if (!res.ok) throw new Error(await readError(res, "저장 실패"));
         const saved = await res.json();
         const destination = new URL(window.location.href);
-        destination.pathname = "/triples/unit";
+        destination.pathname = "/about/units";
         destination.hash = "";
         if (saved.visible !== false) {
           destination.searchParams.set("tab", "unit-" + saved.unitId);
@@ -293,7 +293,7 @@
       try {
         const res = await apiFetch(API + "/" + id, { method: "DELETE" });
         if (!res.ok) throw new Error(await readError(res, "삭제 실패"));
-        location.href = "/triples/unit";
+        location.href = "/about/units";
       } catch (ex) {
         if (err) { err.hidden = false; err.textContent = ex.message || "삭제 실패"; }
         else window.SiteFeedback.alert(ex.message || "삭제 실패");

@@ -13,13 +13,14 @@ public class ObjektTransferController {
     private final ObjektTransferService transfers;
     public ObjektTransferController(ObjektTransferService transfers) { this.transfers = transfers; }
 
-    @GetMapping("/cosmo/transfers")
+    @GetMapping("/cosmo/objekts/transfers")
     public String page(@RequestParam(defaultValue = "") String nickname, Model model) {
         model.addAttribute("nickname", nickname);
         return "cosmo/transfers";
     }
 
-    @GetMapping("/api/objekt/transfers")
+    // TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+    @GetMapping({"/api/cosmo/objekts/transfers", "/api/objekt/transfers"})
     @ResponseBody
     public ResponseEntity<Map<String, Object>> account(@RequestParam String nickname,
             @RequestParam(defaultValue = "") String cursorTimestamp, @RequestParam(defaultValue = "") String cursorId) {

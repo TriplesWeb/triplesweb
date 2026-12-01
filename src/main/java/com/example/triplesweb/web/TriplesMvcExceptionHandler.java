@@ -28,15 +28,15 @@ public class TriplesMvcExceptionHandler {
     private static String guessListPath(String message) {
         String lower = message.toLowerCase();
         if (lower.contains("앨범") || lower.contains("album")) {
-            return "/triples/album";
+            return "/about/albums";
         }
         if (lower.contains("유닛") || lower.contains("unit")) {
-            return "/triples/unit";
+            return "/about/units";
         }
         if (lower.contains("아티스트") || lower.contains("멤버") || lower.contains("artist")) {
-            return "/triples/artist";
+            return "/about/members";
         }
-        return "/triples/artist";
+        return "/about/members";
     }
 
     private static String guessListLabel(String message) {

@@ -65,7 +65,7 @@ curl() {
     */actuator/health/readiness)
       echo 'probe' >> calls
       [[ "$FAILURE" != readiness || ! -f candidate || -f restored ]] ;;
-    */cosmo/objekt/pulse)
+    */cosmo/objekt/pulse|*/cosmo/objekts/pulse)
       echo 'pulse' >> calls
       if [[ -f candidate && ! -f restored ]]; then
         case "$FAILURE" in
@@ -99,7 +99,7 @@ docker() {
   fi
 }
 curl() {
-  if [[ "${*: -1}" == */cosmo/objekt/pulse ]]; then
+  if [[ "${*: -1}" == */cosmo/objekts/pulse ]]; then
     printf '{"chainMints":%s}' "$PULSE"
   else
     printf '%s' 200
