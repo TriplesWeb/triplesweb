@@ -51,9 +51,9 @@
 
   const CACHE_KEY = "site-admin-status-v1";
   const CACHE_TTL_MS = 60_000;
-  const STATUS_URL = "/api/artist/admin/status";
-  const LOGIN_URL = "/api/artist/admin/login";
-  const LOGOUT_URL = "/api/artist/admin/logout";
+  const STATUS_URL = "/api/about/members/admin/status";
+  const LOGIN_URL = "/api/about/members/admin/login";
+  const LOGOUT_URL = "/api/about/members/admin/logout";
   const protectedSelector = "[data-admin-only], .admin-only";
   const listeners = new Set();
   let currentState = { configured: false, admin: false };

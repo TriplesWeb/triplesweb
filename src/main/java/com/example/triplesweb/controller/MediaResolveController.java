@@ -12,12 +12,13 @@ import java.util.Map;
 
 /**
  * 유튜브 URL/ID로 제목·썸네일·재생시간 등 메타데이터 조회 API.
- * URL: {@code GET /api/media/resolve?urlOrId=}
+ * URL: {@code GET /api/media/official/resolve?urlOrId=}
  * 레이어: Optional — OEmbed·Data API 클라이언트 직접 조합, Facade/Service 분리 검토.
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/media")
+// TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+@RequestMapping({"/api/media/official", "/api/media"})
 public class MediaResolveController {
 
     private final MediaService mediaService;

@@ -13,7 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
 @Controller
-@RequestMapping("/shop")
+@RequestMapping("/info/goods")
 public class ShopController {
 
     private final ShopService shopService;

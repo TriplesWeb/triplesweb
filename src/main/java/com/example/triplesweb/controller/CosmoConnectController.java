@@ -32,7 +32,8 @@ public class CosmoConnectController {
     @GetMapping("/cosmo/gravity/connect")
     public String page() { return "cosmo/gravity-connect"; }
 
-    @GetMapping("/api/gravity/connect/status")
+    // TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+    @GetMapping({"/api/cosmo/gravity/connect/status", "/api/gravity/connect/status"})
     @ResponseBody
     public Map<String, Object> status(HttpServletRequest request, HttpSession session) {
         Map<String, Object> result = new LinkedHashMap<>(admin.status(request, session));
@@ -40,7 +41,7 @@ public class CosmoConnectController {
         return result;
     }
 
-    @PostMapping("/api/gravity/connect/admin-login")
+    @PostMapping({"/api/cosmo/gravity/connect/admin-login", "/api/gravity/connect/admin-login"})
     @ResponseBody
     public Map<String, Object> adminLogin(@RequestBody Map<String, String> body,
             @RequestHeader(name = "X-Gravity-Connect", defaultValue = "") String sameOrigin,
@@ -49,7 +50,7 @@ public class CosmoConnectController {
         return admin.login(body, request, session);
     }
 
-    @PostMapping("/api/gravity/connect/admin-logout")
+    @PostMapping({"/api/cosmo/gravity/connect/admin-logout", "/api/gravity/connect/admin-logout"})
     @ResponseBody
     public Map<String, Object> adminLogout(
             @RequestHeader(name = "X-Gravity-Connect", defaultValue = "") String sameOrigin,
@@ -59,7 +60,7 @@ public class CosmoConnectController {
         return admin.logout(request, session);
     }
 
-    @PostMapping("/api/gravity/connect/email")
+    @PostMapping({"/api/cosmo/gravity/connect/email", "/api/gravity/connect/email"})
     @ResponseBody
     public Map<String, Object> email(@RequestBody Map<String, String> body,
             @RequestHeader(name = "X-Gravity-Connect", defaultValue = "") String sameOrigin,
@@ -84,7 +85,7 @@ public class CosmoConnectController {
         return Map.of("sent", true, "expiresIn", 600);
     }
 
-    @PostMapping("/api/gravity/connect/verify")
+    @PostMapping({"/api/cosmo/gravity/connect/verify", "/api/gravity/connect/verify"})
     @ResponseBody
     public Map<String, Object> verify(@RequestBody Map<String, String> body,
             @RequestHeader(name = "X-Gravity-Connect", defaultValue = "") String sameOrigin,

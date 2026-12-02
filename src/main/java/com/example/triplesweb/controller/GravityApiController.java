@@ -10,7 +10,8 @@ import java.util.Map;
 
 /** Read-only Gravity proxy. Account credentials never leave the server. */
 @RestController
-@RequestMapping("/api/gravity")
+// TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+@RequestMapping({"/api/cosmo/gravity", "/api/gravity"})
 public class GravityApiController {
     private final GravityService service;
     public GravityApiController(GravityService service) { this.service = service; }

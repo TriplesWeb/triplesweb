@@ -50,12 +50,12 @@ ${tabManager}
   </section>
   <div class="ar-folder-tabs">
     <nav class="site-section-tabs ar-type-tabs" aria-label="아카이브 종류">
-      <a class="site-section-tab" href="/archive" aria-current="page">사진</a>
-      <a class="site-section-tab" href="/archive?type=video">영상</a>
+      <a class="site-section-tab" href="/media/archive" aria-current="page">사진</a>
+      <a class="site-section-tab" href="/media/archive?type=video">영상</a>
     </nav>
     <div class="ar-source-bar">
       <nav class="site-section-tabs ar-source-tabs" aria-label="자료 출처">
-        <a class="site-section-tab" href="/archive" aria-current="page">전체</a>
+        <a class="site-section-tab" href="/media/archive" aria-current="page">전체</a>
       </nav>
       <div class="ar-source-tools tab-manager-toolbar">
         <button type="button" class="site-btn site-btn--ghost site-btn--sm ar-source-manage" data-admin-only id="archiveSourceManageBtn">출처 관리</button>
@@ -98,7 +98,7 @@ ${tabManager}
             <span class="objekt-search-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span>
             <label class="ar-search-field"><input class="ar-search objekt-search-input site-search__input" type="search" name="q" value="심장" placeholder="사진 제목 검색"></label>
           </div>
-          <a class="site-btn site-btn--reset ar-reset objekt-reset-button" href="/archive">초기화</a>
+          <a class="site-btn site-btn--reset ar-reset objekt-reset-button" href="/media/archive">초기화</a>
         </div>
       </div>
     </form>
@@ -141,7 +141,7 @@ ${tabManager}
       <div class="ar-pages"><a class="ar-pager-num is-current" aria-current="page">1</a></div>
       <a class="ar-pager-step is-disabled" aria-disabled="true">다음</a>
     </div>
-    <form class="ar-page-jump" method="get" action="/archive" aria-label="페이지 이동">
+    <form class="ar-page-jump" method="get" action="/media/archive" aria-label="페이지 이동">
       <span class="ar-page-jump-meta">1<span aria-hidden="true">/</span>1</span>
       <label class="ar-page-jump-field">
         <span class="visually-hidden">이동할 페이지</span>

@@ -35,7 +35,7 @@
   }
 
   function fillIfEmpty(img) {
-    if (img.hasAttribute("data-member-src")) return;
+    if (img.hasAttribute("data-member-src") || img.hasAttribute("data-lazy-src")) return;
     if (isChemistryImage(img) || alreadyPlaceholder(img)) return;
     const src = (img.getAttribute("src") || img.getAttribute("data-unit-src") || "").trim();
     const failedPreview = img.complete && img.currentSrc && !img.naturalWidth && reducedMotionPreview(img);

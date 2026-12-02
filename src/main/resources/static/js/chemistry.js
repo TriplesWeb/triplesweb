@@ -1,6 +1,6 @@
 /**
  * tripleS 케미명 매트릭스
- * 데이터 소스: GET /api/chemistry (DB, Artist FK). 멤버 목록·색만 프론트 상수.
+ * 데이터 소스: GET /api/about/chemistry (DB, Artist FK). 멤버 목록·색만 프론트 상수.
  * 프로필 링크는 API의 artistAId/artistBId를 우선 사용한다.
  */
 (function () {
@@ -67,9 +67,9 @@
   function memberHref(indexOrName) {
     const name = typeof indexOrName === "number" ? MEMBERS[indexOrName] : indexOrName;
     const id = name ? artistIdByName[name] : null;
-    if (id != null) return "/triples/artist/" + id;
+    if (id != null) return "/about/members/" + id;
     const idx = typeof indexOrName === "number" ? indexOrName : memberIndex(name);
-    return idx >= 0 ? "/triples/artist/" + (idx + 1) : "#";
+    return idx >= 0 ? "/about/members/" + (idx + 1) : "#";
   }
 
   function rememberArtistIds(entry) {
@@ -1751,7 +1751,7 @@
 
   async function refreshGroupEntries() {
     try {
-      const res = await chemFetch("/api/chemistry/groups");
+      const res = await chemFetch("/api/about/chemistry/groups");
       if (res.ok) {
         groupEntries = await res.json();
         if (!Array.isArray(groupEntries)) groupEntries = [];
@@ -1765,7 +1765,7 @@
 
   async function refreshOverlaysAndTable() {
     try {
-      const res = await chemFetch("/api/chemistry");
+      const res = await chemFetch("/api/about/chemistry");
       if (res.ok) {
         applyDbToTable(await res.json());
       } else {
@@ -1796,7 +1796,7 @@
       try {
         const qs = new URLSearchParams();
         members.forEach((m) => qs.append("members", m));
-        const res = await chemFetch("/api/chemistry/groups?" + qs.toString(), {
+        const res = await chemFetch("/api/about/chemistry/groups?" + qs.toString(), {
           method: "DELETE"
         });
         if (!res.ok) {
@@ -1832,7 +1832,7 @@
     const doneBusy = window.SiteFeedback.beginBusy();
     try {
       const qs = new URLSearchParams({ member1, member2 });
-      const res = await chemFetch("/api/chemistry?" + qs.toString(), { method: "DELETE" });
+      const res = await chemFetch("/api/about/chemistry?" + qs.toString(), { method: "DELETE" });
       if (!res.ok) {
         window.SiteFeedback.alert(await readChemError(res, "삭제에 실패했습니다."));
         if (res.status === 403) {
@@ -2129,7 +2129,7 @@
           if (item.kind === "file" && item.file) fd.append("images", item.file);
         });
 
-        let endpoint = "/api/chemistry";
+        let endpoint = "/api/about/chemistry";
         if (mode === "group") {
           let members = editingGroupMembers || [];
           try {
@@ -2147,7 +2147,7 @@
             return;
           }
           members.forEach((m) => fd.append("members", m));
-          endpoint = "/api/chemistry/groups";
+          endpoint = "/api/about/chemistry/groups";
         } else {
           fd.append("member1", document.getElementById("chemEditMember1").value);
           fd.append("member2", document.getElementById("chemEditMember2").value);
@@ -2668,7 +2668,7 @@
   function ensurePairsLoaded() {
     if (pairsHydrated) return Promise.resolve();
     if (!pairsLoadPromise) {
-      pairsLoadPromise = chemFetch("/api/chemistry")
+      pairsLoadPromise = chemFetch("/api/about/chemistry")
         .then(async (res) => {
           if (!res.ok) throw new Error("API " + res.status);
           const pairs = await res.json();
@@ -2697,7 +2697,7 @@
   function ensureGroupsLoaded() {
     if (groupsHydrated) return Promise.resolve();
     if (!groupsLoadPromise) {
-      groupsLoadPromise = chemFetch("/api/chemistry/groups")
+      groupsLoadPromise = chemFetch("/api/about/chemistry/groups")
         .then(async (res) => {
           groupEntries = res.ok ? await res.json() : [];
           groupsHydrated = true;
@@ -2716,7 +2716,7 @@
     if (host.dataset.loaded === "1") return Promise.resolve();
     if (!pickerLoadPromise) {
       pickerLoadPromise = fetch(
-        "/triples/chemistry/picker?lang=" + encodeURIComponent(IS_EN ? "en" : "ko"),
+        "/about/chemistry/picker?lang=" + encodeURIComponent(IS_EN ? "en" : "ko"),
         { credentials: "same-origin", headers: { Accept: "text/html" } }
       )
         .then(async (res) => {
@@ -2981,7 +2981,7 @@
       window.SiteAdmin.subscribe(applyAdminState);
     } else {
       try {
-        const statusRes = await chemFetch("/api/chemistry/admin/status");
+        const statusRes = await chemFetch("/api/about/chemistry/admin/status");
         if (statusRes.ok) applyAdminState(await statusRes.json());
         else applyAdminState({ configured: false, admin: false });
       } catch (err) {

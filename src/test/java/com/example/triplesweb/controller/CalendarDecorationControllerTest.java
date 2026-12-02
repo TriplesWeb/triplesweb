@@ -37,7 +37,7 @@ class CalendarDecorationControllerTest {
         artist.setColor("#22aeff");
         when(artists.findAll()).thenReturn(List.of(artist));
 
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-08-01")
                         .param("end", "2026-08-31"))
                 .andExpect(status().isOk())
@@ -55,7 +55,7 @@ class CalendarDecorationControllerTest {
         artist.setBirthDate("2000-02-29");
         when(artists.findAll()).thenReturn(List.of(artist));
 
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-02-01")
                         .param("end", "2026-02-28"))
                 .andExpect(status().isOk())
@@ -64,7 +64,7 @@ class CalendarDecorationControllerTest {
 
     @Test
     void rejectsABirthdayRangeLongerThan400Days() throws Exception {
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-01-01")
                         .param("end", "2027-03-01"))
                 .andExpect(status().isBadRequest())
@@ -76,7 +76,7 @@ class CalendarDecorationControllerTest {
         Artist artist = birthdayArtist(2L, "정혜린", "hyerin", "2007.04.12", "#9200ff");
         when(artists.findAll()).thenReturn(List.of(artist));
 
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-04-01")
                         .param("end", "2026-04-30"))
                 .andExpect(status().isOk())
@@ -89,7 +89,7 @@ class CalendarDecorationControllerTest {
     void omitsBiteImageWhenTheEnglishNameIsNotAMember() throws Exception {
         when(artists.findAll()).thenReturn(List.of(birthdayArtist(99L, "손님", "guest", "2001-01-01", "#00f5d4")));
 
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-01-01")
                         .param("end", "2026-01-31"))
                 .andExpect(status().isOk())
@@ -107,7 +107,7 @@ class CalendarDecorationControllerTest {
                 birthdayArtist(2L, "정혜린", "hyerin", "2007-04-12", "#00f5d4"),
                 birthdayArtist(7L, "김나경", "nakyoung", "2002-10-13", "#00f5d4")));
 
-        mvc.perform(get("/api/calendar-decorations/birthdays")
+        mvc.perform(get("/api/schedule/decorations/birthdays")
                         .param("start", "2026-01-01")
                         .param("end", "2026-10-31"))
                 .andExpect(status().isOk())
@@ -134,13 +134,13 @@ class CalendarDecorationControllerTest {
                 12L, "AAA 기념일", "UNIT", LocalDate.of(2022, 10, 28),
                 "ACID ANGEL OF ASIA", "AAA 기념일", null, "#00f5d4", true)));
 
-        mvc.perform(get("/api/calendar-decorations/events")
+        mvc.perform(get("/api/schedule/decorations/events")
                         .param("start", "2021-10-01")
                         .param("end", "2021-10-31"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
 
-        mvc.perform(get("/api/calendar-decorations/events")
+        mvc.perform(get("/api/schedule/decorations/events")
                         .param("start", "2026-10-01")
                         .param("end", "2026-10-31"))
                 .andExpect(status().isOk())
@@ -156,7 +156,7 @@ class CalendarDecorationControllerTest {
                 4L, "일회성", "ANNIVERSARY", LocalDate.of(2024, 3, 2),
                 null, "", null, "#00f5d4", false)));
 
-        mvc.perform(get("/api/calendar-decorations/events")
+        mvc.perform(get("/api/schedule/decorations/events")
                         .param("start", "2026-03-01")
                         .param("end", "2026-03-31"))
                 .andExpect(status().isOk())
@@ -169,7 +169,7 @@ class CalendarDecorationControllerTest {
                 13L, "윤일 기념일", "ANNIVERSARY", LocalDate.of(2024, 2, 29),
                 null, "", null, "#00f5d4", true)));
 
-        mvc.perform(get("/api/calendar-decorations/events")
+        mvc.perform(get("/api/schedule/decorations/events")
                         .param("start", "2025-02-01")
                         .param("end", "2025-02-28"))
                 .andExpect(status().isOk())

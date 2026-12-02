@@ -18,15 +18,15 @@ const chemistryPage = fs.readFileSync(path.join(root, 'build/mobile-pages/triple
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== 'https://chemistry.test') return route.abort();
-      if (url.pathname === '/triples/chemistry') return route.fulfill({ contentType: 'text/html', body: chemistryPage });
-      if (url.pathname === '/api/chemistry') return route.fulfill({ contentType: 'application/json', body: JSON.stringify([
+      if (url.pathname === '/about/chemistry') return route.fulfill({ contentType: 'text/html', body: chemistryPage });
+      if (url.pathname === '/api/about/chemistry') return route.fulfill({ contentType: 'application/json', body: JSON.stringify([
         { id: 42, memberA: '윤서연', memberB: '김유연', label: '뽀토즈', description: '케미 설명', imageUrls: [], links: {} },
         { id: 43, memberA: '윤서연', memberB: '정혜린', label: '다른 케미', description: '', imageUrls: [], links: {} }
       ]) });
-      if (url.pathname === '/api/chemistry/groups') return route.fulfill({ json: [
+      if (url.pathname === '/api/about/chemistry/groups') return route.fulfill({ json: [
         { id: 51, members: ['윤서연', '정혜린', '김유연'], label: '세 멤버 케미', description: '그룹 케미 설명' }
       ] });
-      if (url.pathname === '/triples/chemistry/picker') return route.fulfill({ contentType: 'text/html', body: '' });
+      if (url.pathname === '/about/chemistry/picker') return route.fulfill({ contentType: 'text/html', body: '' });
       if (url.pathname.includes('/admin/status')) return route.fulfill({ contentType: 'application/json', body: '{"configured":false,"admin":false}' });
       const file = path.resolve(staticRoot, '.' + url.pathname);
       if (file.startsWith(staticRoot + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
@@ -34,18 +34,18 @@ const chemistryPage = fs.readFileSync(path.join(root, 'build/mobile-pages/triple
       }
       return route.fulfill({ status: 404, body: '' });
     });
-    await page.goto('https://chemistry.test/triples/chemistry?pair=42');
+    await page.goto('https://chemistry.test/about/chemistry?pair=42');
     await page.locator('#chemistryModal').waitFor({ state: 'visible' });
     assert.equal((await page.locator('#chemistryTitle').innerText()).trim(), '뽀토즈');
     assert.match(await page.locator('#chemistryPair').innerText(), /윤서연.*김유연/);
     assert.match(await page.locator('#chemistryDescription').innerText(), /케미 설명/);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#chemistryModal').isVisible(), false);
-    const loaded = page.waitForResponse((response) => response.url().endsWith('/api/chemistry'));
-    await page.goto('https://chemistry.test/triples/chemistry?pair=999');
+    const loaded = page.waitForResponse((response) => response.url().endsWith('/api/about/chemistry'));
+    await page.goto('https://chemistry.test/about/chemistry?pair=999');
     await loaded;
     assert.equal(await page.locator('#chemistryModal').isVisible(), false);
-    await page.goto('https://chemistry.test/triples/chemistry?group=51');
+    await page.goto('https://chemistry.test/about/chemistry?group=51');
     await page.locator('#chemistryModal').waitFor({ state: 'visible' });
     assert.equal((await page.locator('#chemistryTitle').innerText()).trim(), '세 멤버 케미');
     assert.match(await page.locator('#chemistryDescription').innerText(), /그룹 케미 설명/);

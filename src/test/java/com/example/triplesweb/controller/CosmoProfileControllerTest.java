@@ -28,7 +28,7 @@ class CosmoProfileControllerTest {
         Map<String, Object> card = new LinkedHashMap<>(Map.of("slug", "cream02-hayeon-367z", "member", "HaYeon",
                 "objektClass", "Double", "season", "Cream02", "artist", "triples", "collectionId", "Cream02 HaYeon 367Z",
                 "hasSerial", true, "serial", "1", "hasImage", false, "hasDetail", false));
-        when(collections.search("Fan", 0)).thenReturn(Map.of("nickname", "Fan", "profileUrl", "/cosmo/profile/Fan",
+        when(collections.search("Fan", 0)).thenReturn(Map.of("nickname", "Fan", "profileUrl", "/cosmo/profiles/Fan",
                 "ownedCount", 1, "hasProfileImage", false, "allCards", List.of(card)));
         when(catalog.findCollections("triples")).thenReturn(List.of(Map.of("slug", "cream02-hayeon-367z", "member", "HaYeon", "class", "Double")));
         when(artists.findAll()).thenReturn(List.of());
@@ -36,7 +36,7 @@ class CosmoProfileControllerTest {
 
     @Test void progressPageRendersActualCountsAndNoWalletIdentifiers() throws Exception {
         givenProfile();
-        var result = mvc.perform(get("/cosmo/profile/Fan").param("tab","overview")).andExpect(status().isOk())
+        var result = mvc.perform(get("/cosmo/profiles/Fan").param("tab","overview")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Fan")))
                 .andExpect(content().string(containsString("전체 현황")))
                 .andExpect(content().string(containsString("멤버별 상세")))
@@ -58,7 +58,7 @@ class CosmoProfileControllerTest {
 
     @Test void membersTabShowsPickerWithoutOverviewBreakdown() throws Exception {
         givenProfile();
-        mvc.perform(get("/cosmo/profile/Fan").param("tab", "members"))
+        mvc.perform(get("/cosmo/profiles/Fan").param("tab", "members"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("profile-member-picker")))
                 .andExpect(content().string(containsString("멤버를 선택하면")))
@@ -67,16 +67,16 @@ class CosmoProfileControllerTest {
     }
 
     @Test void collectionTabRedirectsToOwnedCollectionPage() throws Exception {
-        mvc.perform(get("/cosmo/profile/Fan").param("tab", "collection").param("member", "HaYeon"))
+        mvc.perform(get("/cosmo/profiles/Fan").param("tab", "collection").param("member", "HaYeon"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/cosmo/collection?nickname=Fan"));
+                .andExpect(redirectedUrl("/cosmo/profiles/Fan/collection"));
     }
 
     @Test void missingAndUnavailableProfilesHaveUsefulErrors() throws Exception {
         when(collections.search("Missing", 0)).thenThrow(new IllegalArgumentException("없는 닉네임 입니다."));
-        mvc.perform(get("/cosmo/profile/Missing").param("tab","overview")).andExpect(content().string(containsString("없는 닉네임 입니다.")));
+        mvc.perform(get("/cosmo/profiles/Missing").param("tab","overview")).andExpect(content().string(containsString("없는 닉네임 입니다.")));
         when(collections.search("Down", 0)).thenThrow(new IllegalStateException("private upstream detail"));
-        mvc.perform(get("/cosmo/profile/Down").param("tab","overview")).andExpect(content().string(containsString("잠시 후 다시 확인")))
+        mvc.perform(get("/cosmo/profiles/Down").param("tab","overview")).andExpect(content().string(containsString("잠시 후 다시 확인")))
                 .andExpect(content().string(not(containsString("private upstream detail"))));
     }
 
@@ -90,7 +90,7 @@ class CosmoProfileControllerTest {
                         "collectionNo", "367Z", "collectionId", "Cream02 HaYeon 367Z", "thumbnailImage", "https://example.com/owned.webp"),
                 Map.of("slug", "cream02-hayeon-003z", "member", "HaYeon", "class", "Double", "season", "Cream02",
                         "collectionNo", "003Z", "collectionId", "Cream02 HaYeon 003Z", "thumbnailImage", "https://example.com/missing.webp")));
-        var result = mvc.perform(get("/cosmo/profile/Fan").param("tab", "members").param("member", "hayeon").param("ownership", "progress"))
+        var result = mvc.perform(get("/cosmo/profiles/Fan").param("tab", "members").param("member", "hayeon").param("ownership", "progress"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("2종 중 1종 보유 · 1종 미보유")))
                 .andExpect(content().string(containsString("--member-color:#d81055")))
                 .andExpect(content().string(containsString("profile-member-picker")))
@@ -111,7 +111,7 @@ class CosmoProfileControllerTest {
         when(catalog.findCollections("triples")).thenReturn(List.of(
             Map.of("slug", "cream02-hayeon-367z", "member", "HaYeon", "class", "Double", "season", "Cream02", "collectionNo", "367Z"),
             Map.of("slug", "other", "member", "HaYeon", "class", "First", "season", "Atom01", "collectionNo", "001A")));
-        mvc.perform(get("/cosmo/profile/Fan").param("tab", "members").param("member", "hayeon").param("ownership", "all"))
+        mvc.perform(get("/cosmo/profiles/Fan").param("tab", "members").param("member", "hayeon").param("ownership", "all"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("시즌별 목록")))
             .andExpect(content().string(containsString("profile-checklist-card is-owned")))
@@ -121,7 +121,7 @@ class CosmoProfileControllerTest {
 
     @Test void membersGroupToolbarOmitsAllFilter() throws Exception {
         givenProfile();
-        var html = mvc.perform(get("/cosmo/profile/Fan").param("tab", "members"))
+        var html = mvc.perform(get("/cosmo/profiles/Fan").param("tab", "members"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("profile-member-picker")))
                 .andReturn().getResponse().getContentAsString();
@@ -138,7 +138,7 @@ class CosmoProfileControllerTest {
                         "collectionNo", "367Z", "collectionId", "Cream02 HaYeon 367Z", "thumbnailImage", "https://example.com/owned.webp"),
                 Map.of("slug", "cream02-hayeon-003z", "member", "HaYeon", "class", "Double", "season", "Cream02",
                         "collectionNo", "003Z", "collectionId", "Cream02 HaYeon 003Z", "thumbnailImage", "https://example.com/missing.webp")));
-        var html = mvc.perform(get("/cosmo/profile/Fan").param("tab", "members").param("member", "hayeon"))
+        var html = mvc.perform(get("/cosmo/profiles/Fan").param("tab", "members").param("member", "hayeon"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("profile-member-overall")))
                 .andExpect(content().string(containsString("profile-season-grid")))
@@ -155,7 +155,7 @@ class CosmoProfileControllerTest {
                         "collectionNo", "367Z", "collectionId", "Cream02 HaYeon 367Z", "thumbnailImage", "https://example.com/owned.webp"),
                 Map.of("slug", "cream02-hayeon-003z", "member", "HaYeon", "class", "Double", "season", "Cream02",
                         "collectionNo", "003Z", "collectionId", "Cream02 HaYeon 003Z", "thumbnailImage", "https://example.com/missing.webp")));
-        mvc.perform(get("/cosmo/profile/Fan").param("tab", "members").param("member", "hayeon").param("ownership", "owned"))
+        mvc.perform(get("/cosmo/profiles/Fan").param("tab", "members").param("member", "hayeon").param("ownership", "owned"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("profile-checklist-card is-owned")))
                 .andExpect(content().string(not(containsString("profile-checklist-card is-missing"))))
@@ -173,7 +173,7 @@ class CosmoProfileControllerTest {
     }
 
     @Test void initialProfileRedirectsToOverview() throws Exception {
-        mvc.perform(get("/cosmo/profile/Fan")).andExpect(redirectedUrl("/cosmo/profile/Fan?tab=overview"));
+        mvc.perform(get("/cosmo/profiles/Fan")).andExpect(redirectedUrl("/cosmo/profiles/Fan?tab=overview"));
         verifyNoInteractions(collections);
     }
 
@@ -183,7 +183,7 @@ class CosmoProfileControllerTest {
                 Map.of("slug","cream02-hayeon-367z","member","HaYeon","class","Double","season","Cream02","collectionNo","001Z"),
                 Map.of("slug","missing-a","member","HaYeon","class","Double","season","Cream02","collectionNo","002Z"),
                 Map.of("slug","missing-b","member","HaYeon","class","Double","season","Cream02","collectionNo","003Z")));
-        var result=mvc.perform(get("/cosmo/profile/Fan").param("tab","members").param("member","HaYeon").param("ownership","missing"))
+        var result=mvc.perform(get("/cosmo/profiles/Fan").param("tab","members").param("member","HaYeon").param("ownership","missing"))
                 .andExpect(status().isOk())                .andExpect(content().string(containsString("<p>2/3장</p>")))
                 .andExpect(content().string(containsString(">미보유 2/3장</a>")))
                 .andExpect(content().string(containsString("2 / 3종")))

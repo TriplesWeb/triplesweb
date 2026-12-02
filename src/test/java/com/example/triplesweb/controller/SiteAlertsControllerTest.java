@@ -30,7 +30,7 @@ class SiteAlertsControllerTest {
         body.put("catalogSig", "sig-9");
         body.put("catalogCount", 3);
         body.put("dropWindow", true);
-        body.put("objekts", List.of(Map.of("label", "HaYeon 323", "href", "/cosmo/objekt/detail/x",
+        body.put("objekts", List.of(Map.of("label", "HaYeon 323", "href", "/cosmo/objekts/x",
                 "collectionId", "Cream02 HaYeon 323", "createdAt", "2026-11-10")));
         when(alerts.alerts()).thenReturn(body);
 

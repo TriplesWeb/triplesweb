@@ -60,7 +60,37 @@ public class SiteSearchService {
     private final ShopService shop;
     private final ScheduleService schedules;
 
+    /** 모든 분류를 한 번에 계산한다. */
     public Page search(String keyword, String tab) {
+        return buildPage(keyword, tab, false);
+    }
+
+    /**
+     * 첫 응답용. About·활성 분류만 계산하고 나머지 분류는 {@link #searchTab}으로 나중에 채우도록 비워 둔다.
+     * 활성 분류의 결과와 그 순서는 {@link #search}와 같다.
+     */
+    public Page searchInitial(String keyword, String tab) {
+        return buildPage(keyword, tab, true);
+    }
+
+    /** 한 분류의 결과만 계산한다. 첫 응답에서 미룬 분류를 채울 때 쓴다. */
+    public Tab searchTab(String keyword, String tabId) {
+        String query = keyword == null ? "" : keyword.trim();
+        String id = tabId == null ? "" : tabId.trim().toLowerCase(Locale.ROOT);
+        if (query.isEmpty() || !TAB_IDS.contains(id)) return null;
+        return switch (id) {
+            case "cosmo" -> {
+                CosmoResults cosmo = cosmoHits(query);
+                yield tabOf("cosmo", "코스모", cosmo.hasMoreObjekts()
+                        ? "/cosmo/objekts?search=" + encode(query) : "", cosmo.hits(), query);
+            }
+            case "media" -> tabOf("media", "미디어", "", mediaHits(query), query);
+            case "info" -> tabOf("info", "정보", "", infoHits(query), query);
+            default -> tabOf("schedule", "일정", "", scheduleHits(query), query);
+        };
+    }
+
+    private Page buildPage(String keyword, String tab, boolean deferInactive) {
         String query = keyword == null ? "" : keyword.trim();
         String active = normalizeTab(tab, query);
         if (query.isEmpty()) {
@@ -68,26 +98,30 @@ public class SiteSearchService {
         }
         List<Member> members = memberResults(query);
         CompletableFuture<List<Hit>> about = CompletableFuture.supplyAsync(() -> aboutHits(query));
-        CompletableFuture<CosmoResults> cosmo = CompletableFuture.supplyAsync(() -> cosmoHits(query));
-        CompletableFuture<List<Hit>> media = CompletableFuture.supplyAsync(() -> mediaHits(query));
-        CompletableFuture<List<Hit>> info = CompletableFuture.supplyAsync(() -> infoHits(query));
-        CompletableFuture<List<Hit>> schedule = CompletableFuture.supplyAsync(() -> scheduleHits(query));
+        Map<String, CompletableFuture<Tab>> pending = new java.util.LinkedHashMap<>();
+        for (String id : TAB_IDS) {
+            if (deferInactive && !id.equals(active) && !(id.equals("cosmo") && "about".equals(active))) continue;
+            pending.put(id, CompletableFuture.supplyAsync(() -> searchTab(query, id)));
+        }
         List<Hit> aboutResults = about.join();
-        CosmoResults cosmoResults = cosmo.join();
         List<Tab> tabs = new ArrayList<>();
         if (!aboutResults.isEmpty()) {
             tabs.add(tabOf("about", "About 트리플에스", "", aboutResults, query));
         } else if ("about".equals(active)) {
             active = "cosmo";
         }
-        tabs.add(tabOf("cosmo", "코스모", cosmoResults.hasMoreObjekts()
-                ? "/cosmo/objekt?search=" + encode(query) : "", cosmoResults.hits(), query));
-        tabs.add(tabOf("media", "미디어", "", media.join(), query));
-        tabs.add(tabOf("info", "정보", "", info.join(), query));
-        tabs.add(tabOf("schedule", "일정", "", schedule.join(), query));
+        for (String id : TAB_IDS) {
+            CompletableFuture<Tab> done = pending.get(id);
+            tabs.add(done != null ? done.join() : deferredTab(id, query));
+        }
         String activeTab = active;
         List<Tab> marked = tabs.stream().map(item -> item.withActive(item.id.equals(activeTab))).toList();
         return new Page(query, active, marked, members);
+    }
+
+    private Tab deferredTab(String id, String query) {
+        return new Tab(id, labelOf(id), "/search?keyword=" + encode(query) + "&tab=" + id, moreOf(id, query),
+                List.of(), false, true);
     }
 
     private Tab tabOf(String id, String label, String moreHref, List<Hit> hits, String query) {
@@ -114,7 +148,7 @@ public class SiteSearchService {
     private static String moreOf(String id, String query) {
         String encoded = encode(query);
         return switch (id) {
-            case "cosmo" -> "/cosmo/objekt?search=" + encoded;
+            case "cosmo" -> "/cosmo/objekts?search=" + encoded;
             default -> "";
         };
     }
@@ -135,7 +169,7 @@ public class SiteSearchService {
                     blankTo(artist.getName(), artist.getEngName()),
                     blankTo(artist.getEngName(), ""),
                     artist.getDisplayProfileImage(),
-                    "/triples/artist?tab=member-" + artist.getArtistId()));
+                    "/about/members?tab=member-" + artist.getArtistId()));
         }
         return members;
     }
@@ -151,14 +185,14 @@ public class SiteSearchService {
         List<Hit> hits = new ArrayList<>();
         for (Album album : safeList(albums::listAll)) {
             if (contains(album.getAlbumName(), query)) {
-                hits.add(hit(album.getAlbumName(), "/triples/album/" + album.getAlbumId(), "앨범",
+                hits.add(hit(album.getAlbumName(), "/about/albums/" + album.getAlbumId(), "앨범",
                         blankTo(album.getReleaseDate(), "앨범")));
                 if (hits.size() >= LIMIT) return hits;
             }
         }
         for (Unit unit : safeList(units::listVisible)) {
             if (contains(unit.getUnitName(), query) || contains(unit.getSmallName(), query)) {
-                hits.add(hit(unit.getUnitName(), "/triples/unit?tab=unit-" + unit.getUnitId(), "유닛",
+                hits.add(hit(unit.getUnitName(), "/about/units?tab=unit-" + unit.getUnitId(), "유닛",
                         blankTo(unit.getSmallName(), "디멘션")));
                 if (hits.size() >= LIMIT) return hits;
             }
@@ -166,7 +200,7 @@ public class SiteSearchService {
         for (ChemistryDto item : safeList(chemistry::findAll)) {
             if (contains(item.getLabel(), query) || contains(item.getLabelEn(), query)) {
                 String pair = (blankTo(item.getMemberA(), "") + " · " + blankTo(item.getMemberB(), "")).trim();
-                String href = item.getId() == null ? "/triples/chemistry" : "/triples/chemistry?pair=" + item.getId();
+                String href = item.getId() == null ? "/about/chemistry" : "/about/chemistry?pair=" + item.getId();
                 hits.add(hit(blankTo(item.getLabel(), item.getLabelEn()), href, "케미", pair));
                 if (hits.size() >= LIMIT) return hits;
             }
@@ -206,7 +240,7 @@ public class SiteSearchService {
                 default -> "교환";
             };
             for (Article article : articleHits(category, query)) {
-                hits.add(hit(article.getTitle(), "/article/" + category + "/" + article.getId(), kind,
+                hits.add(hit(article.getTitle(), "/cosmo/" + category + "/" + article.getId(), kind,
                         blankTo(article.getUserId(), kind)));
                 if (hits.size() >= LIMIT) return new CosmoResults(hits, hasMoreObjekts);
             }
@@ -244,18 +278,18 @@ public class SiteSearchService {
     private List<Hit> mediaHits(String query) {
         List<DatedHit> hits = new ArrayList<>();
         for (Archive archive : archiveHits(MediaType.IMAGE, query)) {
-            hits.add(new DatedHit(hit(archive.getTitle(), "/archive?q=" + encode(archive.getTitle()), "사진",
+            hits.add(new DatedHit(hit(archive.getTitle(), "/media/archive?q=" + encode(archive.getTitle()), "사진",
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (Archive archive : archiveHits(MediaType.VIDEO, query)) {
-            hits.add(new DatedHit(hit(archive.getTitle(), "/archive?type=video&q=" + encode(archive.getTitle()), "영상",
+            hits.add(new DatedHit(hit(archive.getTitle(), "/media/archive?type=video&q=" + encode(archive.getTitle()), "영상",
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (MediaTab tab : MediaTab.values()) {
             for (MediaDto item : safeList(() -> media.allByTab(tab.getKey()))) {
                 if (!contains(item.getTitle(), query) && !contains(item.getArtistNames(), query)) continue;
                 hits.add(new DatedHit(hit(blankTo(item.getTitle(), item.getYoutubeId()),
-                        "/media/" + item.normalizedTab() + "/" + item.getYoutubeId(),
+                        "/media/official/" + item.getYoutubeId(),
                         tab.getKor(), blankTo(item.getArtistNames(), tab.getKor())), firstDate(item.getPublishedOn())));
             }
         }
@@ -276,13 +310,13 @@ public class SiteSearchService {
             List<EventListCard> cards = group.getEvents() == null ? List.of() : group.getEvents();
             for (EventListCard event : cards) {
                 if (!contains(event.getEventName(), query) && !contains(event.getRegionLabel(), query)) continue;
-                hits.add(new DatedHit(hit(event.getEventName(), "/cosmo/event/" + event.getEventId(), "공연/이벤트",
+                hits.add(new DatedHit(hit(event.getEventName(), "/info/events/" + event.getEventId(), "공연/이벤트",
                         blankTo(event.getEventDate(), group.getName())), firstDate(event.getEventDate())));
             }
         }
         for (ShopListCard card : safeList(shop::listCards)) {
             if (!contains(card.getEventName(), query)) continue;
-            hits.add(new DatedHit(hit(card.getEventName(), "/shop/" + card.getId(), "굿즈",
+            hits.add(new DatedHit(hit(card.getEventName(), "/info/goods/" + card.getId(), "굿즈",
                     blankTo(card.getSalesPeriod(), "굿즈")), firstDate(card.getSalesPeriod())));
         }
         return newest(hits, INFO_SCHEDULE_LIMIT);
@@ -418,6 +452,11 @@ public class SiteSearchService {
         public boolean isHasMembers() {
             return !members.isEmpty();
         }
+
+        /** 아직 가져오지 않은 분류가 있으면 true. 이때 '결과 없음'은 아직 단정할 수 없다. */
+        public boolean isHasPending() {
+            return tabs.stream().anyMatch(Tab::isDeferred);
+        }
     }
 
     @Getter
@@ -428,8 +467,14 @@ public class SiteSearchService {
         private final String moreHref;
         private final List<Hit> hits;
         private final boolean active;
+        private final boolean deferred;
 
         public Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active) {
+            this(id, label, href, moreHref, hits, active, false);
+        }
+
+        public Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active, boolean deferred) {
+            this.deferred = deferred;
             this.id = id;
             this.label = label;
             this.href = href;
@@ -454,8 +499,17 @@ public class SiteSearchService {
             return moreHref != null && !moreHref.isBlank();
         }
 
+        /** 첫 응답에서 계산을 미룬 분류. 결과는 {@link #loadHref}로 나중에 가져온다. */
+        public boolean isDeferred() {
+            return deferred;
+        }
+
+        public String getLoadHref() {
+            return href + "&partial=1";
+        }
+
         Tab withActive(boolean value) {
-            return new Tab(id, label, href, moreHref, hits, value);
+            return new Tab(id, label, href, moreHref, hits, value, deferred);
         }
     }
 

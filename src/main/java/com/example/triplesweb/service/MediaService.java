@@ -75,6 +75,13 @@ public class MediaService {
         return copyAll(catalogCache.getOrLoad(tab, () -> loadTab(tab)));
     }
 
+    /** 앱 시작 직후 카탈로그 전체와 탭별 목록을 미리 채워 첫 방문자가 계산을 기다리지 않게 한다. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void warmCatalog() {
+        cachedAll();
+        for (MediaTab tab : MediaTab.values()) allByTab(tab.getKey());
+    }
+
     private List<MediaDto> loadTab(String tab) {
         List<Media> candidates = MediaTab.BEHIND.getKey().equals(tab)
                 ? mediaRepository.findAllWithArtistsByTabs(List.of(MediaTab.MV.getKey(), tab))
@@ -131,7 +138,7 @@ public class MediaService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                catalogCache.evict();
+                catalogCache.evictAndWarm();
             }
         });
     }

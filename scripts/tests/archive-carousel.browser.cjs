@@ -10,7 +10,7 @@ const detailJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-detail.js'
 
 const names = ['윤서연', '정혜린', '이지우', '김채연', '김유연', '김수민', '김나경', '공유빈', '카에데', '서다현', '코토네', '곽연지', '니엔', '박소현', '신위', '마유', '주빈'];
 function albumMembers(list) {
-  return list.map((name) => `<a href="/triples/artist/1" class="unit-member-chip" style="--member-color:#f4a261" title="${name}"><img src="/portrait.svg" alt=""><span>${name}</span></a>`).join('');
+  return list.map((name) => `<a href="/about/members/1" class="unit-member-chip" style="--member-color:#f4a261" title="${name}"><img src="/portrait.svg" alt=""><span>${name}</span></a>`).join('');
 }
 const cards = Array.from({ length: 6 }, (_, index) => {
   const many = index === 0;

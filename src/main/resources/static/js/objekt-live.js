@@ -27,7 +27,7 @@
       const openKey = document.getElementById('objektDetailFavorite')?.dataset.key;
       const watchedKeys = openKey ? [...new Set([openKey, ...keys])].slice(0, 24) : keys;
       watchedKeys.forEach((key) => query.append('key', key));
-      const response = await fetch('/cosmo/objekt/pulse' + (query.toString() ? '?' + query : ''), {
+      const response = await fetch('/cosmo/objekts/pulse' + (query.toString() ? '?' + query : ''), {
         headers: { Accept: 'application/json' },
         credentials: 'same-origin',
         cache: 'no-store',

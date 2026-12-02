@@ -23,6 +23,6 @@ class CosmoAccountControllerTest {
     @Test void preservesNicknameOnTheLegacyRoute() throws Exception {
         mvc.perform(get("/cosmo/account").param("nickname", "lunlun"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/cosmo/collection?nickname=lunlun"));
+                .andExpect(redirectedUrl("/cosmo/profiles/lunlun/collection"));
     }
 }

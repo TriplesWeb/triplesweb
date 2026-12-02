@@ -52,7 +52,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import java.util.Optional;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -164,7 +164,7 @@ class ArchiveControllerTest {
     }
 
     @Test void folderHomeListsGroupUnitAndSoloFolders() throws Exception {
-        String html = mvc.perform(get("/archive")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive")).andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("폴더를 선택하세요"))))
                 .andExpect(content().string(containsString("ar-folder")))
                 .andExpect(content().string(containsString("S1 윤서연")))
@@ -179,7 +179,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("members&#x3D;")))
                 .andExpect(content().string(not(containsString("data-folder-selection"))))
                 .andExpect(content().string(not(containsString(">보기</button>"))))
-                .andExpect(content().string(containsString("/archive?folder")))
+                .andExpect(content().string(containsString("/media/archive?folder")))
                 .andExpect(content().string(not(containsString("id=\"archiveGrid\""))))
                 .andExpect(content().string(not(containsString("site-section-tabs"))))
                 .andExpect(content().string(containsString("ar-folder is-solo")))
@@ -208,7 +208,7 @@ class ArchiveControllerTest {
     }
 
     @Test void folderHomeGroupsNonUnitChemistryByMemberCount() throws Exception {
-        String html = mvc.perform(get("/archive")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("ar-folder-label\">케미</span>");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("folder&#x3D;combos");
@@ -221,13 +221,13 @@ class ArchiveControllerTest {
                 .contains("members&#x3D;%EC%9C%A4%EC%84%9C%EC%97%B0");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("ar-folder-count");
 
-        mvc.perform(get("/archive").param("folder", "combos").param("q", "heart").param("source", "cosmo_room"))
+        mvc.perform(get("/media/archive").param("folder", "combos").param("q", "heart").param("source", "cosmo_room"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/archive?folder=s&source=cosmo_room&q=heart"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&source=cosmo_room&q=heart"));
     }
 
     @Test void memberFoldersHidePreviewImages() throws Exception {
-        String html = mvc.perform(get("/archive")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html).contains("ar-folder is-solo");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("ar-folder-preview");
@@ -235,12 +235,12 @@ class ArchiveControllerTest {
     }
 
     @Test void comboCountFolderRedirectsToGroupFolder() throws Exception {
-        mvc.perform(get("/archive").param("folder", "combo-2").param("type", "video"))
+        mvc.perform(get("/media/archive").param("folder", "combo-2").param("type", "video"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/archive?type=video&folder=s"));
-        mvc.perform(get("/archive").param("folder", "combo-6"))
+                .andExpect(redirectedUrl("/media/archive?type=video&folder=s"));
+        mvc.perform(get("/media/archive").param("folder", "combo-6"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/archive?folder=s"));
+                .andExpect(redirectedUrl("/media/archive?folder=s"));
     }
 
     @Test void unitFolderUsesBundledArtWithoutRegisteredImage() throws Exception {
@@ -252,13 +252,13 @@ class ArchiveControllerTest {
         acidAngel.setUnitId(1L);
         acidAngel.setUnitName("ACID ANGEL OF ASIA");
         when(unitService.listVisibleForArchive()).thenReturn(List.of(aura, acidAngel));
-        String home = mvc.perform(get("/archive")).andExpect(status().isOk())
+        String home = mvc.perform(get("/media/archive")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(home).contains("ar-folder-label\">디멘션</span>");
         org.assertj.core.api.Assertions.assertThat(home).doesNotContain("folder&#x3D;unit-17");
         org.assertj.core.api.Assertions.assertThat(home).doesNotContain("Aura");
 
-        String html = mvc.perform(get("/archive").param("folder", "units")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive").param("folder", "units")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html).contains(">디멘션</h1>");
         org.assertj.core.api.Assertions.assertThat(html).contains("← 목록으로");
@@ -280,7 +280,7 @@ class ArchiveControllerTest {
         second.setUnitName("둘째 유닛");
         when(unitService.listVisibleForArchive()).thenReturn(List.of(first, second));
 
-        String index = mvc.perform(get("/archive").param("folder", "units"))
+        String index = mvc.perform(get("/media/archive").param("folder", "units"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var folders = Jsoup.parse(index);
         org.assertj.core.api.Assertions.assertThat(folders.select("a[href$=unit-7], a[href$=unit-8]")).hasSize(2);
@@ -289,7 +289,7 @@ class ArchiveControllerTest {
         Archive shared = photo();
         shared.setUnitIds(Set.of(8L, 7L));
         stubFolder(MediaType.IMAGE, shared);
-        String html = mvc.perform(get("/archive").param("folder", "unit-7"))
+        String html = mvc.perform(get("/media/archive").param("folder", "unit-7"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var card = Jsoup.parse(html).selectFirst(".ar-card[data-unit-ids='7,8']");
         org.assertj.core.api.Assertions.assertThat(card).isNotNull();
@@ -313,17 +313,17 @@ class ArchiveControllerTest {
         aura.setUnitMembers(List.of(later, earlier));
         when(unitService.listVisibleForArchive()).thenReturn(List.of(aura));
 
-        String html = mvc.perform(get("/archive").param("folder", "units")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive").param("folder", "units")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html).contains("folder&#x3D;unit-17");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("members&#x3D;%EC%9C%A4%EC%84%9C%EC%97%B0");
 
         stubFolder(MediaType.VIDEO);
-        String view = mvc.perform(get("/archive").param("folder", "unit-17").param("type", "video"))
+        String view = mvc.perform(get("/media/archive").param("folder", "unit-17").param("type", "video"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(view)
-                .contains("ar-back-folders\" href=\"/archive?folder&#x3D;units\"")
+                .contains("ar-back-folders\" href=\"/media/archive?folder&#x3D;units\"")
                 .contains(">Aura</h1>");
     }
 
@@ -331,18 +331,18 @@ class ArchiveControllerTest {
         ChemistryDto pair = ChemistryDto.builder()
                 .id(3L).memberA("윤서연").memberB("정혜린").label("시선강탈").build();
         when(chemistryService.findAll()).thenReturn(List.of(pair));
-        mvc.perform(get("/archive").param("folder", "combo-2").param("chem", "pair-3").param("on", "2026-03-15"))
+        mvc.perform(get("/media/archive").param("folder", "combo-2").param("chem", "pair-3").param("on", "2026-03-15"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/archive?folder=s&on=2026-03-15&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&on=2026-03-15&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0"));
     }
 
     @Test void comboThreeFolderRedirectsWithGroupMembers() throws Exception {
         ChemistryGroupDto trio = ChemistryGroupDto.builder()
                 .id(8L).members(List.of("윤서연", "정혜린", "이지우")).label("트리오").build();
         when(chemistryGroupService.findAll()).thenReturn(List.of(trio));
-        mvc.perform(get("/archive").param("folder", "combos").param("chem", "group-8"))
+        mvc.perform(get("/media/archive").param("folder", "combos").param("chem", "group-8"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0"));
     }
 
     @Test void archivePageSendsNamedChemistryLabelsWithoutTheDropdown() throws Exception {
@@ -359,13 +359,13 @@ class ArchiveControllerTest {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
 
-        String html = mvc.perform(get("/archive").param("folder", "s").param("members", "주빈").param("members", "마유"))
+        String html = mvc.perform(get("/media/archive").param("folder", "s").param("members", "주빈").param("members", "마유"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html).contains("id=\"archiveChemistryNames\"");
         org.assertj.core.api.Assertions.assertThat(html).contains("심장 · 마빈즈");
         org.assertj.core.api.Assertions.assertThat(html).contains("A\\u003cb>셋");
-        org.assertj.core.api.Assertions.assertThat(html).contains("/triples/chemistry?pair=3", "/triples/chemistry?group=9");
+        org.assertj.core.api.Assertions.assertThat(html).contains("/about/chemistry?pair=3", "/about/chemistry?group=9");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("다른이름");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("윤서연");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("id=\"archiveChem\"");
@@ -374,7 +374,7 @@ class ArchiveControllerTest {
     @Test void groupFolderWithMembersRequiresEverySelectedMember() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
-        String html = mvc.perform(get("/archive").param("folder", "s").param("members", "윤서연").param("members", "정혜린"))
+        String html = mvc.perform(get("/media/archive").param("folder", "s").param("members", "윤서연").param("members", "정혜린"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("전체 사진"))))
                 .andExpect(content().string(not(containsString("ar-folder-title"))))
@@ -404,8 +404,8 @@ class ArchiveControllerTest {
         shot.setArtistNames("윤서연,정혜린");
         stubFolder(MediaType.IMAGE, shot);
 
-        for (var request : List.of(get("/archive").param("folder", "s"),
-                                   get("/archive").param("folder", "s").param("members", "윤서연"))) {
+        for (var request : List.of(get("/media/archive").param("folder", "s"),
+                                   get("/media/archive").param("folder", "s").param("members", "윤서연"))) {
             String html = mvc.perform(request).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             var card = Jsoup.parse(html).selectFirst(".ar-card[data-id=7]");
@@ -424,47 +424,47 @@ class ArchiveControllerTest {
 
     @Test void imageUploadOfTwoMembersOpensTheCountFolder() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("title", "사진").param("artistNames", "윤서연").param("artistNames", "정혜린")
                         .param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0"));
     }
 
     @Test void imageUploadOfSixMembersOpensTheSixPlusFolder() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("title", "사진")
                         .param("artistNames", "윤서연").param("artistNames", "정혜린").param("artistNames", "이지우")
                         .param("artistNames", "김채연").param("artistNames", "김유연").param("artistNames", "김수민")
                         .param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0&members=%EA%B9%80%EC%B1%84%EC%97%B0&members=%EA%B9%80%EC%9C%A0%EC%97%B0&members=%EA%B9%80%EC%88%98%EB%AF%BC"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0&members=%EA%B9%80%EC%B1%84%EC%97%B0&members=%EA%B9%80%EC%9C%A0%EC%97%B0&members=%EA%B9%80%EC%88%98%EB%AF%BC"));
     }
 
     @Test void imageUploadOfThreeMembersOpensTheTrioFolder() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("title", "사진")
                         .param("artistNames", "윤서연").param("artistNames", "정혜린").param("artistNames", "이지우")
                         .param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0"));
     }
 
     @Test void imageUploadOfFourMembersOpensTheQuartetFolder() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("title", "사진")
                         .param("artistNames", "윤서연").param("artistNames", "정혜린").param("artistNames", "이지우")
                         .param("artistNames", "김채연")
                         .param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0&members=%EA%B9%80%EC%B1%84%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0&members=%EC%A0%95%ED%98%9C%EB%A6%B0&members=%EC%9D%B4%EC%A7%80%EC%9A%B0&members=%EA%B9%80%EC%B1%84%EC%97%B0"));
     }
 
     @Test void filterResponseReusesThePublicResultsMarkup() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
-        String full = mvc.perform(get("/archive").param("folder", "s"))
+        String full = mvc.perform(get("/media/archive").param("folder", "s"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String fragment = mvc.perform(get("/archive").param("folder", "s").header("X-Archive-Filter", "1"))
+        String fragment = mvc.perform(get("/media/archive").param("folder", "s").header("X-Archive-Filter", "1"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var fullPage = Jsoup.parse(full);
         var filterPage = Jsoup.parse(fragment);
@@ -475,7 +475,7 @@ class ArchiveControllerTest {
         }
         org.assertj.core.api.Assertions.assertThat(fragment)
                 .doesNotContain("archiveAdminMount", "archiveChemistryNames", "archiveDetail");
-        mvc.perform(get("/archive/admin-forms")).andExpect(status().isForbidden());
+        mvc.perform(get("/media/archive/admin-forms")).andExpect(status().isForbidden());
     }
 
     @Test void adminImageArchiveShowsEditAndDelete() throws Exception {
@@ -483,7 +483,7 @@ class ArchiveControllerTest {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
 
-        mvc.perform(get("/archive").param("folder", "s")).andExpect(status().isOk())
+        mvc.perform(get("/media/archive").param("folder", "s")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("포토")))
                 .andExpect(content().string(containsString("<h1>아카이브</h1>")))
                 .andExpect(content().string(containsString("site-section-tabs")))
@@ -537,7 +537,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("ar-source-tabs")))
                 .andExpect(content().string(containsString("ar-folder-tabs")))
                 .andExpect(content().string(containsString("unit-member-chip")));
-        mvc.perform(get("/archive/admin-forms"))
+        mvc.perform(get("/media/archive/admin-forms"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("실제로 올라온 날짜를 선택하세요.")))
                 .andExpect(content().string(containsString("type=\"date\"")))
@@ -545,7 +545,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("archiveEditForm")))
                 .andExpect(content().string(containsString("id=\"uploadModal\" hidden")))
                 .andExpect(content().string(containsString("archive-upload-picker")))
-                .andExpect(content().string(containsString("data-upload-url=\"/archive/upload/image\"")))
+                .andExpect(content().string(containsString("data-upload-url=\"/media/archive/upload/image\"")))
                 .andExpect(content().string(containsString("사진 편집")))
                 .andExpect(content().string(containsString("파일 선택")))
                 .andExpect(content().string(containsString("data-file-drop=\"multi\"")))
@@ -570,7 +570,7 @@ class ArchiveControllerTest {
         Archive polaroid = photo();
         polaroid.setSource("POLAROID");
         stubFolder(MediaType.IMAGE, polaroid);
-        String html = mvc.perform(get("/archive").param("folder", "s"))
+        String html = mvc.perform(get("/media/archive").param("folder", "s"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html)
                 .containsAnyOf("source=polaroid", "source&#x3D;polaroid")
@@ -578,7 +578,7 @@ class ArchiveControllerTest {
                         "source&#x3D;cosmo_room", "source&#x3D;magazine")
                 .doesNotContain("value=\"POLAROID\"", "value=\"COSMO_ROOM\"");
         when(aboutAdminAuth.isAdmin(any(), any())).thenReturn(true);
-        mvc.perform(get("/archive/admin-forms"))
+        mvc.perform(get("/media/archive/admin-forms"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("value=\"POLAROID\"")))
                 .andExpect(content().string(containsString("value=\"COSMO_ROOM\"")));
@@ -596,10 +596,10 @@ class ArchiveControllerTest {
         video.setSource("OFFICIAL_SNS");
         stubFolder(MediaType.VIDEO, video);
 
-        var photos = Jsoup.parse(mvc.perform(get("/archive/all").param("q", "앨범")
+        var photos = Jsoup.parse(mvc.perform(get("/media/archive/all").param("q", "앨범")
                         .param("members", "윤서연").param("from", start.toString()).param("to", end.toString()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        var videos = Jsoup.parse(mvc.perform(get("/archive").param("folder", "s").param("type", "video"))
+        var videos = Jsoup.parse(mvc.perform(get("/media/archive").param("folder", "s").param("type", "video"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         org.assertj.core.api.Assertions.assertThat(photos.select(".ar-source-tabs a").eachText())
                 .containsExactly("전체", "폴라로이드");
@@ -607,7 +607,7 @@ class ArchiveControllerTest {
                 .containsExactly("전체", "공식 SNS");
 
         when(aboutAdminAuth.isAdmin(any(), any())).thenReturn(true);
-        var admin = Jsoup.parse(mvc.perform(get("/archive").param("folder", "s").param("type", "video").header("X-Archive-Filter", "1"))
+        var admin = Jsoup.parse(mvc.perform(get("/media/archive").param("folder", "s").param("type", "video").header("X-Archive-Filter", "1"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         org.assertj.core.api.Assertions.assertThat(admin.select(".ar-source-tabs a.ar-source-tab-empty").eachText())
                 .contains("폴라로이드", "코스모룸").doesNotContain("공식 SNS");
@@ -617,7 +617,7 @@ class ArchiveControllerTest {
         when(archiveService.pageByType(eq(MediaType.IMAGE), anyInt(), anyInt(), isNull(), any(), isNull(), isNull(),
                 eq("POLAROID"), anyBoolean(), anyBoolean(), any())).thenReturn(Page.empty());
 
-        mvc.perform(get("/archive/all").param("source", "polaroid")).andExpect(status().isOk());
+        mvc.perform(get("/media/archive/all").param("source", "polaroid")).andExpect(status().isOk());
         verify(archiveService).pageByType(eq(MediaType.IMAGE), anyInt(), anyInt(), isNull(), any(), isNull(), isNull(),
                 eq("POLAROID"), anyBoolean(), anyBoolean(), any());
     }
@@ -627,7 +627,7 @@ class ArchiveControllerTest {
         teaserBehind.setSource("TEASER_BEHIND");
         stubFolder(MediaType.IMAGE, teaserBehind);
 
-        String html = mvc.perform(get("/archive").param("folder", "s").param("source", "teaser"))
+        String html = mvc.perform(get("/media/archive").param("folder", "s").param("source", "teaser"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
         var page = Jsoup.parse(html);
@@ -637,7 +637,7 @@ class ArchiveControllerTest {
                     org.assertj.core.api.Assertions.assertThat(tab.hasClass("is-active")).isTrue();
                 });
         when(aboutAdminAuth.isAdmin(any(), any())).thenReturn(true);
-        var adminForms = Jsoup.parse(mvc.perform(get("/archive/admin-forms"))
+        var adminForms = Jsoup.parse(mvc.perform(get("/media/archive/admin-forms"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         org.assertj.core.api.Assertions.assertThat(adminForms.select("option[value=TEASER]")).isEmpty();
         org.assertj.core.api.Assertions.assertThat(adminForms.select("option[value=TEASER_BEHIND]").eachText())
@@ -652,7 +652,7 @@ class ArchiveControllerTest {
         external.setSource("EXTERNAL");
         stubFolder(MediaType.IMAGE, external);
 
-        String html = mvc.perform(get("/archive").param("folder", "s").param("source", "external").param("size", "20"))
+        String html = mvc.perform(get("/media/archive").param("folder", "s").param("source", "external").param("size", "20"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html)
                 .contains("class=\"ar-density\"")
@@ -675,7 +675,7 @@ class ArchiveControllerTest {
         member.setProfileImage("/uploads/portraits/seoyeon.jpg");
         when(artistSnapshot.findAll()).thenReturn(List.of(member));
         stubFolder(MediaType.IMAGE, photo());
-        String html = mvc.perform(get("/archive").param("folder", "s")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive").param("folder", "s")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         int start = html.indexOf("id=\"archive-member-picker\"");
         int end = html.indexOf("</div>", start);
@@ -689,10 +689,10 @@ class ArchiveControllerTest {
     @Test void folderViewKeepsFolderOnTabsAndHidesSoloMemberFilter() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
-        mvc.perform(get("/archive").param("folder", "s1").param("source", "cosmo_room").param("q", "heart"))
+        mvc.perform(get("/media/archive").param("folder", "s1").param("source", "cosmo_room").param("q", "heart"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/archive?folder=s&source=cosmo_room&q=heart&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
-        String html = mvc.perform(get("/archive").param("folder", "s").param("source", "cosmo_room"))
+                .andExpect(redirectedUrl("/media/archive?folder=s&source=cosmo_room&q=heart&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+        String html = mvc.perform(get("/media/archive").param("folder", "s").param("source", "cosmo_room"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("ar-folder-tabs")))
                 .andExpect(content().string(containsString("ar-source-tabs")))
@@ -707,8 +707,8 @@ class ArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(toolbar).isGreaterThan(0);
         org.assertj.core.api.Assertions.assertThat(typeTabs).isGreaterThan(toolbar);
         org.assertj.core.api.Assertions.assertThat(sourceTabs).isGreaterThan(typeTabs);
-        org.assertj.core.api.Assertions.assertThat(html).contains("/archive?folder");
-        org.assertj.core.api.Assertions.assertThat(html).contains("/archive?type");
+        org.assertj.core.api.Assertions.assertThat(html).contains("/media/archive?folder");
+        org.assertj.core.api.Assertions.assertThat(html).contains("/media/archive?type");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("folder=s1&amp;folder=s1");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("folder&#x3D;s1&amp;folder&#x3D;s1");
         org.assertj.core.api.Assertions.assertThat(html).contains("id=\"archive-member-picker\"");
@@ -721,10 +721,10 @@ class ArchiveControllerTest {
     @Test void emptyFolderShowsPageOneAndMemberTitle() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE);
-        mvc.perform(get("/archive").param("folder", "s19"))
+        mvc.perform(get("/media/archive").param("folder", "s19"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%A0%95%ED%95%98%EC%97%B0"));
-        String html = mvc.perform(get("/archive").param("folder", "s")).andExpect(status().isOk())
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%A0%95%ED%95%98%EC%97%B0"));
+        String html = mvc.perform(get("/media/archive").param("folder", "s")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("전체 사진");
         org.assertj.core.api.Assertions.assertThat(html).doesNotContain("ar-folder-title");
@@ -763,7 +763,7 @@ class ArchiveControllerTest {
         artist.setProfileImage("/missing-profile.jpg");
         when(artistSnapshot.findAll()).thenReturn(List.of(artist));
         stubFolder(MediaType.IMAGE);
-        var html = mvc.perform(get("/archive").param("folder", "s"))
+        var html = mvc.perform(get("/media/archive").param("folder", "s"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var option = org.jsoup.Jsoup.parse(html).selectFirst("#archiveMemberPanel .mpp-item");
         org.assertj.core.api.Assertions.assertThat(option.attr("data-keep-option")).isEqualTo("true");
@@ -772,7 +772,7 @@ class ArchiveControllerTest {
     @Test void resetButtonFollowsActiveFiltersAndSearchStatIsRemoved() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE);
-        var baseline = mvc.perform(get("/archive").param("folder", "s"))
+        var baseline = mvc.perform(get("/media/archive").param("folder", "s"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var baseDoc = org.jsoup.Jsoup.parse(baseline);
         org.assertj.core.api.Assertions.assertThat(baseDoc.selectFirst(".ar-reset").hasAttr("hidden")).isTrue();
@@ -780,33 +780,33 @@ class ArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(baseDoc.select("#archiveStats")).isEmpty();
         for (String[] filter : new String[][] {{"q", "심장"},
                 {"from", "2026-11-17"}, {"to", "2026-11-17"}, {"on", "2026-11-17"}, {"source", "cosmo_room"}}) {
-            var html = mvc.perform(get("/archive").param("folder", "s").param(filter[0], filter[1]))
+            var html = mvc.perform(get("/media/archive").param("folder", "s").param(filter[0], filter[1]))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             var doc = org.jsoup.Jsoup.parse(html);
             org.assertj.core.api.Assertions.assertThat(doc.selectFirst(".ar-reset").hasAttr("hidden"))
                     .as(filter[0]).isFalse();
-            org.assertj.core.api.Assertions.assertThat(doc.selectFirst(".ar-reset").attr("href")).isEqualTo("/archive?folder=s");
+            org.assertj.core.api.Assertions.assertThat(doc.selectFirst(".ar-reset").attr("href")).isEqualTo("/media/archive?folder=s");
         }
     }
 
     @Test void memberAndUnitFoldersHideMemberFilterAndMemberOnlyReset() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE);
-        String solo = mvc.perform(get("/archive").param("folder", "s").param("members", "이지우"))
+        String solo = mvc.perform(get("/media/archive").param("folder", "s").param("members", "이지우"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var soloDoc = org.jsoup.Jsoup.parse(solo);
         org.assertj.core.api.Assertions.assertThat(soloDoc.select(".ar-member-filter")).isEmpty();
         org.assertj.core.api.Assertions.assertThat(soloDoc.selectFirst(".ar-reset").hasAttr("hidden")).isTrue();
 
-        String filtered = mvc.perform(get("/archive").param("folder", "s").param("members", "이지우").param("q", "심장"))
+        String filtered = mvc.perform(get("/media/archive").param("folder", "s").param("members", "이지우").param("q", "심장"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var filteredDoc = org.jsoup.Jsoup.parse(filtered);
         org.assertj.core.api.Assertions.assertThat(filteredDoc.select(".ar-member-filter")).isEmpty();
         org.assertj.core.api.Assertions.assertThat(filteredDoc.selectFirst(".ar-reset").hasAttr("hidden")).isFalse();
         org.assertj.core.api.Assertions.assertThat(filteredDoc.selectFirst(".ar-reset").attr("href"))
-                .isEqualTo("/archive?folder=s&members=%EC%9D%B4%EC%A7%80%EC%9A%B0");
+                .isEqualTo("/media/archive?folder=s&members=%EC%9D%B4%EC%A7%80%EC%9A%B0");
 
-        String group = mvc.perform(get("/archive").param("folder", "s"))
+        String group = mvc.perform(get("/media/archive").param("folder", "s"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(org.jsoup.Jsoup.parse(group).select(".ar-member-filter")).isNotEmpty();
     }
@@ -814,7 +814,7 @@ class ArchiveControllerTest {
     @Test void singleMemberFolderTitleUsesSoloMarkup() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
-        String html = mvc.perform(get("/archive").param("folder", "s").param("members", "윤서연"))
+        String html = mvc.perform(get("/media/archive").param("folder", "s").param("members", "윤서연"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(html).contains("ar-folder-title is-solo");
@@ -828,7 +828,7 @@ class ArchiveControllerTest {
         shot.setSource("COSMO_ROOM");
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, shot);
-        String html = mvc.perform(get("/archive").param("folder", "s")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive").param("folder", "s")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         int body = html.indexOf("class=\"ar-body\"");
         int meta = html.indexOf("class=\"ar-meta\"");
@@ -847,7 +847,7 @@ class ArchiveControllerTest {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
 
-        mvc.perform(get("/archive").param("folder", "s")).andExpect(status().isOk())
+        mvc.perform(get("/media/archive").param("folder", "s")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("포토")))
                 .andExpect(content().string(containsString("data-admin-only")))
                 .andExpect(content().string(containsString("data-archive-edit")))
@@ -864,7 +864,7 @@ class ArchiveControllerTest {
         video.setFile(SavedMeta.builder().url("/uploads/a.mp4").mediaType(MediaType.VIDEO).build());
         stubFolder(MediaType.VIDEO, video);
 
-        String html = mvc.perform(get("/archive").param("type", "video").param("folder", "s")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive").param("type", "video").param("folder", "s")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-poster=\"/uploads/poster.webp\"")))
                 .andExpect(content().string(containsString("src=\"/uploads/poster.webp\"")))
                 .andExpect(content().string(containsString("data-archive-video")))
@@ -882,10 +882,10 @@ class ArchiveControllerTest {
                 .doesNotContain("data-archive-edit", "data-archive-delete");
         org.assertj.core.api.Assertions.assertThat(html.substring(html.indexOf("id=\"archiveVideoPlayer\"")))
                 .contains("data-archive-edit", "data-archive-delete");
-        mvc.perform(get("/archive/admin-forms").param("type", "video"))
+        mvc.perform(get("/media/archive/admin-forms").param("type", "video"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("name=\"thumbnail\"")))
-                .andExpect(content().string(containsString("data-upload-url=\"/archive/upload/video\"")))
+                .andExpect(content().string(containsString("data-upload-url=\"/media/archive/upload/video\"")))
                 .andExpect(content().string(containsString("archive-upload-picker")))
                 .andExpect(content().string(containsString("id=\"editModal\" hidden")))
                 .andExpect(content().string(containsString("목록에서 보이는 모습")));
@@ -895,21 +895,21 @@ class ArchiveControllerTest {
         when(archiveService.delete(7L)).thenReturn(true);
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
 
-        mvc.perform(multipart("/archive/7").file(file).param("description", "새 설명").param("artistNames", "서연").param("registeredOn", "2026-10-01").param("source", "COSMO_ROOM"))
+        mvc.perform(multipart("/media/archive/7/edit").file(file).param("description", "새 설명").param("artistNames", "서연").param("registeredOn", "2026-10-01").param("source", "COSMO_ROOM"))
                 .andExpect(status().isOk());
         verify(archiveService).update(eq(7L), eq(""), anyList(), eq("서연"), isNull(), eq(false), eq(java.time.LocalDate.of(2026, 10, 1)), eq("COSMO_ROOM"), eq("새 설명"), isNull(), isNull(), isNull());
         verify(aboutAdminAuth).requireAdmin(any(), any());
 
-        mvc.perform(delete("/archive/7")).andExpect(status().isOk());
+        mvc.perform(post("/media/archive/7/delete")).andExpect(status().isOk());
         verify(archiveService).delete(7L);
     }
 
     @Test void videoUploadAcceptsOptionalThumbnail() throws Exception {
         var video = new MockMultipartFile("file", "video.mp4", "video/mp4", new byte[]{1});
         var thumbnail = new MockMultipartFile("thumbnail", "poster.jfif", "application/octet-stream", new byte[]{2});
-        mvc.perform(multipart("/archive/upload/video").file(video).file(thumbnail)
+        mvc.perform(multipart("/media/archive/upload/video").file(video).file(thumbnail)
                         .param("title", "영상").param("artistNames", "서연").param("registeredOn", "2026-10-02").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?type=video&folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?type=video&folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         verify(archiveService).uploadVideoOnly(any(), eq("영상"), eq(MediaType.VIDEO), eq("서연"), any(), eq(java.time.LocalDate.of(2026, 10, 2)), eq("COSMO_ROOM"));
         verify(aboutAdminAuth).requireAdmin(any(), any());
     }
@@ -927,7 +927,7 @@ class ArchiveControllerTest {
         first.setArtistNames("지연, 게스트");
         second.setId(99L);
         stubFolder(type, first, second);
-        mvc.perform(get("/archive").param("type", type == MediaType.IMAGE ? "image" : "video").param("folder", "s"))
+        mvc.perform(get("/media/archive").param("type", type == MediaType.IMAGE ? "image" : "video").param("folder", "s"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("data-archive-number"))))
                 .andExpect(content().string(containsString("--member-color: #ffab62;")))
@@ -943,7 +943,7 @@ class ArchiveControllerTest {
                 nullable(String.class), anyBoolean(), any(), any(), any(), any()))
                 .thenReturn(new ArchiveService.FolderBrowse(
                         new PageImpl<>(List.of(photo()), PageRequest.of(1, 9), 20), java.util.Set.of()));
-        mvc.perform(get("/archive").param("page", "1").param("folder", "s"))
+        mvc.perform(get("/media/archive").param("page", "1").param("folder", "s"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-number-offset=\"9\"")))
                 .andExpect(content().string(not(containsString("data-archive-number"))))
@@ -961,7 +961,7 @@ class ArchiveControllerTest {
         when(archiveService.pageByType(eq(MediaType.IMAGE), anyInt(), anyInt(), isNull(), any(), isNull(), isNull(),
                 isNull(), anyBoolean(), anyBoolean(), any()))
                 .thenReturn(new PageImpl<>(List.of(group, solo)));
-        String html = mvc.perform(get("/archive/all"))
+        String html = mvc.perform(get("/media/archive/all"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("윤서연")))
                 .andExpect(content().string(not(containsString("id=\"archiveTrack\""))))
@@ -995,7 +995,7 @@ class ArchiveControllerTest {
                 isNull(), anyBoolean(), anyBoolean(), any()))
                 .thenReturn(new PageImpl<>(List.of(archive)));
 
-        String html = mvc.perform(get("/archive/all")).andExpect(status().isOk())
+        String html = mvc.perform(get("/media/archive/all")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         var opener = Jsoup.parse(html).selectFirst("[data-archive-open]");
         org.assertj.core.api.Assertions.assertThat(opener).isNotNull();
@@ -1015,12 +1015,12 @@ class ArchiveControllerTest {
     }
 
     @Test void pageJumpRedirectsToZeroBasedPage() throws Exception {
-        mvc.perform(get("/archive").param("go", "2").param("q", "heart"))
-                .andExpect(redirectedUrl("/archive?q=heart&page=1"));
-        mvc.perform(get("/archive").param("type", "video").param("go", "1"))
-                .andExpect(redirectedUrl("/archive?type=video"));
-        mvc.perform(get("/archive/all").param("go", "3").param("members", "윤서연"))
-                .andExpect(redirectedUrl("/archive/all?members=%EC%9C%A4%EC%84%9C%EC%97%B0&page=2"));
+        mvc.perform(get("/media/archive").param("go", "2").param("q", "heart"))
+                .andExpect(redirectedUrl("/media/archive?q=heart&page=1"));
+        mvc.perform(get("/media/archive").param("type", "video").param("go", "1"))
+                .andExpect(redirectedUrl("/media/archive?type=video"));
+        mvc.perform(get("/media/archive/all").param("go", "3").param("members", "윤서연"))
+                .andExpect(redirectedUrl("/media/archive/all?members=%EC%9C%A4%EC%84%9C%EC%97%B0&page=2"));
     }
 
 
@@ -1028,7 +1028,7 @@ class ArchiveControllerTest {
     @Test void exactPhotoDateFilterUsesRegisteredOn() throws Exception {
         when(artistSnapshot.findAll()).thenReturn(List.of());
         stubFolder(MediaType.IMAGE, photo());
-        mvc.perform(get("/archive").param("folder", "s").param("on", "2026-03-15"))
+        mvc.perform(get("/media/archive").param("folder", "s").param("on", "2026-03-15"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("name=\"on\"")))
                 .andExpect(content().string(containsString("value=\"2026-03-15\"")));
@@ -1044,7 +1044,7 @@ class ArchiveControllerTest {
         when(archiveService.pageByType(eq(MediaType.IMAGE), anyInt(), anyInt(), isNull(), any(), isNull(), isNull(),
                 isNull(), anyBoolean(), anyBoolean(), any()))
                 .thenReturn(new PageImpl<>(List.of(group), PageRequest.of(0, 24), 1));
-        String html = mvc.perform(get("/archive/all"))
+        String html = mvc.perform(get("/media/archive/all"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("사진 전체")))
                 .andExpect(content().string(containsString("is-browse")))
@@ -1065,36 +1065,27 @@ class ArchiveControllerTest {
         member.setColor("red;position:fixed");
         when(artistSnapshot.findAll()).thenReturn(List.of(member));
         stubFolder(MediaType.IMAGE, photo());
-        mvc.perform(get("/archive").param("folder", "s"))
+        mvc.perform(get("/media/archive").param("folder", "s"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("--member-color: #b9cac4;")))
                 .andExpect(content().string(not(containsString("--member-color: red;position:fixed"))));
     }
 
-    @Test void oldArchiveUrlsRedirectAndKeepFilters() throws Exception {
-        mvc.perform(get("/archive/image_archive")).andExpect(redirectedUrl("/archive"));
-        mvc.perform(get("/archive/video_archive")).andExpect(redirectedUrl("/archive?type=video"));
-        mvc.perform(get("/archive/image_archive/all")).andExpect(redirectedUrl("/archive/all"));
-        mvc.perform(get("/archive/image_archive").param("q", "heart").param("page", "1"))
-                .andExpect(redirectedUrl("/archive?q=heart&page=1"));
-        mvc.perform(get("/archive/video_archive").param("q", "stage"))
-                .andExpect(redirectedUrl("/archive?type=video&q=stage"));
-    }
 
     @Test void imageUploadStaysOnTypedEndpoint() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("description", "현장 컷").param("artistNames", "서연").param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         verify(archiveService).uploadImages(any(), eq(""), eq("서연"), eq(java.time.LocalDate.of(2026, 10, 3)), eq("COSMO_ROOM"), eq("현장 컷"), eq(0));
         verify(aboutAdminAuth).requireAdmin(any(), any());
     }
 
     @Test void imageUploadAllowsEmptyDescription() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("artistNames", "서연").param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         verify(archiveService).uploadImages(any(), eq(""), eq("서연"), eq(java.time.LocalDate.of(2026, 10, 3)), eq("COSMO_ROOM"), isNull(), eq(0));
         verify(aboutAdminAuth).requireAdmin(any(), any());
     }
@@ -1102,9 +1093,9 @@ class ArchiveControllerTest {
     @Test void imageUploadAcceptsMultipleFiles() throws Exception {
         MockMultipartFile first = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
         MockMultipartFile second = new MockMultipartFile("file", "b.png", "image/png", new byte[]{3, 4});
-        mvc.perform(multipart("/archive/upload/image").file(first).file(second)
+        mvc.perform(multipart("/media/archive/upload/image").file(first).file(second)
                         .param("description", "묶음").param("coverIndex", "1").param("artistNames", "서연").param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         verify(archiveService, times(1)).uploadImages(any(), eq(""), eq("서연"),
                 eq(java.time.LocalDate.of(2026, 10, 3)), eq("COSMO_ROOM"), eq("묶음"), eq(1));
         verify(aboutAdminAuth).requireAdmin(any(), any());
@@ -1113,17 +1104,17 @@ class ArchiveControllerTest {
     @Test void imageUploadKeepsPickerArtistsWhenLegacyPerImageJsonIsSent() throws Exception {
         MockMultipartFile first = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
         MockMultipartFile second = new MockMultipartFile("file", "b.jpg", "image/jpeg", new byte[]{3, 4});
-        mvc.perform(multipart("/archive/upload/image").file(first).file(second)
+        mvc.perform(multipart("/media/archive/upload/image").file(first).file(second)
                         .param("artistNames", "윤서연")
                         .param("imageArtistsJson", "[\"윤서연,정혜린\",\"윤서연,정혜린\"]")
                         .param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         verify(archiveService).uploadImages(any(), eq(""), eq("윤서연"),
                 eq(java.time.LocalDate.of(2026, 10, 3)), eq("COSMO_ROOM"), isNull(), eq(0));
     }
 
     @Test void updateKeepsPickerArtistsWhenLegacyPerImageJsonIsSent() throws Exception {
-        mvc.perform(multipart("/archive/7")
+        mvc.perform(multipart("/media/archive/7/edit")
                         .param("description", "새 설명")
                         .param("artistNames", "윤서연")
                         .param("imageArtistsJson", "[\"윤서연\",\"윤서연,정혜린\"]")
@@ -1139,7 +1130,7 @@ class ArchiveControllerTest {
         org.mockito.Mockito.doThrow(new IllegalArgumentException("같은 날짜·출처·설명의 게시글이 이미 있습니다."))
                 .when(archiveService).uploadImages(any(), eq(""), eq("서연"),
                         eq(java.time.LocalDate.of(2026, 10, 3)), eq("COSMO_ROOM"), eq("현장 컷"), eq(0));
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("description", "현장 컷").param("artistNames", "서연").param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("같은 날짜·출처·설명")));
@@ -1148,31 +1139,31 @@ class ArchiveControllerTest {
     /** 구버전 관리자 탭이 보내는 이미지 업로드 필드 계약. */
     @Test void imageUploadContractAcceptsCurrentFieldSet() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("title", "").param("description", "설명")
                         .param("artistNames", "서연").param("registeredOn", "2026-10-03")
                         .param("source", "COSMO_ROOM").param("coverIndex", "0")
                         .header("Idempotency-Key", "archive-upload-contract-1"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         verify(idempotencyService).claimOrReplay(eq(IdempotencyService.SCOPE_ARCHIVE_UPLOAD),
                 eq("archive-upload-contract-1"));
         verify(idempotencyService).complete(eq(IdempotencyService.SCOPE_ARCHIVE_UPLOAD),
-                eq("archive-upload-contract-1"), eq("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                eq("archive-upload-contract-1"), eq("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
     }
 
     @Test void imageUploadStillAcceptsLegacyUnitId() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
         when(archiveService.uploadImages(anyList(), anyString(), anyString(), any(), anyString(), isNull(), eq(0)))
                 .thenReturn(photo());
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM")
                         .param("unitId", "7"))
-                .andExpect(redirectedUrl("/archive?folder=unit-7"));
+                .andExpect(redirectedUrl("/media/archive?folder=unit-7"));
         verify(archiveService).assignUnitIds(7L, Set.of(7L));
     }
 
     @Test void updateAcceptsRepeatedUnitIdsAndIgnoresTheLegacyParameterWhenBothArePresent() throws Exception {
-        mvc.perform(multipart("/archive/7").param("registeredOn", "2026-10-03")
+        mvc.perform(multipart("/media/archive/7/edit").param("registeredOn", "2026-10-03")
                         .param("unitIds", "7", "8", "7", "invalid", "0").param("unitId", "99"))
                 .andExpect(status().isOk());
         verify(archiveService).assignUnitIds(7L, Set.of(7L, 8L));
@@ -1180,18 +1171,18 @@ class ArchiveControllerTest {
 
     @Test void imageUploadReplaysCompletedIdempotencyKey() throws Exception {
         when(idempotencyService.claimOrReplay(IdempotencyService.SCOPE_ARCHIVE_UPLOAD, "same-key"))
-                .thenReturn(Optional.of("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .thenReturn(Optional.of("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2});
-        mvc.perform(multipart("/archive/upload/image").file(file)
+        mvc.perform(multipart("/media/archive/upload/image").file(file)
                         .param("registeredOn", "2026-10-03").param("source", "COSMO_ROOM")
                         .header("Idempotency-Key", "same-key"))
-                .andExpect(redirectedUrl("/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
+                .andExpect(redirectedUrl("/media/archive?folder=s&members=%EC%9C%A4%EC%84%9C%EC%97%B0"));
         verify(archiveService, times(0)).uploadImages(any(), any(), any(), any(), any(), any(), anyInt());
     }
 
-    /** 구버전 수정 폼 필드 계약 (multipart POST /archive/{id}). */
+    /** 구버전 수정 폼 필드 계약 (multipart POST /media/archive/{id}). */
     @Test void updateContractAcceptsCurrentFieldSet() throws Exception {
-        mvc.perform(multipart("/archive/7")
+        mvc.perform(multipart("/media/archive/7/edit")
                         .param("title", "").param("description", "새 설명")
                         .param("artistNames", "서연").param("registeredOn", "2026-10-01")
                         .param("source", "COSMO_ROOM")
@@ -1207,7 +1198,7 @@ class ArchiveControllerTest {
 
     @Test void deleteContractReturnsOk() throws Exception {
         when(archiveService.delete(7L)).thenReturn(true);
-        mvc.perform(delete("/archive/7")).andExpect(status().isOk());
+        mvc.perform(post("/media/archive/7/delete")).andExpect(status().isOk());
     }
 
     private static Archive photo() {

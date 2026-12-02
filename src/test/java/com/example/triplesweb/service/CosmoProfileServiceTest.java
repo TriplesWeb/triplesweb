@@ -30,7 +30,7 @@ class CosmoProfileServiceTest {
     }
     private void given(List<Map<String, Object>> held, List<Map<String, Object>> all) {
         when(collections.search("테스트", 0)).thenReturn(Map.of("allCards", held, "ownedCount", held.size(),
-                "nickname", "테스트", "profileUrl", "/cosmo/profile/%ED%85%8C%EC%8A%A4%ED%8A%B8"));
+                "nickname", "테스트", "profileUrl", "/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8"));
         when(catalog.findCollections("triples")).thenReturn(all);
         when(artists.findAll()).thenReturn(List.of());
     }
@@ -168,7 +168,7 @@ class CosmoProfileServiceTest {
         var other = ((List<Map<String, Object>>) view.get("otherProgress")).get(0);
         assertThat(other).containsEntry("member", "기타 옵젝").containsEntry("owned", 1L).containsEntry("total", 3)
                 .containsEntry("percent", 33).containsEntry("progressUrl",
-                        "/cosmo/profile/%ED%85%8C%EC%8A%A4%ED%8A%B8?tab=members&group=other");
+                        "/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8?tab=members&group=other");
         var detail = profiles.profile("테스트", "", "other", "members");
         assertThat(detail).containsEntry("isOtherGroup", true).containsEntry("checklistTotal", 3)
                 .containsEntry("checklistOwned", 1).containsEntry("checklistMissing", 2);
@@ -212,6 +212,6 @@ class CosmoProfileServiceTest {
         var missingOther = profiles.profile("테스트", "", "other", "members", "missing");
         assertThat(missingOther).containsEntry("isOwnershipMissing", true).containsEntry("checklistVisible", 1)
                 .containsEntry("ownershipOwnedUrl",
-                        "/cosmo/profile/%ED%85%8C%EC%8A%A4%ED%8A%B8?tab=members&group=other&ownership=owned");
+                        "/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8?tab=members&group=other&ownership=owned");
     }
 }

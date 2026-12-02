@@ -138,31 +138,31 @@ class DetachedPageRenderingTest {
     void rendersPrimaryPagesWithOpenEntityManagerInViewDisabled() throws Exception {
         assertThat(context.getBeansOfType(OpenEntityManagerInViewInterceptor.class)).isEmpty();
         renders("/", "렌더링 일정");
-        renders("/triples/members", "렌더링 하위 유닛");
-        renders("/triples/artist", "렌더링 하위 유닛");
-        renders("/triples/album", "렌더링 앨범");
-        renders("/triples/unit", "렌더링 하위 유닛", "렌더링 멤버", "렌더링 앨범");
-        renders("/archive", "<h1>아카이브</h1>");
-        renders("/archive/all", "렌더링 아카이브");
+        renders("/about/members", "렌더링 하위 유닛");
+        renders("/about/members", "렌더링 하위 유닛");
+        renders("/about/albums", "렌더링 앨범");
+        renders("/about/units", "렌더링 하위 유닛", "렌더링 멤버", "렌더링 앨범");
+        renders("/media/archive", "<h1>아카이브</h1>");
+        renders("/media/archive/all", "렌더링 아카이브");
         renders("/schedule?date=" + scheduleDate, "렌더링 일정", "렌더링 멤버");
-        renders("/gravity", "역대 그래비티");
-        renders("/cosmo/objekt", "오브젝트");
-        renders("/cosmo/event", "렌더링 공연");
+        renders("/cosmo/gravity", "역대 그래비티");
+        renders("/cosmo/objekts", "오브젝트");
+        renders("/info/events", "렌더링 공연");
     }
 
     @Test
     void rendersDetailPagesAndLegacyTabsWithDetachedEntities() throws Exception {
-        renders("/triples/album/" + albumId, "렌더링 트랙", "렌더링 하위 유닛");
-        renders("/triples/album/" + soloId, "렌더링 멤버");
-        mvc.perform(get("/triples/unit/{id}", unitId))
-                .andExpect(redirectedUrl("/triples/unit?tab=unit-" + unitId));
-        renders("/triples/unit?tab=unit-" + unitId, "렌더링 하위 유닛", "렌더링 멤버");
-        mvc.perform(get("/triples/artist/{id}", artistId))
-                .andExpect(redirectedUrl("/triples/artist?tab=member-" + artistId));
-        renders("/triples/artist?tab=member-" + artistId, "렌더링 멤버", "렌더링 하위 유닛");
-        renders("/triples/artist/" + artistId + "/feeds", "렌더링 일정");
-        renders("/cosmo/event/" + eventId, "렌더링 공연장");
-        renders("/article/trade/" + articleId + "/edit", "attachment.jpg");
+        renders("/about/albums/" + albumId, "렌더링 트랙", "렌더링 하위 유닛");
+        renders("/about/albums/" + soloId, "렌더링 멤버");
+        mvc.perform(get("/about/units/{id}", unitId))
+                .andExpect(redirectedUrl("/about/units?tab=unit-" + unitId));
+        renders("/about/units?tab=unit-" + unitId, "렌더링 하위 유닛", "렌더링 멤버");
+        mvc.perform(get("/about/members/{id}", artistId))
+                .andExpect(redirectedUrl("/about/members?tab=member-" + artistId));
+        renders("/about/members?tab=member-" + artistId, "렌더링 멤버", "렌더링 하위 유닛");
+        renders("/about/members/" + artistId + "/feeds", "렌더링 일정");
+        renders("/info/events/" + eventId, "렌더링 공연장");
+        renders("/cosmo/trade/" + articleId + "/edit", "attachment.jpg");
     }
 
     private void renders(String path, String... expectedText) throws Exception {

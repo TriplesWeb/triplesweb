@@ -38,16 +38,16 @@ ${css}
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       const titles = {
-        '/cosmo/objekt': '오브젝트',
+        '/cosmo/objekts': '오브젝트',
         '/cosmo/collection': '코스모 아이디 검색결과',
-        '/cosmo/profile': '내 진행도'
+        '/cosmo/profiles': '내 진행도'
       };
       const title = titles[url.pathname];
       if (title) return route.fulfill({ contentType: 'text/html', body: pageHtml(title) });
       return route.fulfill({ status: 404, body: '' });
     });
 
-    for (const pathname of ['/cosmo/objekt', '/cosmo/collection', '/cosmo/profile']) {
+    for (const pathname of ['/cosmo/objekts', '/cosmo/collection', '/cosmo/profiles']) {
       await page.goto('https://scroll-top.test' + pathname, { waitUntil: 'load' });
       const button = page.locator('[data-scroll-top]');
       assert.equal(await button.count(), 1, pathname + ' 맨 위 버튼 없음');

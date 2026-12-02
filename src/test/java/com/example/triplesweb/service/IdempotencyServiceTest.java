@@ -42,10 +42,10 @@ class IdempotencyServiceTest {
     @Test
     void claimReplaysCompletedLocation() {
         IdempotencyRecord record = new IdempotencyRecord();
-        record.setResponseLocation("/archive?folder=s");
+        record.setResponseLocation("/media/archive?folder=s");
         when(repository.findById(any())).thenReturn(Optional.of(record));
         assertThat(service.claimOrReplay(IdempotencyService.SCOPE_ARCHIVE_UPLOAD, "k1"))
-                .contains("/archive?folder=s");
+                .contains("/media/archive?folder=s");
         verify(repository, never()).saveAndFlush(any());
     }
 
@@ -64,8 +64,8 @@ class IdempotencyServiceTest {
         IdempotencyRecord record = new IdempotencyRecord();
         record.setResponseLocation(IdempotencyService.PENDING);
         when(repository.findById(any())).thenReturn(Optional.of(record));
-        service.complete(IdempotencyService.SCOPE_ARCHIVE_UPLOAD, "k1", "/archive?folder=s");
-        assertThat(record.getResponseLocation()).isEqualTo("/archive?folder=s");
+        service.complete(IdempotencyService.SCOPE_ARCHIVE_UPLOAD, "k1", "/media/archive?folder=s");
+        assertThat(record.getResponseLocation()).isEqualTo("/media/archive?folder=s");
         verify(repository).saveAndFlush(record);
     }
 

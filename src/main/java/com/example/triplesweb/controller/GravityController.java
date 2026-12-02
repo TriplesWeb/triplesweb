@@ -14,7 +14,7 @@ public class GravityController {
     private final GravityService service;
     public GravityController(GravityService service) { this.service = service; }
 
-    @GetMapping({"/gravity", "/cosmo/gravity"})
+    @GetMapping("/cosmo/gravity")
     public String gravity(Model model) {
         try {
             if (service.hasCosmoToken()) {
