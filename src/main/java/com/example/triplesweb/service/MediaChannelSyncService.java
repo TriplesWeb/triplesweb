@@ -427,7 +427,7 @@ public class MediaChannelSyncService {
                     && !MediaTabClassifier.isFancam(video.title());
             String targetTab = MediaTabClassifier.tabFor(video.title(), video.duration(), official, musicShow,
                     containsId(mvIds, video.id()), fromNamuExternal, platformShort);
-            if (memberChannel) targetTab = MediaTab.EXTERNAL.getKey();
+            if (memberChannel && !platformShort) targetTab = MediaTab.EXTERNAL.getKey();
             Media current = existing.get(video.id().toLowerCase(Locale.ROOT));
             if (current != null) {
                 if (!memberChannel && fromHashtag && !platformShort) {
@@ -435,7 +435,9 @@ public class MediaChannelSyncService {
                     continue;
                 }
                 boolean changed = fillExisting(current, video, artists, official);
-                if (memberChannel) {
+                if (memberChannel && platformShort) {
+                    if (assignMemberShort(current)) changed = true;
+                } else if (memberChannel) {
                     if (assignMemberChannel(current, video)) changed = true;
                 } else {
                     boolean wasShort = MediaTab.SHORTS.getKey().equals(current.getTab());
@@ -455,7 +457,8 @@ public class MediaChannelSyncService {
             }
             if (fromHashtag && !platformShort) targetTab = MediaTab.EXTERNAL.getKey();
             Media created = newMedia(video, artists, official, targetTab);
-            if (memberChannel) assignMemberChannel(created, video);
+            if (memberChannel && platformShort) assignMemberShort(created);
+            else if (memberChannel) assignMemberChannel(created, video);
             if (fromHashtag || collaborationShort) {
                 created.setCuratedTab(true);
                 Set<Artist> tagged = resolveTaggedMembers(video, artists);
@@ -653,6 +656,19 @@ public class MediaChannelSyncService {
                 .build();
         media.setArtists(matchArtists(video.title(), artists));
         return media;
+    }
+
+    private boolean assignMemberShort(Media media) {
+        boolean changed = false;
+        if (!MediaTab.SHORTS.getKey().equals(media.getTab())) {
+            media.setTab(MediaTab.SHORTS.getKey());
+            changed = true;
+        }
+        if ("chaeyeon".equals(media.getSubsection()) || "hayeon".equals(media.getSubsection())) {
+            media.setSubsection(null);
+            changed = true;
+        }
+        return changed;
     }
 
     private boolean assignMemberChannel(Media media, YoutubeDataApiClient.ChannelVideo video) {

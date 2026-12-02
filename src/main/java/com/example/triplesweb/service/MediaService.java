@@ -303,6 +303,7 @@ public class MediaService {
         for (Media media : mediaRepository.findAll()) {
             String member = MediaSubsection.memberKey(media.getChannelId());
             if (member != null) {
+                if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
                 boolean rowChanged = false;
                 if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
                     media.setTab(MediaTab.EXTERNAL.getKey());
