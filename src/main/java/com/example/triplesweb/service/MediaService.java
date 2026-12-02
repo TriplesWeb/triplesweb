@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import com.example.triplesweb.repository.MediaRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.util.ISODuration;
+import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -122,7 +123,7 @@ public class MediaService {
             if (dto == null) {
                 dto = listingRow(id, string(row[1]), string(row[2]), string(row[3]), string(row[4]),
                         row[5] instanceof Number number ? number.longValue() : 0L,
-                        row[6] instanceof LocalDate date ? date : null,
+                        MediaOrdering.localDate(row[6]),
                         string(row[7]), string(row[8]));
                 byId.put(id, dto);
                 names.put(id, new LinkedHashSet<>());

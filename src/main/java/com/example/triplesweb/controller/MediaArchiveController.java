@@ -99,7 +99,7 @@ public class MediaArchiveController {
                             HttpServletRequest request,
                             Model model) {
         if (go != null) return mediaPageJump(go, request);
-        boolean resultsPartial = "1".equals(partial);
+        boolean resultsPartial = fragmentRequest(partial, request);
         model.addAttribute("resultsPartial", resultsPartial);
         if (!resultsPartial) youtubeSync.ensureExternalSearch();
         tab = normalizeTab(tab);
@@ -859,6 +859,15 @@ public class MediaArchiveController {
         } catch (RuntimeException ignored) {
             return List.of();
         }
+    }
+
+    /** 필터 요청만 머리글 없는 조각으로 돌려준다. 주소창으로 열면 전체 화면이다. */
+    private static boolean fragmentRequest(String partial, HttpServletRequest request) {
+        if (!"1".equals(partial)) return false;
+        String dest = request.getHeader("Sec-Fetch-Dest");
+        if (dest != null && !dest.isBlank()) return !"document".equalsIgnoreCase(dest);
+        String mode = request.getHeader("Sec-Fetch-Mode");
+        return mode == null || !"navigate".equalsIgnoreCase(mode);
     }
 
     private static boolean shortForm(MediaDto video) {

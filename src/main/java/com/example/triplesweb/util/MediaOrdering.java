@@ -3,6 +3,8 @@ package com.example.triplesweb.util;
 import com.example.triplesweb.dto.MediaDto;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -51,6 +53,22 @@ public final class MediaOrdering {
         return seconds != null && seconds > 0 && seconds <= 60;
     }
 
+    /**
+     * 목록 조회가 돌려주는 공개일. Hibernate가 {@link LocalDate}로 넘기면 그대로 쓰고,
+     * JDBC 날짜로 넘기면 그 날짜를 유지한다. 모르는 값은 null.
+     */
+    public static LocalDate localDate(Object value) {
+        if (value instanceof LocalDate date) return date;
+        if (value instanceof java.sql.Date date) return date.toLocalDate();
+        if (value instanceof java.sql.Timestamp date) return date.toLocalDateTime().toLocalDate();
+        if (value instanceof LocalDateTime date) return date.toLocalDate();
+        if (value instanceof java.util.Date date) {
+            return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        }
+        if (value instanceof CharSequence text) return parseDate(text.toString());
+        return null;
+    }
+
     public static LocalDate parseDate(String raw) {
         if (raw == null || raw.isBlank()) return null;
         String value = raw.trim();
@@ -86,7 +104,7 @@ public final class MediaOrdering {
     }
 
     private static LocalDate published(MediaDto video) {
-        return video == null ? null : video.publishedDate();
+        return video == null ? null : parseDate(video.getPublishedOn());
     }
 
     private static long views(MediaDto video) {
@@ -94,7 +112,7 @@ public final class MediaOrdering {
     }
 
     private static Integer seconds(MediaDto video) {
-        return video == null ? null : video.durationSeconds();
+        return video == null ? null : durationSeconds(video.getDuration());
     }
 
     private static long id(MediaDto video) {

@@ -3,6 +3,10 @@ package com.example.triplesweb.util;
 import com.example.triplesweb.dto.MediaDto;
 import org.junit.jupiter.api.Test;
 
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -42,6 +46,32 @@ class MediaOrderingTest {
 
         MediaOrdering.sort(videos, "long");
         assertThat(videos).extracting(MediaDto::getId).containsExactly(2L, 1L, 3L, 4L);
+    }
+
+    @Test
+    void sortReadsTheDateCurrentlyStoredOnTheVideo() {
+        MediaDto video = video(1L, "2024-01-01", 1, "1:00");
+        MediaDto other = video(2L, "2025-01-01", 1, "1:00");
+        List<MediaDto> videos = new ArrayList<>(List.of(video, other));
+
+        MediaOrdering.sort(videos, "latest");
+        assertThat(videos).extracting(MediaDto::getId).containsExactly(2L, 1L);
+
+        video.setPublishedOn("2026-01-01");
+        MediaOrdering.sort(videos, "latest");
+        assertThat(videos).extracting(MediaDto::getId).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void readsJdbcDatesWithoutDroppingTheDay() {
+        LocalDate day = LocalDate.of(2024, 5, 6);
+        assertThat(MediaOrdering.localDate(day)).isEqualTo(day);
+        assertThat(MediaOrdering.localDate(Date.valueOf(day))).isEqualTo(day);
+        assertThat(MediaOrdering.localDate(Timestamp.valueOf(day.atStartOfDay()))).isEqualTo(day);
+        assertThat(MediaOrdering.localDate(LocalDateTime.of(2024, 5, 6, 15, 30))).isEqualTo(day);
+        assertThat(MediaOrdering.localDate("2024-05-06")).isEqualTo(day);
+        assertThat(MediaOrdering.localDate(null)).isNull();
+        assertThat(MediaOrdering.localDate(12)).isNull();
     }
 
     @Test
