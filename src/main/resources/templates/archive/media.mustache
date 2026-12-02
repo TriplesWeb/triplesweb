@@ -1,3 +1,4 @@
+{{^resultsPartial}}
 {{>layout/head-open}}
 {{>layout/date-calendar-assets}}
 
@@ -16,6 +17,7 @@
 </head><body class="site-page media-page">
 
 {{>layout/header}}
+{{/resultsPartial}}
 
 <main class="media-shell">
     <header class="media-intro">
@@ -318,6 +320,7 @@
     {{/hasShorts}}
 </main>
 
+{{^resultsPartial}}
 <div class="site-modal" id="mediaPickModal" tabindex="-1" aria-hidden="true">
     <div class="site-modal-dialog media-pick-dialog">
         <div class="site-modal-panel">
@@ -608,7 +611,9 @@
 </div>
 
 {{#mediaEditVideoJson}}<script type="application/json" id="mediaEditVideo">{{{mediaEditVideoJson}}}</script>{{/mediaEditVideoJson}}
+{{/resultsPartial}}
 <script type="application/json" id="mediaCatalog">{{{mediaCatalogJson}}}</script>
+{{^resultsPartial}}
 <script type="application/json" id="mediaPickCatalog">{{{mediaPickCatalogJson}}}</script>
 {{#chemistryNamesJson}}
 <script type="application/json" id="memberChemistryNames">{{{chemistryNamesJson}}}</script>
@@ -627,3 +632,4 @@
 <script>window.__openMediaAdd = true;</script>
 {{/openMediaAdd}}
 {{>layout/page-end}}
+{{/resultsPartial}}

@@ -1,6 +1,7 @@
 package com.example.triplesweb.controller;
 
 import com.example.triplesweb.config.MustacheConfig;
+import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.media.MediaTab;
@@ -34,6 +35,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -47,10 +49,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(MediaArchiveController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(MustacheConfig.class)
+@Import({MustacheConfig.class, MediaCatalogCache.class})
 class MediaArchiveControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
+    @Autowired MediaCatalogCache catalogCache;
     @MockitoBean MediaService media;
     @MockitoBean MediaViewCountService mediaViewCounts;
     @MockitoBean MediaYoutubeCastService youtubeCast;
@@ -65,6 +68,8 @@ class MediaArchiveControllerTest {
 
     @BeforeEach
     void stubs() {
+        catalogCache.evict();
+        lenient().when(media.detach(any())).thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(artistRepository.findAll()).thenReturn(List.of());
         lenient().when(aboutAdminAuth.isAdmin(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(false);
@@ -544,6 +549,16 @@ class MediaArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(json).contains("영상 5");
         org.assertj.core.api.Assertions.assertThat(json).doesNotContain("영상 0");
         org.assertj.core.api.Assertions.assertThat(json).doesNotContain("\"description\"");
+        org.assertj.core.api.Assertions.assertThat(json).doesNotContain("hasPortrait");
+    }
+
+    @Test
+    void partialResultsSkipThePageChrome() throws Exception {
+        String html = mvc.perform(get("/media/official").param("partial", "1"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("media-shell").contains("id=\"mediaCatalog\"");
+        assertThat(html).doesNotContain("id=\"top-header\"").doesNotContain("media-page.js");
     }
 
     @Test

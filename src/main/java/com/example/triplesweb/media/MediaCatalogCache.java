@@ -35,6 +35,7 @@ public class MediaCatalogCache {
     private final Executor refresher;
     /** 마지막으로 쓰인 로더. 무효화 뒤 미리 다시 채울 때 쓴다. */
     private final ConcurrentHashMap<String, Supplier<List<MediaDto>>> loaders = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Supplier<String>> textLoaders = new ConcurrentHashMap<>();
     private volatile Generation generation = new Generation();
 
     public MediaCatalogCache() {
@@ -61,6 +62,23 @@ public class MediaCatalogCache {
         return load(current, key, loader);
     }
 
+    /** 재생목록처럼 만들어 둔 문자열을 목록 스냅샷과 같이 버린다. */
+    public String getOrLoadText(String key, Supplier<String> loader) {
+        textLoaders.put(key, loader);
+        Generation current = generation;
+        TextEntry entry = current.texts.get(key);
+        long now = clock.getAsLong();
+        if (entry != null) {
+            if (now < entry.expiresAt()) return entry.value();
+            if (now < entry.expiresAt() + MAX_STALE_MS) {
+                refreshText(current, key, loader);
+                return entry.value();
+            }
+        }
+        return current.texts.compute(key, (ignored, cached) -> fresh(cached)
+                ? cached : new TextEntry(loader.get(), clock.getAsLong() + TTL_MS)).value();
+    }
+
     /** 스냅샷을 즉시 버린다. 다음 읽기는 새로 계산한다. */
     public void evict() {
         generation = new Generation();
@@ -72,6 +90,9 @@ public class MediaCatalogCache {
         generation = next;
         for (var item : loaders.entrySet()) {
             refreshInBackground(next, item.getKey(), item.getValue());
+        }
+        for (var item : textLoaders.entrySet()) {
+            refreshText(next, item.getKey(), item.getValue());
         }
     }
 
@@ -115,7 +136,33 @@ public class MediaCatalogCache {
         }
     }
 
+    private void refreshText(Generation target, String key, Supplier<String> loader) {
+        String token = "text:" + key;
+        if (!target.refreshing.add(token)) return;
+        try {
+            refresher.execute(() -> {
+                try {
+                    TextEntry cached = target.texts.get(key);
+                    if (!fresh(cached)) {
+                        target.texts.compute(key, (ignored, current) -> fresh(current) ? current
+                                : new TextEntry(loader.get(), clock.getAsLong() + TTL_MS));
+                    }
+                } catch (RuntimeException ex) {
+                    log.warn("미디어 카탈로그 백그라운드 갱신 실패: {}", key, ex);
+                } finally {
+                    target.refreshing.remove(token);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            target.refreshing.remove(token);
+        }
+    }
+
     private boolean fresh(Entry entry) {
+        return entry != null && clock.getAsLong() < entry.expiresAt();
+    }
+
+    private boolean fresh(TextEntry entry) {
         return entry != null && clock.getAsLong() < entry.expiresAt();
     }
 
@@ -131,8 +178,11 @@ public class MediaCatalogCache {
 
     private static final class Generation {
         final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
+        final ConcurrentHashMap<String, TextEntry> texts = new ConcurrentHashMap<>();
         final Set<String> refreshing = ConcurrentHashMap.newKeySet();
     }
 
     private record Entry(List<MediaDto> videos, long expiresAt) {}
+
+    private record TextEntry(String value, long expiresAt) {}
 }

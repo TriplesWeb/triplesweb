@@ -1064,7 +1064,7 @@
                 if (!day || (from && day < from) || (to && day > to)) return false;
             }
             if (members.length) {
-                if (row.memberBadges?.some((badge) => badge.fullLineup) && members.length < 24) return false;
+                if ((row.fullLineup || row.memberBadges?.some((badge) => badge.fullLineup)) && members.length < 24) return false;
                 const names = String(row.artistNames || '').split(',').map((name) => name.trim().toLowerCase().replace(/\s+/g, '')).filter(Boolean);
                 if (!members.some((member) => names.includes(member))) return false;
             }

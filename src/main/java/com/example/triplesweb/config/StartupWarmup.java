@@ -35,7 +35,7 @@ public class StartupWarmup {
     public StartupWarmup(
             MediaService media,
             @Value("${warmup.enabled:true}") boolean enabled,
-            @Value("${warmup.paths:/,/media/official,/media/official?tab=mv,/search?keyword=tripleS,/about/members,/cosmo/objekts,"
+            @Value("${warmup.paths:/,/media/official,/media/official?tab=mv,/media/official?partial=1,/api/media/official/pick-catalog?includeShorts=true,/search?keyword=tripleS,/about/members,/cosmo/objekts,"
                     + "/cosmo/trade,/cosmo/sell,/media/archive,/schedule,/info/events,/info/goods}") List<String> paths,
             @Value("${warmup.gap-ms:300}") long gapMillis) {
         this.media = media;

@@ -31,19 +31,19 @@ public class MediaGroupCast {
     private final UnitRepository units;
     private final ObjectMapper objectMapper;
 
-    private volatile List<MediaGroupMentions.Group> cached = List.of();
+    private volatile MediaGroupMentions.Prepared cached = MediaGroupMentions.Prepared.EMPTY;
     private volatile long cachedAt;
 
     public List<String> membersMentioned(String title, String description) {
-        return MediaGroupMentions.membersIn(title, description, groups());
+        return MediaGroupMentions.membersIn(title, description, prepared());
     }
 
-    private List<MediaGroupMentions.Group> groups() {
+    private MediaGroupMentions.Prepared prepared() {
         long now = System.currentTimeMillis();
         if (now - cachedAt < CACHE_MS) return cached;
         synchronized (this) {
             if (System.currentTimeMillis() - cachedAt < CACHE_MS) return cached;
-            List<MediaGroupMentions.Group> loaded = load();
+            MediaGroupMentions.Prepared loaded = MediaGroupMentions.prepare(load());
             cached = loaded;
             cachedAt = System.currentTimeMillis();
             return loaded;

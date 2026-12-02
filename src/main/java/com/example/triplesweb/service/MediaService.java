@@ -68,18 +68,24 @@ public class MediaService {
     }
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> allByTab(String tab) {
-        if (localCatalog.affectsTab(tab)) {
-            return copyAll(cachedAll().stream().filter(video -> tab.equals(video.getTab())).toList());
-        }
         if (Arrays.stream(MediaTab.values()).noneMatch(value -> value.getKey().equals(tab))) return loadTab(tab);
-        return copyAll(catalogCache.getOrLoad(tab, () -> loadTab(tab)));
+        List<MediaDto> matched = new ArrayList<>();
+        for (MediaDto video : cachedAll()) {
+            if (tab.equals(video.getTab())) matched.add(video);
+        }
+        return List.copyOf(matched);
     }
 
-    /** 앱 시작 직후 카탈로그 전체와 탭별 목록을 미리 채워 첫 방문자가 계산을 기다리지 않게 한다. */
+    /** 앱 시작 직후 카탈로그 전체를 미리 채워 첫 방문자가 계산을 기다리지 않게 한다. */
     @Transactional(propagation = Propagation.SUPPORTS)
     public void warmCatalog() {
         cachedAll();
-        for (MediaTab tab : MediaTab.values()) allByTab(tab.getKey());
+    }
+
+    /** 화면에 붙이기 전에 캐시된 행을 복사한다. 배지처럼 요청마다 다는 값은 원본을 건드리지 않는다. */
+    public List<MediaDto> detach(List<MediaDto> source) {
+        if (source == null || source.isEmpty()) return List.of();
+        return copyAll(source);
     }
 
     private List<MediaDto> loadTab(String tab) {
@@ -100,12 +106,81 @@ public class MediaService {
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> listAll() {
-        return copyAll(cachedAll());
+        return cachedAll();
     }
 
     private List<MediaDto> cachedAll() {
-        return catalogCache.getOrLoad("all", () -> localCatalog.appendMissing(
-                mediaRepository.findAllWithArtists().stream().map(this::toDto).toList()));
+        return catalogCache.getOrLoad("all", this::loadCatalog);
+    }
+
+    private List<MediaDto> loadCatalog() {
+        Map<Long, MediaDto> byId = new LinkedHashMap<>();
+        Map<Long, LinkedHashSet<String>> names = new LinkedHashMap<>();
+        for (Object[] row : mediaRepository.findCatalogRows()) {
+            long id = row[0] instanceof Number number ? number.longValue() : 0L;
+            MediaDto dto = byId.get(id);
+            if (dto == null) {
+                dto = listingRow(id, string(row[1]), string(row[2]), string(row[3]), string(row[4]),
+                        row[5] instanceof Number number ? number.longValue() : 0L,
+                        row[6] instanceof LocalDate date ? date : null,
+                        string(row[7]), string(row[8]));
+                byId.put(id, dto);
+                names.put(id, new LinkedHashSet<>());
+            }
+            String artist = string(row[9]);
+            if (!artist.isBlank()) names.get(id).add(artist);
+        }
+        for (Map.Entry<Long, MediaDto> entry : byId.entrySet()) {
+            MediaDto video = entry.getValue();
+            video.setArtistNames(joinNames(names.get(entry.getKey())));
+            localCatalog.applyTabOverride(video);
+            video.setTab(MediaTabClassifier.correctMvTab(video.getTab(), video.getTitle()));
+        }
+        applyAdminDescriptions(byId.values());
+        return new ArrayList<>(localCatalog.appendMissing(List.copyOf(byId.values())));
+    }
+
+    private void applyAdminDescriptions(Collection<MediaDto> videos) {
+        Map<String, MediaDto> byYoutubeId = new HashMap<>();
+        for (MediaDto video : videos) {
+            if (video.getYoutubeId() != null && !video.getYoutubeId().isBlank()) {
+                byYoutubeId.put(video.getYoutubeId().toLowerCase(Locale.ROOT), video);
+            }
+        }
+        for (Object[] row : mediaRepository.findAdminDescriptions(ADMIN_DESCRIPTION)) {
+            String youtubeId = string(row[0]).toLowerCase(Locale.ROOT);
+            MediaDto video = byYoutubeId.get(youtubeId);
+            if (video != null) video.setDescription(visibleDescription(string(row[1])));
+        }
+    }
+
+    private static MediaDto listingRow(long id, String youtubeId, String tab, String title, String duration,
+                                       long views, LocalDate publishedOn, String channelId, String subsection) {
+        return MediaDto.builder()
+                .id(id)
+                .tab(tab)
+                .youtubeId(youtubeId)
+                .channelId(channelId)
+                .subsection(subsection)
+                .title(title)
+                .duration(duration)
+                .views(views)
+                .viewCountFmt(NumberFormat.getInstance().format(views))
+                .description("")
+                .artistNames("")
+                .publishedOn(publishedOn == null ? "" : publishedOn.toString())
+                .build();
+    }
+
+    private static String string(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static String joinNames(Set<String> names) {
+        if (names == null || names.isEmpty()) return "";
+        List<String> sorted = new ArrayList<>(names);
+        sorted.sort(String.CASE_INSENSITIVE_ORDER);
+        return String.join(",", sorted);
     }
 
     private static List<MediaDto> copyAll(List<MediaDto> source) {
