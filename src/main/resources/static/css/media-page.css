@@ -105,44 +105,17 @@ body.media-page {
     border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 
-.media-tabbar {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    min-width: 0;
-}
-
-.media-page .media-tabbar .media-tabs {
-    width: 100%;
-}
-
 .media-page .media-subtabs {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 0.4rem;
-    overflow-x: auto;
-    padding: 0 0 0.15rem;
-    border: 0;
-    scrollbar-width: none;
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 0.125rem;
+    padding-inline: 0.3rem;
+    border-inline: 1px solid var(--site-border, rgba(129, 150, 145, 0.3));
 }
-
-.media-page .media-subtabs::-webkit-scrollbar { display: none; }
 
 .media-page .media-subtabs .site-section-tab {
-    min-height: 2rem;
-    padding: 0.3rem 0.75rem;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-bottom-width: 1px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.04);
+    padding-inline: 0.55rem;
     font-size: 0.78rem;
-}
-
-.media-page .media-subtabs .site-section-tab[aria-current="page"],
-.media-page .media-subtabs .site-section-tab.is-active {
-    border-color: rgba(0, 245, 212, 0.55);
-    background: rgba(0, 245, 212, 0.14);
-    color: #00f5d4;
 }
 
 .media-page .media-toolbar {
@@ -1679,16 +1652,13 @@ body.media-page {
 
     .media-filters { gap: 12px; padding-bottom: 16px; }
 
-    .media-tabbar {
+    .media-page .media-tabs {
         position: sticky;
         top: 64px;
         z-index: 25;
         margin-inline: -16px;
-        padding: 0 16px 8px;
+        padding-inline: 16px;
         background: rgba(12, 13, 16, 0.94);
-    }
-
-    .media-page .media-tabs {
         scroll-snap-type: x proximity;
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;

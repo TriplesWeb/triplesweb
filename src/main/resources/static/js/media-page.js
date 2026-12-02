@@ -9,17 +9,16 @@
     const search = form?.querySelector('[name=q]');
     let refreshSavedMedia;
 
-    function revealActiveMediaTab() {
-        document.querySelectorAll('.media-tabbar [aria-current="page"]').forEach((tab) => {
-            const scroller = tab.parentElement;
-            if (!scroller) return;
-            const delta = tab.getBoundingClientRect().left - scroller.getBoundingClientRect().left
-                - (scroller.clientWidth - tab.offsetWidth) / 2;
-            if (Math.abs(delta) > 1) scroller.scrollLeft += delta;
-        });
+    function revealActiveMediaSubtab() {
+        const group = document.querySelector('.media-tabs .media-subtabs');
+        const tabs = group?.closest('.media-tabs');
+        const parent = group?.previousElementSibling;
+        if (!tabs || !parent) return;
+        const shift = parent.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
+        if (Math.abs(shift) > 1) tabs.scrollLeft += shift;
     }
 
-    revealActiveMediaTab();
+    revealActiveMediaSubtab();
 
     function selectedMembers() {
         if (!window.MemberPortraitPicker || !panel) return [];
@@ -257,7 +256,7 @@
                 const nextSubtabs = nextShell.querySelector('.media-subtabs');
                 if (subtabs && nextSubtabs) {
                     subtabs.replaceWith(document.importNode(nextSubtabs, true));
-                    revealActiveMediaTab();
+                    revealActiveMediaSubtab();
                 }
                 const catalog = document.getElementById('mediaCatalog');
                 const nextCatalog = doc.getElementById('mediaCatalog');

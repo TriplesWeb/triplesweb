@@ -37,69 +37,67 @@
     </header>
 
     <section class="media-filters" aria-label="미디어 분류">
-        <div class="media-tabbar">
-            <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
-                <a class="site-section-tab{{#isAll}} is-active{{/isAll}}" href="/media?tab=all" {{#isAll}}aria-current="page"{{/isAll}}>전체</a>
-                <a class="site-section-tab{{#isMV}} is-active{{/isMV}}" href="/media?tab=mv" {{#isMV}}aria-current="page"{{/isMV}}>MV</a>
-                <a class="site-section-tab{{#isSIGNAL}} is-active{{/isSIGNAL}}" href="/media?tab=signal" {{#isSIGNAL}}aria-current="page"{{/isSIGNAL}}>SIGNAL</a>
-                <a class="site-section-tab{{#isBehind}} is-active{{/isBehind}}" href="/media?tab=behind" {{#isBehind}}aria-current="page"{{/isBehind}}>비하인드</a>
-                <a class="site-section-tab{{#isSecret}} is-active{{/isSecret}}" href="/media?tab=secret" {{#isSecret}}aria-current="page"{{/isSecret}}>시크릿베이스</a>
-                <a class="site-section-tab{{#isShorts}} is-active{{/isShorts}}" href="/media?tab=shorts" {{#isShorts}}aria-current="page"{{/isShorts}}>Shorts &amp; 릴스</a>
-                <a class="site-section-tab{{#isMusic}} is-active{{/isMusic}}" href="/media?tab=music" {{#isMusic}}aria-current="page"{{/isMusic}}>음방</a>
-                <a class="site-section-tab{{#isFancam}} is-active{{/isFancam}}" href="/media?tab=fancam" {{#isFancam}}aria-current="page"{{/isFancam}}>직캠</a>
-                <a class="site-section-tab{{#isContents}} is-active{{/isContents}}" href="/media?tab=contents" {{#isContents}}aria-current="page"{{/isContents}}>기타 콘텐츠</a>
-                <a class="site-section-tab{{#isExternal}} is-active{{/isExternal}}" href="/media?tab=external" {{#isExternal}}aria-current="page"{{/isExternal}}>외부 콘텐츠</a>
-            </nav>
+        <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
+            <a class="site-section-tab{{#isAll}} is-active{{/isAll}}" href="/media?tab=all" {{#isAll}}aria-current="page"{{/isAll}}>전체</a>
+            <a class="site-section-tab{{#isMV}} is-active{{/isMV}}" href="/media?tab=mv" {{#isMV}}aria-current="page"{{/isMV}}>MV</a>
+            <a class="site-section-tab{{#isSIGNAL}} is-active{{/isSIGNAL}}" href="/media?tab=signal" {{#isSIGNAL}}aria-current="page"{{/isSIGNAL}}>SIGNAL</a>
             {{#isSIGNAL}}
-            <div class="media-era-tabs media-subtabs" role="group" aria-label="SIGNAL 시기">
+            <span class="media-era-tabs media-subtabs" role="group" aria-label="SIGNAL 시기">
                 {{#signalEras}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/signalEras}}
-            </div>
+            </span>
             {{/isSIGNAL}}
+            <a class="site-section-tab{{#isBehind}} is-active{{/isBehind}}" href="/media?tab=behind" {{#isBehind}}aria-current="page"{{/isBehind}}>비하인드</a>
+            <a class="site-section-tab{{#isSecret}} is-active{{/isSecret}}" href="/media?tab=secret" {{#isSecret}}aria-current="page"{{/isSecret}}>시크릿베이스</a>
             {{#isSecret}}
-            <div class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
+            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subsections}}
-            </div>
+            </span>
             {{/isSecret}}
+            <a class="site-section-tab{{#isShorts}} is-active{{/isShorts}}" href="/media?tab=shorts" {{#isShorts}}aria-current="page"{{/isShorts}}>Shorts &amp; 릴스</a>
             {{#isShorts}}
-            <div class="media-shorts-tabs media-subtabs" role="group" aria-label="Shorts 분류">
+            <span class="media-shorts-tabs media-subtabs" role="group" aria-label="Shorts 분류">
                 {{#shortsCategories}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/shortsCategories}}
-            </div>
+            </span>
             {{/isShorts}}
+            <a class="site-section-tab{{#isMusic}} is-active{{/isMusic}}" href="/media?tab=music" {{#isMusic}}aria-current="page"{{/isMusic}}>음방</a>
             {{#isMusic}}
-            <div class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
+            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subsections}}
-            </div>
+            </span>
             {{/isMusic}}
+            <a class="site-section-tab{{#isFancam}} is-active{{/isFancam}}" href="/media?tab=fancam" {{#isFancam}}aria-current="page"{{/isFancam}}>직캠</a>
             {{#isFancam}}
-            <div class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
+            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subsections}}
-            </div>
+            </span>
             {{/isFancam}}
+            <a class="site-section-tab{{#isContents}} is-active{{/isContents}}" href="/media?tab=contents" {{#isContents}}aria-current="page"{{/isContents}}>기타 콘텐츠</a>
             {{#isContents}}
-            <div class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
+            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subsections}}
-            </div>
+            </span>
             {{/isContents}}
+            <a class="site-section-tab{{#isExternal}} is-active{{/isExternal}}" href="/media?tab=external" {{#isExternal}}aria-current="page"{{/isExternal}}>외부 콘텐츠</a>
             {{#isExternal}}
-            <div class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
+            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
                 {{#subsections}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subsections}}
-            </div>
+            </span>
             {{/isExternal}}
-        </div>
+        </nav>
 
         <section class="ar-panel ar-toolbar media-toolbar">
             <form class="ar-filters" id="mediaFilterForm" method="get" action="/media">
