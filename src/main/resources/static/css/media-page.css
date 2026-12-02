@@ -1730,11 +1730,62 @@ body.media-page {
 
     .media-archive__head .media-cols { display: none; }
 
-    .media-card { min-height: 0; }
-    .media-card__title { min-height: 0; font-size: 15px; }
-    .media-card__play { opacity: 1; }
-    .media-card__body,
-    .media-card__foot { padding-inline: 14px; }
+    .media-grid { gap: 10px; }
+
+    .media-card {
+        min-height: 0;
+        contain-intrinsic-size: auto 6.25rem;
+    }
+
+    .media-card__link {
+        flex-direction: row;
+        align-items: stretch;
+        min-height: 5.75rem;
+    }
+
+    .media-card__thumb {
+        flex: 0 0 9.25rem;
+        width: 9.25rem;
+        aspect-ratio: auto;
+        min-height: 5.75rem;
+    }
+
+    .media-card__thumb img:not(.media-card__play) {
+        position: absolute;
+        inset: 0;
+        height: 100%;
+    }
+
+    .media-card__play {
+        width: 28px;
+        height: 28px;
+        opacity: 1;
+    }
+
+    .media-card__body {
+        justify-content: center;
+        gap: 2px;
+        padding: 8px 10px 28px;
+    }
+
+    .media-card__title {
+        min-height: 0;
+        font-size: 14px;
+        line-height: 1.35;
+    }
+
+    .media-card__foot {
+        position: absolute;
+        left: 9.25rem;
+        right: 0;
+        bottom: 0;
+        padding: 0 8px 6px;
+    }
+
+    .media-card__time {
+        right: 6px;
+        bottom: 6px;
+    }
 
     .media-feature { gap: 12px; padding-bottom: 28px; }
     .media-feature__caption { right: 14px; bottom: 14px; left: 14px; }
