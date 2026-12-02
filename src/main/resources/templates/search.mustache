@@ -1,5 +1,7 @@
 {{>layout/head-open}}
     <title>{{#keyword}}‘{{keyword}}’ 검색 결과{{/keyword}}{{^keyword}}검색{{/keyword}} - 트리플에스 커뮤니티</title>
+    {{#keyword}}<link rel="preconnect" href="https://resources.cosmo.fans" crossorigin>
+    <link rel="preconnect" href="https://media.objekt.top" crossorigin>{{/keyword}}
     <link rel="stylesheet" href="{{#asset}}/css/search-page.css{{/asset}}">
 </head><body class="site-page bg-surface text-on-surface min-h-screen flex flex-col">
 {{>layout/header}}
@@ -46,7 +48,7 @@
                 <div class="search-members__grid">
                     {{#memberResults}}
                     <a href="{{{profileUrl}}}" class="search-member">
-                        <img src="{{{profileImage}}}" loading="lazy" alt="{{name}}" referrerpolicy="no-referrer">
+                        <img {{#-first}}src="{{{profileImage}}}" decoding="async"{{/-first}}{{^-first}}data-lazy-src="{{{profileImage}}}" data-lazy-priority="low"{{/-first}} alt="{{name}}" referrerpolicy="no-referrer">
                         <span class="search-member__text">
                             <strong class="search-member__name">{{name}}</strong>
                             {{#engName}}<span class="search-member__eng">{{engName}}</span>{{/engName}}

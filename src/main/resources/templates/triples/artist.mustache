@@ -133,7 +133,7 @@
                             <span class="text-xl font-semibold text-[#b9cac4] block whitespace-nowrap">소속 유닛</span>
                             <div class="artist-unit-chips">
                                 {{#displayAffiliatedUnit}}
-                                <a href="/about/units/{{unit.unitId}}" class="artist-unit-chip" title="{{unit.unitName}}">
+                                <a href="/about/units?tab=unit-{{unit.unitId}}" class="artist-unit-chip" title="{{unit.unitName}}">
                                     <img class="artist-unit-chip-photo" data-member-src="{{unit.displayUnitImage}}" {{#uploadVariants}}data-member-srcset|360|{{unit.displayUnitImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async">
                                     <span class="artist-unit-chip-name">{{unit.unitName}}</span>
                                 </a>

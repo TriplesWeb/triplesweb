@@ -13,6 +13,7 @@
 {{/_csrf}}
 
 <title>트리플에스 커뮤니티 - 공식 미디어</title>
+<link rel="preconnect" href="https://img.youtube.com" crossorigin>
 </head><body class="site-page media-page">
 
 {{>layout/header}}
@@ -220,7 +221,7 @@
                    data-site-target="#ytModal"
                    data-ytid="{{youtubeId}}">
                     <span class="media-card__thumb">
-                        <img src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="" loading="lazy" decoding="async">
+                        <img {{#-first}}src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" data-lazy-priority="low"{{/-first}} alt="" decoding="async">
                         <img class="media-card__play" src="{{#asset}}/images/media/play-card.svg{{/asset}}" width="44" height="44" alt="" decoding="async">
                         {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
                     </span>

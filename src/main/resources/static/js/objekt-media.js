@@ -15,26 +15,81 @@
     let playbackFailed = false;
     let playback = 0;
     let pendingDownload;
+    let documentLoaded = document.readyState === 'complete';
+    let deferredPlay = null;
+
+    function flushDeferredPlay() {
+        const fn = deferredPlay;
+        deferredPlay = null;
+        if (fn) fn();
+    }
+
+    if (!documentLoaded) {
+        window.addEventListener('load', () => {
+            documentLoaded = true;
+            flushDeferredPlay();
+        }, { once: true });
+    }
+
+    function revealVideo(attempt) {
+        if (attempt !== playback || showingBack || playbackFailed) return;
+        video.hidden = false;
+        image.hidden = true;
+    }
+
+    function startVideo(attempt) {
+        if (attempt !== playback || showingBack || playbackFailed || !motion) return;
+        if (video.getAttribute('src') !== motion) video.src = motion;
+        const onReady = () => revealVideo(attempt);
+        if (video.readyState >= 2) {
+            onReady();
+        } else {
+            video.addEventListener('loadeddata', onReady, { once: true });
+            video.addEventListener('playing', onReady, { once: true });
+        }
+        video.play().catch(() => {
+            if (attempt !== playback) return;
+            playbackFailed = true;
+            render();
+        });
+    }
 
     function render() {
         const attempt = ++playback;
+        deferredPlay = null;
         const source = showingBack ? back : front;
         const animated = !showingBack && motion && !reducedMotion.matches && !playbackFailed;
         const animatedImage = animated && /\.(gif|webp|apng|png|jpe?g)(\?|#|$)/i.test(motion);
         const playing = Boolean(animated && !animatedImage);
-        image.hidden = playing || !(animatedImage || source);
         const imageSource = animatedImage ? motion : source;
-        if (imageSource) image.src = imageSource;
-        else image.removeAttribute('src');
-        video.hidden = !playing;
-        if (playing) {
-            if (video.getAttribute('src') !== motion) video.src = motion;
-            video.play().catch(() => {
-                if (attempt !== playback) return;
-                playbackFailed = true;
-                render();
-            });
+        if (imageSource) {
+            image.fetchPriority = 'high';
+            if (image.getAttribute('src') !== imageSource) image.src = imageSource;
         } else {
+            image.removeAttribute('src');
+        }
+        if (playing) {
+            if (front) video.poster = front;
+            else video.removeAttribute('poster');
+            if (video.getAttribute('src') === motion && video.readyState >= 2) {
+                revealVideo(attempt);
+                video.play().catch(() => {
+                    if (attempt !== playback) return;
+                    playbackFailed = true;
+                    render();
+                });
+            } else {
+                image.hidden = !imageSource;
+                video.hidden = true;
+                if (documentLoaded) {
+                    startVideo(attempt);
+                } else {
+                    deferredPlay = () => startVideo(attempt);
+                }
+            }
+        } else {
+            image.hidden = !imageSource;
+            video.hidden = true;
             video.pause();
         }
 
