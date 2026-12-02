@@ -46,6 +46,13 @@ public class AlbumAdminService {
     private final FileStorageService fileStorageService;
     private final ObjectMapper objectMapper;
     private final AlbumService albumService;
+    private final org.springframework.beans.factory.ObjectProvider<UnitService> unitService;
+
+    private void invalidateAlbumCaches() {
+        albumService.invalidateListCache();
+        UnitService units = unitService.getIfAvailable();
+        if (units != null) units.invalidateCacheAfterCommit();
+    }
 
     @Transactional(readOnly = true)
     public AlbumAdminDto get(long albumId) {
@@ -194,7 +201,7 @@ public class AlbumAdminService {
         applyFields(album, null, albumName, releaseDate, albumInfo, albumType, albumFormat, musicVideoYoutubeId,
                 unitId, sectionId, artistIds, tracksJson, image, imageUrl, false);
         AlbumAdminDto dto = toDto(albumRepository.save(album));
-        albumService.invalidateListCache();
+        invalidateAlbumCaches();
         return dto;
     }
 
@@ -220,7 +227,7 @@ public class AlbumAdminService {
         applyFields(album, albumId, albumName, releaseDate, albumInfo, albumType, albumFormat, musicVideoYoutubeId,
                 unitId, sectionId, artistIds, tracksJson, image, imageUrl, clearImage);
         AlbumAdminDto dto = toDto(albumRepository.save(album));
-        albumService.invalidateListCache();
+        invalidateAlbumCaches();
         return dto;
     }
 
@@ -230,7 +237,7 @@ public class AlbumAdminService {
                 .orElseThrow(() -> new IllegalArgumentException("해당 앨범이 존재하지 않습니다. id=" + albumId));
         deleteManagedImage(album.getAlbumImage());
         albumRepository.delete(album);
-        albumService.invalidateListCache();
+        invalidateAlbumCaches();
     }
 
     private void applyFields(

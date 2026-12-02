@@ -66,20 +66,37 @@ public class MediaService {
         }
         return mediaRepository.findByTabOrderBySortOrderAscIdAsc(tab.getKey()).stream().filter(v->!v.getYoutubeId().equalsIgnoreCase(excludeId)).limit(limit).map(this::toDto).toList();
     }
+    private volatile List<MediaDto> tabIndexSource;
+    private volatile Map<String, List<MediaDto>> tabIndex = Map.of();
+
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> allByTab(String tab) {
-        if (localCatalog.affectsTab(tab)) {
-            return copyAll(cachedAll().stream().filter(video -> tab.equals(video.getTab())).toList());
-        }
         if (Arrays.stream(MediaTab.values()).noneMatch(value -> value.getKey().equals(tab))) return loadTab(tab);
-        return copyAll(catalogCache.getOrLoad(tab, () -> loadTab(tab)));
+        List<MediaDto> all = cachedAll();
+        return tabMap(all).getOrDefault(tab, List.of());
     }
 
-    /** 앱 시작 직후 카탈로그 전체와 탭별 목록을 미리 채워 첫 방문자가 계산을 기다리지 않게 한다. */
+    /** 앱 시작 직후 카탈로그 전체와 탭별 인덱스를 미리 채워 첫 방문자가 계산을 기다리지 않게 한다. */
     @Transactional(propagation = Propagation.SUPPORTS)
     public void warmCatalog() {
-        cachedAll();
-        for (MediaTab tab : MediaTab.values()) allByTab(tab.getKey());
+        tabMap(cachedAll());
+    }
+
+    private Map<String, List<MediaDto>> tabMap(List<MediaDto> all) {
+        if (tabIndexSource == all) return tabIndex;
+        Map<String, List<MediaDto>> grouped = new LinkedHashMap<>();
+        for (MediaDto video : all) {
+            if (video.getTab() == null) continue;
+            grouped.computeIfAbsent(video.getTab(), ignored -> new ArrayList<>()).add(video);
+        }
+        Map<String, List<MediaDto>> immutable = new LinkedHashMap<>();
+        for (var entry : grouped.entrySet()) {
+            immutable.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        Map<String, List<MediaDto>> snapshot = Map.copyOf(immutable);
+        tabIndex = snapshot;
+        tabIndexSource = all;
+        return snapshot;
     }
 
     private List<MediaDto> loadTab(String tab) {
@@ -100,7 +117,7 @@ public class MediaService {
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> listAll() {
-        return copyAll(cachedAll());
+        return cachedAll();
     }
 
     private List<MediaDto> cachedAll() {
@@ -108,13 +125,7 @@ public class MediaService {
                 mediaRepository.findAllWithArtists().stream().map(this::toDto).toList()));
     }
 
-    private static List<MediaDto> copyAll(List<MediaDto> source) {
-        List<MediaDto> copy = new ArrayList<>(source.size());
-        for (MediaDto video : source) copy.add(copyOf(video));
-        return copy;
-    }
-
-    private static MediaDto copyOf(MediaDto source) {
+    public static MediaDto copyOf(MediaDto source) {
         return MediaDto.builder()
                 .id(source.getId())
                 .tab(source.getTab())

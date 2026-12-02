@@ -9,6 +9,7 @@ import com.example.triplesweb.entity.UnitMember;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.UnitRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -33,6 +34,15 @@ public class UnitAdminService {
     private final UnitRepository unitRepository;
     private final ArtistRepository artistRepository;
     private final FileStorageService fileStorageService;
+    private final ObjectProvider<UnitService> unitService;
+    private final ObjectProvider<MediaGroupCast> mediaGroupCast;
+
+    private void invalidateUnitCaches() {
+        UnitService units = unitService.getIfAvailable();
+        if (units != null) units.invalidateCacheAfterCommit();
+        MediaGroupCast cast = mediaGroupCast.getIfAvailable();
+        if (cast != null) cast.invalidate();
+    }
 
     @Transactional(readOnly = true)
     public UnitAdminDto get(long unitId) {
@@ -83,7 +93,9 @@ public class UnitAdminService {
     ) {
         Unit unit = new Unit();
         applyFields(unit, null, unitName, smallName, formationDate, debutDate, visible, parentUnitId, artistIds, image, imageUrl, false);
-        return toDto(unitRepository.save(unit));
+        UnitAdminDto saved = toDto(unitRepository.save(unit));
+        invalidateUnitCaches();
+        return saved;
     }
 
     @Transactional
@@ -103,7 +115,9 @@ public class UnitAdminService {
         Unit unit = unitRepository.findById(unitId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 유닛이 존재하지 않습니다. id=" + unitId));
         applyFields(unit, unitId, unitName, smallName, formationDate, debutDate, visible, parentUnitId, artistIds, image, imageUrl, clearImage);
-        return toDto(unitRepository.save(unit));
+        UnitAdminDto saved = toDto(unitRepository.save(unit));
+        invalidateUnitCaches();
+        return saved;
     }
 
     @Transactional
@@ -133,6 +147,7 @@ public class UnitAdminService {
 
         String previousImage = unit.getUnitImage();
         unitRepository.delete(unit);
+        invalidateUnitCaches();
         deleteManagedImageAfterCommit(previousImage);
     }
 

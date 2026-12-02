@@ -31,13 +31,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ChemistryService {
 
-    private static final long LIST_CACHE_TTL_MS = 60_000L;
+    private static final long LIST_CACHE_TTL_MS = 300_000L;
 
     private final ChemistryRepository chemistryRepository;
     private final ArtistRepository artistRepository;
     private final FileStorageService fileStorageService;
     private final ObjectMapper objectMapper;
     private final ObjectProvider<ChemistryViewCache> viewCache;
+    private final ObjectProvider<MediaGroupCast> mediaGroupCast;
 
     private volatile List<ChemistryDto> listCache;
     private volatile long listCacheExpiresAt;
@@ -86,6 +87,10 @@ public class ChemistryService {
         ChemistryViewCache cache = viewCache.getIfAvailable();
         if (cache != null) {
             cache.invalidate();
+        }
+        MediaGroupCast cast = mediaGroupCast.getIfAvailable();
+        if (cast != null) {
+            cast.invalidate();
         }
     }
 

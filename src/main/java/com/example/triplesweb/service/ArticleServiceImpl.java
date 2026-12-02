@@ -6,10 +6,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * {@link ArticleService} 구현체. 게시글 CRUD와 카테고리별 최신 조회를 수행한다.
@@ -19,15 +23,34 @@ import java.util.List;
 @Transactional
 public class ArticleServiceImpl implements ArticleService {
 
+    private static final long SEARCH_CACHE_TTL_MS = 60_000L;
+    private static final int SEARCH_CACHE_MAX_ENTRIES = 256;
+
     private final ArticleRepository articleRepository;
     private final ArticleFileService articleFileService;
+    private final ConcurrentHashMap<String, CachedSearch> searchCache = new ConcurrentHashMap<>();
+
+    private record CachedSearch(List<Article> items, long expiresAt) {}
+
+    private void invalidateSearchCache() {
+        searchCache.clear();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                searchCache.clear();
+            }
+        });
+    }
 
     @Override
     public Article create(Article article) {
         Long maxDisplayId = articleRepository.findMaxDisplayIdByCategory(article.getCategory());
         long nextDisplayId = (maxDisplayId == null) ? 1L : maxDisplayId + 1;
         article.setDisplayId(nextDisplayId);
-        return articleRepository.save(article);
+        Article saved = articleRepository.save(article);
+        invalidateSearchCache();
+        return saved;
     }
 
     @Override
@@ -35,7 +58,9 @@ public class ArticleServiceImpl implements ArticleService {
         if (article == null || article.getId() == null) {
             throw new IllegalArgumentException("수정할 게시글이 없습니다.");
         }
-        return articleRepository.save(article);
+        Article saved = articleRepository.save(article);
+        invalidateSearchCache();
+        return saved;
     }
 
     @Override
@@ -57,7 +82,9 @@ public class ArticleServiceImpl implements ArticleService {
         }
         articleFileService.attachUploadedFiles(uploadedFiles, article);
         articleFileService.extractAndSaveFilesFromContent(article);
-        return articleRepository.save(article);
+        Article saved = articleRepository.save(article);
+        invalidateSearchCache();
+        return saved;
     }
 
     @Override
@@ -85,11 +112,25 @@ public class ArticleServiceImpl implements ArticleService {
         var pageable = PageRequest.of(0, safeLimit);
         if (keyword == null || keyword.isBlank()) return findRecentByCategory(category, safeLimit);
         String query = keyword.trim();
-        return switch (type == null ? "title" : type.toLowerCase(java.util.Locale.ROOT)) {
+        String mode = type == null ? "title" : type.toLowerCase(Locale.ROOT);
+        String cacheKey = (category == null ? "" : category.toLowerCase(Locale.ROOT))
+                + "|" + mode + "|" + query.toLowerCase(Locale.ROOT) + "|" + safeLimit;
+        long now = System.currentTimeMillis();
+        CachedSearch cached = searchCache.get(cacheKey);
+        if (cached != null && now < cached.expiresAt()) {
+            return cached.items();
+        }
+        List<Article> loaded = List.copyOf(switch (mode) {
             case "content" -> articleRepository.findByCategoryIgnoreCaseAndContentContainingIgnoreCaseOrderByIdDesc(category, query, pageable);
             case "writer", "userid", "author" -> articleRepository.findByCategoryIgnoreCaseAndUserIdContainingIgnoreCaseOrderByIdDesc(category, query, pageable);
             default -> articleRepository.findByCategoryIgnoreCaseAndTitleContainingIgnoreCaseOrderByIdDesc(category, query, pageable);
-        };
+        });
+        if (searchCache.size() >= SEARCH_CACHE_MAX_ENTRIES) {
+            searchCache.entrySet().removeIf(e -> now >= e.getValue().expiresAt());
+            if (searchCache.size() >= SEARCH_CACHE_MAX_ENTRIES) searchCache.clear();
+        }
+        searchCache.put(cacheKey, new CachedSearch(loaded, now + SEARCH_CACHE_TTL_MS));
+        return loaded;
     }
 
     @Override
@@ -118,6 +159,7 @@ public class ArticleServiceImpl implements ArticleService {
         return articleRepository.findById(id)
                 .map(a -> {
                     articleRepository.delete(a);
+                    invalidateSearchCache();
                     return a;
                 })
                 .orElse(null);

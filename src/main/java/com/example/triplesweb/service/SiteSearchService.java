@@ -30,6 +30,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -210,15 +211,96 @@ public class SiteSearchService {
 
     private record CosmoResults(List<Hit> hits, boolean hasMoreObjekts) {}
 
+    private volatile ObjektSearchIndex objektIndex;
+
+    private record ObjektSearchIndex(List<Map<String, Object>> sourceRef, IndexedObjekt[] sortedDesc) {}
+
+    private record IndexedObjekt(
+            Map<String, Object> raw,
+            String baseLower,
+            String seasonCode,
+            String composite,
+            List<String> memberNumbers,
+            Set<String> memberSearchTerms,
+            String displayMemberLower
+    ) {
+        boolean matches(String q, boolean memberNumberQuery, boolean knownSeasonCode) {
+            if (memberNumberQuery) return memberNumbers.contains(q);
+            if (knownSeasonCode) return q.equals(seasonCode);
+            if (!composite.isEmpty() && composite.contains(q)) return true;
+            if (baseLower.contains(q)) return true;
+            for (String term : memberSearchTerms) {
+                if (term.contains(q)) return true;
+            }
+            return displayMemberLower.contains(q);
+        }
+    }
+
+    private List<Map<String, Object>> matchTopObjekts(List<Map<String, Object>> raw, String query, int limit) {
+        if (raw == null || raw.isEmpty() || query == null || query.isBlank() || limit <= 0) return List.of();
+        if (raw.size() <= 100) {
+            return raw.stream()
+                    .filter(objekt -> objektMatches(query, objekt))
+                    .sorted(Comparator.comparing((Map<String, Object> item) -> first(item, "createdAt"),
+                            Comparator.reverseOrder()))
+                    .limit(limit)
+                    .toList();
+        }
+        ObjektSearchIndex index = getOrBuildObjektIndex(raw);
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        boolean memberNumberQuery = MemberPortraitOptions.objektMemberNumberQueries().contains(q);
+        boolean knownSeasonCode = ObjektSeasonCodes.isKnownCode(q);
+        List<Map<String, Object>> matched = new ArrayList<>(limit);
+        for (IndexedObjekt item : index.sortedDesc()) {
+            if (item.matches(q, memberNumberQuery, knownSeasonCode)) {
+                matched.add(item.raw());
+                if (matched.size() >= limit) break;
+            }
+        }
+        return matched;
+    }
+
+    private ObjektSearchIndex getOrBuildObjektIndex(List<Map<String, Object>> raw) {
+        ObjektSearchIndex existing = objektIndex;
+        if (existing != null && existing.sourceRef() == raw) return existing;
+        synchronized (this) {
+            existing = objektIndex;
+            if (existing != null && existing.sourceRef() == raw) return existing;
+            List<Map<String, Object>> sorted = new ArrayList<>(raw);
+            sorted.sort(Comparator.comparing((Map<String, Object> item) -> first(item, "createdAt"),
+                    Comparator.reverseOrder()));
+            IndexedObjekt[] entries = new IndexedObjekt[sorted.size()];
+            for (int i = 0; i < sorted.size(); i++) {
+                Map<String, Object> objekt = sorted.get(i);
+                String season = first(objekt, "season", "seasonKey");
+                String collectionNo = first(objekt, "collectionNo", "collectionNumber");
+                String member = first(objekt, "member", "memberName");
+                String baseLower = String.join(" ",
+                        first(objekt, "searchText"), first(objekt, "collectionId"), first(objekt, "slug"),
+                        first(objekt, "season"), first(objekt, "seasonKey"), first(objekt, "member"),
+                        first(objekt, "memberName"), first(objekt, "artist"), first(objekt, "collectionNo"),
+                        first(objekt, "class"), first(objekt, "classKey"), first(objekt, "numberValue"))
+                        .toLowerCase(Locale.ROOT);
+                entries[i] = new IndexedObjekt(
+                        objekt,
+                        baseLower,
+                        ObjektSeasonCodes.code(season),
+                        ObjektSeasonCodes.composite(season, collectionNo),
+                        MemberPortraitOptions.objektMemberNumbers(member),
+                        MemberPortraitOptions.memberSearchTerms(member),
+                        MemberPortraitOptions.displayMember(member).toLowerCase(Locale.ROOT));
+            }
+            ObjektSearchIndex built = new ObjektSearchIndex(raw, entries);
+            objektIndex = built;
+            return built;
+        }
+    }
+
     private CosmoResults cosmoHits(String query) {
         List<Hit> hits = new ArrayList<>();
         // 멤버 상세의 오브젝트 목록과 동일하게 생성 시각이 최신인 항목부터 표시한다.
-        List<Map<String, Object>> matchingObjekts = safeList(() -> objekts.findCollections("triples")).stream()
-                .filter(objekt -> objektMatches(query, objekt))
-                .sorted(Comparator.comparing((Map<String, Object> item) -> first(item, "createdAt"),
-                        Comparator.reverseOrder()))
-                .limit(OBJEKT_LIMIT)
-                .toList();
+        List<Map<String, Object>> matchingObjekts = matchTopObjekts(
+                safeList(() -> objekts.findCollections("triples")), query, OBJEKT_LIMIT);
         for (Map<String, Object> objekt : matchingObjekts) {
             String member = MemberPortraitOptions.displayMember(first(objekt, "member", "memberName"));
             String number = first(objekt, "collectionNo", "collectionNumber");
@@ -233,13 +315,18 @@ public class SiteSearchService {
             hits.add(gravityHit);
             if (hits.size() >= LIMIT) return new CosmoResults(hits, hasMoreObjekts);
         }
-        for (String category : List.of("trade", "sell", "group-orders")) {
+        List<String> categories = List.of("trade", "sell", "group-orders");
+        List<CompletableFuture<List<Article>>> articleFutures = categories.stream()
+                .map(category -> CompletableFuture.supplyAsync(() -> articleHits(category, query)))
+                .toList();
+        for (int i = 0; i < categories.size(); i++) {
+            String category = categories.get(i);
             String kind = switch (category) {
                 case "sell" -> "거래";
                 case "group-orders" -> "분철";
                 default -> "교환";
             };
-            for (Article article : articleHits(category, query)) {
+            for (Article article : articleFutures.get(i).join()) {
                 hits.add(hit(article.getTitle(), "/cosmo/" + category + "/" + article.getId(), kind,
                         blankTo(article.getUserId(), kind)));
                 if (hits.size() >= LIMIT) return new CosmoResults(hits, hasMoreObjekts);

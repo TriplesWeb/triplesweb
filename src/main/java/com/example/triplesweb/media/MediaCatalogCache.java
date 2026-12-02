@@ -70,8 +70,31 @@ public class MediaCatalogCache {
     public void evictAndWarm() {
         Generation next = new Generation();
         generation = next;
+        Supplier<List<MediaDto>> allLoader = loaders.get("all");
+        if (allLoader != null) {
+            refreshInBackground(next, "all", allLoader, false);
+        }
         for (var item : loaders.entrySet()) {
-            refreshInBackground(next, item.getKey(), item.getValue());
+            if ("all".equals(item.getKey())) continue;
+            refreshInBackground(next, item.getKey(), item.getValue(), false);
+        }
+    }
+
+    /**
+     * 조회수·외부 동기화 등 백그라운드 갱신용.
+     * 기존 스냅샷을 비우지 않고 백그라운드에서 새 값을 계산해 교체하므로,
+     * 갱신 중 들어오는 요청도 콜드 미스 없이 즉시 응답한다.
+     * 갱신 도중 관리자 쓰기로 {@link #evict()}가 일어나면 이전 세대의 결과는 버린다.
+     */
+    public void refreshAllInBackground() {
+        Generation current = generation;
+        Supplier<List<MediaDto>> allLoader = loaders.get("all");
+        if (allLoader != null) {
+            refreshInBackground(current, "all", allLoader, true);
+        }
+        for (var item : loaders.entrySet()) {
+            if ("all".equals(item.getKey())) continue;
+            refreshInBackground(current, item.getKey(), item.getValue(), true);
         }
     }
 
@@ -89,24 +112,46 @@ public class MediaCatalogCache {
     }
 
     private List<MediaDto> load(Generation target, String key, Supplier<List<MediaDto>> loader) {
+        java.util.concurrent.CompletableFuture<List<MediaDto>> existing = target.inFlight.get(key);
+        if (existing != null) {
+            try {
+                return existing.join();
+            } catch (RuntimeException ignored) {
+                // 백그라운드 적재가 실패했으면 요청 스레드가 직접 다시 적재한다.
+            }
+        }
         return target.entries.compute(key, (ignored, cached) -> fresh(cached) ? cached
                 : new Entry(List.copyOf(loader.get()), clock.getAsLong() + TTL_MS)).videos();
     }
 
     private void refreshInBackground(Generation target, String key, Supplier<List<MediaDto>> loader) {
+        refreshInBackground(target, key, loader, false);
+    }
+
+    private void refreshInBackground(Generation target, String key, Supplier<List<MediaDto>> loader, boolean force) {
         if (!target.refreshing.add(key)) return;
         try {
             refresher.execute(() -> {
+                java.util.concurrent.CompletableFuture<List<MediaDto>> future = null;
                 try {
-                    // 만료된 항목만 다시 계산한다. 그 사이 다른 스레드가 채웠다면 그대로 둔다.
+                    if (generation != target) return;
                     Entry cached = target.entries.get(key);
-                    if (!fresh(cached)) {
-                        target.entries.compute(key, (ignored, current) -> fresh(current) ? current
-                                : new Entry(List.copyOf(loader.get()), clock.getAsLong() + TTL_MS));
+                    if (force || !fresh(cached)) {
+                        future = new java.util.concurrent.CompletableFuture<>();
+                        target.inFlight.put(key, future);
+                        // DB 조회는 맵 버킷 락 밖에서 수행해 읽기 요청이 블로킹되지 않게 한다.
+                        List<MediaDto> loaded = List.copyOf(loader.get());
+                        long expiresAt = clock.getAsLong() + TTL_MS;
+                        if (generation == target) {
+                            target.entries.put(key, new Entry(loaded, expiresAt));
+                        }
+                        future.complete(loaded);
                     }
                 } catch (RuntimeException ex) {
                     log.warn("미디어 카탈로그 백그라운드 갱신 실패: {}", key, ex);
+                    if (future != null) future.completeExceptionally(ex);
                 } finally {
+                    if (future != null) target.inFlight.remove(key, future);
                     target.refreshing.remove(key);
                 }
             });
@@ -131,6 +176,7 @@ public class MediaCatalogCache {
 
     private static final class Generation {
         final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
+        final ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<MediaDto>>> inFlight = new ConcurrentHashMap<>();
         final Set<String> refreshing = ConcurrentHashMap.newKeySet();
     }
 

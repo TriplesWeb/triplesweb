@@ -393,6 +393,43 @@ class SiteSearchServiceTest {
         assertThat(search.searchInitial("assemble", null).isHasAny()).isTrue();
     }
 
+    @Test
+    void indexedObjektSearchMatchesDirectFilterOrderForLargeCatalog() {
+        List<Map<String, Object>> largeCatalog = new java.util.ArrayList<>();
+        for (int i = 1; i <= 250; i++) {
+            String member = (i % 3 == 0) ? "SeoYeon" : (i % 3 == 1 ? "HaYeon" : "ChaeWon");
+            String season = (i % 2 == 0) ? "Cream02" : "Atom01";
+            String colNo = String.format("%03dA", 100 + i);
+            largeCatalog.add(Map.of(
+                    "member", member,
+                    "artist", "tripleS",
+                    "season", season,
+                    "collectionNo", colNo,
+                    "collectionId", season + " " + member + " " + colNo,
+                    "slug", (season + "-" + member + "-" + colNo).toLowerCase(),
+                    "searchText", season + " " + member + " " + colNo + " tripleS",
+                    "createdAt", String.format("2026-01-%02dT%02d:00:00Z", (i % 28) + 1, i % 24)
+            ));
+        }
+        List<Map<String, Object>> immutable = List.copyOf(largeCatalog);
+        when(objekts.findCollections("triples")).thenReturn(immutable);
+
+        for (String query : List.of("tripleS", "s1", "cc", "cc350", "서연", "없는검색어")) {
+            List<String> expectedSlugs = immutable.stream()
+                    .filter(item -> SiteSearchService.objektMatches(query, item))
+                    .sorted(java.util.Comparator.comparing((Map<String, Object> item) -> String.valueOf(item.get("createdAt")),
+                            java.util.Comparator.reverseOrder()))
+                    .limit(SiteSearchService.OBJEKT_LIMIT)
+                    .map(com.example.triplesweb.util.ObjektLinks::detail)
+                    .toList();
+            List<String> actualHrefs = tab(search.search(query, "cosmo"), "cosmo").getHits().stream()
+                    .filter(SiteSearchService.Hit::isObjekt)
+                    .map(SiteSearchService.Hit::getHref)
+                    .toList();
+            assertThat(actualHrefs).as("query=%s", query).containsExactlyElementsOf(expectedSlugs);
+        }
+    }
+
     private static Map<String, Object> objekt(String number, String createdAt) {
         return Map.of("member", "지연", "collectionNo", number,
                 "collectionId", "id-" + number, "slug", "slug-" + number, "createdAt", createdAt);
