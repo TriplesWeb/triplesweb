@@ -53,6 +53,7 @@ public class ArchiveService {
 
     private static final long INDEX_TTL_MS = 300_000L;
     private static final long FILTER_TTL_MS = 300_000L;
+    static final int PAGE_CACHE_MAX_ENTRIES = 256;
 
     private final ArchiveRepository archiveRepository;
     private final FileStorageService fileStorageService;
@@ -253,6 +254,10 @@ public class ArchiveService {
                 : cachedCount(filterCacheKey("count", type, keyword, members, from, to, source, unclassifiedOnly, requireAllMembers),
                         () -> countArchives(spec));
         Page<Archive> result = new PageImpl<>(withUnitIds(content), pageable, total);
+        if (pageCache.size() >= PAGE_CACHE_MAX_ENTRIES) {
+            pageCache.entrySet().removeIf(entry -> now - entry.getValue().at() >= FILTER_TTL_MS);
+            if (pageCache.size() >= PAGE_CACHE_MAX_ENTRIES) pageCache.clear();
+        }
         pageCache.put(pageKey, new CachedPage(result, now));
         return result;
     }

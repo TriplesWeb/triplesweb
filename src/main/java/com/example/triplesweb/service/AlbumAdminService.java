@@ -49,7 +49,7 @@ public class AlbumAdminService {
     private final org.springframework.beans.factory.ObjectProvider<UnitService> unitService;
 
     private void invalidateAlbumCaches() {
-        albumService.invalidateListCache();
+        albumService.invalidateListCacheAfterCommit();
         UnitService units = unitService.getIfAvailable();
         if (units != null) units.invalidateCacheAfterCommit();
     }

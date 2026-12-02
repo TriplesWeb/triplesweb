@@ -8,6 +8,8 @@ import com.example.triplesweb.entity.UnitMember;
 import com.example.triplesweb.media.MediaGroupMentions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +31,17 @@ public class MediaGroupCast {
 
     public void invalidate() {
         cachedAt = 0L;
+    }
+
+    public void invalidateAfterCommit() {
+        invalidate();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidate();
+            }
+        });
     }
 
     public List<String> membersMentioned(String title, String description) {

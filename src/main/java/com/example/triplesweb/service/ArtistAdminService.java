@@ -54,6 +54,7 @@ public class ArtistAdminService {
     private final FileStorageService fileStorageService;
     private final MediaCatalogCache mediaCatalogCache;
     private final ObjectProvider<ArtistSnapshotService> artistSnapshot;
+    private final ObjectProvider<MediaGroupCast> mediaGroupCast;
 
     @Transactional(readOnly = true)
     public GroupIntroDto getGroupIntro() {
@@ -209,6 +210,8 @@ public class ArtistAdminService {
         syncUnits(artist, unitIds);
         Artist saved = artistRepository.save(artist);
         unitService.invalidateCacheAfterCommit();
+        MediaGroupCast cast = mediaGroupCast.getIfAvailable();
+        if (cast != null) cast.invalidateAfterCommit();
         refreshArtistSnapshotAfterCommit();
         if (mediaCastChanged) mediaCatalogCache.evictAfterCommit();
         return toDto(saved);

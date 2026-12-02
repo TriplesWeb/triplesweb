@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -85,6 +87,18 @@ public class AlbumService {
         allAlbumsCacheExpiresAt = 0L;
         listCache = null;
         listCacheExpiresAt = 0L;
+    }
+
+    /** 트랜잭션 커밋 후에도 목록 캐시를 비워 커밋 전 재적재로 인한 오래된 스냅샷을 막는다. */
+    public void invalidateListCacheAfterCommit() {
+        invalidateListCache();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidateListCache();
+            }
+        });
     }
 
     private List<AlbumSectionGroupDto> buildGroupedBySection() {

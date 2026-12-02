@@ -41,7 +41,7 @@ public class UnitAdminService {
         UnitService units = unitService.getIfAvailable();
         if (units != null) units.invalidateCacheAfterCommit();
         MediaGroupCast cast = mediaGroupCast.getIfAvailable();
-        if (cast != null) cast.invalidate();
+        if (cast != null) cast.invalidateAfterCommit();
     }
 
     @Transactional(readOnly = true)
