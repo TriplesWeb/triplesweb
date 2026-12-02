@@ -153,7 +153,14 @@ public final class MediaSubsection {
     }
 
     public static boolean isMemberChannel(String channelId) {
-        return sameChannel(channelId, CHAEYEON_CHANNEL) || sameChannel(channelId, HAYEON_CHANNEL);
+        return memberKey(channelId) != null;
+    }
+
+    /** 채연·하연 유튜브 계정이면 그 속탭 키. 제목과 관계없이 채널만 본다. */
+    public static String memberKey(String channelId) {
+        if (sameChannel(channelId, CHAEYEON_CHANNEL)) return "chaeyeon";
+        if (sameChannel(channelId, HAYEON_CHANNEL)) return "hayeon";
+        return null;
     }
 
     public static boolean notable(String title, String description, Long views) {
@@ -189,9 +196,9 @@ public final class MediaSubsection {
     }
 
     private static String externalKey(String title, String channelId) {
+        String member = memberKey(channelId);
+        if (member != null) return member;
         if (title != null && title.contains("배지전쟁")) return "badge";
-        if (sameChannel(channelId, CHAEYEON_CHANNEL)) return "chaeyeon";
-        if (sameChannel(channelId, HAYEON_CHANNEL)) return "hayeon";
         return "guest";
     }
 

@@ -301,6 +301,21 @@ public class MediaService {
         }
         int changed = 0;
         for (Media media : mediaRepository.findAll()) {
+            String member = MediaSubsection.memberKey(media.getChannelId());
+            if (member != null) {
+                if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
+                boolean rowChanged = false;
+                if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
+                    media.setTab(MediaTab.EXTERNAL.getKey());
+                    rowChanged = true;
+                }
+                if (!member.equals(media.getSubsection())) {
+                    media.setSubsection(member);
+                    rowChanged = true;
+                }
+                if (rowChanged) changed++;
+                continue;
+            }
             if (media.isCuratedTab() || MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
             boolean official = MediaTabClassifier.legacyOfficial(media.getChannelId(), officialChannelId);
             boolean musicShow = !official && MediaTabClassifier.isMusicShow(media.getMediaTitle())
