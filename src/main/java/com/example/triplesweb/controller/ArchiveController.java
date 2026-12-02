@@ -90,7 +90,8 @@ public class ArchiveController {
                               @RequestParam(required = false) String source,
                               @RequestParam(required = false) String chem,
                               @RequestParam(required = false) String sort,
-                              HttpServletRequest request, HttpServletResponse response, HttpSession session, Model model) {
+                              HttpServletRequest request, HttpServletResponse response, Model model) {
+        HttpSession session = request.getSession(false);
         response.addHeader(HttpHeaders.VARY, FILTER_HEADER);
         String jump = pageJumpRedirect(go, request);
         if (jump != null) return jump;
@@ -120,7 +121,8 @@ public class ArchiveController {
                                 @RequestParam(required = false) List<String> members,
                                 @RequestParam(required = false) String sort,
                                 @RequestParam(required = false) String source,
-                                HttpServletRequest request, HttpServletResponse response, HttpSession session, Model model) {
+                                HttpServletRequest request, HttpServletResponse response, Model model) {
+        HttpSession session = request.getSession(false);
         response.addHeader(HttpHeaders.VARY, FILTER_HEADER);
         String jump = pageJumpRedirect(go, request);
         if (jump != null) return jump;

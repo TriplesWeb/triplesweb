@@ -10,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -27,8 +29,33 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UnitService {
 
+    private static final long CACHE_TTL_MS = 300_000L;
+
     private final UnitRepository unitRepository;
     private final AlbumRepository albumRepository;
+
+    private volatile List<Unit> archiveUnitsCache;
+    private volatile long archiveUnitsCacheExpiresAt;
+    private volatile List<Map<String, Object>> checkboxOptionsCache;
+    private volatile long checkboxOptionsCacheExpiresAt;
+
+    public void invalidateCache() {
+        archiveUnitsCache = null;
+        archiveUnitsCacheExpiresAt = 0L;
+        checkboxOptionsCache = null;
+        checkboxOptionsCacheExpiresAt = 0L;
+    }
+
+    public void invalidateCacheAfterCommit() {
+        invalidateCache();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidateCache();
+            }
+        });
+    }
 
     @Transactional(readOnly = true)
     public List<Unit> listVisible() {
@@ -65,11 +92,17 @@ public class UnitService {
     /** 아카이브 폴더 분류용. 멤버만 필요하고 앨범 병합은 생략한다. */
     @Transactional(readOnly = true)
     public List<Unit> listVisibleForArchive() {
+        long now = System.currentTimeMillis();
+        List<Unit> cached = archiveUnitsCache;
+        if (cached != null && now < archiveUnitsCacheExpiresAt) return cached;
         List<Unit> visible = unitRepository.findAllForUnitPage().stream().filter(Unit::isVisible).toList();
         for (Unit unit : visible) {
             sortMembersByArtistId(unit);
         }
-        return visible;
+        List<Unit> snapshot = List.copyOf(visible);
+        archiveUnitsCache = snapshot;
+        archiveUnitsCacheExpiresAt = System.currentTimeMillis() + CACHE_TTL_MS;
+        return snapshot;
     }
 
     /**
@@ -78,7 +111,10 @@ public class UnitService {
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listUnitCheckboxOptions() {
-        return filterCheckboxEditable(unitRepository.findAllForUnitPage()).stream()
+        long now = System.currentTimeMillis();
+        List<Map<String, Object>> cached = checkboxOptionsCache;
+        if (cached != null && now < checkboxOptionsCacheExpiresAt) return cached;
+        List<Map<String, Object>> built = filterCheckboxEditable(unitRepository.findAllForUnitPage()).stream()
                 .sorted(Comparator.comparingLong(unit -> unit.getUnitId() != null ? unit.getUnitId() : 0L))
                 .map(unit -> {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -96,9 +132,12 @@ public class UnitService {
                     if (!color.isBlank()) {
                         row.put("unitColor", color);
                     }
-                    return row;
+                    return java.util.Collections.unmodifiableMap(row);
                 })
-                .collect(Collectors.toList());
+                .toList();
+        checkboxOptionsCache = built;
+        checkboxOptionsCacheExpiresAt = System.currentTimeMillis() + CACHE_TTL_MS;
+        return built;
     }
 
     /** 체크 UI에 노출되는 유닛 id. 아티스트 저장 시 UI 밖 소속은 건드리지 않는다. */

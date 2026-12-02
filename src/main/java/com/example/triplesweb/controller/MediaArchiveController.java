@@ -15,6 +15,7 @@ import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
+import com.example.triplesweb.service.ArtistSnapshotService;
 import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
 import com.example.triplesweb.service.MediaChannelSyncService;
@@ -34,6 +35,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -69,6 +71,7 @@ public class MediaArchiveController {
     private final MediaYoutubeCastService youtubeCast;
     private final MediaChannelSyncService youtubeSync;
     private final ArtistRepository artistRepository;
+    private final ObjectProvider<ArtistSnapshotService> artistSnapshot;
     private final ScheduleRepository scheduleRepository;
     private final AboutAdminAuth aboutAdminAuth;
     private final ObjectMapper objectMapper;
@@ -76,6 +79,15 @@ public class MediaArchiveController {
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
     private final MediaGroupCast groupCast;
+
+    private final java.util.concurrent.ConcurrentHashMap<String, SortedSplit> sortedSplitCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record SortedSplit(List<MediaDto> sourceRef, List<MediaDto> longForm, List<MediaDto> shortForm) {}
+
+    private List<Artist> loadArtists() {
+        ArtistSnapshotService snapshot = artistSnapshot.getIfAvailable();
+        return snapshot != null ? snapshot.findAll() : artistRepository.findAll();
+    }
 
     @GetMapping({"/media/official", "/media"})
     public String mediaPage(@RequestParam(name = "tab", defaultValue = "all") String tab,
@@ -140,43 +152,54 @@ public class MediaArchiveController {
         boolean memberFiltered = !selectedMembers.isEmpty();
         String query = q == null ? "" : q.trim();
         boolean dateFiltered = rangeStart != null || rangeEnd != null;
-        List<Artist> artists = artistRepository.findAll();
-        List<MediaDto> filtered = new ArrayList<>(all ? media.listAll() : media.allByTab(tab));
-        if (!all) {
-            String selectedTab = tab;
-            filtered.removeIf(video -> !belongsToTab(video, selectedTab));
-        }
-        if (memberFiltered) {
-            boolean allMembersSelected = MemberPortraitOptions.coversFullLineup(selectedMembers);
-            filtered.removeIf(v -> !matchesMembers(expandedCast(v, null), selectedMembers, allMembersSelected));
-        }
-        if (!query.isEmpty()) {
-            filtered.removeIf(v -> !MediaSearch.matches(v.getTitle(), query));
-        }
-        if (dateFiltered) {
-            filtered.removeIf(v -> !matchesPublished(v.getPublishedOn(), rangeStart, rangeEnd));
-        }
+        List<Artist> artists = loadArtists();
+        List<MediaDto> source = all ? media.listAll() : media.allByTab(tab);
         MediaSignalEra selectedEra = "signal".equals(tab) ? MediaSignalEra.fromKey(era) : null;
-        if (selectedEra != null) {
-            filtered.removeIf(v -> !MediaSignalEra.matches(v.getPublishedOn(), v.getTitle(), selectedEra.getKey(), v.getSubsection()));
-        }
         final String activeTab = tab;
         final String subKey = MediaSubsection.normalize(activeTab, sub);
-        if (subKey != null) {
-            filtered.removeIf(video -> !MediaSubsection.matches(
-                    activeTab, subKey, video.getTitle(), video.getChannelId(), video.getSubsection()));
-        }
         MediaShortsCategory selectedShortsCategory = shortsTab ? MediaShortsCategory.fromKey(shortsCategory) : null;
-        if (selectedShortsCategory != null) {
-            filtered.removeIf(video -> MediaShortsCategory.effective(
-                    video.getTitle(), video.getChannelId(), video.getSubsection()) != selectedShortsCategory);
-        }
-        MediaOrdering.sort(filtered, sortKey);
-        List<MediaDto> longForm = new ArrayList<>();
-        List<MediaDto> shortForm = new ArrayList<>();
-        for (MediaDto video : filtered) {
-            if (shortForm(video)) shortForm.add(video);
-            else longForm.add(video);
+        boolean unfiltered = !memberFiltered && query.isEmpty() && !dateFiltered
+                && selectedEra == null && subKey == null && selectedShortsCategory == null;
+        List<MediaDto> longForm;
+        List<MediaDto> shortForm;
+        if (unfiltered && isImmutableList(source)) {
+            SortedSplit split = cachedSortedSplit(source, tab, all, sortKey);
+            longForm = split.longForm();
+            shortForm = split.shortForm();
+        } else {
+            List<MediaDto> filtered = new ArrayList<>(source);
+            if (!all) {
+                String selectedTab = tab;
+                filtered.removeIf(video -> !belongsToTab(video, selectedTab));
+            }
+            if (memberFiltered) {
+                boolean allMembersSelected = MemberPortraitOptions.coversFullLineup(selectedMembers);
+                filtered.removeIf(v -> !matchesMembers(expandedCast(v, null), selectedMembers, allMembersSelected));
+            }
+            if (!query.isEmpty()) {
+                filtered.removeIf(v -> !MediaSearch.matches(v.getTitle(), query));
+            }
+            if (dateFiltered) {
+                filtered.removeIf(v -> !matchesPublished(v.getPublishedOn(), rangeStart, rangeEnd));
+            }
+            if (selectedEra != null) {
+                filtered.removeIf(v -> !MediaSignalEra.matches(v.getPublishedOn(), v.getTitle(), selectedEra.getKey(), v.getSubsection()));
+            }
+            if (subKey != null) {
+                filtered.removeIf(video -> !MediaSubsection.matches(
+                        activeTab, subKey, video.getTitle(), video.getChannelId(), video.getSubsection()));
+            }
+            if (selectedShortsCategory != null) {
+                filtered.removeIf(video -> MediaShortsCategory.effective(
+                        video.getTitle(), video.getChannelId(), video.getSubsection()) != selectedShortsCategory);
+            }
+            MediaOrdering.sort(filtered, sortKey);
+            longForm = new ArrayList<>();
+            shortForm = new ArrayList<>();
+            for (MediaDto video : filtered) {
+                if (shortForm(video)) shortForm.add(video);
+                else longForm.add(video);
+            }
         }
         MediaDto featured = null;
         List<MediaDto> recommendations = List.of();
@@ -187,14 +210,20 @@ public class MediaArchiveController {
         int current = Math.min(totalPages, Math.max(1, page));
         int fromIdx = (current - 1) * pageSize;
         int toIdx = Math.min(fromIdx + pageSize, total);
-        List<MediaDto> pageItems = total == 0 ? List.of() : archive.subList(fromIdx, toIdx);
+        List<MediaDto> pageItems = total == 0 ? List.of() : copyPageItems(archive.subList(fromIdx, toIdx));
         List<MediaDto> videos = shortsOnly ? List.of() : pageItems;
         List<MediaDto> shorts = List.of();
         if (shortsOnly) {
             shorts = pageItems;
         } else if (all) {
-            if (!"latest".equals(sortKey)) MediaOrdering.sort(shortForm, "latest");
-            shorts = shortForm.stream().limit(SHORTS_PREVIEW).toList();
+            List<MediaDto> latestShorts;
+            if (!"latest".equals(sortKey)) {
+                latestShorts = new ArrayList<>(shortForm);
+                MediaOrdering.sort(latestShorts, "latest");
+            } else {
+                latestShorts = shortForm;
+            }
+            shorts = copyPageItems(latestShorts.subList(0, Math.min(SHORTS_PREVIEW, latestShorts.size())));
         }
         List<MediaDto> shown = new ArrayList<>(videos);
         shown.addAll(shorts);
@@ -266,8 +295,8 @@ public class MediaArchiveController {
                 MemberSetCatalogJson.chemistrySets(chemistries, chemistryGroups),
                 MemberSetCatalogJson.unitSets(unitOptions)));
         model.addAttribute("query", query);
-        model.addAttribute("memberPickerOptions", resultsPartial ? List.of() : portraitOptions(selectedMembers));
-        model.addAttribute("editMemberOptions", resultsPartial ? List.of() : portraitOptions(List.of()));
+        model.addAttribute("memberPickerOptions", resultsPartial ? List.of() : portraitOptions(artists, selectedMembers));
+        model.addAttribute("editMemberOptions", resultsPartial ? List.of() : portraitOptions(artists, List.of()));
         model.addAttribute("hasActiveFilters", memberFiltered || dateFiltered || !query.isEmpty() || !"latest".equals(sortKey) || legacyShortsFilter || subKey != null);
         model.addAttribute("videos", videos);
         model.addAttribute("hasVideos", total > 0);
@@ -279,14 +308,14 @@ public class MediaArchiveController {
     @GetMapping(value = {"/api/media/official/pick-catalog", "/media/pick-catalog.json"}, produces = "application/json")
     @ResponseBody
     public String pickCatalogJson(@RequestParam(defaultValue = "false") boolean includeShorts) {
-        List<Artist> artists = artistRepository.findAll();
+        List<Artist> artists = loadArtists();
         List<MediaDto> videos = new ArrayList<>();
         for (MediaDto video : media.listAll()) {
-            if (shortForm(video)) {
-                if (!includeShorts) continue;
-                video.setTab(MediaTab.SHORTS.getKey());
-            }
-            videos.add(video);
+            boolean isShort = shortForm(video);
+            if (isShort && !includeShorts) continue;
+            MediaDto copy = MediaService.copyOf(video);
+            if (isShort) copy.setTab(MediaTab.SHORTS.getKey());
+            videos.add(copy);
         }
         attachMemberBadges(videos, artists);
         return catalogJson(videos, false);
@@ -302,9 +331,9 @@ public class MediaArchiveController {
         List<MediaDto> candidates = media.allByTab(anchor.getTab()).stream()
                 .filter(video -> belongsToTab(video, anchor.getTab()))
                 .toList();
-        List<MediaDto> chosen = MediaRecommendations.choose(anchor, candidates);
+        List<MediaDto> chosen = copyPageItems(MediaRecommendations.choose(anchor, candidates));
         if (chosen.isEmpty()) return "[]";
-        attachMemberBadges(chosen, artistRepository.findAll());
+        attachMemberBadges(chosen, loadArtists());
         return catalogJson(chosen, true);
     }
 
@@ -523,13 +552,46 @@ public class MediaArchiveController {
         return options;
     }
 
-    private List<Map<String, Object>> portraitOptions(List<String> selectedNames) {
+    private List<Map<String, Object>> portraitOptions(List<Artist> artists, List<String> selectedNames) {
         List<String> selected = selectedNames == null ? List.of() : selectedNames;
-        List<Map<String, Object>> options = MemberPortraitOptions.fromArtists(artistRepository.findAll(), false);
+        List<Map<String, Object>> options = MemberPortraitOptions.fromArtists(artists, false);
         for (Map<String, Object> option : options) {
             option.put("active", selected.contains(String.valueOf(option.get("value"))));
         }
         return options;
+    }
+
+    private SortedSplit cachedSortedSplit(List<MediaDto> source, String tab, boolean all, String sortKey) {
+        String key = tab + "|" + sortKey;
+        SortedSplit existing = sortedSplitCache.get(key);
+        if (existing != null && existing.sourceRef() == source) {
+            return existing;
+        }
+        List<MediaDto> filtered = new ArrayList<>(source);
+        if (!all) {
+            filtered.removeIf(video -> !belongsToTab(video, tab));
+        }
+        MediaOrdering.sort(filtered, sortKey);
+        List<MediaDto> longForm = new ArrayList<>();
+        List<MediaDto> shortForm = new ArrayList<>();
+        for (MediaDto video : filtered) {
+            if (shortForm(video)) shortForm.add(video);
+            else longForm.add(video);
+        }
+        SortedSplit built = new SortedSplit(source, List.copyOf(longForm), List.copyOf(shortForm));
+        sortedSplitCache.put(key, built);
+        return built;
+    }
+
+    private static boolean isImmutableList(List<?> list) {
+        return list != null && list.getClass().getName().startsWith("java.util.ImmutableCollections");
+    }
+
+    private static List<MediaDto> copyPageItems(List<MediaDto> items) {
+        if (items == null || items.isEmpty()) return List.of();
+        List<MediaDto> copy = new ArrayList<>(items.size());
+        for (MediaDto item : items) copy.add(MediaService.copyOf(item));
+        return copy;
     }
 
     private static List<String> selectedMembers(List<String> members, String artist) {

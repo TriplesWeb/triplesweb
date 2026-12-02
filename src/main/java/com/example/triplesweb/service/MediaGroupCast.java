@@ -1,18 +1,15 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.dto.ChemistryDto;
+import com.example.triplesweb.dto.ChemistryGroupDto;
 import com.example.triplesweb.entity.Artist;
-import com.example.triplesweb.entity.Chemistry;
-import com.example.triplesweb.entity.ChemistryGroup;
 import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
 import com.example.triplesweb.media.MediaGroupMentions;
-import com.example.triplesweb.repository.ChemistryGroupRepository;
-import com.example.triplesweb.repository.ChemistryRepository;
-import com.example.triplesweb.repository.UnitRepository;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,16 +20,29 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class MediaGroupCast {
-    private static final long CACHE_MS = 60_000L;
-    private static final TypeReference<List<String>> NAMES = new TypeReference<>() {};
+    private static final long CACHE_MS = 300_000L;
 
-    private final ChemistryRepository chemistries;
-    private final ChemistryGroupRepository chemistryGroups;
-    private final UnitRepository units;
-    private final ObjectMapper objectMapper;
+    private final ChemistryService chemistryService;
+    private final ChemistryGroupService chemistryGroupService;
+    private final UnitService unitService;
 
     private volatile List<MediaGroupMentions.Group> cached = List.of();
     private volatile long cachedAt;
+
+    public void invalidate() {
+        cachedAt = 0L;
+    }
+
+    public void invalidateAfterCommit() {
+        invalidate();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidate();
+            }
+        });
+    }
 
     public List<String> membersMentioned(String title, String description) {
         return MediaGroupMentions.membersIn(title, description, groups());
@@ -52,17 +62,17 @@ public class MediaGroupCast {
 
     private List<MediaGroupMentions.Group> load() {
         List<MediaGroupMentions.Group> groups = new ArrayList<>();
-        for (Chemistry chemistry : chemistries.findAllWithArtists()) {
-            List<String> members = names(chemistry.getArtistA(), chemistry.getArtistB());
+        for (ChemistryDto chemistry : chemistryService.findAll()) {
+            List<String> members = pairNames(chemistry.getMemberA(), chemistry.getMemberB());
             groups.add(new MediaGroupMentions.Group(chemistry.getLabel(), members));
             groups.add(new MediaGroupMentions.Group(chemistry.getLabelEn(), members));
         }
-        for (ChemistryGroup group : chemistryGroups.findAll()) {
-            List<String> members = readNames(group.getMembersJson());
+        for (ChemistryGroupDto group : chemistryGroupService.findAll()) {
+            List<String> members = group.getMembers() == null ? List.of() : group.getMembers();
             groups.add(new MediaGroupMentions.Group(group.getLabel(), members));
             groups.add(new MediaGroupMentions.Group(group.getLabelEn(), members));
         }
-        for (Unit unit : units.findAllForUnitPage()) {
+        for (Unit unit : unitService.listVisibleForArchive()) {
             List<String> members = new ArrayList<>();
             if (unit.getUnitMembers() != null) {
                 for (UnitMember member : unit.getUnitMembers()) {
@@ -78,20 +88,10 @@ public class MediaGroupCast {
         return List.copyOf(groups);
     }
 
-    private static List<String> names(Artist first, Artist second) {
-        List<String> members = new ArrayList<>();
-        if (first != null && first.getName() != null && !first.getName().isBlank()) members.add(first.getName().trim());
-        if (second != null && second.getName() != null && !second.getName().isBlank()) members.add(second.getName().trim());
+    private static List<String> pairNames(String first, String second) {
+        List<String> members = new ArrayList<>(2);
+        if (first != null && !first.isBlank()) members.add(first.trim());
+        if (second != null && !second.isBlank()) members.add(second.trim());
         return List.copyOf(members);
-    }
-
-    private List<String> readNames(String json) {
-        if (json == null || json.isBlank()) return List.of();
-        try {
-            List<String> names = objectMapper.readValue(json, NAMES);
-            return names == null ? List.of() : names;
-        } catch (com.fasterxml.jackson.core.JacksonException ignored) {
-            return List.of();
-        }
     }
 }

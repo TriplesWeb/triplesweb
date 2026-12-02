@@ -180,4 +180,48 @@ class MediaCatalogCacheTest {
         assertThat(cache.getOrLoad("mv", () -> videos("unused")))
                 .extracting(MediaDto::getYoutubeId).containsExactly("recovered");
     }
+
+    @Test
+    void backgroundRefreshKeepsServingCurrentSnapshotWithoutColdMiss() {
+        var clock = new AtomicLong(1_000);
+        var executor = new ManualExecutor();
+        var cache = new MediaCatalogCache(clock::get, executor);
+        var source = new java.util.concurrent.atomic.AtomicReference<>("v1");
+
+        assertThat(cache.getOrLoad("all", () -> videos(source.get())))
+                .extracting(MediaDto::getYoutubeId).containsExactly("v1");
+
+        source.set("v2");
+        cache.refreshAllInBackground();
+        assertThat(executor.tasks).hasSize(1);
+
+        // 백그라운드 갱신이 끝나기 전에도 콜드 미스 없이 기존 스냅샷을 즉시 반환한다.
+        assertThat(cache.getOrLoad("all", () -> videos("unexpected-sync-load")))
+                .extracting(MediaDto::getYoutubeId).containsExactly("v1");
+
+        executor.runAll();
+        assertThat(cache.getOrLoad("all", () -> videos("unexpected-sync-load")))
+                .extracting(MediaDto::getYoutubeId).containsExactly("v2");
+    }
+
+    @Test
+    void backgroundRefreshResultIsDiscardedWhenAdminEvictHappensInFlight() {
+        var clock = new AtomicLong(1_000);
+        var executor = new ManualExecutor();
+        var cache = new MediaCatalogCache(clock::get, executor);
+        var source = new java.util.concurrent.atomic.AtomicReference<>("v1");
+        cache.getOrLoad("all", () -> videos(source.get()));
+
+        source.set("stale-bg");
+        cache.refreshAllInBackground();
+        assertThat(executor.tasks).hasSize(1);
+
+        // 관리자 수정으로 즉시 evict
+        cache.evict();
+        executor.runAll();
+
+        // 이전 세대의 백그라운드 결과는 새 세대에 들어가지 않는다.
+        assertThat(cache.getOrLoad("all", () -> videos("admin-edit")))
+                .extracting(MediaDto::getYoutubeId).containsExactly("admin-edit");
+    }
 }

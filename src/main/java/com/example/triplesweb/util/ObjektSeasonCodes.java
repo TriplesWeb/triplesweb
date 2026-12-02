@@ -24,6 +24,11 @@ public final class ObjektSeasonCodes {
 
     private ObjektSeasonCodes() {}
 
+    /** 짧은 시즌 코드(예: {@code a}, {@code cc}) 여부. */
+    public static boolean isKnownCode(String lowerCode) {
+        return lowerCode != null && KNOWN_CODES.contains(lowerCode);
+    }
+
     /** {@code Cream02} / {@code Cream 02} → {@code cc}. 없으면 빈 문자열. */
     public static String code(String season) {
         if (season == null || season.isBlank()) return "";

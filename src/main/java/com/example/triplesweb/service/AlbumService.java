@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -33,7 +35,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class AlbumService {
 
-    private static final long LIST_CACHE_TTL_MS = 120_000L;
+    private static final long LIST_CACHE_TTL_MS = 300_000L;
     /** 홈 히어로는 한국·일본 발매만 대상으로 한다. */
     static final List<String> HOME_HERO_SECTIONS = List.of("한국", "일본");
     /** 앨범 목록 구분 중 OST 섹션명. */
@@ -42,13 +44,23 @@ public class AlbumService {
     private final AlbumRepository albumRepository;
     private final AlbumSectionRepository albumSectionRepository;
 
+    private volatile List<Album> allAlbumsCache;
+    private volatile long allAlbumsCacheExpiresAt;
     private volatile List<AlbumSectionGroupDto> listCache;
     private volatile long listCacheExpiresAt;
 
     @Transactional(readOnly = true)
     public List<Album> listAll() {
-        return albumRepository.findAll(Sort.by("releaseDate").ascending()
-                .and(Sort.by("albumId").ascending()));
+        long now = System.currentTimeMillis();
+        List<Album> cached = allAlbumsCache;
+        if (cached != null && now < allAlbumsCacheExpiresAt) {
+            return cached;
+        }
+        List<Album> fresh = List.copyOf(albumRepository.findAll(Sort.by("releaseDate").ascending()
+                .and(Sort.by("albumId").ascending())));
+        allAlbumsCache = fresh;
+        allAlbumsCacheExpiresAt = System.currentTimeMillis() + LIST_CACHE_TTL_MS;
+        return fresh;
     }
 
     @Transactional(readOnly = true)
@@ -71,8 +83,22 @@ public class AlbumService {
 
     /** 관리자 저장·삭제 후 목록 캐시를 바로 비운다. */
     public void invalidateListCache() {
+        allAlbumsCache = null;
+        allAlbumsCacheExpiresAt = 0L;
         listCache = null;
         listCacheExpiresAt = 0L;
+    }
+
+    /** 트랜잭션 커밋 후에도 목록 캐시를 비워 커밋 전 재적재로 인한 오래된 스냅샷을 막는다. */
+    public void invalidateListCacheAfterCommit() {
+        invalidateListCache();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidateListCache();
+            }
+        });
     }
 
     private List<AlbumSectionGroupDto> buildGroupedBySection() {

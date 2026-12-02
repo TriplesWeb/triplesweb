@@ -95,7 +95,7 @@ public class MediaViewCountService {
             }
             return updated;
         });
-        if (Boolean.TRUE.equals(changed)) mediaCatalogCache.evictAndWarm();
+        if (Boolean.TRUE.equals(changed)) mediaCatalogCache.refreshAllInBackground();
     }
 
     private static boolean missingDuration(String duration) {

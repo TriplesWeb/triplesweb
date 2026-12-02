@@ -13,8 +13,11 @@ import com.example.triplesweb.repository.SiteContentRepository;
 import com.example.triplesweb.repository.UnitRepository;
 import com.example.triplesweb.util.ContentLinks;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -50,6 +53,8 @@ public class ArtistAdminService {
     private final SiteContentRepository siteContentRepository;
     private final FileStorageService fileStorageService;
     private final MediaCatalogCache mediaCatalogCache;
+    private final ObjectProvider<ArtistSnapshotService> artistSnapshot;
+    private final ObjectProvider<MediaGroupCast> mediaGroupCast;
 
     @Transactional(readOnly = true)
     public GroupIntroDto getGroupIntro() {
@@ -204,8 +209,27 @@ public class ArtistAdminService {
 
         syncUnits(artist, unitIds);
         Artist saved = artistRepository.save(artist);
+        unitService.invalidateCacheAfterCommit();
+        MediaGroupCast cast = mediaGroupCast.getIfAvailable();
+        if (cast != null) cast.invalidateAfterCommit();
+        refreshArtistSnapshotAfterCommit();
         if (mediaCastChanged) mediaCatalogCache.evictAfterCommit();
         return toDto(saved);
+    }
+
+    private void refreshArtistSnapshotAfterCommit() {
+        ArtistSnapshotService snapshot = artistSnapshot.getIfAvailable();
+        if (snapshot == null) return;
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            snapshot.refresh();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                snapshot.refresh();
+            }
+        });
     }
 
     private void syncUnits(Artist artist, List<Long> unitIds) {
