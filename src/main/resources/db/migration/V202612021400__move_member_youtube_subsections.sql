@@ -1,6 +1,8 @@
 -- 채연 유튜브 계정 영상은 속탭으로 옮기고 없는 영상은 추가한다.
 -- 하연 유튜브 계정 영상은 이미 등록된 행만 그 속탭으로 옮긴다.
 -- 두 계정의 Shorts 재생목록 영상은 Shorts 탭으로 둔다.
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 CREATE TEMPORARY TABLE tmp_member_channel_videos (
     youtube_id VARCHAR(32) NOT NULL PRIMARY KEY,
     channel_id VARCHAR(64) NOT NULL,
