@@ -591,11 +591,27 @@ class MediaArchiveControllerTest {
 
     @Test
     void partialResultsSkipThePageChrome() throws Exception {
-        String html = mvc.perform(get("/media/official").param("partial", "1"))
+        for (var request : List.of(
+                get("/media/official").param("partial", "1"),
+                get("/media/official").param("partial", "1")
+                        .header("Sec-Fetch-Dest", "empty")
+                        .header("Sec-Fetch-Mode", "cors"))) {
+            String html = mvc.perform(request)
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(html).contains("media-shell").contains("id=\"mediaCatalog\"");
+            assertThat(html).doesNotContain("id=\"top-header\"").doesNotContain("media-page.js");
+        }
+    }
+
+    @Test
+    void partialParameterStillRendersTheFullPageForADocumentVisit() throws Exception {
+        String html = mvc.perform(get("/media/official").param("partial", "1")
+                        .header("Sec-Fetch-Dest", "document")
+                        .header("Sec-Fetch-Mode", "navigate"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("media-shell").contains("id=\"mediaCatalog\"");
-        assertThat(html).doesNotContain("id=\"top-header\"").doesNotContain("media-page.js");
+        assertThat(html).contains("id=\"top-header\"").contains("media-page.js").contains("id=\"mediaCatalog\"");
     }
 
     @Test

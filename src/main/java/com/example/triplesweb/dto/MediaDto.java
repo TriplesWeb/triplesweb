@@ -4,7 +4,6 @@ import com.example.triplesweb.media.MediaShortsCategory;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
-import com.example.triplesweb.util.MediaOrdering;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
@@ -31,10 +30,6 @@ public class MediaDto {
     private String artistNames;
     /** 유튜브 공개일. yyyy-MM-dd */
     private String publishedOn;
-    private transient java.time.LocalDate publishedDate;
-    private transient boolean publishedDateReady;
-    private transient Integer durationSeconds;
-    private transient boolean durationReady;
     @Builder.Default private List<Map<String, Object>> memberBadges = new ArrayList<>();
     @Builder.Default private boolean addFirst = true;
     public boolean hasMembers() {
@@ -74,24 +69,6 @@ public class MediaDto {
 
     public boolean isLabeledSubsection() {
         return !getSubsectionLabel().isBlank();
-    }
-
-    /** 정렬에 쓰는 공개일. 같은 목록을 다시 정렬할 때 날짜를 또 파싱하지 않는다. */
-    public java.time.LocalDate publishedDate() {
-        if (!publishedDateReady) {
-            publishedDate = MediaOrdering.parseDate(publishedOn);
-            publishedDateReady = true;
-        }
-        return publishedDate;
-    }
-
-    /** 정렬에 쓰는 재생 길이(초). 모르는 값은 null. */
-    public Integer durationSeconds() {
-        if (!durationReady) {
-            durationSeconds = MediaOrdering.durationSeconds(duration);
-            durationReady = true;
-        }
-        return durationSeconds;
     }
 
     /** 화면 표시용 공개일. yyyy.MM.dd */

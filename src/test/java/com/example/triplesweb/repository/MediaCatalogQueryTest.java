@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.test.context.ActiveProfiles;
 
+import com.example.triplesweb.util.MediaOrdering;
+
 import java.time.LocalDate;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -63,7 +65,22 @@ class MediaCatalogQueryTest {
         assertThat(rows).extracting(row -> row[1]).containsExactlyInAnyOrder("abcdefghijk", "lmnopqrstuv");
         assertThat(rows).filteredOn(row -> "abcdefghijk".equals(row[1]))
                 .singleElement()
-                .satisfies(row -> assertThat(row[9]).isEqualTo("코토네"));
+                .satisfies(row -> {
+                    assertThat(row[9]).isEqualTo("코토네");
+                    assertThat(row[6]).isInstanceOf(LocalDate.class);
+                    assertThat(MediaOrdering.localDate(row[6]))
+                            .as("published type %s", row[6].getClass().getName())
+                            .isEqualTo(LocalDate.of(2024, 5, 6));
+                    assertThat(row[7]).isEqualTo("channel");
+                    assertThat(row[8]).isEqualTo("live");
+                });
+        assertThat(rows).filteredOn(row -> "lmnopqrstuv".equals(row[1]))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row[6]).isNull();
+                    assertThat(row[7]).isNull();
+                    assertThat(row[8]).isNull();
+                });
 
         List<Object[]> adminRows = media.findAdminDescriptions("\u200b");
         assertThat(adminRows).singleElement().satisfies(row -> {
