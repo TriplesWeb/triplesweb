@@ -822,6 +822,44 @@ class MediaChannelSyncServiceTest {
                 .hasMessageContaining("API 키");
     }
 
+    @Test
+    void movesChaeyeonUploadsOntoHerSubsection() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
+        when(youtube.resolveUploadsPlaylist(org.mockito.ArgumentMatchers.isNull(), eq(com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL)))
+                .thenReturn("UUchae");
+        when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
+        when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0))).thenReturn(List.of("chaeNewVid1", "chaeOldVid1"));
+        when(youtube.searchVideoIds(any(), any(), anyInt())).thenReturn(List.of());
+        when(youtube.searchHashtagVideoIds(any(), anyInt())).thenReturn(List.of());
+        when(namu.videoIds()).thenReturn(List.of());
+        when(namu.externalVideoIds()).thenReturn(List.of());
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                new YoutubeDataApiClient.ChannelVideo(
+                        "chaeNewVid1", "오늘도 빛나는 김채연", "2026-11-29", "1:14", "PT1M14S",
+                        26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
+                new YoutubeDataApiClient.ChannelVideo(
+                        "chaeOldVid1", "채연 쇼츠", "2026-10-03", "0:27", "PT27S",
+                        80000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "")));
+        Media existing = Media.builder().youtubeId("chaeOldVid1").tab("shorts").mediaTitle("채연 쇼츠").mediaDur("0:27").build();
+        when(mediaRepository.findAllWithArtists()).thenReturn(List.of(existing));
+        when(artistRepository.findAll()).thenReturn(List.of());
+        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        MediaChannelSyncService.Result result = service.syncFull();
+
+        assertThat(result.inserted()).isEqualTo(1);
+        assertThat(result.updated()).isEqualTo(1);
+        assertThat(existing.getTab()).isEqualTo("external");
+        assertThat(existing.getSubsection()).isEqualTo("chaeyeon");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> captor = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactly(tuple("chaeNewVid1", "external", "chaeyeon"));
+    }
+
     private void stubSearchableNamuMusicBank() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);

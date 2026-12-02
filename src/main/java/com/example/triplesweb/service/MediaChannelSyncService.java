@@ -175,7 +175,7 @@ public class MediaChannelSyncService {
             if (externalPages > 0) allIds.addAll(officialHashtagSearchIds());
             Set<String> hashtagIds = externalPages > 0 ? hashtagSearchIds(Math.min(externalPages, 2)) : Set.of();
             allIds.addAll(hashtagIds);
-            Set<String> memberIds = discoverNotable ? memberChannelVideoIds() : Set.of();
+            Set<String> memberIds = discoverNotable || externalPages > 0 ? chaeyeonChannelVideoIds() : Set.of();
             Set<String> popularIds = discoverNotable ? popularVideoIds() : Set.of();
             allIds.addAll(memberIds);
             allIds.addAll(popularIds);
@@ -306,14 +306,13 @@ public class MediaChannelSyncService {
         return ids;
     }
 
-    private Set<String> memberChannelVideoIds() {
+    /** 채연 채널 업로드는 속탭에 없는 영상까지 넣는다. 하연은 이미 있는 행만 옮긴다. */
+    private Set<String> chaeyeonChannelVideoIds() {
         Set<String> videoIds = new LinkedHashSet<>();
-        for (String channel : List.of(MediaSubsection.CHAEYEON_CHANNEL, MediaSubsection.HAYEON_CHANNEL)) {
-            String playlist = youtube.resolveUploadsPlaylist(null, channel);
-            if (playlist == null || playlist.isBlank()) continue;
-            List<String> ids = youtube.listUploadedVideoIds(playlist, 0);
-            if (ids != null) videoIds.addAll(ids);
-        }
+        String playlist = youtube.resolveUploadsPlaylist(null, MediaSubsection.CHAEYEON_CHANNEL);
+        if (playlist == null || playlist.isBlank()) return videoIds;
+        List<String> ids = youtube.listUploadedVideoIds(playlist, 0);
+        if (ids != null) videoIds.addAll(ids);
         return videoIds;
     }
 
@@ -431,16 +430,20 @@ public class MediaChannelSyncService {
             if (memberChannel) targetTab = MediaTab.EXTERNAL.getKey();
             Media current = existing.get(video.id().toLowerCase(Locale.ROOT));
             if (current != null) {
-                if (fromHashtag && !platformShort) {
+                if (!memberChannel && fromHashtag && !platformShort) {
                     skipped++;
                     continue;
                 }
                 boolean changed = fillExisting(current, video, artists, official);
-                boolean wasShort = MediaTab.SHORTS.getKey().equals(current.getTab());
-                boolean confirmedRegular = wasShort && !platformShort && formats.regular().contains(video.id());
-                if ((!wasShort && platformShort) || (!current.isCuratedTab() && confirmedRegular)) {
-                    current.setTab(targetTab);
-                    changed = true;
+                if (memberChannel) {
+                    if (assignMemberChannel(current, video)) changed = true;
+                } else {
+                    boolean wasShort = MediaTab.SHORTS.getKey().equals(current.getTab());
+                    boolean confirmedRegular = wasShort && !platformShort && formats.regular().contains(video.id());
+                    if ((!wasShort && platformShort) || (!current.isCuratedTab() && confirmedRegular)) {
+                        current.setTab(targetTab);
+                        changed = true;
+                    }
                 }
                 if (collaborationShort && !current.isCuratedTab()) {
                     current.setCuratedTab(true);
@@ -452,6 +455,7 @@ public class MediaChannelSyncService {
             }
             if (fromHashtag && !platformShort) targetTab = MediaTab.EXTERNAL.getKey();
             Media created = newMedia(video, artists, official, targetTab);
+            if (memberChannel) assignMemberChannel(created, video);
             if (fromHashtag || collaborationShort) {
                 created.setCuratedTab(true);
                 Set<Artist> tagged = resolveTaggedMembers(video, artists);
@@ -649,6 +653,21 @@ public class MediaChannelSyncService {
                 .build();
         media.setArtists(matchArtists(video.title(), artists));
         return media;
+    }
+
+    private boolean assignMemberChannel(Media media, YoutubeDataApiClient.ChannelVideo video) {
+        String subsection = MediaSubsection.memberKey(video == null ? null : video.channelId());
+        if (subsection == null) return false;
+        boolean changed = false;
+        if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
+            media.setTab(MediaTab.EXTERNAL.getKey());
+            changed = true;
+        }
+        if (!subsection.equals(media.getSubsection())) {
+            media.setSubsection(subsection);
+            changed = true;
+        }
+        return changed;
     }
 
     private String storedChannelId(YoutubeDataApiClient.ChannelVideo video, boolean official) {

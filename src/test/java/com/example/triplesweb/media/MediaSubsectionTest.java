@@ -26,8 +26,10 @@ class MediaSubsectionTest {
     }
 
     @Test
-    void badgeTitleWinsOverMemberChannels() {
+    void memberChannelWinsOverBadgeTitle() {
         assertThat(MediaSubsection.keyFor("external", "배지전쟁 1화", MediaSubsection.CHAEYEON_CHANNEL))
+                .isEqualTo("chaeyeon");
+        assertThat(MediaSubsection.keyFor("external", "배지전쟁 1화", "UC1thekxxxxxxxxxxxxxxx"))
                 .isEqualTo("badge");
         assertThat(MediaSubsection.keyFor("external", "채연 브이로그", MediaSubsection.CHAEYEON_CHANNEL))
                 .isEqualTo("chaeyeon");
