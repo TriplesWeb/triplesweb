@@ -15,7 +15,7 @@
 
 Flyway 마이그레이션이 바뀐 배포도 같은 순서로 실행합니다. 이전 앱이 종료된 상태에서 DB를 변경합니다. 기동에 실패하면 마이그레이션 트리가 이전 정상 배포와 동일한 경우에만 이전 앱으로 자동 복구를 시도합니다. 트리가 달라진 실패는 Actions와 Flyway 로그를 확인해 원인을 고친 뒤 재배포합니다. DB 자체는 자동으로 되돌리지 않습니다.
 
-운영 앱 교체는 `Deploy to Raspberry Pi (prod)`의 자동 또는 수동 실행을 사용합니다. GitHub Actions 변수 `APP_MEMORY_LIMIT`, `APP_STOP_TIMEOUT_SECONDS`, `APP_READY_TIMEOUT_SECONDS`의 기본값은 각각 1800 MB, 600초, 360초입니다.
+운영 앱 교체는 `Deploy to Raspberry Pi (prod)`의 자동 또는 수동 실행을 사용합니다. GitHub Actions 변수 `APP_MEMORY_LIMIT`, `APP_STOP_TIMEOUT_SECONDS`, `APP_READY_TIMEOUT_SECONDS`의 기본값은 각각 1800 MB, 600초, 720초입니다.
 
 운영 Actions의 앱 기동 경로는 `OBJEKT_MINT_CHAIN_ENABLED=true`와 `FLYWAY_ENABLED=true`를 전달합니다. 공용 Compose의 기본값은 둘 다 `false`입니다. 같은 이미지의 배포 생략, 신규 기동, 이전 이미지 복구는 컨테이너의 두 플래그와 `/cosmo/objekts/pulse`의 불리언 `chainMints: true`를 모두 확인합니다. 이전 이미지로 되돌릴 때는 정식 pulse 주소가 없으면 그 이미지의 종전 주소를 사용합니다. pulse 검증에는 Pi의 Python 3을 사용합니다.
 

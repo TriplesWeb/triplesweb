@@ -190,7 +190,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
           MIGRATIONS_TREE: ${{ steps.assets.outputs.migrations }}
           APP_MEMORY_LIMIT: ${{ vars.APP_MEMORY_LIMIT || '1800m' }}
-          APP_READY_TIMEOUT_SECONDS: ${{ vars.APP_READY_TIMEOUT_SECONDS || '360' }}
+          APP_READY_TIMEOUT_SECONDS: ${{ vars.APP_READY_TIMEOUT_SECONDS || '720' }}
           APP_STOP_TIMEOUT_SECONDS: ${{ vars.APP_STOP_TIMEOUT_SECONDS || '600' }}
         run: |
           set -euo pipefail
