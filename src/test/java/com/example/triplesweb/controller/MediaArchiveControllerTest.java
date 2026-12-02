@@ -303,8 +303,39 @@ class MediaArchiveControllerTest {
                 .noneMatch(title -> title.contains("말아주는"));
         assertThat(musicPage.select(".media-card__kind").eachText()).contains("음방 · 인가");
         assertThat(musicPage.select("a[href=/media/official?tab=music] + .media-subtabs .site-section-tab").eachText())
-                .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가");
+                .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가", "기타");
         assertThat(musicPage.select(".media-shorts")).isEmpty();
+    }
+
+    @Test
+    void unclassifiedMediaUsesTheOtherSubtab() throws Exception {
+        MediaDto practice = video(30, "contents", "Dance Practice", "3:11", "2024-05-06");
+        MediaDto teaser = video(31, "contents", "Andless Teaser", "1:00", "2024-05-07");
+        MediaDto stage = video(32, "music", "무대 모음", "4:00", "2024-06-01");
+        stage.setChannelId("UCother");
+        when(media.allByTab("contents")).thenReturn(List.of(practice, teaser));
+        when(media.allByTab("music")).thenReturn(List.of(stage));
+
+        String contents = mvc.perform(get("/media/official").param("tab", "contents"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document contentsPage = Jsoup.parse(contents);
+        assertThat(contentsPage.select("a[href=/media/official?tab=contents] + .media-subtabs .site-section-tab").eachText())
+                .containsExactly("전체", "티저", "클립", "라이브", "커버곡", "기타");
+        assertThat(contentsPage.select(".media-card__kind").eachText()).contains("기타 컨텐츠 · 기타", "기타 컨텐츠 · 티저");
+
+        String other = mvc.perform(get("/media/official").param("tab", "contents").param("sub", "other"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(other).select(".media-archive .media-card__title").eachText())
+                .containsExactly("Dance Practice");
+
+        String music = mvc.perform(get("/media/official").param("tab", "music").param("sub", "other"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document musicPage = Jsoup.parse(music);
+        assertThat(musicPage.select(".media-archive .media-card__title").eachText()).containsExactly("무대 모음");
+        assertThat(musicPage.select(".media-card__kind").eachText()).containsExactly("음방 · 기타");
     }
 
     @Test
