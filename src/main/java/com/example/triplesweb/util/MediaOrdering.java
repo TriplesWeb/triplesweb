@@ -86,7 +86,7 @@ public final class MediaOrdering {
     }
 
     private static LocalDate published(MediaDto video) {
-        return video == null ? null : parseDate(video.getPublishedOn());
+        return video == null ? null : video.publishedDate();
     }
 
     private static long views(MediaDto video) {
@@ -94,7 +94,7 @@ public final class MediaOrdering {
     }
 
     private static Integer seconds(MediaDto video) {
-        return video == null ? null : durationSeconds(video.getDuration());
+        return video == null ? null : video.durationSeconds();
     }
 
     private static long id(MediaDto video) {

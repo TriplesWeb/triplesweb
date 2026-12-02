@@ -25,6 +25,22 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @Query("select distinct m from Media m order by m.sortOrder asc, m.id asc")
     List<Media> findAllWithArtists();
 
+    /**
+     * 목록 화면에 쓰는 열만 읽는다. 유튜브에서 받아 둔 긴 설명은 빼서 카탈로그를 빨리 연다.
+     * 아티스트가 여러 명이면 같은 영상이 여러 줄로 나온다.
+     */
+    @Query("""
+            select m.id, m.youtubeId, m.tab, m.mediaTitle, m.mediaDur, m.viewCount,
+                   m.publishedOn, m.channelId, m.subsection, a.name
+            from Media m left join m.artists a
+            order by m.sortOrder asc, m.id asc
+            """)
+    List<Object[]> findCatalogRows();
+
+    /** 관리자가 저장한 설명만. 앞에 폭 없는 공백이 붙어 있다. */
+    @Query("select m.youtubeId, m.description from Media m where m.description like concat(:mark, '%')")
+    List<Object[]> findAdminDescriptions(@Param("mark") String mark);
+
     @EntityGraph(attributePaths = "artists")
     @Query("select distinct m from Media m where m.tab = :tab order by m.sortOrder asc, m.id asc")
     List<Media> findAllWithArtistsByTab(@Param("tab") String tab);

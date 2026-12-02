@@ -5,7 +5,8 @@ import com.example.triplesweb.dto.ChemistryGroupDto;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Schedule;
-import com.example.triplesweb.media.MediaHashtags;
+import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaCastNames;
 import com.example.triplesweb.media.MediaRecommendations;
 import com.example.triplesweb.media.MediaShortsCategory;
 import com.example.triplesweb.media.MediaSignalEra;
@@ -79,6 +80,7 @@ public class MediaArchiveController {
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
     private final MediaGroupCast groupCast;
+    private final MediaCatalogCache catalogCache;
 
     private final java.util.concurrent.ConcurrentHashMap<String, SortedSplit> sortedSplitCache = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -110,6 +112,7 @@ public class MediaArchiveController {
                             Model model) {
         if (go != null) return mediaPageJump(go, request);
         boolean resultsPartial = "1".equals(partial);
+        model.addAttribute("resultsPartial", resultsPartial);
         if (!resultsPartial) youtubeSync.ensureExternalSearch();
         tab = normalizeTab(tab);
         boolean all = "all".equals(tab);
@@ -210,11 +213,11 @@ public class MediaArchiveController {
         int current = Math.min(totalPages, Math.max(1, page));
         int fromIdx = (current - 1) * pageSize;
         int toIdx = Math.min(fromIdx + pageSize, total);
-        List<MediaDto> pageItems = total == 0 ? List.of() : copyPageItems(archive.subList(fromIdx, toIdx));
-        List<MediaDto> videos = shortsOnly ? List.of() : pageItems;
+        List<MediaDto> pageItems = total == 0 ? List.of() : archive.subList(fromIdx, toIdx);
+        List<MediaDto> videos = shortsOnly ? List.of() : media.detach(pageItems);
         List<MediaDto> shorts = List.of();
         if (shortsOnly) {
-            shorts = pageItems;
+            shorts = media.detach(pageItems);
         } else if (all) {
             List<MediaDto> latestShorts;
             if (!"latest".equals(sortKey)) {
@@ -223,7 +226,7 @@ public class MediaArchiveController {
             } else {
                 latestShorts = shortForm;
             }
-            shorts = copyPageItems(latestShorts.subList(0, Math.min(SHORTS_PREVIEW, latestShorts.size())));
+            shorts = media.detach(latestShorts.subList(0, Math.min(SHORTS_PREVIEW, latestShorts.size())));
         }
         List<MediaDto> shown = new ArrayList<>(videos);
         shown.addAll(shorts);
@@ -308,7 +311,11 @@ public class MediaArchiveController {
     @GetMapping(value = {"/api/media/official/pick-catalog", "/media/pick-catalog.json"}, produces = "application/json")
     @ResponseBody
     public String pickCatalogJson(@RequestParam(defaultValue = "false") boolean includeShorts) {
-        List<Artist> artists = loadArtists();
+        return catalogCache.getOrLoadText(includeShorts ? "pick-shorts" : "pick-long",
+                () -> pickJson(includeShorts));
+    }
+
+    private String pickJson(boolean includeShorts) {
         List<MediaDto> videos = new ArrayList<>();
         for (MediaDto video : media.listAll()) {
             boolean isShort = shortForm(video);
@@ -317,8 +324,34 @@ public class MediaArchiveController {
             if (isShort) copy.setTab(MediaTab.SHORTS.getKey());
             videos.add(copy);
         }
-        attachMemberBadges(videos, artists);
-        return catalogJson(videos, false);
+        List<Map<String, Object>> rows = new ArrayList<>(videos.size());
+        for (MediaDto video : videos) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", video.getId() == null ? 0L : video.getId());
+            row.put("youtubeId", video.getYoutubeId());
+            row.put("tab", video.getTab());
+            row.put("tabLabel", video.getTabLabel());
+            if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
+                MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
+                row.put("signalEra", pinned != null ? pinned.getKey()
+                        : MediaSignalEra.from(video.getPublishedOn(), video.getTitle()).getKey());
+            }
+            row.put("title", video.getTitle() == null ? "" : video.getTitle());
+            row.put("publishedOn", video.getPublishedOn() == null ? "" : video.getPublishedOn());
+            row.put("publishedLabel", video.getPublishedLabel());
+            row.put("duration", video.getDuration() == null ? "" : video.getDuration());
+            row.put("views", video.getViews() == null ? 0L : video.getViews());
+            row.put("viewCountFmt", video.getViewCountFmt() == null ? "" : video.getViewCountFmt());
+            String cast = expandedCast(video, null);
+            row.put("artistNames", cast);
+            if (MemberPortraitOptions.coversFullLineup(splitNames(cast))) row.put("fullLineup", true);
+            rows.add(row);
+        }
+        try {
+            return objectMapper.writeValueAsString(rows).replace("<", "\\u003c");
+        } catch (JsonProcessingException ex) {
+            return "[]";
+        }
     }
 
     @GetMapping(value = {"/api/media/official/recommendations", "/media/recommendations.json"}, produces = "application/json")
@@ -331,7 +364,7 @@ public class MediaArchiveController {
         List<MediaDto> candidates = media.allByTab(anchor.getTab()).stream()
                 .filter(video -> belongsToTab(video, anchor.getTab()))
                 .toList();
-        List<MediaDto> chosen = copyPageItems(MediaRecommendations.choose(anchor, candidates));
+        List<MediaDto> chosen = media.detach(MediaRecommendations.choose(anchor, candidates));
         if (chosen.isEmpty()) return "[]";
         attachMemberBadges(chosen, loadArtists());
         return catalogJson(chosen, true);
@@ -625,30 +658,7 @@ public class MediaArchiveController {
 
     /** 저장된 출연에 제목·설명·해시태그의 멤버, 케미, 유닛 구성원을 보탠다. */
     private String expandedCast(MediaDto video, String extraDescription) {
-        List<String> names = new ArrayList<>(splitNames(video.getArtistNames()));
-        if (MemberPortraitOptions.coversFullLineup(names)) return String.join(",", names);
-        LinkedHashSet<String> existing = new LinkedHashSet<>();
-        for (String name : names) existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
-        String description = joinText(video.getDescription(), extraDescription);
-        addCast(names, existing, MediaHashtags.taggedTripleSMembers(video.getTitle(), description));
-        addCast(names, existing, groupCast.membersMentioned(video.getTitle(), description));
-        return String.join(",", names);
-    }
-
-    private static void addCast(List<String> names, Set<String> existing, List<String> extra) {
-        if (extra == null) return;
-        for (String name : extra) {
-            if (name == null || name.isBlank()) continue;
-            if (existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)))) names.add(name.trim());
-        }
-    }
-
-    private static String joinText(String first, String second) {
-        String left = first == null ? "" : first;
-        String right = second == null ? "" : second;
-        if (left.isBlank()) return right;
-        if (right.isBlank()) return left;
-        return left + "\n" + right;
+        return MediaCastNames.expand(video, extraDescription, groupCast::membersMentioned);
     }
 
     private List<Map<String, Object>> memberBadges(String artistNames, List<Artist> artists) {

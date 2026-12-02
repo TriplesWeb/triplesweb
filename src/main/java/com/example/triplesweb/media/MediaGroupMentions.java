@@ -21,22 +21,44 @@ public final class MediaGroupMentions {
 
     public record Group(String alias, List<String> members) {}
 
-    public static List<String> membersIn(String title, String description, List<Group> groups) {
-        String text = fold(title) + "\n" + fold(description);
-        if (text.isBlank() || groups == null || groups.isEmpty()) return List.of();
-        String compact = text.replace(" ", "").replace("\n", "");
-        List<Group> ordered = new ArrayList<>();
+    /** 케미·유닛 이름을 한 번만 펼쳐 둔 검색표. 영상마다 다시 정렬하지 않는다. */
+    public record Prepared(List<Needle> needles) {
+        public static final Prepared EMPTY = new Prepared(List.of());
+
+        public Prepared {
+            needles = needles == null ? List.of() : List.copyOf(needles);
+        }
+    }
+
+    public record Needle(String folded, String squashed, List<String> members) {}
+
+    public static Prepared prepare(List<Group> groups) {
+        if (groups == null || groups.isEmpty()) return Prepared.EMPTY;
+        List<Needle> ordered = new ArrayList<>();
         for (Group group : groups) {
             if (group == null || group.members() == null || group.members().isEmpty()) continue;
             for (String alias : aliases(group.alias())) {
-                ordered.add(new Group(alias, group.members()));
+                String folded = alias.toLowerCase(Locale.ROOT);
+                ordered.add(new Needle(folded, folded.replace(" ", ""), group.members()));
             }
         }
-        ordered.sort(Comparator.comparingInt((Group group) -> group.alias().length()).reversed());
+        ordered.sort(Comparator.comparingInt((Needle needle) -> needle.folded().length()).reversed());
+        return new Prepared(ordered);
+    }
+
+    public static List<String> membersIn(String title, String description, List<Group> groups) {
+        return membersIn(title, description, prepare(groups));
+    }
+
+    public static List<String> membersIn(String title, String description, Prepared prepared) {
+        if (prepared == null || prepared.needles().isEmpty()) return List.of();
+        String text = fold(title) + "\n" + fold(description);
+        if (text.isBlank()) return List.of();
+        String compact = text.replace(" ", "").replace("\n", "");
         LinkedHashSet<String> found = new LinkedHashSet<>();
-        for (Group group : ordered) {
-            if (!mentioned(text, compact, group.alias())) continue;
-            for (String member : group.members()) {
+        for (Needle needle : prepared.needles()) {
+            if (!mentioned(text, compact, needle)) continue;
+            for (String member : needle.members()) {
                 if (member != null && !member.isBlank()) found.add(member.trim());
             }
         }
@@ -62,12 +84,10 @@ public final class MediaGroupMentions {
         names.add(alias);
     }
 
-    private static boolean mentioned(String text, String compact, String alias) {
-        String needle = alias.toLowerCase(Locale.ROOT);
-        String squashed = needle.replace(" ", "");
-        if (hashtag(text, squashed)) return true;
-        if (bounded(text, needle)) return true;
-        return !squashed.equals(needle) && bounded(compact, squashed);
+    private static boolean mentioned(String text, String compact, Needle needle) {
+        if (hashtag(text, needle.squashed())) return true;
+        if (bounded(text, needle.folded())) return true;
+        return !needle.squashed().equals(needle.folded()) && bounded(compact, needle.squashed());
     }
 
     private static boolean hashtag(String text, String alias) {
