@@ -1470,7 +1470,8 @@
             { key: 'mcountdown', label: '엠카' },
             { key: 'musicbank', label: '뮤뱅' },
             { key: 'musiccore', label: '음중' },
-            { key: 'inkigayo', label: '인가' }
+            { key: 'inkigayo', label: '인가' },
+            { key: 'other', label: '기타' }
         ],
         shorts: [
             { key: 'collaboration', label: '챌린지 품앗이' },
@@ -1489,7 +1490,8 @@
             { key: 'teaser', label: '티저' },
             { key: 'clip', label: '클립' },
             { key: 'live', label: '라이브' },
-            { key: 'cover', label: '커버곡' }
+            { key: 'cover', label: '커버곡' },
+            { key: 'other', label: '기타' }
         ]
     };
 
