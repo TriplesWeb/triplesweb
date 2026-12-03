@@ -115,10 +115,48 @@
 #miniCalendar .fc-daygrid-event .fc-event-title,
 #miniCalendar .fc-daygrid-event .fc-event-title-container{display:none}
 #miniCalendar .fc-daygrid-event .fc-event-time{display:none}
+@media(max-width:1023px){
+    .schedule-panel{
+        background:var(--schedule-panel,#16181f);
+        border:1px solid var(--schedule-border,rgba(58,74,70,.55));
+        border-radius:1rem;
+        padding:1rem;
+        color:var(--schedule-text,#e3e2e8);
+    }
+    .schedule-panel>.flex{align-items:center;gap:.75rem}
+    .schedule-panel>.flex>div:first-child{min-width:0;flex:1 1 auto}
+    #sideSelectedDate{line-height:1.35}
+    #showTodayButton.btn-custom-secondary{width:auto;flex:0 0 auto;min-width:4.5rem}
+    .schedule-detail-item{
+        display:flex;flex-direction:column;align-items:flex-start;gap:.4rem;
+        margin:0;padding:.75rem .85rem;border-radius:.85rem;background:rgba(13,14,18,.55);
+    }
+    .schedule-detail-item .detail-meta{
+        display:flex;align-items:center;gap:.35rem;margin:0;color:#b9cac4;font-size:.8rem;line-height:1.4;
+    }
+    .schedule-detail-item .detail-meta .material-symbols-outlined{
+        font-size:16px;width:16px;height:16px;line-height:1;overflow:hidden;
+    }
+    .schedule-detail-item .detail-actions{display:flex;margin-top:.15rem}
+    .schedule-detail-item .detail-actions .btn-custom-secondary{width:auto;min-width:5.5rem}
+    #calendar .fc-dayGridMonth-button,#calendar .fc-toolbar-chunk:last-child{display:none}
+    #calendar .fc-header-toolbar{align-items:center;gap:.5rem}
+    #calendar .fc-toolbar-chunk:nth-child(2){flex:1 1 auto;min-width:0}
+    #calendar .fc-toolbar-title{width:100%;text-align:right}
+    #calendar .fc-daygrid-day.is-selected-day .fc-daygrid-day-frame{
+        box-shadow:inset 0 0 0 1px rgba(0,245,212,.7);
+        background:rgba(0,245,212,.07);
+    }
+    #calendar .fc-daygrid-day-frame{min-height:4.75rem}
+}
 @media(max-width:600px){
     #calendar{padding:.65rem}
-    #calendar .fc-daygrid-day-frame{min-height:7rem}
+    #calendar .fc-daygrid-day-frame{min-height:4.25rem}
     #calendar .fc-daygrid-event{font-size:.65rem;line-height:1.45;padding:3px 2px;margin-inline:1px}
+    #calendar .fc-daygrid-event .fc-event-title{
+        display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+        overflow:hidden;white-space:normal;overflow-wrap:anywhere;
+    }
     #calendar .fc-daygrid-event .fc-event-time{display:none}
     #calendar .fc-daygrid-event-dot{width:4px;height:4px;border-width:2px;margin-right:3px}
     #calendar .fc-daygrid-day-number{font-size:.75rem}

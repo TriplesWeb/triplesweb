@@ -482,6 +482,12 @@
             return event.extendedProps?.rawEnd || event.endStr || '';
         }
 
+        function inclusiveEnd(event) {
+            const end = String(getRawEnd(event) || '').slice(0, 10);
+            const start = String(event.startStr || '').slice(0, 10);
+            return end && end !== start ? end : '';
+        }
+
         function toCalendarEvent(item) {
             return {
                 id:item.id,title:item.displayTitle||item.title,start:item.start,end:item.end,
@@ -602,8 +608,23 @@
             });
             let selectedDay = new Date(initialDate + 'T00:00:00');
 
+            function markSelectedDay(dateObject) {
+                const key = calendarDate(dateObject);
+                document.querySelectorAll('#calendar .fc-daygrid-day.is-selected-day').forEach(cell => cell.classList.remove('is-selected-day'));
+                document.querySelector('#calendar .fc-daygrid-day[data-date="' + key + '"]')?.classList.add('is-selected-day');
+            }
+
+            function revealSelectedPanel() {
+                if (!window.matchMedia('(max-width: 1023px)').matches) return;
+                const panel = document.querySelector('.schedule-panel');
+                if (!panel) return;
+                const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                panel.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+            }
+
             function renderSelectedDate(dateObject) {
                 selectedDay = dateObject;
+                markSelectedDay(selectedDay);
                 selectedDateElement.textContent = selectedDay.toLocaleDateString('ko-KR', {
                     year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'
                 });
@@ -651,8 +672,9 @@
 
                     const dates = document.createElement('p');
                     dates.className = 'detail-meta';
-                    const endText = getRawEnd(event) ? ` ~ ${formatDate(getRawEnd(event))}` : '';
-                    dates.innerHTML = `<span class="material-symbols-outlined text-[14px] text-brand">calendar_today</span><span>${formatDate(event.startStr)}${endText}</span>`;
+                    const endDay = inclusiveEnd(event);
+                    const endText = endDay ? ` ~ ${formatDate(endDay)}` : '';
+                    dates.innerHTML = `<span class="material-symbols-outlined text-[14px] text-brand" aria-hidden="true">calendar_today</span><span>${formatDate(event.startStr)}${endText}</span>`;
 
                     const actions = document.createElement('div');
                     actions.className = 'detail-actions';
@@ -755,8 +777,8 @@
                     modalDescription.classList.toggle('hidden', !detailDescription);
                 }
                 document.getElementById('modalScheduleStart').textContent = formatDate(event.startStr);
-                const endValue = formatDate(getRawEnd(event));
-                document.getElementById('modalScheduleEnd').textContent = endValue === '-' ? '하루 일정' : endValue;
+                const endDay = inclusiveEnd(event);
+                document.getElementById('modalScheduleEnd').textContent = endDay ? formatDate(endDay) : '하루 일정';
 
                 const isCalendarDecoration = Boolean(event.extendedProps.kind);
                 if (!isCalendarDecoration) {
@@ -916,6 +938,7 @@
                 },
                 dateClick: function (info) {
                     renderSelectedDate(info.date);
+                    revealSelectedPanel();
                 },
                 datesSet: function (info) {
                     if (selectedDay < info.view.currentStart || selectedDay >= info.view.currentEnd) {
