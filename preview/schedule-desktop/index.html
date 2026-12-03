@@ -378,7 +378,7 @@
 
         </section>
 
-        <section class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <section class="schedule-board grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
             <div class="lg:col-span-8">
                 <div class="schedule-legend" aria-label="일정 분류 색상"><span style="--schedule-color:#a78bfa">팬사인회</span><span style="--schedule-color:#fb923c">방송</span><span style="--schedule-color:#00f5d4">🎂 기념일 · 멤버색</span><span style="--schedule-color:#f87171">발매</span><span style="--schedule-color:#7dd3fc">행사</span></div>
                 <div id="calendar" aria-label="공식 스케줄 캘린더" data-initial-date="" data-initial-start="2026-11-25" data-initial-end="2027-01-07"></div>
@@ -400,6 +400,24 @@
             </aside>
         </section>
     </main>
+
+    <div class="site-modal" id="dayScheduleModal" tabindex="-1" aria-labelledby="dayScheduleLabel" aria-hidden="true">
+        <div class="site-modal-dialog">
+            <div class="site-modal-panel">
+                <div class="site-modal-header">
+                    <h2 class="site-modal-title" id="dayScheduleLabel">선택한 날짜</h2>
+                    <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
+                </div>
+                <div class="site-modal-body">
+                    <p id="dayScheduleDate" class="day-schedule-date"></p>
+                    <div id="dayScheduleList" class="space-y-3"></div>
+                </div>
+                <div class="site-modal-footer">
+                    <button type="button" class="btn-custom-secondary" data-site-dismiss="modal">닫기</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- 일정 상세 -->
     <div class="site-modal" id="viewScheduleModal" tabindex="-1" aria-labelledby="viewScheduleLabel" aria-hidden="true">
@@ -1562,44 +1580,48 @@
                 }, true);
             });
             let selectedDay = new Date(initialDate + 'T00:00:00');
+            let desktopSchedule = isDesktopSchedule();
 
             function markSelectedDay(dateObject) {
                 const key = calendarDate(dateObject);
                 document.querySelectorAll('#calendar .fc-daygrid-day.is-selected-day').forEach(cell => cell.classList.remove('is-selected-day'));
                 document.querySelector('#calendar .fc-daygrid-day[data-date="' + key + '"]')?.classList.add('is-selected-day');
             }
+            function isDesktopSchedule() {
+                return window.matchMedia('(min-width: 1024px)').matches;
+            }
+
+            function scheduleDayMaxEvents() {
+                if (isDesktopSchedule()) return 8;
+                return window.matchMedia('(max-width: 600px)').matches ? 2 : 3;
+            }
+
             function revealSelectedPanel() {
-                if (!window.matchMedia('(max-width: 1023px)').matches) return;
+                if (isDesktopSchedule()) return;
                 const panel = document.querySelector('.schedule-panel');
                 if (!panel) return;
                 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                 panel.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
             }
-            function renderSelectedDate(dateObject) {
-                selectedDay = dateObject;
-                markSelectedDay(selectedDay);
-                selectedDateElement.textContent = selectedDay.toLocaleDateString('ko-KR', {
-                    year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'
-                });
-                const selected = calendarDate(selectedDay);
-
-                const dayEvents = calendar.getEvents().filter(event => {
+            function eventsOnDay(dateObject) {
+                const selected = calendarDate(dateObject);
+                return calendar.getEvents().filter(event => {
                     if (!event.start) return false;
                     const start = calendarDate(event.start);
-                    const end = getRawEnd(event).slice(0,10) || start;
+                    const end = getRawEnd(event).slice(0, 10) || start;
                     return selected >= start && selected <= end;
                 });
+            }
 
-                detailElement.replaceChildren();
-
+            function fillScheduleDetail(container, dayEvents) {
+                container.replaceChildren();
                 if (dayEvents.length === 0) {
                     const empty = document.createElement('p');
                     empty.className = 'py-4 text-sm text-[#b9cac4]';
                     empty.textContent = '선택한 날짜에 등록된 일정이 없습니다.';
-                    detailElement.appendChild(empty);
+                    container.appendChild(empty);
                     return;
                 }
-
                 dayEvents.forEach(calendarEvent => {
                     const sharedBirthdays = calendarEvent.extendedProps.members;
                     const details = Array.isArray(sharedBirthdays) && sharedBirthdays.length > 1
@@ -1615,50 +1637,76 @@
                         }))
                         : [calendarEvent];
                     details.forEach(event => {
-                    const item = document.createElement('article');
-                    item.className = 'schedule-detail-item';
-                    item.style.setProperty('--schedule-color',event.extendedProps.color||'#00f5d4');
+                        const item = document.createElement('article');
+                        item.className = 'schedule-detail-item';
+                        item.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
 
-                    const title = document.createElement('h3');
-                    title.className = 'text-sm font-bold leading-snug text-white';
-                    title.textContent = event.title || '제목 없는 일정';
+                        const title = document.createElement('h3');
+                        title.className = 'text-sm font-bold leading-snug text-white';
+                        title.textContent = event.title || '제목 없는 일정';
 
-                    const dates = document.createElement('p');
-                    dates.className = 'detail-meta';
-                    const endDay = inclusiveEnd(event);
-                    const endText = endDay ? ` ~ ${formatDate(endDay)}` : '';
-                    dates.innerHTML = `<span class="material-symbols-outlined text-[14px] text-brand" aria-hidden="true">calendar_today</span><span>${formatDate(event.startStr)}${endText}</span>`;
+                        const dates = document.createElement('p');
+                        dates.className = 'detail-meta';
+                        const endDay = inclusiveEnd(event);
+                        const icon = document.createElement('span');
+                        icon.className = 'material-symbols-outlined text-[14px] text-brand';
+                        icon.setAttribute('aria-hidden', 'true');
+                        icon.textContent = 'calendar_today';
+                        const dateText = document.createElement('span');
+                        dateText.textContent = formatDate(event.startStr) + (endDay ? ' ~ ' + formatDate(endDay) : '');
+                        dates.append(icon, dateText);
 
-                    const actions = document.createElement('div');
-                    actions.className = 'detail-actions';
+                        const actions = document.createElement('div');
+                        actions.className = 'detail-actions';
+                        const openButton = document.createElement('button');
+                        openButton.type = 'button';
+                        openButton.className = 'btn-custom-secondary !px-3 !py-1.5 text-xs';
+                        openButton.textContent = '상세 보기';
+                        openButton.addEventListener('click', () => openEventDetails(event));
+                        actions.appendChild(openButton);
 
-                    const openButton = document.createElement('button');
-                    openButton.type = 'button';
-                    openButton.className = 'btn-custom-secondary !px-3 !py-1.5 text-xs';
-                    openButton.textContent = '상세 보기';
-                    openButton.addEventListener('click', () => openEventDetails(event));
-                    actions.appendChild(openButton);
-
-                    const category=document.createElement('span');
-                    category.className='schedule-category-label';category.textContent=event.extendedProps.categoryLabel||'일정';
-                    const imageUrl = event.extendedProps.imageUrl;
-                    if (imageUrl) {
-                        const image = document.createElement('img');
-                        image.src = imageUrl; image.alt = event.title || '일정 이미지';
-                        image.className = 'mb-2 max-h-24 rounded-lg object-contain';
-                        item.appendChild(image);
-                    }
-                    const description = event.extendedProps.description;
-                    if (description) {
-                        const summary = document.createElement('p');
-                        summary.className = 'mb-2 whitespace-pre-wrap text-xs text-[#b9cac4]';
-                        summary.textContent = description;
-                        item.appendChild(summary);
-                    }
-                    item.append(category, title, dates, actions);
-                    detailElement.appendChild(item);
+                        const category = document.createElement('span');
+                        category.className = 'schedule-category-label';
+                        category.textContent = event.extendedProps.categoryLabel || '일정';
+                        const imageUrl = event.extendedProps.imageUrl;
+                        if (imageUrl) {
+                            const image = document.createElement('img');
+                            image.src = imageUrl;
+                            image.alt = event.title || '일정 이미지';
+                            image.className = 'mb-2 max-h-24 rounded-lg object-contain';
+                            item.appendChild(image);
+                        }
+                        const description = event.extendedProps.description;
+                        if (description) {
+                            const summary = document.createElement('p');
+                            summary.className = 'mb-2 whitespace-pre-wrap text-xs text-[#b9cac4]';
+                            summary.textContent = description;
+                            item.appendChild(summary);
+                        }
+                        item.append(category, title, dates, actions);
+                        container.appendChild(item);
                     });
                 });
+            }
+
+            function renderSelectedDate(dateObject) {
+                selectedDay = dateObject;
+                markSelectedDay(selectedDay);
+                selectedDateElement.textContent = selectedDay.toLocaleDateString('ko-KR', {
+                    year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'
+                });
+                fillScheduleDetail(detailElement, eventsOnDay(selectedDay));
+            }
+
+            function openDayModal(dateObject) {
+                renderSelectedDate(dateObject);
+                const dayModal = document.getElementById('dayScheduleModal');
+                const heading = document.getElementById('dayScheduleDate');
+                const list = document.getElementById('dayScheduleList');
+                if (!dayModal || !list) return;
+                if (heading) heading.textContent = selectedDateElement.textContent;
+                fillScheduleDetail(list, eventsOnDay(dateObject));
+                scheduleModal(dayModal).show();
             }
 
             function fillEditForm(event) {
@@ -1832,7 +1880,7 @@
                 initialDate,
                 locale: 'ko',
                 height: 'auto',
-                dayMaxEvents: window.matchMedia('(max-width: 600px)').matches ? 2 : 3,
+                dayMaxEvents: scheduleDayMaxEvents(),
                 fixedWeekCount: false,
                 headerToolbar: {
                     left: 'prev,next today',
@@ -1847,8 +1895,17 @@
                 progressiveEventRendering: true,
                 eventSourceFailure: error => console.error('추가 일정 조회 실패:', error),
                 windowResize: function() {
-                    const maximum=window.matchMedia('(max-width: 600px)').matches ? 2 : 3;
-                    if(calendar.getOption('dayMaxEvents')!==maximum)calendar.setOption('dayMaxEvents',maximum);
+                    const maximum = scheduleDayMaxEvents();
+                    if (calendar.getOption('dayMaxEvents') !== maximum) calendar.setOption('dayMaxEvents', maximum);
+                    const nowDesktop = isDesktopSchedule();
+                    if (nowDesktop !== desktopSchedule) {
+                        desktopSchedule = nowDesktop;
+                        calendar.refetchEvents();
+                    }
+                    const dayModal = document.getElementById('dayScheduleModal');
+                    if (dayModal && !isDesktopSchedule() && dayModal.classList.contains('is-open')) {
+                        scheduleModal(dayModal).hide();
+                    }
                     // 넓은 화면에서 연 +more 팝오버가 좁은 화면으로 리사이즈될 때 이전 left 좌표로 화면 밖으로 넘치지 않게 닫는다.
                     document.querySelectorAll('#calendar .fc-popover-close').forEach(btn => btn.click());
                 },
@@ -1858,6 +1915,16 @@
                 eventContent: function(arg) {
                     const props = arg.event.extendedProps;
                     const isBirthday = props.kind === 'BIRTHDAY';
+                    if (isBirthday && isDesktopSchedule()) {
+                        const members = Array.isArray(props.members) ? props.members : [];
+                        const names = members.length
+                            ? members.map(member => String(member.artistName || member.title || '').replace(/\s*생일$/, '').trim()).filter(Boolean)
+                            : [String(props.artistName || arg.event.title || '').replace(/^🎂\s*/, '').replace(/\s*생일$/, '').trim()].filter(Boolean);
+                        const label = document.createElement('span');
+                        label.className = 'fc-event-title schedule-birthday-text';
+                        label.textContent = names.length ? names.map(name => name + ' 생일').join(' · ') : (arg.event.title || '생일');
+                        return { domNodes: [label] };
+                    }
                     const images = Array.isArray(props.imageUrls) && props.imageUrls.length
                         ? props.imageUrls
                         : (props.imageUrl ? [props.imageUrl] : []);
@@ -1890,6 +1957,10 @@
                     return { domNodes: [wrap] };
                 },
                 dateClick: function (info) {
+                    if (isDesktopSchedule()) {
+                        openDayModal(info.date);
+                        return;
+                    }
                     renderSelectedDate(info.date);
                     revealSelectedPanel();
                 },
@@ -1938,7 +2009,8 @@
                 todayButton.addEventListener('click', function () {
                     calendar.today();
                     const today = new Date();
-                    renderSelectedDate(today);
+                    if (isDesktopSchedule()) openDayModal(today);
+                    else renderSelectedDate(today);
                 });
             }
 
