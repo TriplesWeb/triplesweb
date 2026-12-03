@@ -626,6 +626,7 @@
             });
             let selectedDay = new Date(initialDate + 'T00:00:00');
             let desktopSchedule = isDesktopSchedule();
+            let markingCrowded = false;
 
             function markSelectedDay(dateObject) {
                 const key = calendarDate(dateObject);
@@ -746,6 +747,71 @@
                 if (heading) heading.textContent = selectedDateElement.textContent;
                 fillScheduleDetail(list, eventsOnDay(dateObject));
                 scheduleModal(dayModal).show();
+            }
+
+            function plainScheduleTitle(event) {
+                return String(event.extendedProps?.rawTitle || event.title || '')
+                    .replace(/^🎂\s*/, '').replace(/^[★🎉]\s*/, '').trim();
+            }
+
+            function nextIsoDate(iso) {
+                const parts = iso.split('-').map(Number);
+                const date = new Date(parts[0], parts[1] - 1, parts[2] + 1);
+                return calendarDate(date);
+            }
+
+            function scheduleAbbrev(event) {
+                const props = event.extendedProps || {};
+                if (props.kind) return '';
+                const full = plainScheduleTitle(event);
+                const hay = full.toLowerCase();
+                const label = String(props.categoryLabel || '');
+                const category = String(props.category || '');
+                if (category === 'FANSIGN' || label === '팬사인회' || /팬사인|팬싸인|fansign|영상통화|영통/.test(hay)) return '팬싸';
+                const fanmeet = /팬미팅/.test(full);
+                const concert = /콘서트|concert|공연/.test(hay);
+                if (fanmeet && concert) return '콘서트/팬미';
+                if (fanmeet) return '팬미';
+                if (concert) return '콘서트';
+                if (category === 'BROADCAST' || label.includes('방송') || /방송|라디오|뮤직뱅크|음악중심|인기가요|엠카|더쇼|쇼챔/.test(hay)) return '방송';
+                if (category === 'RELEASE' || label === '발매' || /발매|컴백|release|comeback/.test(hay)) return '발매';
+                if (category === 'ANNIVERSARY' || label === '기념일' || /기념일|주년|anniversary/.test(hay)) return '기념';
+                if (category === 'EVENT' || label === '행사' || /행사|페스티벌|축제|festival/.test(hay)) return '행사';
+                return '';
+            }
+
+            function calendarLabel(event) {
+                const short = scheduleAbbrev(event);
+                if (!short) return '';
+                const plain = plainScheduleTitle(event);
+                const crowded = event.extendedProps?.compact === true;
+                if (!crowded && [...plain].length < 8) return '';
+                return short;
+            }
+
+            function markCrowdedDays() {
+                if (markingCrowded) return;
+                const counts = new Map();
+                calendar.getEvents().forEach(event => {
+                    if (!event.start) return;
+                    const start = calendarDate(event.start);
+                    const end = String(getRawEnd(event) || '').slice(0, 10) || start;
+                    let cursor = start;
+                    for (let guard = 0; cursor <= end && guard < 62; guard += 1) {
+                        counts.set(cursor, (counts.get(cursor) || 0) + 1);
+                        cursor = nextIsoDate(cursor);
+                    }
+                });
+                markingCrowded = true;
+                try {
+                    calendar.getEvents().forEach(event => {
+                        if (!event.start || event.extendedProps?.kind) return;
+                        const crowded = (counts.get(calendarDate(event.start)) || 0) >= 2;
+                        if (Boolean(event.extendedProps.compact) !== crowded) event.setExtendedProp('compact', crowded);
+                    });
+                } finally {
+                    markingCrowded = false;
+                }
             }
 
             function fillEditForm(event) {
@@ -956,8 +1022,29 @@
                 },
                 eventDidMount: function(info) {
                     info.el.style.setProperty('--schedule-color',info.event.extendedProps.color||'#00f5d4');
+                    if (calendarLabel(info.event)) {
+                        const full = info.event.title || plainScheduleTitle(info.event);
+                        info.el.title = full;
+                        info.el.setAttribute('aria-label', full);
+                    }
                 },
                 eventContent: function(arg) {
+                    const shortLabel = calendarLabel(arg.event);
+                    if (shortLabel) {
+                        const full = arg.event.title || plainScheduleTitle(arg.event);
+                        const label = document.createElement('span');
+                        label.className = 'fc-event-title schedule-abbrev';
+                        label.textContent = shortLabel;
+                        label.title = full;
+                        label.setAttribute('aria-label', full);
+                        requestAnimationFrame(() => {
+                            const host = label.closest('.fc-event');
+                            if (!host) return;
+                            host.title = full;
+                            host.setAttribute('aria-label', full);
+                        });
+                        return { domNodes: [label] };
+                    }
                     const props = arg.event.extendedProps;
                     const isBirthday = props.kind === 'BIRTHDAY';
                     if (isBirthday && isDesktopSchedule()) {
@@ -1015,6 +1102,7 @@
                     openEventDetails(info.event);
                 },
                 eventsSet: () => {
+                    markCrowdedDays();
                     const focused = pendingFocus && calendar.getEventById(pendingFocus);
                     if (focused) {
                         pendingFocus = null;

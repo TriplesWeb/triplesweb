@@ -171,8 +171,11 @@ const urls={
   await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
   assert.equal(posts[0].params.get('category'),'ANNIVERSARY');
   assert.equal(posts[0].headers['x-xsrf-token'],'fixture-csrf');
+  function scheduleEvent(title){
+   return page.locator('.fc-event:visible').filter({hasText:title}).or(page.locator('.fc-event[title="'+title+'"]')).first();
+  }
   async function openEvent(title){
-   const event=page.locator('.fc-event:visible').filter({hasText:title}).first();
+   const event=scheduleEvent(title);
    try {await event.waitFor({state:'visible',timeout:3000});}
    catch (_) {
     const more=page.locator('.fc-more-link:visible').first();
@@ -211,15 +214,20 @@ const urls={
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
   await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
+  function titledScheduleEvent(title){
+   return page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title})
+    .or(page.locator('#calendar .fc-event[title="'+title+'"], .fc-popover .fc-event[title="'+title+'"]'));
+  }
   async function visibleScheduleEvent(title){
-   let event=page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title}).first();
+   let event=titledScheduleEvent(title).first();
    try{await event.waitFor({state:'visible',timeout:3000});}
    catch(_){
-    await page.locator('#calendar .fc-event').filter({hasText:title}).first().waitFor({state:'attached'});
-    const day=page.locator('#calendar .fc-daygrid-day').filter({has:page.locator('.fc-event').filter({hasText:title})}).first();
+    const hidden=page.locator('#calendar .fc-event').filter({hasText:title}).or(page.locator('#calendar .fc-event[title="'+title+'"]')).first();
+    await hidden.waitFor({state:'attached'});
+    const day=page.locator('#calendar .fc-daygrid-day').filter({has:hidden}).first();
     const more=day.locator('.fc-more-link:visible');
     if(await more.count())await more.click();
-    event=page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title}).first();
+    event=titledScheduleEvent(title).first();
     await event.waitFor({state:'visible',timeout:10000}).catch(async error=>{
      console.log('일정 렌더링 진단',title,JSON.stringify(await page.locator('.fc-event').allTextContents()),JSON.stringify(pageErrors));
      throw error;
