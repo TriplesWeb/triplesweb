@@ -6,6 +6,7 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
 import com.example.triplesweb.media.MediaGroupMentions;
+import com.example.triplesweb.repository.UnitRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -24,7 +25,7 @@ public class MediaGroupCast {
 
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
-    private final UnitService unitService;
+    private final UnitRepository unitRepository;
 
     private volatile List<MediaGroupMentions.Group> cached = List.of();
     private volatile long cachedAt;
@@ -72,7 +73,8 @@ public class MediaGroupCast {
             groups.add(new MediaGroupMentions.Group(group.getLabel(), members));
             groups.add(new MediaGroupMentions.Group(group.getLabelEn(), members));
         }
-        for (Unit unit : unitService.listVisibleForArchive()) {
+        // 숨겨진 상위 유닛도 출연진 확장에 사용한다.
+        for (Unit unit : unitRepository.findAllForUnitPage()) {
             List<String> members = new ArrayList<>();
             if (unit.getUnitMembers() != null) {
                 for (UnitMember member : unit.getUnitMembers()) {

@@ -66,8 +66,9 @@ public class MediaService {
         }
         return mediaRepository.findByTabOrderBySortOrderAscIdAsc(tab.getKey()).stream().filter(v->!v.getYoutubeId().equalsIgnoreCase(excludeId)).limit(limit).map(this::toDto).toList();
     }
-    private volatile List<MediaDto> tabIndexSource;
-    private volatile Map<String, List<MediaDto>> tabIndex = Map.of();
+    private record TabIndex(List<MediaDto> source, Map<String, List<MediaDto>> byTab) {}
+
+    private volatile TabIndex tabIndex;
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> allByTab(String tab) {
@@ -83,7 +84,8 @@ public class MediaService {
     }
 
     private Map<String, List<MediaDto>> tabMap(List<MediaDto> all) {
-        if (tabIndexSource == all) return tabIndex;
+        TabIndex current = tabIndex;
+        if (current != null && current.source() == all) return current.byTab();
         Map<String, List<MediaDto>> grouped = new LinkedHashMap<>();
         for (MediaDto video : all) {
             if (video.getTab() == null) continue;
@@ -94,8 +96,7 @@ public class MediaService {
             immutable.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
         Map<String, List<MediaDto>> snapshot = Map.copyOf(immutable);
-        tabIndex = snapshot;
-        tabIndexSource = all;
+        tabIndex = new TabIndex(all, snapshot);
         return snapshot;
     }
 
