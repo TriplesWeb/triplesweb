@@ -152,8 +152,11 @@ const urls={
   await page.addStyleTag({content:'.material-symbols-outlined{font-size:0!important;width:20px;flex:none}'});
   await page.locator('#calendar .fc-view').waitFor();
   assert.equal(await page.locator('#deleteForm input[name="_csrf"]').inputValue(),'fixture-csrf');
-  const purple=page.locator('.fc-event:visible').filter({hasText:'팬사인회'}).first();
-  if(!await purple.count())await page.locator('.fc-more-link').first().click();
+  const purple=page.locator('.fc-event:visible').filter({hasText:'팬사인회'}).or(page.locator('.fc-event:visible[title="팬사인회"]')).first();
+  if(!await purple.count()){
+   const more=page.locator('.fc-more-link:visible').first();
+   if(await more.count())await more.click();
+  }
   await purple.waitFor();
   assert.equal(await purple.evaluate(el=>getComputedStyle(el).borderTopColor),'rgb(167, 139, 250)');
   await page.locator('[onclick="showAddModal()"]').click();
