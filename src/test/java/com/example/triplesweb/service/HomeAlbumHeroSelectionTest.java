@@ -41,7 +41,7 @@ class HomeAlbumHeroSelectionTest {
         album.setAlbumId(14L);
         album.setAlbumName("LOVE&POP pt.2");
         HomeAlbumHero hero = HomeAlbumHero.from(album);
-        assertEquals("/triples/album/14", hero.getHref());
+        assertEquals("/about/albums/14", hero.getHref());
         assertEquals("앨범 자세히 보기", hero.getCtaLabel());
     }
 

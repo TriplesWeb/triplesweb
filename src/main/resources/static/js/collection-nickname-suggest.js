@@ -92,7 +92,7 @@
     suggestions = request;
     showSuggestions([], query, '연관 닉네임을 찾는 중…');
     try {
-      const response = await fetch(form.action + '/suggest?q=' + encodeURIComponent(query), {
+      const response = await fetch('/cosmo/profiles/suggest?q=' + encodeURIComponent(query), {
         headers: { Accept: 'application/json' },
         signal: request.signal
       });
@@ -116,7 +116,7 @@
 
   async function searchCollection(query, explicit = false) {
     const url = new URL(form.action);
-    if (query) url.searchParams.set('nickname', query);
+    if (query) url.pathname = '/cosmo/profiles/' + encodeURIComponent(query) + '/collection';
 
     stopSearch();
     const request = new AbortController();

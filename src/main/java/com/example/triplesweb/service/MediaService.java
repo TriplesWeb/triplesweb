@@ -75,6 +75,13 @@ public class MediaService {
         return copyAll(catalogCache.getOrLoad(tab, () -> loadTab(tab)));
     }
 
+    /** 앱 시작 직후 카탈로그 전체와 탭별 목록을 미리 채워 첫 방문자가 계산을 기다리지 않게 한다. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void warmCatalog() {
+        cachedAll();
+        for (MediaTab tab : MediaTab.values()) allByTab(tab.getKey());
+    }
+
     private List<MediaDto> loadTab(String tab) {
         List<Media> candidates = MediaTab.BEHIND.getKey().equals(tab)
                 ? mediaRepository.findAllWithArtistsByTabs(List.of(MediaTab.MV.getKey(), tab))
@@ -131,7 +138,7 @@ public class MediaService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                catalogCache.evict();
+                catalogCache.evictAndWarm();
             }
         });
     }
@@ -294,6 +301,21 @@ public class MediaService {
         }
         int changed = 0;
         for (Media media : mediaRepository.findAll()) {
+            String member = MediaSubsection.memberKey(media.getChannelId());
+            if (member != null) {
+                if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
+                boolean rowChanged = false;
+                if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
+                    media.setTab(MediaTab.EXTERNAL.getKey());
+                    rowChanged = true;
+                }
+                if (!member.equals(media.getSubsection())) {
+                    media.setSubsection(member);
+                    rowChanged = true;
+                }
+                if (rowChanged) changed++;
+                continue;
+            }
             if (media.isCuratedTab() || MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
             boolean official = MediaTabClassifier.legacyOfficial(media.getChannelId(), officialChannelId);
             boolean musicShow = !official && MediaTabClassifier.isMusicShow(media.getMediaTitle())

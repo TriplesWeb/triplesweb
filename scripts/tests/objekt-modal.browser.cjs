@@ -36,7 +36,7 @@ const base = path.resolve(__dirname, '../..');
       descriptionSelectedNumbers: selectedNumbers.slice()
     });
     const data = () => ({isFavorite:favorite,favoriteCount,objektKey:'hayeoncc367z',collectionId:'Cream02 HaYeon 367Z',member:'HaYeon',season:'Cream02',class:'Special',collectionNo:'367Z',description,isAdmin,
-      detailUrl:'/cosmo/objekt/detail/hayeoncc367z',memberUrl:'/cosmo/objekt?group=members&member=HaYeon',tradeUrl:'/trade/new?selectedObjektIds=uuid',sellUrl:'/sell/new?selectedObjektIds=uuid',descriptionUrl:'/cosmo/objekt/detail/hayeoncc367z/description',
+      detailUrl:'/cosmo/objekts/hayeoncc367z',memberUrl:'/cosmo/objekts?group=members&member=HaYeon',tradeUrl:'/cosmo/trade/new?selectedObjektIds=uuid',sellUrl:'/cosmo/sell/new?selectedObjektIds=uuid',descriptionUrl:'/cosmo/objekts/hayeoncc367z/description',
       ...descriptionPayload(),
       ...(Number.isFinite(mintCount) ? {mintCount} : {}),
       ...(apolloStory ? {apollo: apolloStory} : {})});
@@ -76,14 +76,14 @@ const base = path.resolve(__dirname, '../..');
         if(issuedStatus==='loading')return json({status:'loading'});
         return json({status:'available',count:4,ranges:[{first:1,last:2},{first:4,last:5}],hasMore:false,nextOffset:2,observedAt:'2026-10-29T00:00:00Z'});
       }
-      if(p==='/cosmo/objekt/supplies'){suppliesHits++;return json({hayeoncc367z:{status:'available',count:4,observedAt:'2026-10-29T00:00:00Z'}});}
-      if(p==='/cosmo/objekt/pulse')return json({catalogSig:'1:test',catalogCount:1,supplies:{hayeoncc367z:{status:'available',count:4}},dropWindow:false,pollMs:60000,forceRefreshMs:600000,historyTtlMs:30000});
-      if(p.startsWith('/cosmo/objekt/detail/') && (req.headers().accept||'').includes('application/json')) {
+      if(p==='/cosmo/objekts/supplies'){suppliesHits++;return json({hayeoncc367z:{status:'available',count:4,observedAt:'2026-10-29T00:00:00Z'}});}
+      if(p==='/cosmo/objekts/pulse')return json({catalogSig:'1:test',catalogCount:1,supplies:{hayeoncc367z:{status:'available',count:4}},dropWindow:false,pollMs:60000,forceRefreshMs:600000,historyTtlMs:30000});
+      if(p.startsWith('/cosmo/objekts/') && (req.headers().accept||'').includes('application/json')) {
         await detailBarrier;
         return json(data());
       }
-      if(p==='/cosmo/objekt' || p==='/cosmo/objekt/detail/hayeoncc367z') {
-        const file=p==='/cosmo/objekt'?'objekt-modal-preview.html':'objekt-detail-preview.html';
+      if(p==='/cosmo/objekts' || p==='/cosmo/objekts/hayeoncc367z') {
+        const file=p==='/cosmo/objekts'?'objekt-modal-preview.html':'objekt-detail-preview.html';
         return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(base,'build',file),'utf8')});
       }
       if(p.endsWith('/admin/status'))return json({isAdmin});
@@ -93,7 +93,7 @@ const base = path.resolve(__dirname, '../..');
       }
       return route.fulfill({status:404,body:''});
     });
-    await page.goto('https://preview.test/cosmo/objekt');
+    await page.goto('https://preview.test/cosmo/objekts');
     const kindFonts = await page.evaluate(() => {
       const kind = document.querySelector('.objekt-filter input.objekt-kind-select');
       const other = document.querySelector('#class-dropdown .objekt-filter-control') || document.querySelector('.objekt-filter-control');
@@ -172,9 +172,9 @@ const base = path.resolve(__dirname, '../..');
     assert.equal(await page.locator('#objektDetailFullLink').count(),0);
     await page.waitForFunction(()=>document.querySelector('#objektIssuedCount').textContent==='4개');
     assert.equal(await page.locator('#objektIssuedRanges, #objektIssuedTime').count(),0);
-    assert.match(await page.locator('#objektDetailMemberLink').getAttribute('href'),/\/cosmo\/objekt\?group=members&member=HaYeon/);
+    assert.match(await page.locator('#objektDetailMemberLink').getAttribute('href'),/\/cosmo\/objekts\?group=members&member=HaYeon/);
     assert.match(await page.locator('#objektDetailTradeLink').getAttribute('href'),/selectedObjektIds=uuid/);
-    assert.match(await page.locator('#objektDetailSellLink').getAttribute('href'),/\/sell\/new\?selectedObjektIds=uuid/);
+    assert.match(await page.locator('#objektDetailSellLink').getAttribute('href'),/\/cosmo\/sell\/new\?selectedObjektIds=uuid/);
     assert.equal(await page.locator('#objektDescriptionForm').isVisible(),false);
     await page.locator('#objektDescriptionEdit').click();
     assert.equal(await page.locator('#objektDetailDesc').isVisible(),false);
@@ -280,7 +280,7 @@ const base = path.resolve(__dirname, '../..');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#objektDetailModal').isVisible(),false);
     assert.equal(new URL(page.url()).searchParams.has('objekt'),false);
-    await page.goto('https://preview.test/cosmo/objekt?objekt=hayeoncc367z');
+    await page.goto('https://preview.test/cosmo/objekts?objekt=hayeoncc367z');
     await page.locator('#objektDetailTitle').filter({hasText:'Cream02 HaYeon 367Z'}).waitFor();
     assert.equal(await page.locator('#objektDetailModal').isVisible(),true);
     await page.locator('#objektDetailClose').click();

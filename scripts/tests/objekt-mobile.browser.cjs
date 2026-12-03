@@ -35,7 +35,7 @@ const base=path.resolve(__dirname,'../..'), fixtures=path.join(base,'build/mobil
     if(offending.length)failures.push({engine:'chromium',width,file,offending});
     if(file==='header-home.html'||file==='main.mustache.html'||file==='header-auth.html'||file==='header-bare.html'){
       assert.equal(await page.locator('.header-objekt-jump').isVisible(),true);
-      assert.equal(await page.locator('.header-objekt-jump').getAttribute('href'),'/cosmo/objekt');
+      assert.equal(await page.locator('.header-objekt-jump').getAttribute('href'),'/cosmo/objekts');
     }
     if(file==='cosmo_profile.mustache.html'){
       assert.equal(await page.locator('.profile-progress-track').count(),0);
@@ -54,7 +54,7 @@ const base=path.resolve(__dirname,'../..'), fixtures=path.join(base,'build/mobil
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');assert.equal(await page.locator('#mobile-menu').isVisible(),false);
       await page.locator('#mobile-menu-btn').click();
-      assert.equal(await page.locator('.mobile-account a[href="/mypage"]').isVisible(),true);
+      assert.equal(await page.locator('.mobile-account a[href="/account"]').isVisible(),true);
       await page.keyboard.press('Escape');
       assert.ok(await page.locator('main input').evaluate(n=>parseFloat(getComputedStyle(n).fontSize))>=16);
     }

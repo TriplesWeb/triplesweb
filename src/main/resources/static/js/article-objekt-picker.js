@@ -392,7 +392,7 @@
       return tradeSplit ? (input.dataset.side || 'have') : 'have';
     }
 
-    function card(item, checked, prioritizeImage) {
+    function card(item, checked) {
       const label = document.createElement('label');
       label.className = 'objekt-option cursor-pointer rounded-lg border p-2 hover:border-teal-300/50 '
         + (checked ? 'border-teal-300/60 bg-teal-400/10' : 'border-white/10');
@@ -424,10 +424,9 @@
       if (item.thumbnailImage) {
         const img = document.createElement('img');
         img.alt = item.collectionId || '';
-        img.loading = prioritizeImage ? 'eager' : 'lazy';
-        if (prioritizeImage) img.fetchPriority = 'high';
-        else img.decoding = 'async';
-        img.src = item.thumbnailImage;
+        // 피커는 첫 화면 아래라서 화면 근처에 들어온 카드만 받는다(lazy-images.js).
+        img.dataset.lazySrc = item.thumbnailImage;
+        img.dataset.lazyPriority = 'low';
         img.className = 'mb-2 aspect-[2/3] w-full rounded object-cover';
         label.appendChild(img);
       }
@@ -481,6 +480,15 @@
       return offset < total;
     }
 
+    function sentinelNearView() {
+      if (!sentinel) return false;
+      const box = sentinel.getBoundingClientRect();
+      const root = scrollRoot && scrollRoot !== list && scrollRoot.contains(sentinel)
+        ? scrollRoot.getBoundingClientRect()
+        : { top: 0, bottom: window.innerHeight };
+      return box.top <= root.bottom + 120 && box.bottom >= root.top - 120;
+    }
+
     function maybeLoadMore() {
       if (!open || loading || !hasMore()) return;
       load(false);
@@ -518,7 +526,7 @@
         (data.items || []).forEach((item) => {
           if (!item || !item.id) return;
           itemCache.set(String(item.id), item);
-          const cardEl = card(item, false, !list.firstElementChild);
+          const cardEl = card(item, false);
           // Keep objekt id on checkbox for later sync.
           const box = cardEl.querySelector('input.objekt-checkbox');
           if (box) box.dataset.objektId = String(item.id);
@@ -540,8 +548,8 @@
         if (status) status.textContent = '오브젝트를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
       } finally {
         if (current === requestId) loading = false;
-        // 첫 페이지가 짧아 센티널이 이미 보이면 이어서 더 불러온다.
-        if (current === requestId && open && hasMore()) {
+        // 첫 페이지가 짧아 센티널이 이미 보일 때만 이어서 더 불러온다(전부 연쇄 로딩하지 않는다).
+        if (current === requestId && open && hasMore() && sentinelNearView()) {
           requestAnimationFrame(maybeLoadMore);
         }
       }
@@ -760,7 +768,7 @@
         collectionId: tip,
         cardTitle: tip,
         season: chipEl.dataset.season || '',
-        thumbnailImage: img ? img.src : ''
+        thumbnailImage: img ? (img.getAttribute('src') ? img.src : (img.dataset.lazySrc || '')) : ''
       });
     });
 

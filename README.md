@@ -34,12 +34,13 @@ CI PR(`ci-tests.yml`)은 `--check` / `--no-run`, main 배포 이미지(`Dockerfi
 
 ## 케미명 데이터
 
-페이지: `/triples/chemistry`  
-**데이터 소스는 MariaDB `Chemistry` 테이블**입니다. 프론트는 `GET /api/chemistry`만 사용합니다.
+페이지: `/about/chemistry`
+
+**데이터 소스는 MariaDB `Chemistry` 테이블**입니다. 프론트는 `GET /api/about/chemistry`만 사용합니다.
 
 | 역할 | 경로 |
 |------|------|
-| API | `/api/chemistry` (`ChemistryApiController`) |
+| API | `/api/about/chemistry` (`ChemistryApiController`) |
 | 매트릭스 UI (logo·S 심볼) | [`src/main/resources/static/images/chemistry/`](src/main/resources/static/images/chemistry/) → `/images/chemistry/` |
 | 페어·그룹 사진 (서버) | `uploads/images/chemistry/` → `/uploads/images/chemistry/` |
 
@@ -48,7 +49,7 @@ CI PR(`ci-tests.yml`)은 `--check` / `--no-run`, main 배포 이미지(`Dockerfi
 ### 추가·수정 방법 (권장)
 
 1. `.env`에 `CHEMISTRY_ADMIN_PASSWORD`를 설정합니다.
-2. `/triples/chemistry`에서 **관리자** 로그인합니다.
+2. `/about/chemistry`에서 **관리자** 로그인합니다.
 3. 빈 칸(+)으로 추가하거나, 기존 셀을 열어 수정·삭제합니다.
 4. 이미지는 편집 폼에서 업로드합니다 (`/uploads/images/chemistry/...`). 매트릭스 logo·심볼은 `/images/chemistry/` static입니다.
 
@@ -61,7 +62,7 @@ cp .env.example .env   # 최초 1회 — DB/API 값 채우기 (.gitignore)
 ./gradlew bootRun      # IntelliJ 메인 클래스 실행과 동일하게 .env를 자동으로 읽음
 ```
 
-브라우저: http://localhost:8080/main
+브라우저: http://localhost:8080/
 
 `bootRun`과 IntelliJ의 메인 클래스 실행 모두 Spring 시작 단계에서 프로젝트 루트 `.env`를 로드하고, `MYSQL_*`를 `SPRING_DATASOURCE_*`로 매핑합니다. 별도 dotenv 플러그인은 필요 없습니다. 명령행·JVM 옵션·실제 환경변수의 같은 설정이 `.env`보다 우선합니다. Docker Compose도 같은 `.env`를 씁니다. `application.properties`에는 DB 비밀번호·운영 호스트 같은 실값을 두지 않습니다.
 
@@ -70,7 +71,7 @@ cp .env.example .env   # 최초 1회 — DB/API 값 채우기 (.gitignore)
 1. 프로젝트 SDK와 Gradle JVM을 **JDK 17**로 지정하고 Gradle 프로젝트를 새로고침합니다.
 2. 프로젝트 루트에 `.env.example`을 복사한 `.env`를 두고, 운영 DB의 `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`를 입력합니다. 값에 공백이나 `#`이 들어가면 전체를 따옴표로 감쌉니다.
 3. PC의 Tailscale에 로그인하고 서버와 같은 Tailnet에 연결합니다.
-4. 공유 실행 구성 **tripleS (공유 DB)**를 선택해 실행합니다. 기존 실행 구성을 사용한다면 메인 클래스는 `com.example.triplesweb.triplesWebApplication`, 작업 디렉터리는 프로젝트 루트로 지정합니다. 기본 URL은 http://localhost:8080/main 입니다.
+4. 공유 실행 구성 **tripleS (공유 DB)**를 선택해 실행합니다. 기존 실행 구성을 사용한다면 메인 클래스는 `com.example.triplesweb.triplesWebApplication`, 작업 디렉터리는 프로젝트 루트로 지정합니다. 기본 URL은 http://localhost:8080/ 입니다.
 
 `.env`가 있으면 기본 프로파일은 `local`이고, `SPRING_PROFILES_ACTIVE`를 지정하면 그 설정이 우선합니다. Docker는 기존 환경변수 설정을 사용하며, `.env`가 없으면 이 로더는 설정을 바꾸지 않습니다.
 
@@ -195,7 +196,7 @@ echo "$GHCR_PAT" | docker login ghcr.io -u YOUR_GITHUB_USER --password-stdin
 cd /opt/stacks/triplesweb && docker compose pull app && docker compose up -d app mariadb
 ```
 
-- 운영: `http://<pi-lan-or-tailscale-ip>:8090/main`
+- 운영: `http://<pi-lan-or-tailscale-ip>:8090/`
 
 ### 4. 이후 자동 배포
 

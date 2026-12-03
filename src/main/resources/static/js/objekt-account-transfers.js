@@ -18,7 +18,7 @@
   }
   function accountLink(name) {
     const node = el(name ? 'a' : 'strong', '', name || '닉네임 미확인');
-    if (name) node.href = `/cosmo/transfers?${new URLSearchParams({nickname: name})}`;
+    if (name) node.href = `/cosmo/objekts/transfers?${new URLSearchParams({nickname: name})}`;
     return node;
   }
   function cardRow(row) {
@@ -134,7 +134,7 @@
   if (nickname) {
     $('[data-account-title]').textContent = nickname;
     $('[data-account-initial]').textContent = Array.from(nickname)[0].toUpperCase();
-    const profileUrl = `/cosmo/profile/${encodeURIComponent(nickname)}`;
+    const profileUrl = `/cosmo/profiles/${encodeURIComponent(nickname)}`;
     for (const [selector, tab] of [['[data-profile-overview]', 'overview'], ['[data-profile-members]', 'members']]) {
       const link = $(selector); link.href = `${profileUrl}?tab=${tab}`; link.hidden = false;
     }

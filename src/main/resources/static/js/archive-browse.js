@@ -273,7 +273,7 @@
         return data.map((entry) => ({
             value: '',
             name: String(entry?.label || '').trim(),
-            href: /^\/triples\/chemistry\?(pair|group)=[1-9]\d*$/.test(entry?.href) ? entry.href : '',
+            href: /^\/about\/chemistry\?(pair|group)=[1-9]\d*$/.test(entry?.href) ? entry.href : '',
             members: (Array.isArray(entry?.members) ? entry.members : String(entry?.members || '').split(','))
                 .map((name) => String(name).trim()).filter(Boolean)
         })).filter((entry) => entry.name && entry.members.length >= 2);
@@ -343,7 +343,7 @@
             label.addEventListener('click', (event) => {
                 if (event.defaultPrevented || event.button !== 0) return;
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                const match = href.match(/\/triples\/chemistry\?(pair|group)=([1-9]\d*)/);
+                const match = href.match(/\/about\/chemistry\?(pair|group)=([1-9]\d*)/);
                 if (!match) return;
                 const open = match[1] === 'group'
                     ? window.openChemistryGroupById

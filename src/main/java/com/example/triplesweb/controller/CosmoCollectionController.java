@@ -10,6 +10,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.util.ArrayList;
@@ -51,8 +52,9 @@ public class CosmoCollectionController {
         this.artists = artists;
     }
 
-    @GetMapping("/cosmo/collection")
-    public String collection(@RequestParam(required = false) String nickname,
+    @GetMapping({"/cosmo/collection", "/cosmo/profiles/{nickname}/collection"})
+    public String collection(@PathVariable(required = false) String nickname,
+                             @RequestParam(name = "nickname", required = false) String legacyNickname,
                              @RequestParam(defaultValue = "0") int page,
                              @RequestParam(defaultValue = "") String member,
                              @RequestParam(required = false) List<String> season,
@@ -64,8 +66,8 @@ public class CosmoCollectionController {
                              Model model) {
         model.addAttribute("query", nickname == null ? "" : nickname.trim());
         model.addAttribute("kindByClassJson", "{}");
-        if (nickname == null) return "cosmo/collection";
-        if (nickname.isBlank()) {
+        if (nickname == null && legacyNickname == null) return "cosmo/collection";
+        if (nickname == null || nickname.isBlank()) {
             model.addAttribute("collectionError", "없는 닉네임 입니다.");
             return "cosmo/collection";
         }
@@ -118,15 +120,16 @@ public class CosmoCollectionController {
         return "cosmo/collection";
     }
 
-    @GetMapping("/cosmo/collection/suggest")
+    @GetMapping({"/cosmo/profiles/suggest", "/cosmo/collection/suggest"})
     @ResponseBody
     public Map<String, Object> suggest(@RequestParam(defaultValue = "") String q) {
         return Map.of("items", collections.suggestNicknames(q, 8));
     }
 
-    @GetMapping("/cosmo/collection/more")
+    @GetMapping({"/cosmo/profiles/{nickname}/collection/more", "/cosmo/collection/more"})
     @ResponseBody
-    public ResponseEntity<Map<String, Object>> more(@RequestParam String nickname,
+    public ResponseEntity<Map<String, Object>> more(@PathVariable(required = false) String nickname,
+                                                    @RequestParam(name = "nickname", required = false) String legacyNickname,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "") String member,
                                                     @RequestParam(required = false) List<String> season,
@@ -135,8 +138,10 @@ public class CosmoCollectionController {
                                                     @RequestParam(defaultValue = "all") String group,
                                                     @RequestParam(defaultValue = "all") String kind,
                                                     @RequestParam(defaultValue = "latest") String sort) {
+        if (nickname == null && legacyNickname == null) return ResponseEntity.badRequest().build();
+        String requestedNickname = nickname == null ? legacyNickname : nickname;
         try {
-            Map<String, Object> view = collections.search(nickname, Math.max(0, page), member,
+            Map<String, Object> view = collections.search(requestedNickname, Math.max(0, page), member,
                     season == null ? List.of() : season,
                     objektClass == null ? List.of() : objektClass,
                     query, group, kind, sort, false);

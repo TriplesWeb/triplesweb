@@ -71,7 +71,7 @@
                         <span class="market-feed-side-label">HAVE</span>
                         <div class="market-feed-strip">
                             {{#linkedHaveObjekts}}
-                            <a href="/cosmo/objekt/detail/{{objektKey}}" class="market-feed-thumb{{^hasImage}} is-empty{{/hasImage}}" {{#previewTip}}data-tip="{{previewTip}}" title="{{previewTip}}"{{/previewTip}}>
+                            <a href="/cosmo/objekts/{{objektKey}}" class="market-feed-thumb{{^hasImage}} is-empty{{/hasImage}}" {{#previewTip}}data-tip="{{previewTip}}" title="{{previewTip}}"{{/previewTip}}>
                                 {{#hasImage}}<img src="{{#thumbnailImage}}{{thumbnailImage}}{{/thumbnailImage}}{{^thumbnailImage}}{{frontImage}}{{/thumbnailImage}}" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{frontImage}}'">{{/hasImage}}
                                 {{^hasImage}}<span>{{#collectionNo}}{{collectionNo}}{{/collectionNo}}{{^collectionNo}}{{cardTitle}}{{/collectionNo}}</span>{{/hasImage}}
                             </a>
@@ -86,7 +86,7 @@
                         <span class="market-feed-side-label">WANT</span>
                         <div class="market-feed-strip">
                             {{#linkedWantObjekts}}
-                            <a href="/cosmo/objekt/detail/{{objektKey}}" class="market-feed-thumb{{^hasImage}} is-empty{{/hasImage}}" {{#previewTip}}data-tip="{{previewTip}}" title="{{previewTip}}"{{/previewTip}}>
+                            <a href="/cosmo/objekts/{{objektKey}}" class="market-feed-thumb{{^hasImage}} is-empty{{/hasImage}}" {{#previewTip}}data-tip="{{previewTip}}" title="{{previewTip}}"{{/previewTip}}>
                                 {{#hasImage}}<img src="{{#thumbnailImage}}{{thumbnailImage}}{{/thumbnailImage}}{{^thumbnailImage}}{{frontImage}}{{/thumbnailImage}}" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{frontImage}}'">{{/hasImage}}
                                 {{^hasImage}}<span>{{#collectionNo}}{{collectionNo}}{{/collectionNo}}{{^collectionNo}}{{cardTitle}}{{/collectionNo}}</span>{{/hasImage}}
                             </a>
@@ -104,7 +104,7 @@
                         <span class="market-feed-side-label">{{#hasWantLead}}{{^hasHaveLead}}WANT{{/hasHaveLead}}{{/hasWantLead}}{{#hasHaveLead}}HAVE{{/hasHaveLead}}</span>
                         <div class="market-feed-strip">
                             {{#linkedObjekts}}
-                            <a href="/cosmo/objekt/detail/{{objektKey}}" class="market-feed-thumb{{^hasImage}} is-empty{{/hasImage}}" {{#previewTip}}data-tip="{{previewTip}}" title="{{previewTip}}"{{/previewTip}}>
+                            <a href="/cosmo/objekts/{{objektKey}}" class="market-feed-thumb{{^hasImage}} is-empty{{/hasImage}}" {{#previewTip}}data-tip="{{previewTip}}" title="{{previewTip}}"{{/previewTip}}>
                                 {{#hasImage}}<img src="{{#thumbnailImage}}{{thumbnailImage}}{{/thumbnailImage}}{{^thumbnailImage}}{{frontImage}}{{/thumbnailImage}}" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{frontImage}}'">{{/hasImage}}
                                 {{^hasImage}}<span>{{#collectionNo}}{{collectionNo}}{{/collectionNo}}{{^collectionNo}}{{cardTitle}}{{/collectionNo}}</span>{{/hasImage}}
                             </a>
@@ -132,7 +132,7 @@
                 <h2 class="mb-3 font-semibold text-teal-200">연결 오브젝트</h2>
                 <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {{#linkedObjekts}}
-                    <a href="/cosmo/objekt/detail/{{objektKey}}" class="overflow-hidden rounded-xl border border-white/10 bg-black/20">
+                    <a href="/cosmo/objekts/{{objektKey}}" class="overflow-hidden rounded-xl border border-white/10 bg-black/20">
                         <img src="{{thumbnailImage}}" alt="{{collectionId}}" loading="lazy" class="aspect-[2/3] w-full object-cover" onerror="this.onerror=null;this.src='{{frontImage}}'">
                         <div class="p-2 objekt-trade-card-meta">{{#season}}<p class="objekt-trade-season">{{season}}</p>{{/season}}<p class="objekt-trade-card-title">{{#cardTitle}}{{cardTitle}}{{/cardTitle}}{{^cardTitle}}{{collectionId}}{{/cardTitle}}</p><p class="objekt-trade-member mt-1" style="--artist-color:{{memberColor}}">{{memberDisplay}}</p><p class="mt-0.5 text-xs objekt-trade-no">{{collectionNo}}</p></div>
                     </a>

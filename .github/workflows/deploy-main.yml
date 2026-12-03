@@ -116,7 +116,7 @@ jobs:
             grep -Fxq 'FLYWAY_ENABLED=true' <<<"$RUNNING_FLAGS" &&
             curl -fsS --max-time 8 "$BASE_URL/actuator/health/readiness" >/dev/null &&
             [[ "$(curl -fsS --max-time 8 -o /dev/null -w '%{http_code}' "$BASE_URL/")" == 200 ]] &&
-            curl -fsS --max-time 8 "$BASE_URL/cosmo/objekt/pulse" |
+            curl -fsS --max-time 8 "$BASE_URL/cosmo/objekts/pulse" |
               python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("chainMints") is not True)' 2>/dev/null; then
             echo "skip=true"
           else
@@ -190,7 +190,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
           MIGRATIONS_TREE: ${{ steps.assets.outputs.migrations }}
           APP_MEMORY_LIMIT: ${{ vars.APP_MEMORY_LIMIT || '1800m' }}
-          APP_READY_TIMEOUT_SECONDS: ${{ vars.APP_READY_TIMEOUT_SECONDS || '360' }}
+          APP_READY_TIMEOUT_SECONDS: ${{ vars.APP_READY_TIMEOUT_SECONDS || '720' }}
           APP_STOP_TIMEOUT_SECONDS: ${{ vars.APP_STOP_TIMEOUT_SECONDS || '600' }}
         run: |
           set -euo pipefail

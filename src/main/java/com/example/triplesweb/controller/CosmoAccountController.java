@@ -12,7 +12,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class CosmoAccountController {
     @GetMapping("/cosmo/account")
     public String account(@RequestParam(required = false) String nickname, RedirectAttributes redirect) {
-        if (nickname != null && !nickname.isBlank()) redirect.addAttribute("nickname", nickname);
-        return "redirect:/cosmo/collection";
+        if (nickname == null || nickname.isBlank()) return "redirect:/cosmo/collection";
+        redirect.addAttribute("nickname", nickname.trim());
+        return "redirect:/cosmo/profiles/{nickname}/collection";
     }
 }

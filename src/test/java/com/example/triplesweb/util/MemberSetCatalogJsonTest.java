@@ -21,7 +21,7 @@ class MemberSetCatalogJsonTest {
                 .build();
         String json = MemberSetCatalogJson.chemistry(List.of(pair), List.of());
         assertThat(json).contains("\"label\":\"심장마빈즈\"");
-        assertThat(json).contains("/triples/chemistry?pair=3");
+        assertThat(json).contains("/about/chemistry?pair=3");
         assertThat(json).doesNotContain("<");
     }
 

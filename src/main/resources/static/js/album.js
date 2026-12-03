@@ -1,5 +1,5 @@
 (() => {
-  const API = "/api/album";
+  const API = "/api/about/albums";
   const auth = window.AboutAdminAuth;
   let adminConfigured = false;
   let isAdmin = false;
@@ -443,7 +443,7 @@ ${escapeAttr(t.lyrics || "")}</textarea>
           window.SiteFeedback.alert(await readError(res, "삭제에 실패했습니다."));
           return;
         }
-        location.href = "/triples/album";
+        location.href = "/about/albums";
       } catch (_) {
         window.SiteFeedback.alert("삭제 요청에 실패했습니다. 네트워크 연결을 확인해 주세요.");
       } finally {

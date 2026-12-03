@@ -41,7 +41,7 @@ class ArchiveBulkApiControllerTest {
         when(archiveSourceService.requireExisting("OFFICIAL_SNS")).thenReturn(source);
         when(archiveService.bulkUpdateSource(eq(List.of(1L, 2L)), eq("OFFICIAL_SNS"))).thenReturn(2);
 
-        mvc.perform(post("/api/archive/bulk-source")
+        mvc.perform(post("/api/media/archive/bulk-source")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"ids":[1,2],"source":"OFFICIAL_SNS"}
@@ -55,7 +55,7 @@ class ArchiveBulkApiControllerTest {
 
     @Test
     void bulkUpdateSourceRejectsEmptyIds() throws Exception {
-        mvc.perform(post("/api/archive/bulk-source")
+        mvc.perform(post("/api/media/archive/bulk-source")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"ids":[],"source":"OFFICIAL_SNS"}
@@ -71,7 +71,7 @@ class ArchiveBulkApiControllerTest {
         when(archiveSourceService.requireExisting("MISSING"))
                 .thenThrow(new IllegalArgumentException("출처를 선택하세요."));
 
-        mvc.perform(post("/api/archive/bulk-source")
+        mvc.perform(post("/api/media/archive/bulk-source")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"ids":[1],"source":"MISSING"}
@@ -88,7 +88,7 @@ class ArchiveBulkApiControllerTest {
                 org.springframework.http.HttpStatus.FORBIDDEN, "관리자 세션이 필요합니다."))
                 .when(aboutAdminAuth).requireAdmin(any(), any());
 
-        mvc.perform(post("/api/archive/bulk-source")
+        mvc.perform(post("/api/media/archive/bulk-source")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"ids":[1],"source":"OFFICIAL_SNS"}

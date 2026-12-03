@@ -63,9 +63,9 @@ test('owner lookup renders serial, nickname and internal profile link without ve
     querySelector: s => s === '[data-objekt-owner]' ? form : s === '[data-owner-result]' ? result : null,
     createElement: tag => ({tag})
   }, URLSearchParams, fetch: async () => ({ok: true, json: async () => ({status: 'found', serial: 3,
-    nickname: 'TVTwe', profileUrl: '/cosmo/profile/TVTwe', address: '0xprivate', tokenId: '30569938', verifiedAt: 'time', explorerUrl: 'https://abscan.org/token/private'})})});
+    nickname: 'TVTwe', profileUrl: '/cosmo/profiles/TVTwe', address: '0xprivate', tokenId: '30569938', verifiedAt: 'time', explorerUrl: 'https://abscan.org/token/private'})})});
   await form.submit({preventDefault() {}});
   assert.deepEqual(result.children.map(p => p.textContent), ['#3 · TVTwe', 'TVTwe 님의 오브젝트 보기 →']);
-  assert.equal(result.children[1].href, '/cosmo/profile/TVTwe');
+  assert.equal(result.children[1].href, '/cosmo/profiles/TVTwe');
   assert.equal(button.disabled, false);
 });

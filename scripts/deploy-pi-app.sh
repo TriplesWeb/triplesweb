@@ -5,7 +5,7 @@ set -euo pipefail
 : "${MIGRATIONS_TREE:?MIGRATIONS_TREE is required}"
 : "${APP_PORT:?APP_PORT is required}"
 export IMAGE APP_PORT COMPOSE_REMOVE_ORPHANS=false
-READY_TIMEOUT_SECONDS="${APP_READY_TIMEOUT_SECONDS:-360}"
+READY_TIMEOUT_SECONDS="${APP_READY_TIMEOUT_SECONDS:-720}"
 STOP_TIMEOUT_SECONDS="${APP_STOP_TIMEOUT_SECONDS:-600}"
 LOCK=/tmp/triplesweb-docker-deploy.lock
 MIGRATION_FILE=.deploy-migration-tree
@@ -26,12 +26,14 @@ production_flags_enabled() {
 }
 
 healthy() {
-  local timeout="$1" status
+  local timeout="$1" status pulse
   curl -fsS --connect-timeout 2 --max-time "$timeout" "$BASE_URL/actuator/health/readiness" >/dev/null 2>&1 &&
     status="$(curl -fsS --connect-timeout 2 --max-time "$timeout" -o /dev/null -w '%{http_code}' "$BASE_URL/" 2>/dev/null)" &&
-    [[ "$status" == 200 ]] &&
-    curl -fsS --connect-timeout 2 --max-time "$timeout" "$BASE_URL/cosmo/objekt/pulse" |
-      python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("chainMints") is not True)' 2>/dev/null
+    [[ "$status" == 200 ]] || return 1
+  pulse="$(curl -fsS --connect-timeout 2 --max-time "$timeout" "$BASE_URL/cosmo/objekts/pulse" 2>/dev/null)" ||
+    pulse="$(curl -fsS --connect-timeout 2 --max-time "$timeout" "$BASE_URL/cosmo/objekt/pulse")" || return 1
+  # 이전 운영 이미지로 롤백할 때는 종전 pulse 경로를 사용할 수 있다.
+  python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("chainMints") is not True)' <<<"$pulse" 2>/dev/null
 }
 
 wait_until_healthy() {

@@ -37,12 +37,12 @@ class CosmoCollectionControllerTest {
 
     @Test void missingNicknameAndNetworkFailureHaveDifferentMessages() throws Exception {
         when(collections.search("없는사람", 0, "", List.of(), List.of(), "", "all", "all", "latest")).thenThrow(new CosmoCollectionService.NicknameNotFoundException());
-        mvc.perform(get("/cosmo/collection").param("nickname", "없는사람"))
+        mvc.perform(get("/cosmo/profiles/없는사람/collection"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-nickname-not-found")))
                 .andExpect(content().string(containsString("없는 닉네임 입니다.")));
         when(collections.search("테스트", 0, "", List.of(), List.of(), "", "all", "all", "latest")).thenThrow(new IllegalStateException("network"));
-        mvc.perform(get("/cosmo/collection").param("nickname", "테스트"))
+        mvc.perform(get("/cosmo/profiles/테스트/collection"))
                 .andExpect(content().string(containsString("잠시 후 다시 검색")))
                 .andExpect(content().string(not(containsString("없는 닉네임 입니다."))));
     }
@@ -64,7 +64,7 @@ class CosmoCollectionControllerTest {
         view.put("hasMore", false);
         view.put("nextPage", 1);
         view.put("nicknameEncoded", "%ED%85%8C%EC%8A%A4%ED%8A%B8");
-        view.put("profileUrl", "/cosmo/profile/%ED%85%8C%EC%8A%A4%ED%8A%B8");
+        view.put("profileUrl", "/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8");
         view.put("selectedMember", "");
         view.put("selectedSeason", "");
         view.put("selectedClass", "");
@@ -90,7 +90,7 @@ class CosmoCollectionControllerTest {
         view.put("kindByClass", Map.of("Double", List.of("367Z")));
         when(collections.search("테스트", 0, "", List.of(), List.of(), "", "all", "all", "latest")).thenReturn(view);
         when(artists.findAll()).thenReturn(List.of());
-        mvc.perform(get("/cosmo/collection").param("nickname", "테스트")).andExpect(status().isOk())
+        mvc.perform(get("/cosmo/profiles/테스트/collection")).andExpect(status().isOk())
                 .andExpect(model().attributeDoesNotExist("allCards"))
                 .andExpect(model().attributeDoesNotExist("kindByClass"))
                 .andExpect(model().attribute("kindByClassJson", "{\"Double\":[\"367Z\"]}"))
@@ -129,15 +129,22 @@ class CosmoCollectionControllerTest {
 
     @Test void suggestReturnsCosmoNicknameMatches() throws Exception {
         when(collections.suggestNicknames("hay", 8)).thenReturn(List.of("hayeonfan", "hayoon"));
-        mvc.perform(get("/cosmo/collection/suggest").param("q", "hay"))
+        mvc.perform(get("/cosmo/profiles/suggest").param("q", "hay"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0]").value("hayeonfan"))
                 .andExpect(jsonPath("$.items[1]").value("hayoon"));
     }
 
+    @Test void legacySuggestPathStillAnswers() throws Exception {
+        when(collections.suggestNicknames("hay", 8)).thenReturn(List.of("hayeonfan"));
+        mvc.perform(get("/cosmo/collection/suggest").param("q", "hay"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0]").value("hayeonfan"));
+    }
+
     @Test void suggestReturnsEmptyItemsWhenServiceHasNoMatches() throws Exception {
         when(collections.suggestNicknames("ha", 8)).thenReturn(List.of());
-        mvc.perform(get("/cosmo/collection/suggest").param("q", "ha"))
+        mvc.perform(get("/cosmo/profiles/suggest").param("q", "ha"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
     }
@@ -146,7 +153,7 @@ class CosmoCollectionControllerTest {
         var view = new java.util.LinkedHashMap<String, Object>();
         view.put("cards", List.of(Map.of("serial", "28", "hasSerial", true, "collectionId", "Cream02 HaYeon 368Z",
                 "member", "정하연", "season", "Cream02", "objektClass", "Double", "hasImage", false,
-                "hasDetail", true, "detailUrl", "/cosmo/objekt/detail/sample")));
+                "hasDetail", true, "detailUrl", "/cosmo/objekts/sample")));
         view.put("page", 1);
         view.put("pageSize", 24);
         view.put("ownedCount", 30);
@@ -155,7 +162,7 @@ class CosmoCollectionControllerTest {
         view.put("loading", true);
         view.put("nextPage", 2);
         when(collections.search("테스트", 1, "", List.of(), List.of(), "", "all", "all", "latest", false)).thenReturn(view);
-        mvc.perform(get("/cosmo/collection/more").param("nickname", "테스트").param("page", "1"))
+        mvc.perform(get("/cosmo/profiles/테스트/collection/more").param("page", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].member").value("정하연"))
                 .andExpect(jsonPath("$.hasMore").value(true))

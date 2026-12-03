@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * 로그인 사용자 본인 게시글 목록.
- * URL: {@code GET /myposts}
+ * URL: {@code GET /account/posts}
  * 레이어: Optional — ArticleRepository 직접 사용(Repository 단독 허용).
  */
 @Controller
@@ -23,12 +23,11 @@ public class MyPostController {
     @Autowired
     private ArticleRepository articleRepository;
 
-    @GetMapping("/myposts")
+    @GetMapping("/account/posts")
     public String myArticles(HttpSession session, Model model) {
         String userId = (String) session.getAttribute("userId");
         if (userId == null) {
-            model.addAttribute("errorMessage", "로그인 후 이용해주세요.");
-            return "redirect:/members/login";
+            return "redirect:/login";
         }
 
         List<Article> myList = articleRepository.findByUserId(userId, Sort.by(Sort.Direction.DESC, "formattedCreatedAt"));
@@ -36,11 +35,10 @@ public class MyPostController {
         // boardName 같이 넣어야 하므로 map 변환
         List<Map<String, Object>> mappedResult = myList.stream().filter(article -> java.util.Arrays.asList("trade", "sell", "group-orders").contains(article.getCategory())).map(article -> {
             Map<String, Object> map = new HashMap<>();
-            map.put("id", article.getId());
-            map.put("category", article.getCategory());
             map.put("title", article.getTitle());
-            map.put("content", article.getContent());
-            map.put("userId", article.getUserId());
+            if ("trade".equals(article.getCategory()) || "sell".equals(article.getCategory())) {
+                map.put("href", "/cosmo/" + article.getCategory() + "/" + article.getId());
+            }
 
             String boardName = switch (article.getCategory()) {
 

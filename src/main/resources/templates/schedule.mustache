@@ -127,7 +127,7 @@
             </div>
             {{/isAdmin}}
             <div id="addSchedulePanel" data-add-panel="schedule">
-            <form id="addScheduleForm" method="post" action="/schedule/add">
+            <form id="addScheduleForm" method="post" action="/schedule">
                 <div class="ar-dialog-body">
                     <label class="ar-field">스케줄 제목
                         <input type="text" id="titleInput" name="title" maxlength="200" required>
@@ -326,7 +326,7 @@
             }
             async function loadDecorations() {
                 try {
-                    const response = await fetch('/api/calendar-decorations', {credentials:'same-origin'});
+                    const response = await fetch('/api/schedule/decorations', {credentials:'same-origin'});
                     if (!response.ok) throw new Error('목록을 불러오지 못했습니다.');
                     const decorationItems = await response.json();
                     list.replaceChildren();
@@ -360,7 +360,7 @@
             async function deleteDecoration(id) {
                 if(!confirm('이 항목을 삭제할까요?')) return;
                 try {
-                    const response = await fetch('/api/calendar-decorations/' + id, {
+                    const response = await fetch('/api/schedule/decorations/' + id, {
                         method:'DELETE', headers:decorationHeaders(), credentials:'same-origin'
                     });
                     if (!response.ok) throw new Error('삭제하지 못했습니다.');
@@ -393,7 +393,7 @@
                 const submit = form.querySelector('button[type="submit"]');
                 submit.disabled = true;
                 try {
-                    const response = await fetch('/api/calendar-decorations' + (id ? '/' + id : ''), {
+                    const response = await fetch('/api/schedule/decorations' + (id ? '/' + id : ''), {
                         method:'POST', headers:decorationHeaders(), credentials:'same-origin', body:data
                     });
                     if (!response.ok) {
@@ -589,14 +589,14 @@
                     if (event.target.closest('[data-site-dismiss="modal"]')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element);
+                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
                     }
                 }, true);
                 element.addEventListener('keydown', event => {
                     if (event.key === 'Escape' && element.classList.contains('is-open')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element);
+                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
                     }
                 }, true);
             });
@@ -701,6 +701,13 @@
                 document.getElementById('editScheduleCategory').dispatchEvent(new Event('change'));
             }
 
+            function resetScheduleAddress() {
+                const address = new URL(location.href);
+                address.pathname = '/schedule';
+                address.searchParams.delete('focus');
+                history.replaceState(history.state, '', address);
+            }
+
             function openEventDetails(event) {
                 const sharedBirthdays = Array.isArray(event.extendedProps.members) && event.extendedProps.members.length > 1
                     ? event.extendedProps.members : null;
@@ -752,9 +759,15 @@
                 document.getElementById('modalScheduleEnd').textContent = endValue === '-' ? '하루 일정' : endValue;
 
                 const isCalendarDecoration = Boolean(event.extendedProps.kind);
+                if (!isCalendarDecoration) {
+                    const address = new URL(location.href);
+                    address.pathname = '/schedule/' + encodeURIComponent(event.id);
+                    address.searchParams.delete('focus');
+                    history.replaceState(history.state, '', address);
+                }
                 const deleteForm = document.getElementById('deleteForm');
                 if (deleteForm) {
-                    deleteForm.action = `/delete/${encodeURIComponent(event.id)}`;
+                    deleteForm.action = `/schedule/${encodeURIComponent(event.id)}/delete`;
                     deleteForm.classList.toggle('hidden', isCalendarDecoration);
                 }
 
@@ -779,7 +792,7 @@
                         start: calendarDate(fetchInfo.start),
                         end: calendarDate(end)
                     });
-                    const items = await fetchCalendarItems('/api/calendar-decorations/events?' + params);
+                    const items = await fetchCalendarItems('/api/schedule/decorations/events?' + params);
                     return items.map(item => toCalendarEvent({
                         ...item,
                         title: (item.kind === 'UNIT' ? '★ ' : '🎉 ') + item.title
@@ -808,7 +821,7 @@
                         const end = new Date(fetchInfo.end);
                         end.setDate(end.getDate() - 1);
                         const params = new URLSearchParams({ start: calendarDate(fetchInfo.start), end: calendarDate(end) });
-                        const birthdays = (await fetchCalendarItems('/api/calendar-decorations/birthdays?' + params))
+                        const birthdays = (await fetchCalendarItems('/api/schedule/decorations/birthdays?' + params))
                             .filter(item => !selectedArtist || item.artistName === selectedArtist);
                         const groups = new Map();
                         birthdays.forEach(item => {
@@ -861,6 +874,8 @@
                 windowResize: function() {
                     const maximum=window.matchMedia('(max-width: 600px)').matches ? 2 : 3;
                     if(calendar.getOption('dayMaxEvents')!==maximum)calendar.setOption('dayMaxEvents',maximum);
+                    // 넓은 화면에서 연 +more 팝오버가 좁은 화면으로 리사이즈될 때 이전 left 좌표로 화면 밖으로 넘치지 않게 닫는다.
+                    document.querySelectorAll('#calendar .fc-popover-close').forEach(btn => btn.click());
                 },
                 eventDidMount: function(info) {
                     info.el.style.setProperty('--schedule-color',info.event.extendedProps.color||'#00f5d4');
@@ -978,7 +993,7 @@
                     (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(document.getElementById('add-schedule-picker')) : []).forEach(name => body.append('artistNames', name));
                     const doneBusy = window.SiteFeedback.beginBusy();
                     try {
-                        const response = await fetch('/schedule/add', {
+                        const response = await fetch('/schedule', {
                             method: 'POST',
                             headers: scheduleHeaders(),
                             credentials: 'same-origin',
@@ -1030,7 +1045,7 @@
                     (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(document.getElementById('edit-schedule-picker')) : []).forEach(name => body.append('artistNames', name));
                     const doneBusy = window.SiteFeedback.beginBusy();
                     try {
-                        const response = await fetch(`/edit/${encodeURIComponent(id)}`, {
+                        const response = await fetch(`/schedule/${encodeURIComponent(id)}/edit`, {
                             method: 'POST',
                             headers: scheduleHeaders(),
                             credentials: 'same-origin',

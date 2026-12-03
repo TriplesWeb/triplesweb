@@ -17,12 +17,12 @@ import java.io.IOException;
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/article")
 public class ArticleUploadController {
 
     private final FileStorageService fileStorageService;
 
-    @PostMapping("/{category}/uploadFile")
+    // TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+    @PostMapping({"/api/cosmo/{category:trade|sell}/files", "/api/article/{category}/uploadFile"})
     public ResponseEntity<SavedMeta> upload(
             @PathVariable String category,
             @RequestParam("file") MultipartFile file

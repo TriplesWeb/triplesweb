@@ -13,12 +13,22 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.awt.image.BufferedImage;
+import java.io.FileNotFoundException;
 import java.nio.file.Path;
 import java.nio.file.Files;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import javax.imageio.ImageIO;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -208,5 +218,80 @@ class UploadsControllerTest {
         assertThat(serve(controller, new MockHttpServletRequest("GET", "/uploads/link.txt")).getStatusCode().value()).isEqualTo(403);
         assertThat(serve(controller, new MockHttpServletRequest("GET", "/uploads/%2e%2e/secret.txt")).getStatusCode().value()).isEqualTo(403);
         assertThat(serve(controller, new MockHttpServletRequest("GET", "/uploads/photo.jpg.orig")).getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test void fallsBackToOriginalWhenVariantWriteFailsWithIoException() throws Exception {
+        Path original = temp.resolve("io-fail.png");
+        ImageIO.write(new BufferedImage(1800, 600, BufferedImage.TYPE_INT_RGB), "png", original.toFile());
+        var failing = mock(UploadImageResizeService.class);
+        when(failing.requestJpegVariant(any(), anyInt())).thenThrow(new FileNotFoundException("cannot open"));
+        when(failing.getOrCreatePreview(any())).thenThrow(new FileNotFoundException("cannot open"));
+        var mvc = MockMvcBuilders.standaloneSetup(new UploadsController(temp.toString(), "", failing)).build();
+
+        mvc.perform(get("/uploads/io-fail.png").param("w", "480"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, no-cache"))
+                .andExpect(content().bytes(Files.readAllBytes(original)));
+        mvc.perform(get("/uploads/io-fail.png").param("w", "96"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    }
+
+    @Test void fallsBackToOriginalWithNoCacheWhenGenerationSlotsTimeOut() throws Exception {
+        Path first = temp.resolve("busy1.png");
+        Path second = temp.resolve("busy2.png");
+        Path third = temp.resolve("busy3.png");
+        BufferedImage image = new BufferedImage(1800, 600, BufferedImage.TYPE_INT_RGB);
+        for (Path p : new Path[]{first, second, third}) ImageIO.write(image, "png", p.toFile());
+
+        var deferred = new ArrayList<Runnable>();
+        var occupied = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        var service = new UploadImageResizeService(temp.toString(), deferred::add, 120) {
+            @Override
+            protected Path createJpegVariant(Path original, Path variant, int maxWidth) throws java.io.IOException {
+                if (!third.equals(original)) {
+                    occupied.countDown();
+                    try {
+                        if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("Slot was not released");
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new java.io.IOException(ex);
+                    }
+                }
+                return super.createJpegVariant(original, variant, maxWidth);
+            }
+        };
+        var mvc = MockMvcBuilders.standaloneSetup(new UploadsController(temp.toString(), "", service)).build();
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var job1 = executor.submit(() -> service.ensureJpegVariant(first, UploadImageResizeService.DETAIL_WIDTH));
+            var job2 = executor.submit(() -> service.ensureJpegVariant(second, UploadImageResizeService.CARD_WIDTH));
+            assertThat(occupied.await(5, TimeUnit.SECONDS)).isTrue();
+
+            byte[] originalBytes = Files.readAllBytes(third);
+            mvc.perform(get("/uploads/busy3.png").param("w", "1600"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, no-cache"))
+                    .andExpect(content().bytes(originalBytes));
+            mvc.perform(get("/uploads/busy3.png").param("w", "480"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, no-cache"))
+                    .andExpect(content().bytes(originalBytes));
+            assertThat(deferred).hasSize(2);
+
+            release.countDown();
+            assertThat(job1.get(5, TimeUnit.SECONDS)).isNotNull();
+            assertThat(job2.get(5, TimeUnit.SECONDS)).isNotNull();
+
+            deferred.forEach(Runnable::run);
+            mvc.perform(get("/uploads/busy3.png").param("w", "480"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType("image/jpeg"))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "public, max-age=604800"));
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 }

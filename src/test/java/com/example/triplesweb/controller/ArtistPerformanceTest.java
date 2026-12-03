@@ -37,7 +37,7 @@ class ArtistPerformanceTest {
   GroupIntroDto group=mock(GroupIntroDto.class);when(group.getTitle()).thenReturn("트리플에스");when(group.getBody()).thenReturn("그룹 소개");when(group.getImageUrl()).thenReturn("https://image.test/group.jpg");when(group.getTabImageUrl()).thenReturn("https://image.test/group.jpg");when(admin.getGroupIntro()).thenReturn(group);when(units.listUnitCheckboxOptions()).thenReturn(List.of());return list;
  }
  @Test void initialGroupViewDoesNotReadAnyMemberFeeds() throws Exception{
-  givenArtists();var result=mvc.perform(get("/triples/artist")).andExpect(status().isOk())
+  givenArtists();var result=mvc.perform(get("/about/members")).andExpect(status().isOk())
    .andExpect(content().string(containsString("data-artist-feed-url")))
    .andExpect(content().string(not(containsString("class=\"member-activities")))).andReturn();
   verifyNoInteractions(spotlight);
@@ -45,20 +45,20 @@ class ArtistPerformanceTest {
  }
  @Test void membersPageIncludesGroupIntroAndMemberTabs() throws Exception {
   givenArtists();
-  var members=mvc.perform(get("/triples/members")).andExpect(status().isOk())
+  var members=mvc.perform(get("/about/members")).andExpect(status().isOk())
    .andExpect(content().string(containsString("artist-member-tabs")))
    .andExpect(content().string(containsString("id=\"triples-tab\"")))
    .andExpect(content().string(containsString("id=\"groupImageDisplay\"")))
    .andExpect(content().string(containsString("data-member-tab")))
    .andExpect(content().string(not(containsString("member-directory-card")))).andReturn();
-  mvc.perform(get("/triples/overview")).andExpect(status().isNotFound());
+  mvc.perform(get("/about")).andExpect(status().isNotFound());
   Files.createDirectories(Path.of("build/perf-pages"));
   Files.writeString(Path.of("build/perf-pages/members.html"),members.getResponse().getContentAsString());
   verifyNoInteractions(spotlight);
  }
  @Test void requestedFeedOnlyLoadsOneArtistAndUnknownIdIs404() throws Exception{
-  var list=givenArtists();mvc.perform(get("/triples/artist/1/feeds")).andExpect(status().isOk()).andExpect(content().string(containsString("member-activities")));
+  var list=givenArtists();mvc.perform(get("/about/members/1/feeds")).andExpect(status().isOk()).andExpect(content().string(containsString("member-activities")));
   verify(spotlight).attach(List.of(list.get(0)));verify(artists,never()).findAllWithUnits();
-  mvc.perform(get("/triples/artist/999/feeds")).andExpect(status().isNotFound());
+  mvc.perform(get("/about/members/999/feeds")).andExpect(status().isNotFound());
  }
 }

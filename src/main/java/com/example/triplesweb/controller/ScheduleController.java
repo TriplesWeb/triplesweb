@@ -116,17 +116,19 @@ public class ScheduleController {
     }
 
     @GetMapping("/schedule/{id}")
-    public String getScheduleDetail(@PathVariable Long id) {
-        return scheduleFocus(id);
+    public String getScheduleDetail(@PathVariable Long id, HttpServletRequest request) {
+        String target = scheduleFocus(id);
+        String query = request.getQueryString();
+        return query == null || query.isEmpty() ? target : target + "&" + query;
     }
 
-    @GetMapping("/add")
+    @GetMapping("/schedule/new")
     public String addScheduleForm(HttpServletRequest request, HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         return "redirect:/schedule?add=true";
     }
 
-    @PostMapping("/schedule/add")
+    @PostMapping({"/schedule", "/schedule/add"})
     public ResponseEntity<ScheduleForm> addSchedule(@RequestParam String title,
                                                     @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
                                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
@@ -139,13 +141,13 @@ public class ScheduleController {
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 
-    @GetMapping("/edit/{id}")
+    @GetMapping("/schedule/{id}/edit")
     public String editScheduleForm(@PathVariable Long id, HttpServletRequest request, HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         return scheduleFocus(id) + "&edit=true";
     }
 
-    @PostMapping("/edit/{id}")
+    @PostMapping({"/schedule/{id}/edit", "/edit/{id}"})
     public ResponseEntity<?> editSchedule(@PathVariable Long id,
                                           @RequestParam String title,
                                           @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -159,7 +161,7 @@ public class ScheduleController {
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 
-    @PostMapping("/delete/{id}")
+    @PostMapping({"/schedule/{id}/delete", "/delete/{id}"})
     public String deleteSchedule(@PathVariable Long id,
                                  HttpServletRequest request,
                                  HttpSession session) {

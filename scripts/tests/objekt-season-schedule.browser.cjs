@@ -27,9 +27,9 @@ const urls={
    if(/\.(png|jpe?g|webp|gif)$/i.test(url.pathname)){
     return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')});
    }
-   if(url.pathname==='/api/artist/admin/status')return route.fulfill({json:{configured:true,admin:true}});
-    if(url.pathname==='/api/calendar-decorations/birthdays')return route.fulfill({status:503});
-    if(url.pathname==='/api/calendar-decorations/events'){
+   if(url.pathname==='/api/about/members/admin/status')return route.fulfill({json:{configured:true,admin:true}});
+    if(url.pathname==='/api/schedule/decorations/birthdays')return route.fulfill({status:503});
+    if(url.pathname==='/api/schedule/decorations/events'){
      const start=url.searchParams.get('start'), end=url.searchParams.get('end');
      return route.fulfill({json:decorations.filter(item=>item.eventDate>=start&&item.eventDate<=end).map(item=>({
       ...item,
@@ -48,7 +48,7 @@ const urls={
      scheduleUpdates.forEach((item,id)=>events.set(id,item));
      return route.fulfill({json:[...events.values()].filter(item=>item.start<end&&(item.end?item.end>start:item.start>=start))});
     }
-    if(url.pathname==='/api/calendar-decorations'){
+    if(url.pathname==='/api/schedule/decorations'){
      if(request.method()==='POST'){
       decorationPosts.push(request.headers());
       const saved={id:1,title:'테스트 유닛 스티커',kind:'UNIT',eventDate:decorationDate,color:'#00f5d4'};
@@ -57,7 +57,7 @@ const urls={
      }
      return route.fulfill({json:decorations});
     }
-   if(request.method()==='POST'&&(url.pathname==='/schedule/add'||url.pathname==='/edit/42')){
+   if(request.method()==='POST'&&(url.pathname==='/schedule'||url.pathname==='/schedule/42/edit')){
     const params=new URLSearchParams(request.postData());posts.push({params,headers:request.headers()});
     const category=params.get('category'),title=params.get('title'),start=params.get('start')||params.get('startDate');
     const color=category==='ANNIVERSARY'?'#22aeff':'#f87171',categoryLabel=category==='ANNIVERSARY'?'기념일':'발매';
@@ -201,10 +201,12 @@ const urls={
   assert.equal(await page.locator('#modalScheduleCategory').textContent(),'발매');
   await page.locator('#viewScheduleModal button[data-site-dismiss=modal]').first().click();
   // 실제 등록으로 FullCalendar가 긴 제목의 높이와 배치를 다시 계산하게 한다.
+  // 매월 1일에는 오늘(day)의 기본 일정들과 겹쳐 +more 팝오버로 접히므로, 1일 실행 시 2일을 사용한다.
   const longTitle='윤서연 온라인 팬사인회 및 새 앨범 발매 기념 행사';
+  const longTitleDay=day.slice(0,8)+(day.endsWith('-01')?'02':'01');
   await page.locator('[onclick="showAddModal()"]').click();
   await page.locator('#titleInput').fill(longTitle);
-  await page.locator('#startInput').fill(day.slice(0,8)+'01');
+  await page.locator('#startInput').fill(longTitleDay);
   await page.locator('#addScheduleCategory').selectOption('FANSIGN');
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();

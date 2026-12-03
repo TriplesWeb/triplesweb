@@ -10,7 +10,7 @@
 {{>layout/header}}
 <main class="gravity-page cosmo-profile" data-profile-version="{{#hasProfile}}{{profileVersion}}{{/hasProfile}}">
 <nav class="site-back" aria-label="코스모 아이디 검색으로">
-<a href="/cosmo/collection?nickname={{requestedNickname}}">← 코스모 아이디 검색</a>
+<a href="/cosmo/profiles/{{requestedNicknameEncoded}}/collection">← 코스모 아이디 검색</a>
 </nav>
 {{#profileError}}<section class="gv-panel gv-headline" role="status"><h1>닉네임 상세</h1><p>{{profileError}}</p></section>{{/profileError}}
 {{#hasProfile}}

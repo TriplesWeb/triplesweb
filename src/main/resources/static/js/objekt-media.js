@@ -92,7 +92,7 @@
         status.textContent = '파일을 불러오는 중…';
         try {
             const side = showingBack ? 'back' : 'front';
-            const url = '/cosmo/objekt/detail/' + encodeURIComponent(key) + '/download/' + side;
+            const url = '/cosmo/objekts/' + encodeURIComponent(key) + '/download/' + side;
             const response = await fetch(url, {signal: controller.signal});
             if (response.status === 429 || response.status === 503) {
                 status.textContent = "다운로드 요청이 많습니다. 잠시 후 다시 시도해 주세요.";

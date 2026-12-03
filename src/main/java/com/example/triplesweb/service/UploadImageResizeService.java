@@ -13,6 +13,7 @@ import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.FileImageOutputStream;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.Color;
@@ -20,7 +21,6 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -69,18 +69,35 @@ public class UploadImageResizeService {
     private static final int BACKGROUND_QUEUE_SIZE = 64;
     private final Executor backgroundExecutor;
     private static final long PREVIEW_WAIT_MILLIS = 300;
-    // Pi 4에서 작은 JPEG 생성에 동시에 최대 두 코어를 사용한다.
-    private final Semaphore previewGeneration = new Semaphore(2, true);
+    /** 480·1600 등 요청 시점 변형 생성의 슬롯/진행 대기 상한. 초과하면 원본으로 폴백하고 백그라운드 생성을 등록한다. */
+    private static final long VARIANT_WAIT_MILLIS = 2_000;
+    /**
+     * Pi 4(4코어, 컨테이너 1800MiB / MaxRAMPercentage=40 ≈ 최대 힙 720MiB) 기준 전역 동시 생성 상한.
+     * 24MP 원본의 w=1600 생성을 동시에 2건으로 제한해 힙 여유와 HTTP/GC용 2코어를 확보한다.
+     */
+    private static final int MAX_CONCURRENT_GENERATIONS = 2;
+    private final Semaphore generationSlots = new Semaphore(MAX_CONCURRENT_GENERATIONS, true);
+    private final long variantWaitMillis;
     private final Set<Path> scheduled = ConcurrentHashMap.newKeySet();
+
+    public record VariantResult(Path path, boolean timedOut) {
+        private static final VariantResult NONE = new VariantResult(null, false);
+        private static final VariantResult TIMED_OUT = new VariantResult(null, true);
+    }
 
     @Autowired
     public UploadImageResizeService(@Value("${file.upload-dir}") String uploadDir) {
-        this(uploadDir, newBackgroundExecutor());
+        this(uploadDir, newBackgroundExecutor(), VARIANT_WAIT_MILLIS);
     }
 
     public UploadImageResizeService(String uploadDir, Executor backgroundExecutor) {
+        this(uploadDir, backgroundExecutor, VARIANT_WAIT_MILLIS);
+    }
+
+    public UploadImageResizeService(String uploadDir, Executor backgroundExecutor, long variantWaitMillis) {
         this.uploadRoot = Path.of(uploadDir).toAbsolutePath().normalize();
         this.backgroundExecutor = backgroundExecutor;
+        this.variantWaitMillis = Math.max(1L, variantWaitMillis);
     }
 
     private static Executor newBackgroundExecutor() {
@@ -175,52 +192,79 @@ public class UploadImageResizeService {
      * @return 캐시된 축소 JPEG 경로. 만들 수 없으면 null.
      */
     public Path ensureJpegVariant(Path original, int maxWidth) throws IOException {
-        return ensureJpegVariant(original, maxWidth, 0);
+        return ensureJpegVariant(original, maxWidth, null).path();
     }
 
-    private Path ensureJpegVariant(Path original, int maxWidth, long deadline) throws IOException {
+    /**
+     * 요청 시점 변형 생성. 전역 동시 실행 슬롯과 같은 파일의 진행 중 생성을
+     * 제한 시간 안에서만 기다리고, 초과하면 백그라운드 생성을 등록한 뒤 timedOut 결과를 반환한다.
+     */
+    public VariantResult requestJpegVariant(Path original, int maxWidth) throws IOException {
+        long waitMillis = maxWidth == PREVIEW_WIDTH ? PREVIEW_WAIT_MILLIS : variantWaitMillis;
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
+        VariantResult result = ensureJpegVariant(original, maxWidth, deadlineNanos);
+        if (result.timedOut()) {
+            scheduleJpegVariant(original, maxWidth);
+        }
+        return result;
+    }
+
+    private VariantResult ensureJpegVariant(Path original, int maxWidth, Long deadlineNanos) throws IOException {
         Path variant = variantPath(original, maxWidth);
-        if (variant == null) return null;
-        if (isCurrent(original, variant)) return variant;
+        if (variant == null) return VariantResult.NONE;
+        if (isCurrent(original, variant)) return new VariantResult(variant, false);
 
+        CompletableFuture<Path> existing = inFlight.get(variant);
+        if (existing != null) return awaitGeneration(existing, deadlineNanos);
+
+        if (!acquireGenerationSlot(deadlineNanos)) return VariantResult.TIMED_OUT;
         CompletableFuture<Path> generation = new CompletableFuture<>();
-        CompletableFuture<Path> existing = inFlight.putIfAbsent(variant, generation);
-        if (existing != null) return awaitGeneration(existing, deadline);
-
+        boolean owner = false;
         try {
-            Path result = isCurrent(original, variant) ? variant : maxWidth == PREVIEW_WIDTH
-                    ? createPreview(original, variant, deadline)
-                    : createJpegVariant(original, variant, maxWidth);
-            generation.complete(result);
-            return result;
+            existing = inFlight.putIfAbsent(variant, generation);
+            if (existing == null) {
+                owner = true;
+                Path result = isCurrent(original, variant) ? variant
+                        : createJpegVariant(original, variant, maxWidth);
+                generation.complete(result);
+                return new VariantResult(result, false);
+            }
         } catch (IOException | RuntimeException | Error ex) {
-            generation.completeExceptionally(ex);
+            if (owner) generation.completeExceptionally(ex);
             throw ex;
         } finally {
-            inFlight.remove(variant, generation);
+            if (owner) inFlight.remove(variant, generation);
+            generationSlots.release();
         }
+        return awaitGeneration(existing, deadlineNanos);
     }
 
-    private Path createPreview(Path original, Path variant, long deadline) throws IOException {
+    private boolean acquireGenerationSlot(Long deadlineNanos) throws IOException {
         try {
-            if (deadline == 0) previewGeneration.acquire();
-            else if (!previewGeneration.tryAcquire(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) return null;
+            if (deadlineNanos == null) {
+                generationSlots.acquire();
+                return true;
+            }
+            long remaining = deadlineNanos - System.nanoTime();
+            if (remaining <= 0) {
+                return generationSlots.tryAcquire();
+            }
+            return generationSlots.tryAcquire(remaining, TimeUnit.NANOSECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while waiting for a preview generation slot", ex);
-        }
-        try {
-            return createJpegVariant(original, variant, PREVIEW_WIDTH);
-        } finally {
-            previewGeneration.release();
+            throw new IOException("Interrupted while waiting for an image variant generation slot", ex);
         }
     }
 
-    private static Path awaitGeneration(CompletableFuture<Path> existing, long deadline) throws IOException {
+    private static VariantResult awaitGeneration(CompletableFuture<Path> existing, Long deadlineNanos) throws IOException {
         try {
-            return deadline == 0 ? existing.get() : existing.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+            if (deadlineNanos == null) {
+                return new VariantResult(existing.get(), false);
+            }
+            long remaining = Math.max(0L, deadlineNanos - System.nanoTime());
+            return new VariantResult(existing.get(remaining, TimeUnit.NANOSECONDS), false);
         } catch (TimeoutException ex) {
-            return null;
+            return VariantResult.TIMED_OUT;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while waiting for an image variant", ex);
@@ -233,10 +277,25 @@ public class UploadImageResizeService {
     }
 
     public Path getOrCreatePreview(Path original) throws IOException {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PREVIEW_WAIT_MILLIS);
-        Path preview = ensureJpegVariant(original, PREVIEW_WIDTH, deadline);
-        if (preview == null) scheduleJpegVariant(original, PREVIEW_WIDTH);
-        return preview;
+        return requestJpegVariant(original, PREVIEW_WIDTH).path();
+    }
+
+    /**
+     * 목록·카드에서 가장 먼저 요청되는 미리보기(96)와 카드(480) 변형이 없으면 만든다.
+     * 업로드 때 변형을 만들지 못한 예전 사진을 첫 방문자가 기다리지 않게 하려는 용도다.
+     *
+     * @return 새로 만든 변형이 하나라도 있으면 true
+     */
+    public boolean ensureStandardVariants(Path original) throws IOException {
+        boolean animatedGif = original.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif");
+        boolean created = false;
+        if (!animatedGif && findCachedJpegVariant(original, PREVIEW_WIDTH) == null) {
+            created |= ensureJpegVariant(original, PREVIEW_WIDTH) != null;
+        }
+        if (findCachedJpegVariant(original, CARD_WIDTH) == null) {
+            created |= ensureJpegVariant(original, CARD_WIDTH) != null;
+        }
+        return created;
     }
 
     public Path findCachedJpegVariant(Path original, int maxWidth) throws IOException {
@@ -258,7 +317,7 @@ public class UploadImageResizeService {
         return mirror.resolve(stem(original.getFileName().toString()) + VARIANT_SUFFIX + maxWidth + ".jpg");
     }
 
-    private static boolean supportsVariant(String filename) {
+    public static boolean supportsVariant(String filename) {
         String lower = filename.toLowerCase(Locale.ROOT);
         return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".jfif")
                 || lower.endsWith(".png") || lower.endsWith(".gif") || lower.endsWith(".bmp")
@@ -289,7 +348,7 @@ public class UploadImageResizeService {
                 && Files.size(variant) > 0;
     }
 
-    Path createJpegVariant(Path original, Path variant, int maxWidth) throws IOException {
+    protected Path createJpegVariant(Path original, Path variant, int maxWidth) throws IOException {
         BufferedImage scaled = readScaledImage(original, maxWidth);
         if (scaled == null) return null;
         try {
@@ -409,7 +468,7 @@ public class UploadImageResizeService {
         return rgb;
     }
 
-    private static void writeJpeg(BufferedImage image, Path target, float quality) throws IOException {
+    static void writeJpeg(BufferedImage image, Path target, float quality) throws IOException {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
         if (!writers.hasNext()) {
             throw new IOException("JPEG writer unavailable");
@@ -420,8 +479,9 @@ public class UploadImageResizeService {
             param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
             param.setCompressionQuality(quality);
         }
-        try (OutputStream out = Files.newOutputStream(target);
-             ImageOutputStream ios = ImageIO.createImageOutputStream(out)) {
+        // OutputStream 래퍼는 임시 캐시 파일(FileCacheImageOutputStream)을 만들고,
+        // ImageIO.createImageOutputStream(File)은 파일 열기 실패 시 IOException을 삼키고 null을 반환한다.
+        try (ImageOutputStream ios = new FileImageOutputStream(target.toFile())) {
             writer.setOutput(ios);
             writer.write(null, new IIOImage(image, null, null), param);
         } finally {
