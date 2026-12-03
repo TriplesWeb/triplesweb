@@ -1596,13 +1596,6 @@
                 return window.matchMedia('(max-width: 600px)').matches ? 2 : 3;
             }
 
-            function revealSelectedPanel() {
-                if (isDesktopSchedule()) return;
-                const panel = document.querySelector('.schedule-panel');
-                if (!panel) return;
-                const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                panel.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
-            }
             function eventsOnDay(dateObject) {
                 const selected = calendarDate(dateObject);
                 return calendar.getEvents().filter(event => {
@@ -1887,6 +1880,16 @@
                     center: 'title',
                     right: 'dayGridMonth'
                 },
+                customButtons: {
+                    today: {
+                        text: '오늘',
+                        click: function () {
+                            const today = new Date();
+                            calendar.today();
+                            openDayModal(today);
+                        }
+                    }
+                },
                 buttonText: {
                     today: '오늘',
                     month: '월간'
@@ -1901,10 +1904,6 @@
                     if (nowDesktop !== desktopSchedule) {
                         desktopSchedule = nowDesktop;
                         calendar.refetchEvents();
-                    }
-                    const dayModal = document.getElementById('dayScheduleModal');
-                    if (dayModal && !isDesktopSchedule() && dayModal.classList.contains('is-open')) {
-                        scheduleModal(dayModal).hide();
                     }
                     // 넓은 화면에서 연 +more 팝오버가 좁은 화면으로 리사이즈될 때 이전 left 좌표로 화면 밖으로 넘치지 않게 닫는다.
                     document.querySelectorAll('#calendar .fc-popover-close').forEach(btn => btn.click());
@@ -1957,12 +1956,7 @@
                     return { domNodes: [wrap] };
                 },
                 dateClick: function (info) {
-                    if (isDesktopSchedule()) {
-                        openDayModal(info.date);
-                        return;
-                    }
-                    renderSelectedDate(info.date);
-                    revealSelectedPanel();
+                    openDayModal(info.date);
                 },
                 datesSet: function (info) {
                     if (selectedDay < info.view.currentStart || selectedDay >= info.view.currentEnd) {
@@ -2009,8 +2003,7 @@
                 todayButton.addEventListener('click', function () {
                     calendar.today();
                     const today = new Date();
-                    if (isDesktopSchedule()) openDayModal(today);
-                    else renderSelectedDate(today);
+                    openDayModal(today);
                 });
             }
 

@@ -193,10 +193,11 @@
 #addSchedulePager,
 #editSchedulePager { margin-top: .75rem; }
 
+.schedule-board > aside { display: none; }
+
 @media (min-width: 1024px) {
     main.main-content:has(#calendar) { max-width: 96rem; }
     .schedule-board { display: block; }
-    .schedule-board > aside { display: none; }
     #calendar .fc-daygrid-day-top { justify-content: center; }
     #calendar .fc-daygrid-day-number {
         float: none;
