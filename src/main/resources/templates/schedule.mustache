@@ -789,15 +789,7 @@
                     row.append(term, data);
                     dates.appendChild(row);
                 });
-                const actions = document.createElement('div');
-                actions.className = 'detail-actions';
-                const openButton = document.createElement('button');
-                openButton.type = 'button';
-                openButton.className = 'btn-custom-secondary !px-3 !py-1.5 text-xs';
-                openButton.textContent = '상세 보기';
-                openButton.addEventListener('click', () => openEventDetails(event));
-                actions.appendChild(openButton);
-                detail.append(dates, actions);
+                detail.appendChild(dates);
             }
 
             function selectDayEntry(index) {
@@ -821,7 +813,7 @@
                 const split = dayBoardEntries.length > 1;
                 board.classList.toggle('is-split', split);
                 board.classList.toggle('is-empty', dayBoardEntries.length === 0);
-                if (dialog) dialog.classList.toggle('is-wide', split);
+                if (dialog) dialog.classList.add('is-wide');
                 list.replaceChildren();
                 dayBoardButtons = [];
                 if (!dayBoardEntries.length) {
