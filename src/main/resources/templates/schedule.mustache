@@ -120,7 +120,7 @@
                         {{#isAdmin}}
                         <form id="deleteForm" method="post" data-confirm="이 일정을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.">
                             {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
-                            <button type="submit" class="btn-custom-danger">삭제</button>
+                            <button type="submit" class="site-btn site-btn--danger">삭제</button>
                         </form>
                         {{/isAdmin}}
                     </div>
@@ -128,7 +128,7 @@
                         {{#isAdmin}}
                         <button type="button" id="editBtn" class="md-btn md-btn-filled btn-custom-primary">수정하기</button>
                         {{/isAdmin}}
-                        <button type="button" class="btn-custom-secondary" data-site-dismiss="modal">닫기</button>
+                        <button type="button" class="site-btn site-btn--secondary" data-site-dismiss="modal">닫기</button>
                     </div>
                 </div>
             </div>
