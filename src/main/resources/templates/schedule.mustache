@@ -166,6 +166,9 @@
                     <label class="ar-field ar-date-field">종료 날짜 (선택)
                         <input type="date" id="endInput" name="end" data-ar-cal lang="ko">
                     </label>
+                    <label class="ar-field">상세 설명
+                        <textarea id="addScheduleDescription" name="description" rows="4" maxlength="2000" placeholder="상세 설명을 입력해 주세요."></textarea>
+                    </label>
                     <div class="ar-field">출연 멤버
                         <div class="member-portrait-picker is-compact" id="add-schedule-picker" role="group" aria-label="출연 멤버">
                             {{>partials/member-portrait-picker}}
@@ -270,6 +273,9 @@
                             <input type="date" id="editEndInput" name="end" data-ar-cal lang="ko">
                         </label>
                     </div>
+                    <label class="ar-field">상세 설명
+                        <textarea id="editScheduleDescription" name="description" rows="4" maxlength="2000" placeholder="상세 설명을 입력해 주세요."></textarea>
+                    </label>
                     <div class="ar-field">출연 멤버
                         <div class="member-portrait-picker is-compact" id="edit-schedule-picker" role="group" aria-label="출연 멤버">
                             {{>partials/member-portrait-picker}}
@@ -559,7 +565,9 @@
             if (!form || !picker || !window.MemberPortraitPicker) return;
             const paint = () => window.MemberSelectionSummary?.paintArtistMeta(form);
             MemberPortraitPicker.bindMultiSelect(picker, { multi: true, onChange: paint });
-            window.MemberSelectionSummary?.bindPager(picker, document.getElementById(pagerId), 12);
+            picker.querySelectorAll('.mpp-item').forEach(item => { item.hidden = false; });
+            const pager = document.getElementById(pagerId);
+            if (pager) pager.replaceChildren();
             paint();
         }
 
@@ -955,6 +963,8 @@
                 document.getElementById('editScheduleCategory').value = event.extendedProps.category || 'AUTO';
                 setDateInput('editStartInput', event.startStr);
                 setDateInput('editEndInput', getRawEnd(event));
+                const editDescription = document.getElementById('editScheduleDescription');
+                if (editDescription) editDescription.value = event.extendedProps.description || '';
                 const artists = String(event.extendedProps.artistNames || '').split(',').map(name => name.trim()).filter(Boolean);
                 const editPicker = document.getElementById('edit-schedule-picker');
                 if (window.MemberPortraitPicker && editPicker) {
@@ -1406,7 +1416,11 @@
                     }
                     if (!await window.SiteFeedback.confirm('이 일정을 추가하시겠습니까?')) return;
 
-                    const body = new URLSearchParams({ title, start, end, category:document.getElementById('addScheduleCategory').value });
+                    const body = new URLSearchParams({
+                        title, start, end,
+                        category: document.getElementById('addScheduleCategory').value,
+                        description: document.getElementById('addScheduleDescription').value.trim()
+                    });
                     (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(document.getElementById('add-schedule-picker')) : []).forEach(name => body.append('artistNames', name));
                     const doneBusy = window.SiteFeedback.beginBusy();
                     try {
@@ -1458,7 +1472,11 @@
                     }
                     if (!await window.SiteFeedback.confirm('이 일정을 수정하시겠습니까?')) return;
 
-                    const body = new URLSearchParams({ title, startDate: start, endDate: end, category:document.getElementById('editScheduleCategory').value });
+                    const body = new URLSearchParams({
+                        title, startDate: start, endDate: end,
+                        category: document.getElementById('editScheduleCategory').value,
+                        description: document.getElementById('editScheduleDescription').value.trim()
+                    });
                     (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(document.getElementById('edit-schedule-picker')) : []).forEach(name => body.append('artistNames', name));
                     const doneBusy = window.SiteFeedback.beginBusy();
                     try {

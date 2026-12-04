@@ -37,6 +37,7 @@ public final class SchedulePresentation {
         result.setCategoryLabel(category.getLabel());
         result.setColor(color);
         result.setDisplayTitle(category==ScheduleCategory.ANNIVERSARY&&!title.contains("🎂")?"🎂 "+title:title);
+        result.setDescription(schedule.getDescription());
         return result;
     }
     public static List<Map<String,String>> categories() {

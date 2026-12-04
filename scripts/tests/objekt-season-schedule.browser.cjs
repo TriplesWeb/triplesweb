@@ -61,7 +61,7 @@ const urls={
     const params=new URLSearchParams(request.postData());posts.push({params,headers:request.headers()});
     const category=params.get('category'),title=params.get('title'),start=params.get('start')||params.get('startDate');
     const color=category==='ANNIVERSARY'?'#22aeff':'#f87171',categoryLabel=category==='ANNIVERSARY'?'기념일':'발매';
-    const saved={id:posts.length===3?'43':'42',title,displayTitle:(category==='ANNIVERSARY'?'🎂 ':'')+title,start,end:null,rawEnd:null,artistNames:'윤서연',category,categoryLabel,color};
+    const saved={id:posts.length===3?'43':'42',title,displayTitle:(category==='ANNIVERSARY'?'🎂 ':'')+title,start,end:null,rawEnd:null,artistNames:'윤서연',category,categoryLabel,color,description:params.get('description')||''};
     scheduleUpdates.set(saved.id,saved);
     return route.fulfill({json:saved});
    }
@@ -164,7 +164,10 @@ const urls={
   const day=new Date().toISOString().slice(0,10);
   await page.locator('#startInput').fill(day);
   await page.locator('#addScheduleCategory').selectOption('ANNIVERSARY');
-  await page.locator('#addSchedulePager .ar-page-jump').waitFor();
+  await page.locator('#addScheduleDescription').fill('데뷔 무대 안내');
+  await page.locator('#add-schedule-picker .mpp-item[data-name="윤서연"]').waitFor();
+  assert.equal(await page.locator('#addSchedulePager .ar-pager-step').count(),0);
+  assert.equal(await page.locator('#add-schedule-picker .mpp-item:visible').count(),await page.locator('#add-schedule-picker .mpp-item').count());
   await page.locator('#add-schedule-picker .mpp-item[data-name="윤서연"]').click();
   assert.equal(await page.locator('#add-schedule-picker .mpp-item[data-name="윤서연"]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#addSchedulePreview').textContent(),'🎂 새 기념일');
@@ -173,6 +176,7 @@ const urls={
   await page.locator('.site-feedback-dialog button[value=accept]').click();
   await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
   assert.equal(posts[0].params.get('category'),'ANNIVERSARY');
+  assert.equal(posts[0].params.get('description'),'데뷔 무대 안내');
   assert.equal(posts[0].headers['x-xsrf-token'],'fixture-csrf');
   function scheduleEvent(title){
    return page.locator('.fc-event:visible').filter({hasText:title}).or(page.locator('.fc-event[title="'+title+'"]')).first();
@@ -194,6 +198,7 @@ const urls={
   await page.locator('#editBtn').click();
   await page.locator('#editTitleInput').waitFor({state:'visible'});
   assert.equal(await page.locator('#editTitleInput').inputValue(),'새 기념일');
+  assert.equal(await page.locator('#editScheduleDescription').inputValue(),'데뷔 무대 안내');
   assert.equal(await page.locator('#editScheduleCategory').inputValue(),'ANNIVERSARY');
   await page.locator('#editScheduleCategory').selectOption('RELEASE');
   await page.locator('#editTitleInput').fill('새 음원 발매');

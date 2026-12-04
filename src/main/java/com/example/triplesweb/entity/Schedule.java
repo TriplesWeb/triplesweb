@@ -34,6 +34,9 @@ public class Schedule {
     @Column(name = "end_date")
     private LocalDate end;
 
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "schedule_artist",

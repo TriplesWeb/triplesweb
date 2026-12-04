@@ -134,10 +134,11 @@ public class ScheduleController {
                                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
                                                     @RequestParam(value = "artistNames", required = false) List<String> names,
                                                     @RequestParam(required = false) ScheduleCategory category,
+                                                    @RequestParam(required = false) String description,
                                                     HttpServletRequest request,
                                                     HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
-        Schedule saved=scheduleService.save(title,start,end,names==null?"":String.join(",",names),category);
+        Schedule saved=scheduleService.save(title,start,end,names==null?"":String.join(",",names),category,description);
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 
@@ -154,10 +155,11 @@ public class ScheduleController {
                                           @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                                           @RequestParam(value = "artistNames", required = false) List<String> names,
                                           @RequestParam(required = false) ScheduleCategory category,
+                                          @RequestParam(required = false) String description,
                                           HttpServletRequest request,
                                           HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
-        Schedule saved=scheduleService.update(String.valueOf(id),title,startDate,endDate,names==null?"":String.join(",",names),category);
+        Schedule saved=scheduleService.update(String.valueOf(id),title,startDate,endDate,names==null?"":String.join(",",names),category,description);
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 

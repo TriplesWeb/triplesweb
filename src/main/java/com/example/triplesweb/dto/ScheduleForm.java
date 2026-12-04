@@ -15,6 +15,7 @@ public class ScheduleForm {
     private String categoryLabel;
     private String color;
     private String displayTitle;
+    private String description;
 
     public ScheduleForm(String id, String title, LocalDate start, LocalDate end, LocalDate rawEnd) {
         this.id = id; this.title = title; this.start = start; this.end = end; this.rawEnd = rawEnd;
