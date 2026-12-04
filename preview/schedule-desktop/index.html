@@ -410,7 +410,10 @@
                 </div>
                 <div class="site-modal-body">
                     <p id="dayScheduleDate" class="day-schedule-date"></p>
-                    <div id="dayScheduleList" class="space-y-3"></div>
+                    <div id="dayScheduleBoard" class="day-schedule-board">
+                        <div id="dayScheduleList" class="day-schedule-list" role="listbox" aria-label="이 날짜의 일정"></div>
+                        <div id="dayScheduleDetail" class="day-schedule-detail"></div>
+                    </div>
                 </div>
                 <div class="site-modal-footer">
                     <button type="button" class="btn-custom-secondary" data-site-dismiss="modal">닫기</button>
@@ -1582,6 +1585,9 @@
             let selectedDay = new Date(initialDate + 'T00:00:00');
             let desktopSchedule = isDesktopSchedule();
             let markingCrowded = false;
+            let dayBoardEntries = [];
+            let dayBoardButtons = [];
+            let dayBoardIndex = 0;
 
             function markSelectedDay(dateObject) {
                 const key = calendarDate(dateObject);
@@ -1607,19 +1613,12 @@
                 });
             }
 
-            function fillScheduleDetail(container, dayEvents) {
-                container.replaceChildren();
-                if (dayEvents.length === 0) {
-                    const empty = document.createElement('p');
-                    empty.className = 'py-4 text-sm text-[#b9cac4]';
-                    empty.textContent = '선택한 날짜에 등록된 일정이 없습니다.';
-                    container.appendChild(empty);
-                    return;
-                }
+            function scheduleEntries(dayEvents) {
+                const entries = [];
                 dayEvents.forEach(calendarEvent => {
                     const sharedBirthdays = calendarEvent.extendedProps.members;
-                    const details = Array.isArray(sharedBirthdays) && sharedBirthdays.length > 1
-                        ? sharedBirthdays.map(member => ({
+                    if (Array.isArray(sharedBirthdays) && sharedBirthdays.length > 1) {
+                        sharedBirthdays.forEach(member => entries.push({
                             title: member.title || calendarEvent.title,
                             startStr: calendarEvent.startStr,
                             extendedProps: {
@@ -1628,59 +1627,179 @@
                                 categoryLabel: '생일',
                                 color: member.color || calendarEvent.extendedProps.color
                             }
-                        }))
-                        : [calendarEvent];
-                    details.forEach(event => {
-                        const item = document.createElement('article');
-                        item.className = 'schedule-detail-item';
-                        item.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
-
-                        const title = document.createElement('h3');
-                        title.className = 'text-sm font-bold leading-snug text-white';
-                        title.textContent = event.title || '제목 없는 일정';
-
-                        const dates = document.createElement('p');
-                        dates.className = 'detail-meta';
-                        const endDay = inclusiveEnd(event);
-                        const icon = document.createElement('span');
-                        icon.className = 'material-symbols-outlined text-[14px] text-brand';
-                        icon.setAttribute('aria-hidden', 'true');
-                        icon.textContent = 'calendar_today';
-                        const dateText = document.createElement('span');
-                        dateText.textContent = formatDate(event.startStr) + (endDay ? ' ~ ' + formatDate(endDay) : '');
-                        dates.append(icon, dateText);
-
-                        const actions = document.createElement('div');
-                        actions.className = 'detail-actions';
-                        const openButton = document.createElement('button');
-                        openButton.type = 'button';
-                        openButton.className = 'btn-custom-secondary !px-3 !py-1.5 text-xs';
-                        openButton.textContent = '상세 보기';
-                        openButton.addEventListener('click', () => openEventDetails(event));
-                        actions.appendChild(openButton);
-
-                        const category = document.createElement('span');
-                        category.className = 'schedule-category-label';
-                        category.textContent = event.extendedProps.categoryLabel || '일정';
-                        const imageUrl = event.extendedProps.imageUrl;
-                        if (imageUrl) {
-                            const image = document.createElement('img');
-                            image.src = imageUrl;
-                            image.alt = event.title || '일정 이미지';
-                            image.className = 'mb-2 max-h-24 rounded-lg object-contain';
-                            item.appendChild(image);
-                        }
-                        const description = event.extendedProps.description;
-                        if (description) {
-                            const summary = document.createElement('p');
-                            summary.className = 'mb-2 whitespace-pre-wrap text-xs text-[#b9cac4]';
-                            summary.textContent = description;
-                            item.appendChild(summary);
-                        }
-                        item.append(category, title, dates, actions);
-                        container.appendChild(item);
-                    });
+                        }));
+                    } else entries.push(calendarEvent);
                 });
+                return entries;
+            }
+
+            function scheduleDetailCard(event) {
+                const item = document.createElement('article');
+                item.className = 'schedule-detail-item';
+                item.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
+
+                const title = document.createElement('h3');
+                title.className = 'text-sm font-bold leading-snug text-white';
+                title.textContent = event.title || '제목 없는 일정';
+
+                const dates = document.createElement('p');
+                dates.className = 'detail-meta';
+                const endDay = inclusiveEnd(event);
+                const icon = document.createElement('span');
+                icon.className = 'material-symbols-outlined text-[14px] text-brand';
+                icon.setAttribute('aria-hidden', 'true');
+                icon.textContent = 'calendar_today';
+                const dateText = document.createElement('span');
+                dateText.textContent = formatDate(event.startStr) + (endDay ? ' ~ ' + formatDate(endDay) : '');
+                dates.append(icon, dateText);
+
+                const actions = document.createElement('div');
+                actions.className = 'detail-actions';
+                const openButton = document.createElement('button');
+                openButton.type = 'button';
+                openButton.className = 'btn-custom-secondary !px-3 !py-1.5 text-xs';
+                openButton.textContent = '상세 보기';
+                openButton.addEventListener('click', () => openEventDetails(event));
+                actions.appendChild(openButton);
+
+                const category = document.createElement('span');
+                category.className = 'schedule-category-label';
+                category.textContent = event.extendedProps.categoryLabel || '일정';
+                const imageUrl = event.extendedProps.imageUrl;
+                if (imageUrl) {
+                    const image = document.createElement('img');
+                    image.src = imageUrl;
+                    image.alt = event.title || '일정 이미지';
+                    image.className = 'mb-2 max-h-24 rounded-lg object-contain';
+                    item.appendChild(image);
+                }
+                const description = event.extendedProps.description;
+                if (description) {
+                    const summary = document.createElement('p');
+                    summary.className = 'mb-2 whitespace-pre-wrap text-xs text-[#b9cac4]';
+                    summary.textContent = description;
+                    item.appendChild(summary);
+                }
+                item.append(category, title, dates, actions);
+                return item;
+            }
+
+            function fillScheduleDetail(container, dayEvents) {
+                container.replaceChildren();
+                const entries = scheduleEntries(dayEvents);
+                if (entries.length === 0) {
+                    const empty = document.createElement('p');
+                    empty.className = 'py-4 text-sm text-[#b9cac4]';
+                    empty.textContent = '선택한 날짜에 등록된 일정이 없습니다.';
+                    container.appendChild(empty);
+                    return;
+                }
+                entries.forEach(event => container.appendChild(scheduleDetailCard(event)));
+            }
+
+            function paintDayDetail(event) {
+                const detail = document.getElementById('dayScheduleDetail');
+                if (!detail) return;
+                detail.replaceChildren();
+                if (!event) {
+                    const empty = document.createElement('p');
+                    empty.className = 'day-schedule-empty';
+                    empty.textContent = '선택한 날짜에 등록된 일정이 없습니다.';
+                    detail.appendChild(empty);
+                    return;
+                }
+                detail.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
+                const category = document.createElement('span');
+                category.className = 'schedule-category-label';
+                category.textContent = event.extendedProps.categoryLabel || '일정';
+                const title = document.createElement('h3');
+                title.className = 'day-detail-title';
+                title.textContent = event.title || '제목 없는 일정';
+                detail.append(category, title);
+                const imageUrl = event.extendedProps.imageUrl;
+                if (imageUrl) {
+                    const image = document.createElement('img');
+                    image.src = imageUrl;
+                    image.alt = event.title || '일정 이미지';
+                    image.className = 'day-detail-image';
+                    detail.appendChild(image);
+                }
+                const description = event.extendedProps.description;
+                if (description) {
+                    const summary = document.createElement('p');
+                    summary.className = 'day-detail-desc';
+                    summary.textContent = description;
+                    detail.appendChild(summary);
+                }
+                const dates = document.createElement('dl');
+                dates.className = 'day-detail-dates';
+                const endDay = inclusiveEnd(event);
+                [['시작', formatDate(event.startStr)], ['종료', endDay ? formatDate(endDay) : '하루 일정']].forEach(([label, value]) => {
+                    const row = document.createElement('div');
+                    const term = document.createElement('dt');
+                    term.textContent = label;
+                    const data = document.createElement('dd');
+                    data.textContent = value;
+                    row.append(term, data);
+                    dates.appendChild(row);
+                });
+                const actions = document.createElement('div');
+                actions.className = 'detail-actions';
+                const openButton = document.createElement('button');
+                openButton.type = 'button';
+                openButton.className = 'btn-custom-secondary !px-3 !py-1.5 text-xs';
+                openButton.textContent = '상세 보기';
+                openButton.addEventListener('click', () => openEventDetails(event));
+                actions.appendChild(openButton);
+                detail.append(dates, actions);
+            }
+
+            function selectDayEntry(index) {
+                if (!dayBoardButtons.length) return;
+                dayBoardIndex = index;
+                dayBoardButtons.forEach((button, itemIndex) => {
+                    const selected = itemIndex === index;
+                    button.classList.toggle('is-selected', selected);
+                    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+                    button.tabIndex = selected ? 0 : -1;
+                });
+                paintDayDetail(dayBoardEntries[index]);
+            }
+
+            function renderDayBoard(dayEvents) {
+                const board = document.getElementById('dayScheduleBoard');
+                const list = document.getElementById('dayScheduleList');
+                const dialog = document.querySelector('#dayScheduleModal .site-modal-dialog');
+                if (!board || !list) return;
+                dayBoardEntries = scheduleEntries(dayEvents);
+                const split = dayBoardEntries.length > 1;
+                board.classList.toggle('is-split', split);
+                board.classList.toggle('is-empty', dayBoardEntries.length === 0);
+                if (dialog) dialog.classList.toggle('is-wide', split);
+                list.replaceChildren();
+                dayBoardButtons = [];
+                if (!dayBoardEntries.length) {
+                    paintDayDetail(null);
+                    return;
+                }
+                dayBoardEntries.forEach((event, index) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'day-schedule-pick';
+                    button.setAttribute('role', 'option');
+                    button.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
+                    const category = document.createElement('span');
+                    category.className = 'schedule-category-label';
+                    category.textContent = event.extendedProps.categoryLabel || '일정';
+                    const title = document.createElement('span');
+                    title.className = 'pick-title';
+                    title.textContent = event.title || '제목 없는 일정';
+                    button.append(category, title);
+                    button.addEventListener('click', () => selectDayEntry(index));
+                    list.appendChild(button);
+                    dayBoardButtons.push(button);
+                });
+                selectDayEntry(0);
             }
 
             function renderSelectedDate(dateObject) {
@@ -1699,7 +1818,20 @@
                 const list = document.getElementById('dayScheduleList');
                 if (!dayModal || !list) return;
                 if (heading) heading.textContent = selectedDateElement.textContent;
-                fillScheduleDetail(list, eventsOnDay(dateObject));
+                if (!list.dataset.keysBound) {
+                    list.dataset.keysBound = '1';
+                    list.addEventListener('keydown', event => {
+                        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                        if (!dayBoardButtons.length) return;
+                        event.preventDefault();
+                        const next = event.key === 'ArrowDown'
+                            ? Math.min(dayBoardIndex + 1, dayBoardButtons.length - 1)
+                            : Math.max(dayBoardIndex - 1, 0);
+                        selectDayEntry(next);
+                        dayBoardButtons[next].focus();
+                    });
+                }
+                renderDayBoard(eventsOnDay(dateObject));
                 scheduleModal(dayModal).show();
             }
 
