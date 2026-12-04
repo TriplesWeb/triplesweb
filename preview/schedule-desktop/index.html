@@ -362,7 +362,7 @@
             <!-- Flash Message 알림 메시지 영역 -->
     
 
-    <main class="main-content mx-auto w-full max-w-7xl space-y-6 px-4 py-8">
+    <main class="main-content mx-auto w-full max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <section class="schedule-page-header">
             <div class="schedule-page-header__body">
                 <div class="mb-2 flex items-center gap-2">
@@ -437,20 +437,21 @@
                     <div class="schedule-view-card">
                         <span id="modalScheduleCategory" class="schedule-category-label"></span>
                         <h3 id="modalScheduleTitle" class="schedule-view-title"></h3>
+                        <dl class="schedule-view-dates">
+                            <div class="schedule-view-date">
+                                <dt>시작</dt>
+                                <dd id="modalScheduleStart"></dd>
+                            </div>
+                            <div class="schedule-view-date">
+                                <dt>종료</dt>
+                                <dd id="modalScheduleEnd"></dd>
+                            </div>
+                        </dl>
+                        <hr id="modalScheduleSplit" class="schedule-view-split hidden">
                         <img id="modalScheduleImage" class="schedule-view-image hidden" alt="일정 이미지">
                         <div id="modalScheduleImages" class="schedule-view-images hidden"></div>
                         <p id="modalScheduleDescription" class="schedule-view-desc hidden"></p>
                     </div>
-                    <dl class="schedule-view-dates">
-                        <div class="schedule-view-date">
-                            <dt>시작</dt>
-                            <dd id="modalScheduleStart"></dd>
-                        </div>
-                        <div class="schedule-view-date">
-                            <dt>종료</dt>
-                            <dd id="modalScheduleEnd"></dd>
-                        </div>
-                    </dl>
                 </div>
                 <div class="site-modal-footer schedule-view-footer">
                     <div class="schedule-view-footer-start">
@@ -922,13 +923,16 @@
         </div>
     </div>
 
-    <div class="ar-dialog" id="editScheduleModal" hidden>
+    <div class="ar-dialog schedule-edit-dialog" id="editScheduleModal" hidden>
         <div class="ar-dialog-backdrop" aria-hidden="true"></div>
         <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="editScheduleLabel">
             <form id="editScheduleForm">
                 <div class="ar-dialog-head">
-                    <h2 id="editScheduleLabel">스케줄 수정</h2>
-                    <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+                    <h2 id="editScheduleLabel" class="schedule-edit-title">
+                        <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+                        스케줄 수정
+                    </h2>
+                    <button type="button" class="site-modal-close" data-ar-close aria-label="닫기">&times;</button>
                 </div>
                 <div class="ar-dialog-body">
                     <input type="hidden" id="editScheduleId" name="id">
@@ -941,12 +945,14 @@
                         </select>
                         <span class="schedule-category-preview" id="editSchedulePreview" aria-live="polite">일정 미리보기</span>
                     </label>
-                    <label class="ar-field ar-date-field">시작 날짜
-                        <input type="date" id="editStartInput" name="start" required data-ar-cal lang="ko">
-                    </label>
-                    <label class="ar-field ar-date-field">종료 날짜 (선택)
-                        <input type="date" id="editEndInput" name="end" data-ar-cal lang="ko">
-                    </label>
+                    <div class="schedule-form-row schedule-edit-dates">
+                        <label class="ar-field ar-date-field">시작 날짜
+                            <input type="date" id="editStartInput" name="start" required data-ar-cal lang="ko">
+                        </label>
+                        <label class="ar-field ar-date-field">종료 날짜 (선택)
+                            <input type="date" id="editEndInput" name="end" data-ar-cal lang="ko">
+                        </label>
+                    </div>
                     <div class="ar-field">출연 멤버
                         <div class="member-portrait-picker is-compact" id="edit-schedule-picker" role="group" aria-label="출연 멤버">
                                                                                     <button type="button"
@@ -1373,7 +1379,7 @@
                     </div>
                 </div>
                 <div class="ar-dialog-foot">
-                    <button type="button" class="ar-text-btn" data-ar-close>취소</button>
+                    <button type="button" class="btn-custom-secondary" data-ar-close>취소</button>
                     <button type="submit" class="ar-submit">수정 저장</button>
                 </div>
             </form>
@@ -1715,22 +1721,6 @@
                 const title = document.createElement('h3');
                 title.className = 'day-detail-title';
                 title.textContent = event.title || '제목 없는 일정';
-                detail.append(category, title);
-                const imageUrl = event.extendedProps.imageUrl;
-                if (imageUrl) {
-                    const image = document.createElement('img');
-                    image.src = imageUrl;
-                    image.alt = event.title || '일정 이미지';
-                    image.className = 'day-detail-image';
-                    detail.appendChild(image);
-                }
-                const description = event.extendedProps.description;
-                if (description) {
-                    const summary = document.createElement('p');
-                    summary.className = 'day-detail-desc';
-                    summary.textContent = description;
-                    detail.appendChild(summary);
-                }
                 const dates = document.createElement('dl');
                 dates.className = 'day-detail-dates';
                 const endDay = inclusiveEnd(event);
@@ -1743,7 +1733,27 @@
                     row.append(term, data);
                     dates.appendChild(row);
                 });
-                detail.appendChild(dates);
+                detail.append(category, title, dates);
+                const imageUrl = event.extendedProps.imageUrl;
+                const description = event.extendedProps.description;
+                if (imageUrl || description) {
+                    const split = document.createElement('hr');
+                    split.className = 'schedule-view-split';
+                    detail.appendChild(split);
+                }
+                if (imageUrl) {
+                    const image = document.createElement('img');
+                    image.src = imageUrl;
+                    image.alt = event.title || '일정 이미지';
+                    image.className = 'day-detail-image';
+                    detail.appendChild(image);
+                }
+                if (description) {
+                    const summary = document.createElement('p');
+                    summary.className = 'day-detail-desc';
+                    summary.textContent = description;
+                    detail.appendChild(summary);
+                }
             }
 
             function selectDayEntry(index) {
@@ -1960,6 +1970,8 @@
                     modalDescription.textContent = detailDescription;
                     modalDescription.classList.toggle('hidden', !detailDescription);
                 }
+                const detailSplit = document.getElementById('modalScheduleSplit');
+                if (detailSplit) detailSplit.classList.toggle('hidden', !detailDescription && detailImages.length === 0);
                 document.getElementById('modalScheduleStart').textContent = formatDate(event.startStr);
                 const endDay = inclusiveEnd(event);
                 document.getElementById('modalScheduleEnd').textContent = endDay ? formatDate(endDay) : '하루 일정';
@@ -2057,6 +2069,105 @@
                 }
             ];
             if (!selectedArtist) eventSources.push(decorationSource);
+
+            function bindMonthPicker() {
+                const chunk = calendarElement.querySelector('.fc-header-toolbar .fc-toolbar-chunk:nth-child(2)');
+                if (!chunk) return;
+                let picker = chunk.querySelector('.schedule-month-picker');
+                if (!picker) {
+                    const title = chunk.querySelector('.fc-toolbar-title');
+                    if (title) title.setAttribute('aria-hidden', 'true');
+                    picker = document.createElement('div');
+                    picker.className = 'schedule-month-picker';
+                    picker.innerHTML =
+                        '<button type="button" class="schedule-month-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="scheduleMonthPopover">' +
+                            '<span class="schedule-month-label"></span>' +
+                            '<span class="material-symbols-outlined schedule-month-caret" aria-hidden="true">expand_more</span>' +
+                        '</button>' +
+                        '<div id="scheduleMonthPopover" class="schedule-month-popover" role="dialog" aria-label="연월 선택" hidden>' +
+                            '<div class="schedule-month-year">' +
+                                '<button type="button" class="schedule-month-nav" data-year-step="-1" aria-label="이전 해"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></button>' +
+                                '<select class="schedule-month-year-select" aria-label="연도"></select>' +
+                                '<button type="button" class="schedule-month-nav" data-year-step="1" aria-label="다음 해"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>' +
+                            '</div>' +
+                            '<div class="schedule-month-grid" role="listbox" aria-label="월"></div>' +
+                        '</div>';
+                    chunk.append(picker);
+                    const trigger = picker.querySelector('.schedule-month-trigger');
+                    const popover = picker.querySelector('.schedule-month-popover');
+                    const yearSelect = picker.querySelector('.schedule-month-year-select');
+                    const grid = picker.querySelector('.schedule-month-grid');
+                    for (let month = 1; month <= 12; month += 1) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'schedule-month-option';
+                        button.dataset.month = String(month);
+                        button.textContent = month + '월';
+                        button.setAttribute('role', 'option');
+                        grid.append(button);
+                    }
+                    const closePicker = () => {
+                        popover.hidden = true;
+                        trigger.setAttribute('aria-expanded', 'false');
+                    };
+                    trigger.addEventListener('click', () => {
+                        const open = popover.hidden;
+                        popover.hidden = !open;
+                        trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+                        if (open) yearSelect.focus();
+                    });
+                    yearSelect.addEventListener('change', () => {
+                        const current = calendar.getDate();
+                        calendar.gotoDate(new Date(Number(yearSelect.value), current.getMonth(), 1));
+                    });
+                    picker.querySelectorAll('[data-year-step]').forEach(button => {
+                        button.addEventListener('click', () => {
+                            const current = calendar.getDate();
+                            calendar.gotoDate(new Date(Number(yearSelect.value) + Number(button.dataset.yearStep), current.getMonth(), 1));
+                        });
+                    });
+                    grid.addEventListener('click', event => {
+                        const button = event.target.closest('.schedule-month-option');
+                        if (!button) return;
+                        calendar.gotoDate(new Date(Number(yearSelect.value), Number(button.dataset.month) - 1, 1));
+                        closePicker();
+                    });
+                    document.addEventListener('click', event => {
+                        if (!picker.contains(event.target)) closePicker();
+                    });
+                    picker.addEventListener('keydown', event => {
+                        if (event.key === 'Escape' && !popover.hidden) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            closePicker();
+                            trigger.focus();
+                        }
+                    });
+                }
+                const current = calendar.getDate();
+                const year = current.getFullYear();
+                const month = current.getMonth() + 1;
+                picker.querySelector('.schedule-month-label').textContent = year + '년 ' + month + '월';
+                const yearSelect = picker.querySelector('.schedule-month-year-select');
+                const startYear = Math.min(2018, year);
+                const endYear = Math.max(new Date().getFullYear() + 4, year);
+                const wanted = [];
+                for (let value = startYear; value <= endYear; value += 1) wanted.push(String(value));
+                if ([...yearSelect.options].map(option => option.value).join(',') !== wanted.join(',')) {
+                    yearSelect.replaceChildren();
+                    wanted.forEach(value => {
+                        const option = document.createElement('option');
+                        option.value = value;
+                        option.textContent = value + '년';
+                        yearSelect.append(option);
+                    });
+                }
+                yearSelect.value = String(year);
+                picker.querySelectorAll('.schedule-month-option').forEach(button => {
+                    const selected = Number(button.dataset.month) === month;
+                    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+                });
+            }
 
             const calendar = new FullCalendar.Calendar(calendarElement, {
                 initialView: 'dayGridMonth',
@@ -2170,6 +2281,7 @@
                     openDayModal(info.date);
                 },
                 datesSet: function (info) {
+                    bindMonthPicker();
                     if (selectedDay < info.view.currentStart || selectedDay >= info.view.currentEnd) {
                         renderSelectedDate(info.view.currentStart);
                     }
