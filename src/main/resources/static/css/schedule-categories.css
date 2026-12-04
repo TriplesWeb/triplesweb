@@ -252,9 +252,12 @@
 #dayScheduleModal .day-schedule-board.is-split {
     display: grid;
     grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr);
-    gap: 1.15rem;
+    gap: .85rem;
     align-items: stretch;
     min-height: 0;
+    padding: .15rem;
+    border-radius: 1.05rem;
+    background: rgba(0, 0, 0, .18);
 }
 #dayScheduleModal .day-schedule-board:not(.is-split) .day-schedule-list { display: none; }
 #dayScheduleModal .day-schedule-list {
@@ -309,6 +312,21 @@
     justify-content: flex-start;
     gap: .85rem;
     overflow: auto;
+}
+#dayScheduleModal .day-schedule-board.is-split .day-schedule-list,
+#dayScheduleModal .day-schedule-board.is-split .day-schedule-detail {
+    border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: .95rem;
+}
+#dayScheduleModal .day-schedule-board.is-split .day-schedule-list {
+    padding: .7rem;
+    border-right: 1px solid rgba(255, 255, 255, .1);
+    background: #0c0e13;
+}
+#dayScheduleModal .day-schedule-board.is-split .day-schedule-detail {
+    padding: 1rem 1.15rem 1.1rem;
+    background: #222733;
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--schedule-color, #8decd9) 70%, transparent);
 }
 #dayScheduleModal .day-schedule-empty {
     margin: 0;
