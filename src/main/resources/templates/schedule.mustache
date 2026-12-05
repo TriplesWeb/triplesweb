@@ -340,7 +340,7 @@
                 document.getElementById('decorationRepeatYearly').checked=Boolean(item.repeatYearly);
             }
             async function deleteDecoration(id) {
-                if(!confirm('이 항목을 삭제할까요?')) return;
+                if(!confirm('이 항목을 삭제할까요?')) return false;
                 try {
                     const response = await fetch('/api/schedule/decorations/' + id, {
                         method:'DELETE', headers:decorationHeaders(), credentials:'same-origin'
@@ -349,9 +349,11 @@
                     if (document.getElementById('decorationId').value === String(id)) resetDecorationForm();
                     refreshDecorations();
                     await loadDecorations();
+                    return true;
                 } catch (error) {
                     alert('삭제하지 못했습니다.');
                     console.error(error);
+                    return false;
                 }
             }
             document.getElementById('decorationReset').addEventListener('click', () => resetDecorationForm());
@@ -393,6 +395,7 @@
                     submit.disabled = false;
                 }
             });
+            return { edit: editDecoration, remove: deleteDecoration, load: loadDecorations };
         }
         {{/isAdmin}}
 
@@ -460,8 +463,32 @@
             return `${date.getFullYear()}-${month}-${day}`;
         }
 
+        function dateUnderPointer(pointerEvent) {
+            if (!pointerEvent) return '';
+            const cells = document.querySelectorAll('#calendar .fc-daygrid-day[data-date]');
+            for (const cell of cells) {
+                const box = cell.getBoundingClientRect();
+                if (pointerEvent.clientX >= box.left && pointerEvent.clientX < box.right
+                        && pointerEvent.clientY >= box.top && pointerEvent.clientY < box.bottom) {
+                    return cell.getAttribute('data-date') || '';
+                }
+            }
+            return '';
+        }
+
+        function previousIsoDate(iso) {
+            const parts = String(iso).slice(0, 10).split('-').map(Number);
+            if (parts.length !== 3 || parts.some(part => Number.isNaN(part))) return '';
+            return calendarDate(new Date(parts[0], parts[1] - 1, parts[2] - 1));
+        }
+
         function getRawEnd(event) {
-            return event.extendedProps?.rawEnd || event.endStr || '';
+            const raw = event?.extendedProps?.rawEnd;
+            if (raw) return String(raw).slice(0, 10);
+            const end = String(event?.endStr || '').slice(0, 10);
+            const start = String(event?.startStr || '').slice(0, 10);
+            if (!end || !start || end <= start) return end;
+            return previousIsoDate(end);
         }
 
         function inclusiveEnd(event) {
@@ -597,6 +624,7 @@
             let dayBoardEntries = [];
             let dayBoardButtons = [];
             let dayBoardIndex = 0;
+            let decorationActions = null;
 
             function markSelectedDay(dateObject) {
                 const key = calendarDate(dateObject);
@@ -885,15 +913,16 @@
                     return;
                 }
                 const decorationId = decorationRecordId(event);
-                if (!decorationId || typeof editDecoration !== 'function') return;
+                if (!decorationId || !decorationActions) return;
                 hideScheduleModalThen(dayModalElement, () => {
                     selectAddPane('decoration');
                     scheduleModal(document.getElementById('addScheduleModal')).show();
+                    decorationActions.load();
                     fetch('/api/schedule/decorations', {credentials: 'same-origin'})
                         .then(response => response.ok ? response.json() : Promise.reject(new Error('목록을 불러오지 못했습니다.')))
                         .then(items => {
                             const item = items.find(entry => String(entry.id) === decorationId);
-                            if (item) editDecoration(item);
+                            if (item) decorationActions.edit(item);
                         })
                         .catch(error => console.error(error));
                 });
@@ -909,7 +938,10 @@
                     return;
                 }
                 const decorationId = decorationRecordId(event);
-                if (decorationId && typeof deleteDecoration === 'function') deleteDecoration(decorationId);
+                if (!decorationId || !decorationActions) return;
+                decorationActions.remove(decorationId).then(removed => {
+                    if (removed) hideScheduleModalThen(dayModalElement, () => {});
+                });
             }
 
             function entryActions(event, index) {
@@ -1044,16 +1076,20 @@
             }
 
             function syncViewedSchedule(event) {
-                const decoration = Boolean(event?.extendedProps?.kind);
-                scheduleBeingViewed = !event || decoration ? null : event;
+                const recordId = scheduleRecordId(event);
+                scheduleBeingViewed = recordId ? event : null;
                 const deleteForm = document.getElementById('deleteForm');
                 if (deleteForm && scheduleBeingViewed) {
                     deleteForm.action = `/schedule/${encodeURIComponent(scheduleBeingViewed.id)}/delete`;
                 }
-                if (!scheduleBeingViewed) return;
+                if (!scheduleBeingViewed) {
+                    resetScheduleAddress();
+                    return;
+                }
                 const address = new URL(location.href);
                 address.pathname = '/schedule/' + encodeURIComponent(scheduleBeingViewed.id);
                 address.searchParams.delete('focus');
+                address.searchParams.delete('edit');
                 history.replaceState(history.state, '', address);
             }
 
@@ -1076,7 +1112,7 @@
                 const label = String(props.categoryLabel || '');
                 const category = String(props.category || '');
                 if (category === 'FANSIGN' || label === '팬사인회' || /팬사인|팬싸인|fansign|영상통화|영통/.test(hay)) return '팬싸';
-                const fanmeet = /팬미팅/.test(full);
+                const fanmeet = /팬미팅|fan\s*meeting|fanmeet/.test(hay);
                 const concert = /콘서트|concert|공연/.test(hay);
                 if (fanmeet && concert) return '콘서트/팬미';
                 if (fanmeet) return '팬미';
@@ -1114,7 +1150,17 @@
                 try {
                     calendar.getEvents().forEach(event => {
                         if (!event.start || event.extendedProps?.kind) return;
-                        const crowded = (counts.get(calendarDate(event.start)) || 0) >= 2;
+                        const start = calendarDate(event.start);
+                        const end = String(getRawEnd(event) || '').slice(0, 10) || start;
+                        let crowded = false;
+                        let cursor = start;
+                        for (let guard = 0; cursor <= end && guard < 62; guard += 1) {
+                            if ((counts.get(cursor) || 0) >= 2) {
+                                crowded = true;
+                                break;
+                            }
+                            cursor = nextIsoDate(cursor);
+                        }
                         if (Boolean(event.extendedProps.compact) !== crowded) event.setExtendedProp('compact', crowded);
                     });
                 } finally {
@@ -1141,8 +1187,13 @@
 
             function resetScheduleAddress() {
                 const address = new URL(location.href);
+                const dirty = address.pathname !== '/schedule'
+                    || address.searchParams.has('focus')
+                    || address.searchParams.has('edit');
+                if (!dirty) return;
                 address.pathname = '/schedule';
                 address.searchParams.delete('focus');
+                address.searchParams.delete('edit');
                 history.replaceState(history.state, '', address);
             }
 
@@ -1424,7 +1475,9 @@
                 },
                 eventClick: function (info) {
                     info.jsEvent.preventDefault();
-                    openDayModal(info.event.start, info.event);
+                    const cellDate = dateUnderPointer(info.jsEvent) || info.el.closest('[data-date]')?.getAttribute('data-date');
+                    const clicked = cellDate ? new Date(cellDate + 'T00:00:00') : info.event.start;
+                    openDayModal(clicked, info.event);
                 },
                 eventsSet: () => {
                     markCrowdedDays();
@@ -1432,7 +1485,7 @@
                     if (focused) {
                         pendingFocus = null;
                         renderSelectedDate(focused.start);
-                        if (query.get('edit') === 'true' && document.getElementById('editBtn')) {
+                        if (query.get('edit') === 'true' && document.getElementById('deleteForm')) {
                             fillEditForm(focused);
                             scheduleModal(editModalElement).show();
                         } else {
@@ -1459,7 +1512,7 @@
             }
             {{#isAdmin}}
             if (query.get('add') === 'true') showAddModal();
-            bindDecorationManager(() => calendar.getEventSourceById('decorations')?.refetch());
+            decorationActions = bindDecorationManager(() => calendar.getEventSourceById('decorations')?.refetch());
             {{/isAdmin}}
 
             if (todayButton) {
@@ -1566,6 +1619,12 @@
                         }
 
                         hideScheduleModalThen(editModalElement);
+                        const address = new URL(location.href);
+                        if (address.searchParams.has('edit') || address.searchParams.has('focus')) {
+                            address.searchParams.delete('edit');
+                            address.searchParams.delete('focus');
+                            history.replaceState(history.state, '', address);
+                        }
                         refreshSchedules(new Date(`${start}T00:00:00`));
                     } catch (error) {
                         console.error('스케줄 수정 오류:', error);
