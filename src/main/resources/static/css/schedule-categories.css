@@ -15,6 +15,9 @@
     }
 }
 .schedule-page-header__body{min-width:0}
+#calendar .fc-col-header-cell-cushion{
+    font-family:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+}
 .schedule-page-actions{
     display:flex;
     flex-shrink:0;
