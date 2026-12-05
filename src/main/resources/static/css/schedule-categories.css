@@ -507,6 +507,45 @@
     #dayScheduleModal .day-detail-dates { grid-template-columns: 1fr; }
     #dayScheduleModal .day-schedule-pick { padding: .5rem .5rem; }
     #dayScheduleModal .day-schedule-pick .pick-title { font-size: .78rem; }
+    #dayScheduleModal .day-detail-members { gap: .28rem .22rem; }
+    #dayScheduleModal .day-detail-members .unit-member-chip {
+        min-width: 2.35rem;
+        padding: .16rem .14rem .12rem;
+        border-radius: .55rem;
+    }
+    #dayScheduleModal .day-detail-members .unit-member-chip img {
+        width: 1.45rem;
+        height: 1.45rem;
+        border-width: 1px;
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--member-color) 28%, transparent);
+    }
+    #dayScheduleModal .day-detail-members .unit-member-chip span {
+        max-width: 2.35rem;
+        margin-top: .1rem;
+        font-size: .56rem;
+    }
+    #dayScheduleModal .day-detail-members.is-many .unit-member-chip,
+    #dayScheduleModal .day-detail-members.is-full .unit-member-chip {
+        min-width: 1.95rem;
+        padding: .1rem .08rem .08rem;
+    }
+    #dayScheduleModal .day-detail-members.is-many .unit-member-chip img,
+    #dayScheduleModal .day-detail-members.is-full .unit-member-chip img {
+        width: 1.2rem;
+        height: 1.2rem;
+    }
+    #dayScheduleModal .day-detail-members.is-many .unit-member-chip span,
+    #dayScheduleModal .day-detail-members.is-full .unit-member-chip span {
+        max-width: 1.95rem;
+        margin-top: .06rem;
+        font-size: .5rem;
+    }
+    #dayScheduleModal .day-detail-more,
+    #dayScheduleModal .day-detail-members.is-full .day-detail-more {
+        min-height: 1.15rem;
+        padding: .04rem .32rem;
+        font-size: .52rem;
+    }
 }
 #dayScheduleModal .schedule-detail-item {
     display: flex;
