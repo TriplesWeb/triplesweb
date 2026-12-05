@@ -283,7 +283,7 @@ const urls={
    await page.goto('https://filters.test/fixture/schedule?focus=1');
    await page.locator('#dayScheduleModal.is-open').waitFor();
    assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(),'팬사인회');
-   await page.locator('#dayScheduleModal .site-modal-close').click();
+   await page.locator('#dayScheduleModal [data-site-dismiss="modal"]').click();
    const nextRange=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/schedule/events');
    await page.locator('#calendar .fc-next-button').click();
    assert.equal((await nextRange).ok(),true);
