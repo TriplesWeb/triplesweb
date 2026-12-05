@@ -101,16 +101,16 @@ class CacheInvalidationAndBoundsTest {
     void mediaGroupCastInvalidateAfterCommitClearsCacheAgainOnCommit() {
         ChemistryService chemistry = mock(ChemistryService.class);
         ChemistryGroupService chemistryGroup = mock(ChemistryGroupService.class);
-        UnitService unitService = mock(UnitService.class);
+        UnitRepository units = mock(UnitRepository.class);
         when(chemistry.findAll()).thenReturn(List.of());
         when(chemistryGroup.findAll()).thenReturn(List.of());
         AtomicInteger unitLoads = new AtomicInteger();
-        when(unitService.listVisibleForArchive()).thenAnswer(inv -> {
+        when(units.findAllForUnitPage()).thenAnswer(inv -> {
             unitLoads.incrementAndGet();
             return List.of();
         });
 
-        MediaGroupCast cast = new MediaGroupCast(chemistry, chemistryGroup, unitService);
+        MediaGroupCast cast = new MediaGroupCast(chemistry, chemistryGroup, units);
         cast.membersMentioned("AAA", "");
         assertThat(unitLoads).hasValue(1);
 
