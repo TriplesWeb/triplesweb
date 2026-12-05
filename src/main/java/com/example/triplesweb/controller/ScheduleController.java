@@ -88,14 +88,18 @@ public class ScheduleController {
         model.addAttribute("artistOptions", artists);
         List<Map<String, Object>> memberOptions = MemberPortraitOptions.fromArtists(artists, false);
         model.addAttribute("memberPickerOptions", memberOptions);
-        model.addAttribute("memberCatalogJson", objectMapper.writeValueAsString(memberOptions.stream().map(row -> {
+        Map<String, Object> memberCatalog = new LinkedHashMap<>();
+        memberCatalog.put("order", MemberPortraitOptions.koreanOrder());
+        memberCatalog.put("members", memberOptions.stream().map(row -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("name", row.get("value"));
             item.put("image", row.get("image"));
             item.put("color", row.get("color"));
             item.put("id", row.get("artistId"));
+            item.put("frame", row.get("frame"));
             return item;
-        }).toList()).replace("<", "\\u003c").replace("&", "\\u0026"));
+        }).toList());
+        model.addAttribute("memberCatalogJson", objectMapper.writeValueAsString(memberCatalog).replace("<", "\\u003c").replace("&", "\\u0026"));
         model.addAttribute("scheduleCategories", SchedulePresentation.categories());
         try {
             var units = unitService.listUnitCheckboxOptions();

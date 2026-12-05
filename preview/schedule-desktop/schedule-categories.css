@@ -107,7 +107,7 @@
 #viewScheduleModal .schedule-view-footer-start,
 #viewScheduleModal .schedule-view-actions,
 #dayScheduleModal .schedule-view-footer-start,
-#dayScheduleModal .schedule-view-actions { display: flex; align-items: center; gap: 0.55rem; }
+#dayScheduleModal .schedule-view-actions { display: flex; align-items: center; gap: 0.55rem; margin-left: auto; }
 #viewScheduleModal .schedule-view-footer form,
 #dayScheduleModal .schedule-view-footer form { margin: 0; }
 #viewScheduleModal .schedule-view-footer :is(.btn-custom-primary, .site-btn),
@@ -295,11 +295,10 @@
     border-right: 1px solid rgba(255, 255, 255, .08);
 }
 #dayScheduleModal .day-schedule-pick {
-    appearance: none;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: .28rem;
+    gap: .4rem;
     width: 100%;
     margin: 0;
     padding: .6rem .7rem;
@@ -309,13 +308,38 @@
     background: rgba(13, 14, 18, .45);
     color: inherit;
     text-align: left;
+}
+#dayScheduleModal .day-schedule-pick .pick-open {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .28rem;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
     cursor: pointer;
+}
+#dayScheduleModal .day-schedule-pick .pick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+}
+#dayScheduleModal .day-schedule-pick .pick-actions :is(.pick-edit, .pick-delete) {
+    min-height: 1.7rem;
+    min-width: 0;
+    padding: .15rem .6rem;
+    font-size: .72rem;
 }
 #dayScheduleModal .day-schedule-pick.is-selected {
     background: color-mix(in srgb, var(--schedule-color, #00f5d4) 16%, #12141a);
     border-color: color-mix(in srgb, var(--schedule-color, #00f5d4) 50%, transparent);
 }
-#dayScheduleModal .day-schedule-pick:focus-visible {
+#dayScheduleModal .day-schedule-pick .pick-open:focus-visible {
     outline: 2px solid var(--schedule-color, #00f5d4);
     outline-offset: 2px;
 }
@@ -418,7 +442,6 @@
     font-weight: 700;
     line-height: 1.35;
 }
-#dayScheduleModal .site-modal-header { justify-content: flex-end; }
 #dayScheduleModal .day-detail-members {
     display: flex;
     flex-wrap: wrap;

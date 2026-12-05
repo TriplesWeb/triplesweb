@@ -62,9 +62,6 @@
     <div class="site-modal" id="dayScheduleModal" tabindex="-1" aria-labelledby="dayScheduleDate" aria-hidden="true">
         <div class="site-modal-dialog">
             <div class="site-modal-panel">
-                <div class="site-modal-header">
-                    <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
-                </div>
                 <div class="site-modal-body">
                     <p id="dayScheduleDate" class="day-schedule-date"></p>
                     <div id="dayScheduleBoard" class="day-schedule-board">
@@ -73,18 +70,12 @@
                     </div>
                 </div>
                 <div class="site-modal-footer schedule-view-footer">
-                    <div class="schedule-view-footer-start">
-                        {{#isAdmin}}
-                        <form id="deleteForm" method="post" data-confirm="이 일정을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.">
-                            {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
-                            <button type="submit" class="site-btn site-btn--danger">삭제</button>
-                        </form>
-                        {{/isAdmin}}
-                    </div>
+                    {{#isAdmin}}
+                    <form id="deleteForm" hidden method="post" data-confirm="이 일정을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.">
+                        {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+                    </form>
+                    {{/isAdmin}}
                     <div class="schedule-view-actions">
-                        {{#isAdmin}}
-                        <button type="button" id="editBtn" class="md-btn md-btn-filled btn-custom-primary">수정하기</button>
-                        {{/isAdmin}}
                         <button type="button" class="site-btn site-btn--secondary" data-site-dismiss="modal">닫기</button>
                     </div>
                 </div>
@@ -720,9 +711,13 @@
                 if (scheduleMemberMap.cache) return scheduleMemberMap.cache;
                 const map = new Map();
                 const node = document.getElementById('scheduleMemberCatalog');
+                scheduleMemberMap.order = [];
                 if (node && node.textContent.trim()) {
                     try {
-                        JSON.parse(node.textContent).forEach(row => {
+                        const parsed = JSON.parse(node.textContent);
+                        const rows = Array.isArray(parsed) ? parsed : (parsed.members || []);
+                        scheduleMemberMap.order = Array.isArray(parsed) ? [] : (parsed.order || []);
+                        rows.forEach(row => {
                             if (row && row.name) map.set(row.name, row);
                         });
                     } catch (error) { /* 카탈로그가 없으면 이름만 표시한다. */ }
@@ -734,17 +729,29 @@
                     map.set(name, {
                         name,
                         image: photo ? (photo.getAttribute('data-lazy-src') || photo.currentSrc || photo.src || '') : '',
-                        color: item.style.getPropertyValue('--artist-color').trim() || '#00f5d4'
+                        color: item.style.getPropertyValue('--artist-color').trim() || '#00f5d4',
+                        frame: Number(item.dataset.frame) || 0
                     });
                 });
                 scheduleMemberMap.cache = map;
                 return map;
             }
 
+            function memberRank(name, catalog) {
+                const frame = Number(catalog.get(name)?.frame);
+                if (frame > 0) return frame;
+                const order = scheduleMemberMap.order || [];
+                const index = order.indexOf(name);
+                return index < 0 ? 1000 : index + 1;
+            }
+
             function eventMemberNames(event) {
                 const props = event.extendedProps || {};
-                if (props.kind === 'BIRTHDAY' && props.artistName) return [String(props.artistName).trim()].filter(Boolean);
-                return String(props.artistNames || '').split(',').map(name => name.trim()).filter(Boolean);
+                const names = props.kind === 'BIRTHDAY' && props.artistName
+                    ? [String(props.artistName).trim()].filter(Boolean)
+                    : String(props.artistNames || '').split(',').map(name => name.trim()).filter(Boolean);
+                const catalog = scheduleMemberMap();
+                return names.slice().sort((left, right) => memberRank(left, catalog) - memberRank(right, catalog) || left.localeCompare(right, 'ko'));
             }
 
             function memberChip(name, catalog) {
@@ -865,9 +872,15 @@
                 dayBoardIndex = index;
                 dayBoardButtons.forEach((button, itemIndex) => {
                     const selected = itemIndex === index;
-                    button.classList.toggle('is-selected', selected);
-                    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+                    const row = button.closest('.day-schedule-pick') || button;
+                    row.classList.toggle('is-selected', selected);
+                    row.setAttribute('aria-selected', selected ? 'true' : 'false');
                     button.tabIndex = selected ? 0 : -1;
+                    const edit = row.querySelector('.pick-edit');
+                    if (edit) {
+                        if (selected) edit.id = 'editBtn';
+                        else edit.removeAttribute('id');
+                    }
                 });
                 paintDayDetail(dayBoardEntries[index]);
                 syncViewedSchedule(dayBoardEntries[index]);
@@ -890,12 +903,15 @@
                     syncViewedSchedule(null);
                     return;
                 }
+                const admin = Boolean(document.getElementById('deleteForm'));
                 dayBoardEntries.forEach((event, index) => {
+                    const row = document.createElement('div');
+                    row.className = 'day-schedule-pick';
+                    row.setAttribute('role', 'option');
+                    row.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
                     const button = document.createElement('button');
                     button.type = 'button';
-                    button.className = 'day-schedule-pick';
-                    button.setAttribute('role', 'option');
-                    button.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
+                    button.className = 'pick-open';
                     const category = document.createElement('span');
                     category.className = 'schedule-category-label';
                     category.textContent = event.extendedProps.categoryLabel || '일정';
@@ -904,7 +920,37 @@
                     title.textContent = event.title || '제목 없는 일정';
                     button.append(category, title);
                     button.addEventListener('click', () => selectDayEntry(index));
-                    list.appendChild(button);
+                    row.appendChild(button);
+                    const editable = admin && event.id && !event.extendedProps?.kind;
+                    if (editable) {
+                        const actions = document.createElement('div');
+                        actions.className = 'pick-actions';
+                        const edit = document.createElement('button');
+                        edit.type = 'button';
+                        edit.className = 'md-btn md-btn-filled btn-custom-primary pick-edit';
+                        edit.textContent = '수정';
+                        edit.addEventListener('click', click => {
+                            click.stopPropagation();
+                            selectDayEntry(index);
+                            fillEditForm(dayBoardEntries[index]);
+                            hideScheduleModalThen(dayModalElement, () => scheduleModal(editModalElement).show());
+                        });
+                        const remove = document.createElement('button');
+                        remove.type = 'button';
+                        remove.className = 'site-btn site-btn--danger pick-delete';
+                        remove.textContent = '삭제';
+                        remove.addEventListener('click', click => {
+                            click.stopPropagation();
+                            selectDayEntry(index);
+                            const form = document.getElementById('deleteForm');
+                            if (!form) return;
+                            form.action = '/schedule/' + encodeURIComponent(dayBoardEntries[index].id) + '/delete';
+                            form.requestSubmit();
+                        });
+                        actions.append(edit, remove);
+                        row.appendChild(actions);
+                    }
+                    list.appendChild(row);
                     dayBoardButtons.push(button);
                 });
                 selectDayEntry(0);
@@ -959,12 +1005,9 @@
                 const decoration = Boolean(event?.extendedProps?.kind);
                 scheduleBeingViewed = !event || decoration ? null : event;
                 const deleteForm = document.getElementById('deleteForm');
-                if (deleteForm) {
-                    if (scheduleBeingViewed) deleteForm.action = `/schedule/${encodeURIComponent(scheduleBeingViewed.id)}/delete`;
-                    deleteForm.classList.toggle('hidden', !scheduleBeingViewed);
+                if (deleteForm && scheduleBeingViewed) {
+                    deleteForm.action = `/schedule/${encodeURIComponent(scheduleBeingViewed.id)}/delete`;
                 }
-                const editButton = document.getElementById('editBtn');
-                if (editButton) editButton.classList.toggle('hidden', !scheduleBeingViewed);
                 if (!scheduleBeingViewed) return;
                 const address = new URL(location.href);
                 address.pathname = '/schedule/' + encodeURIComponent(scheduleBeingViewed.id);
