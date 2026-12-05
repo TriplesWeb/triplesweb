@@ -63,13 +63,13 @@
                 <h3 class="text-xs font-semibold text-[#b9cac4] uppercase tracking-wider mb-2">참여 유닛</h3>
                 <div class="flex items-center gap-3 overflow-x-auto pb-1">
                     {{#subUnits}}
-                        <a href="/about/units/{{unitId}}" class="bg-transparent border border-[#3a4a46]/30 text-[#b9cac4] hover:text-[#00f5d4] flex items-center gap-3 px-4 py-2 rounded-xl transition-all shrink-0 no-underline">
+                        <a href="/about/units?tab=unit-{{unitId}}" class="bg-transparent border border-[#3a4a46]/30 text-[#b9cac4] hover:text-[#00f5d4] flex items-center gap-3 px-4 py-2 rounded-xl transition-all shrink-0 no-underline">
                             <img src="{{displayUnitImage}}" {{#uploadVariants}}srcset|360|{{displayUnitImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" loading="lazy" decoding="async" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{unitName}}">
                             <span class="unitMember-item text-xs font-bold">{{unitName}}</span>
                         </a>
                     {{/subUnits}}
                     {{^subUnits}}
-                        <a href="/about/units/{{unitId}}" class="bg-white/5 hover:bg-white/10 border border-[#3a4a46]/30 hover:border-[#00f5d4]/50 text-[#b9cac4] hover:text-[#00f5d4] flex items-center gap-3 px-4 py-2 rounded-xl transition-all shrink-0 no-underline">
+                        <a href="/about/units?tab=unit-{{unitId}}" class="bg-white/5 hover:bg-white/10 border border-[#3a4a46]/30 hover:border-[#00f5d4]/50 text-[#b9cac4] hover:text-[#00f5d4] flex items-center gap-3 px-4 py-2 rounded-xl transition-all shrink-0 no-underline">
                             <img src="{{displayUnitImage}}" {{#uploadVariants}}srcset|360|{{displayUnitImage}}{{/uploadVariants}} sizes="40px" width="40" height="40" loading="lazy" decoding="async" class="w-10 h-10 rounded-full object-cover border border-[#3a4a46]/50" alt="{{unitName}}">
                             <span class="text-sm font-bold">{{unitName}}</span>
                         </a>

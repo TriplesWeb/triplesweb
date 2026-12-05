@@ -3,9 +3,12 @@ package com.example.triplesweb.controller;
 import com.example.triplesweb.config.MustacheConfig;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
+import com.example.triplesweb.entity.Unit;
+import com.example.triplesweb.entity.UnitMember;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
+import com.example.triplesweb.repository.UnitRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
@@ -35,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -369,6 +373,39 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("코토네"))
                 .andExpect(jsonPath("$[1].name").value("곽연지"));
+    }
+
+    @Test
+    void expandsHiddenParentUnitForMemberBadgesAndFiltering() throws Exception {
+        MediaDto clip = video(9, "signal", "msnz 연습 현장 | SIGNAL 261014", "7:06", "2026-10-14");
+        MediaDto unrelated = video(8, "signal", "연습 현장 | SIGNAL 261014", "7:06", "2026-10-14");
+        Artist seoyeon = new Artist();
+        seoyeon.setArtistId(1L);
+        seoyeon.setName("윤서연");
+        Unit parent = new Unit();
+        parent.setUnitName("msnz");
+        parent.setVisible(false);
+        parent.setUnitMembers(List.of(new UnitMember(null, seoyeon, parent)));
+        UnitRepository units = mock(UnitRepository.class);
+        when(units.findAllForUnitPage()).thenReturn(List.of(parent));
+        MediaGroupCast realCast = new MediaGroupCast(chemistryService, chemistryGroupService, units);
+        when(groupCast.membersMentioned(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenAnswer(call -> realCast.membersMentioned(call.getArgument(0), call.getArgument(1)));
+        when(artistRepository.findAll()).thenReturn(List.of(seoyeon));
+        when(media.allByTab("signal")).thenReturn(List.of(unrelated, clip));
+        when(media.findOne(MediaTab.SIGNAL, clip.getYoutubeId())).thenReturn(Optional.of(clip));
+
+        String html = mvc.perform(get("/media/official").param("tab", "signal").param("members", "윤서연"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select(".media-card__title").eachText()).containsExactly(clip.getTitle());
+        assertThat(html).contains("\"name\":\"윤서연\"");
+        assertThat(clip.getArtistNames()).isNull();
+        mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", clip.getYoutubeId())
+                        .param("tab", "signal"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("윤서연"));
+        verify(units).findAllForUnitPage();
     }
 
     @Test

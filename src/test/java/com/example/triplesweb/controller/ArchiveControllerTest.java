@@ -1201,6 +1201,16 @@ class ArchiveControllerTest {
         mvc.perform(post("/media/archive/7/delete")).andExpect(status().isOk());
     }
 
+    @Test void anonymousArchiveAllDoesNotCreateHttpSession() throws Exception {
+        when(artistSnapshot.findAll()).thenReturn(List.of());
+        when(archiveService.pageByType(eq(MediaType.IMAGE), anyInt(), anyInt(), isNull(), any(), isNull(), isNull(),
+                isNull(), anyBoolean(), anyBoolean(), any()))
+                .thenReturn(new PageImpl<>(List.of(photo())));
+
+        var result = mvc.perform(get("/media/archive/all")).andExpect(status().isOk()).andReturn();
+        org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)).isNull();
+    }
+
     private static Archive photo() {
         Archive archive = new Archive();
         archive.setId(7L);

@@ -16,6 +16,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.persistence.EntityManager;
@@ -49,8 +51,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class ArchiveService {
 
-    private static final long INDEX_TTL_MS = 60_000L;
-    private static final long FILTER_TTL_MS = 45_000L;
+    private static final long INDEX_TTL_MS = 300_000L;
+    private static final long FILTER_TTL_MS = 300_000L;
+    static final int PAGE_CACHE_MAX_ENTRIES = 256;
 
     private final ArchiveRepository archiveRepository;
     private final FileStorageService fileStorageService;
@@ -62,10 +65,12 @@ public class ArchiveService {
     private final ConcurrentHashMap<String, CachedLong> countCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CachedSources> sourcesCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CachedBrowse> browsePageCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CachedPage> pageCache = new ConcurrentHashMap<>();
 
     private record CachedLong(long value, long at) {}
     private record CachedSources(Set<String> value, long at) {}
     private record CachedBrowse(FolderBrowse value, long at) {}
+    private record CachedPage(Page<Archive> value, long at) {}
 
     /** 폴더 목록 페이지와 선택 가능한 출처. */
     public record FolderBrowse(Page<Archive> page, Set<String> availableSources) {}
@@ -154,7 +159,7 @@ public class ArchiveService {
         return rows;
     }
 
-    private void invalidateIndexCache() {
+    private void clearCachesNow() {
         indexCache = null;
         indexCacheAt = 0L;
         totalsCache = null;
@@ -162,6 +167,18 @@ public class ArchiveService {
         countCache.clear();
         sourcesCache.clear();
         browsePageCache.clear();
+        pageCache.clear();
+    }
+
+    private void invalidateIndexCache() {
+        clearCachesNow();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                clearCachesNow();
+            }
+        });
     }
 
     /** 날짜가 확인된 검색 결과를 먼저 최신순으로 반환한다. */
@@ -207,6 +224,14 @@ public class ArchiveService {
         ArchiveSort order = sort == null ? ArchiveSort.NEWEST : sort;
         int safeSize = Math.max(1, size);
         int safePage = Math.max(0, page);
+        String pageKey = filterCacheKey("page", type, keyword, members, from, to, source, unclassifiedOnly, requireAllMembers, order)
+                + "|p=" + safePage + "|z=" + safeSize;
+        long now = System.currentTimeMillis();
+        evictExpiredCaches(now);
+        CachedPage cached = pageCache.get(pageKey);
+        if (cached != null && now - cached.at() < FILTER_TTL_MS) {
+            return cached.value();
+        }
         Specification<Archive> spec = archiveSpec(type, keyword, members, from, to, source, unclassifiedOnly, requireAllMembers);
         // Spring Data Sort의 nullsFirst/Last는 JPA QueryUtils에서 미지원이므로 Criteria로 정렬한다.
         Pageable pageable = PageRequest.of(safePage, safeSize);
@@ -221,11 +246,20 @@ public class ArchiveService {
                 .setFirstResult((int) pageable.getOffset())
                 .setMaxResults(pageable.getPageSize())
                 .getResultList();
-        long total = requireAllMembers
-                ? cachedCount(filterCacheKey("count", type, keyword, members, from, to, source, unclassifiedOnly, true),
-                () -> countArchives(spec))
-                : countArchives(spec);
-        return new PageImpl<>(withUnitIds(content), pageable, total);
+        boolean unfiltered = (keyword == null || keyword.isBlank())
+                && (members == null || members.isEmpty())
+                && from == null && to == null && source == null && !unclassifiedOnly;
+        long total = unfiltered
+                ? countByType(type)
+                : cachedCount(filterCacheKey("count", type, keyword, members, from, to, source, unclassifiedOnly, requireAllMembers),
+                        () -> countArchives(spec));
+        Page<Archive> result = new PageImpl<>(withUnitIds(content), pageable, total);
+        if (pageCache.size() >= PAGE_CACHE_MAX_ENTRIES) {
+            pageCache.entrySet().removeIf(entry -> now - entry.getValue().at() >= FILTER_TTL_MS);
+            if (pageCache.size() >= PAGE_CACHE_MAX_ENTRIES) pageCache.clear();
+        }
+        pageCache.put(pageKey, new CachedPage(result, now));
+        return result;
     }
 
     private static List<Order> criteriaOrders(CriteriaBuilder cb, Root<Archive> root, ArchiveSort sort) {
@@ -272,6 +306,7 @@ public class ArchiveService {
         countCache.entrySet().removeIf(entry -> now - entry.getValue().at() >= FILTER_TTL_MS);
         sourcesCache.entrySet().removeIf(entry -> now - entry.getValue().at() >= FILTER_TTL_MS);
         browsePageCache.entrySet().removeIf(entry -> now - entry.getValue().at() >= FILTER_TTL_MS);
+        pageCache.entrySet().removeIf(entry -> now - entry.getValue().at() >= FILTER_TTL_MS);
     }
 
     private static String filterCacheKey(String kind, MediaType type, String keyword, List<String> members,

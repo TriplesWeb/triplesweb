@@ -190,12 +190,14 @@ public class MediaChannelSyncService {
             Set<String> officialSet = new LinkedHashSet<>(officialIds);
             List<String> handles = splitCsv(externalHandles);
             UploadFormats formats = uploadFormats(videos, officialSet, artistShorts, officialPages);
-            Result result = new TransactionTemplate(transactionManager).execute(status ->
+            UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                     upsert(candidateIds.size(), videos, officialSet, namuIds, namuExternalIds, mvIds,
                             fallbackIds, allowedIds, handles, externalPages > 0, formats, hashtagUploads,
                             memberIds, popularIds));
-            catalogCache.evictAndWarm();
-            return result;
+            if (outcome != null && outcome.changed()) {
+                catalogCache.refreshAllInBackground();
+            }
+            return outcome == null ? new Result(candidateIds.size(), 0, 0, 0) : outcome.result();
         } finally {
             lock.unlock();
         }
@@ -356,7 +358,13 @@ public class MediaChannelSyncService {
         return videoIds;
     }
 
-    private Result upsert(
+    private record UpsertOutcome(Result result, int deleted) {
+        boolean changed() {
+            return result.inserted() > 0 || result.updated() > 0 || deleted > 0;
+        }
+    }
+
+    private UpsertOutcome upsert(
             int scanned,
             List<YoutubeDataApiClient.ChannelVideo> videos,
             Set<String> officialIds,
@@ -473,10 +481,11 @@ public class MediaChannelSyncService {
             }
         }
         if (!batch.isEmpty()) mediaRepository.saveAll(batch);
+        int deleted = 0;
         if (dropUnrelated) {
-            removeUnknownSources(existing, videos, namuIds, namuExternalIds, allowedIds, handles, memberNames, hashtagUploads);
+            deleted = removeUnknownSources(existing, videos, namuIds, namuExternalIds, allowedIds, handles, memberNames, hashtagUploads);
         }
-        return new Result(scanned, inserted, updated, skipped);
+        return new UpsertOutcome(new Result(scanned, inserted, updated, skipped), deleted);
     }
 
     private static Set<Artist> resolveTaggedMembers(YoutubeDataApiClient.ChannelVideo video, List<Artist> artists) {

@@ -13,6 +13,7 @@ import com.example.triplesweb.util.TripleSMembers;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -34,12 +35,13 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ChemistryGroupService {
 
-    private static final long LIST_CACHE_TTL_MS = 60_000L;
+    private static final long LIST_CACHE_TTL_MS = 300_000L;
 
     private final ChemistryGroupRepository chemistryGroupRepository;
     private final ArtistRepository artistRepository;
     private final FileStorageService fileStorageService;
     private final ObjectMapper objectMapper;
+    private final ObjectProvider<MediaGroupCast> mediaGroupCast;
 
     private volatile List<ChemistryGroupDto> listCache;
     private volatile long listCacheExpiresAt;
@@ -71,6 +73,10 @@ public class ChemistryGroupService {
     private void invalidateListCache() {
         listCache = null;
         listCacheExpiresAt = 0L;
+        MediaGroupCast cast = mediaGroupCast.getIfAvailable();
+        if (cast != null) {
+            cast.invalidate();
+        }
     }
 
     @Transactional
