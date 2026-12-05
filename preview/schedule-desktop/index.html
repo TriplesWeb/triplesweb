@@ -401,11 +401,10 @@
         </section>
     </main>
 
-    <div class="site-modal" id="dayScheduleModal" tabindex="-1" aria-labelledby="dayScheduleLabel" aria-hidden="true">
+    <div class="site-modal" id="dayScheduleModal" tabindex="-1" aria-labelledby="dayScheduleDate" aria-hidden="true">
         <div class="site-modal-dialog">
             <div class="site-modal-panel">
                 <div class="site-modal-header">
-                    <h2 class="site-modal-title" id="dayScheduleLabel">선택한 날짜</h2>
                     <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
                 </div>
                 <div class="site-modal-body">
@@ -1545,14 +1544,14 @@
                     if (event.target.closest('[data-site-dismiss="modal"]')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
+                        hideScheduleModalThen(element, element.id === 'dayScheduleModal' ? resetScheduleAddress : undefined);
                     }
                 }, true);
                 element.addEventListener('keydown', event => {
                     if (event.key === 'Escape' && element.classList.contains('is-open')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
+                        hideScheduleModalThen(element, element.id === 'dayScheduleModal' ? resetScheduleAddress : undefined);
                     }
                 }, true);
             });
@@ -1671,6 +1670,95 @@
                 entries.forEach(event => container.appendChild(scheduleDetailCard(event)));
             }
 
+            function scheduleMemberMap() {
+                if (scheduleMemberMap.cache) return scheduleMemberMap.cache;
+                const map = new Map();
+                const node = document.getElementById('scheduleMemberCatalog');
+                if (node && node.textContent.trim()) {
+                    try {
+                        JSON.parse(node.textContent).forEach(row => {
+                            if (row && row.name) map.set(row.name, row);
+                        });
+                    } catch (error) { /* 카탈로그가 없으면 이름만 표시한다. */ }
+                }
+                document.querySelectorAll('.mpp-item').forEach(item => {
+                    const name = item.dataset.name || item.dataset.value;
+                    if (!name || map.has(name)) return;
+                    const photo = item.querySelector('img.artist-tab-photo');
+                    map.set(name, {
+                        name,
+                        image: photo ? (photo.getAttribute('data-lazy-src') || photo.currentSrc || photo.src || '') : '',
+                        color: item.style.getPropertyValue('--artist-color').trim() || '#00f5d4'
+                    });
+                });
+                scheduleMemberMap.cache = map;
+                return map;
+            }
+
+            function eventMemberNames(event) {
+                const props = event.extendedProps || {};
+                if (props.kind === 'BIRTHDAY' && props.artistName) return [String(props.artistName).trim()].filter(Boolean);
+                return String(props.artistNames || '').split(',').map(name => name.trim()).filter(Boolean);
+            }
+
+            function memberChip(name, catalog) {
+                const known = catalog.get(name) || {};
+                const chip = document.createElement(known.id ? 'a' : 'span');
+                chip.className = 'unit-member-chip';
+                chip.style.setProperty('--member-color', known.color || '#00f5d4');
+                chip.title = name;
+                if (known.id) chip.href = '/about/members/' + known.id;
+                if (known.image) {
+                    const photo = document.createElement('img');
+                    photo.src = known.image;
+                    photo.alt = '';
+                    photo.loading = 'lazy';
+                    photo.decoding = 'async';
+                    photo.referrerPolicy = 'no-referrer';
+                    chip.appendChild(photo);
+                }
+                const label = document.createElement('span');
+                label.textContent = name;
+                chip.appendChild(label);
+                return chip;
+            }
+
+            function dayDetailMembers(event) {
+                const names = eventMemberNames(event);
+                if (!names.length) return null;
+                const catalog = scheduleMemberMap();
+                const crowded = names.length >= 8;
+                const row = document.createElement('div');
+                row.className = 'day-detail-members' + (crowded ? ' is-many' : '') + (names.length >= 16 ? ' is-full' : '');
+                const visible = crowded ? names.slice(0, 7) : names;
+                visible.forEach(name => row.appendChild(memberChip(name, catalog)));
+                if (!crowded) return row;
+                const more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'archive-member-more day-detail-more';
+                more.setAttribute('aria-expanded', 'false');
+                const hidden = names.slice(visible.length);
+                more.textContent = '외 ' + hidden.length + '명';
+                more.addEventListener('click', () => {
+                    const open = more.getAttribute('aria-expanded') === 'true';
+                    if (open) {
+                        row.querySelectorAll('.unit-member-chip.is-extra').forEach(chip => chip.remove());
+                        more.textContent = '외 ' + hidden.length + '명';
+                        more.setAttribute('aria-expanded', 'false');
+                        return;
+                    }
+                    hidden.forEach(name => {
+                        const chip = memberChip(name, catalog);
+                        chip.classList.add('is-extra');
+                        row.insertBefore(chip, more);
+                    });
+                    more.textContent = '접기';
+                    more.setAttribute('aria-expanded', 'true');
+                });
+                row.appendChild(more);
+                return row;
+            }
+
             function paintDayDetail(event) {
                 const detail = document.getElementById('dayScheduleDetail');
                 if (!detail) return;
@@ -1702,6 +1790,8 @@
                     dates.appendChild(row);
                 });
                 detail.append(category, title, dates);
+                const members = dayDetailMembers(event);
+                if (members) detail.appendChild(members);
                 const imageUrl = event.extendedProps.imageUrl;
                 const description = scheduleText(event);
                 if (imageUrl || description) {

@@ -29,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 @Controller
@@ -85,7 +86,16 @@ public class ScheduleController {
         model.addAttribute("scheduleInitialEnd", end.toString());
         model.addAttribute("isAdmin", aboutAdminAuth.isAdmin(request, session));
         model.addAttribute("artistOptions", artists);
-        model.addAttribute("memberPickerOptions", MemberPortraitOptions.fromArtists(artists, false));
+        List<Map<String, Object>> memberOptions = MemberPortraitOptions.fromArtists(artists, false);
+        model.addAttribute("memberPickerOptions", memberOptions);
+        model.addAttribute("memberCatalogJson", objectMapper.writeValueAsString(memberOptions.stream().map(row -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", row.get("value"));
+            item.put("image", row.get("image"));
+            item.put("color", row.get("color"));
+            item.put("id", row.get("artistId"));
+            return item;
+        }).toList()).replace("<", "\\u003c").replace("&", "\\u0026"));
         model.addAttribute("scheduleCategories", SchedulePresentation.categories());
         try {
             var units = unitService.listUnitCheckboxOptions();

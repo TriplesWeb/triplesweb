@@ -415,6 +415,54 @@
     font-weight: 700;
     line-height: 1.35;
 }
+#dayScheduleModal .site-modal-header { justify-content: flex-end; }
+#dayScheduleModal .day-detail-members {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem .45rem;
+    width: 100%;
+}
+#dayScheduleModal .day-detail-members.is-many { gap: .4rem .32rem; }
+#dayScheduleModal .day-detail-members.is-many .unit-member-chip {
+    min-width: 3.15rem;
+    padding: .32rem .32rem .26rem;
+}
+#dayScheduleModal .day-detail-members.is-many .unit-member-chip img {
+    width: 2.15rem;
+    height: 2.15rem;
+}
+#dayScheduleModal .day-detail-members.is-many .unit-member-chip span {
+    max-width: 3.2rem;
+    margin-top: .22rem;
+    font-size: .68rem;
+}
+#dayScheduleModal .day-detail-members.is-full { gap: .32rem .24rem; }
+#dayScheduleModal .day-detail-members.is-full .unit-member-chip {
+    min-width: 2.65rem;
+    padding: .24rem .22rem .18rem;
+}
+#dayScheduleModal .day-detail-members.is-full .unit-member-chip img {
+    width: 1.8rem;
+    height: 1.8rem;
+}
+#dayScheduleModal .day-detail-members.is-full .unit-member-chip span {
+    max-width: 2.7rem;
+    margin-top: .16rem;
+    font-size: .62rem;
+}
+#dayScheduleModal .day-detail-more {
+    align-self: center;
+    min-height: 1.55rem;
+    padding: .16rem .5rem;
+    font-size: .68rem;
+    cursor: pointer;
+}
+#dayScheduleModal .day-detail-members.is-full .day-detail-more {
+    min-height: 1.28rem;
+    padding: .08rem .36rem;
+    font-size: .6rem;
+}
 @media (max-width: 640px) {
     #dayScheduleModal .site-modal-dialog.is-wide { min-height: 26rem; width: min(100%, 72rem); }
     #dayScheduleModal .day-schedule-board.is-split {
