@@ -61,7 +61,7 @@ const urls={
     const params=new URLSearchParams(request.postData());posts.push({params,headers:request.headers()});
     const category=params.get('category'),title=params.get('title'),start=params.get('start')||params.get('startDate');
     const color=category==='ANNIVERSARY'?'#22aeff':'#f87171',categoryLabel=category==='ANNIVERSARY'?'기념일':'발매';
-    const saved={id:posts.length===3?'43':'42',title,displayTitle:(category==='ANNIVERSARY'?'🎂 ':'')+title,start,end:null,rawEnd:null,artistNames:'윤서연',category,categoryLabel,color};
+    const saved={id:posts.length===3?'43':'42',title,displayTitle:(category==='ANNIVERSARY'?'🎂 ':'')+title,start,end:null,rawEnd:null,artistNames:'윤서연',category,categoryLabel,color,description:params.get('description')||''};
     scheduleUpdates.set(saved.id,saved);
     return route.fulfill({json:saved});
    }
@@ -152,8 +152,11 @@ const urls={
   await page.addStyleTag({content:'.material-symbols-outlined{font-size:0!important;width:20px;flex:none}'});
   await page.locator('#calendar .fc-view').waitFor();
   assert.equal(await page.locator('#deleteForm input[name="_csrf"]').inputValue(),'fixture-csrf');
-  const purple=page.locator('.fc-event:visible').filter({hasText:'팬사인회'}).first();
-  if(!await purple.count())await page.locator('.fc-more-link').first().click();
+  const purple=page.locator('.fc-event:visible').filter({hasText:'팬사인회'}).or(page.locator('.fc-event:visible[title="팬사인회"]')).first();
+  if(!await purple.count()){
+   const more=page.locator('.fc-more-link:visible').first();
+   if(await more.count())await more.click();
+  }
   await purple.waitFor();
   assert.equal(await purple.evaluate(el=>getComputedStyle(el).borderTopColor),'rgb(167, 139, 250)');
   await page.locator('[onclick="showAddModal()"]').click();
@@ -161,7 +164,10 @@ const urls={
   const day=new Date().toISOString().slice(0,10);
   await page.locator('#startInput').fill(day);
   await page.locator('#addScheduleCategory').selectOption('ANNIVERSARY');
-  await page.locator('#addSchedulePager .ar-page-jump').waitFor();
+  await page.locator('#addScheduleDescription').fill('데뷔 무대 안내');
+  await page.locator('#add-schedule-picker .mpp-item[data-name="윤서연"]').waitFor();
+  assert.equal(await page.locator('#addSchedulePager .ar-pager-step').count(),0);
+  assert.equal(await page.locator('#add-schedule-picker .mpp-item:visible').count(),await page.locator('#add-schedule-picker .mpp-item').count());
   await page.locator('#add-schedule-picker .mpp-item[data-name="윤서연"]').click();
   assert.equal(await page.locator('#add-schedule-picker .mpp-item[data-name="윤서연"]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#addSchedulePreview').textContent(),'🎂 새 기념일');
@@ -170,9 +176,13 @@ const urls={
   await page.locator('.site-feedback-dialog button[value=accept]').click();
   await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
   assert.equal(posts[0].params.get('category'),'ANNIVERSARY');
+  assert.equal(posts[0].params.get('description'),'데뷔 무대 안내');
   assert.equal(posts[0].headers['x-xsrf-token'],'fixture-csrf');
+  function scheduleEvent(title){
+   return page.locator('.fc-event:visible').filter({hasText:title}).or(page.locator('.fc-event[title="'+title+'"]')).first();
+  }
   async function openEvent(title){
-   const event=page.locator('.fc-event:visible').filter({hasText:title}).first();
+   const event=scheduleEvent(title);
    try {await event.waitFor({state:'visible',timeout:3000});}
    catch (_) {
     const more=page.locator('.fc-more-link:visible').first();
@@ -188,6 +198,7 @@ const urls={
   await page.locator('#editBtn').click();
   await page.locator('#editTitleInput').waitFor({state:'visible'});
   assert.equal(await page.locator('#editTitleInput').inputValue(),'새 기념일');
+  assert.equal(await page.locator('#editScheduleDescription').inputValue(),'데뷔 무대 안내');
   assert.equal(await page.locator('#editScheduleCategory').inputValue(),'ANNIVERSARY');
   await page.locator('#editScheduleCategory').selectOption('RELEASE');
   await page.locator('#editTitleInput').fill('새 음원 발매');
@@ -197,9 +208,11 @@ const urls={
   assert.equal(posts[1].params.get('category'),'RELEASE');
   assert.equal(posts[1].headers['x-xsrf-token'],'fixture-csrf');
   await openEvent('새 음원 발매');
-  assert.equal(await page.locator('#modalScheduleTitle').textContent(),'새 음원 발매');
-  assert.equal(await page.locator('#modalScheduleCategory').textContent(),'발매');
-  await page.locator('#viewScheduleModal button[data-site-dismiss=modal]').first().click();
+  await page.locator('#dayScheduleModal.is-open').waitFor();
+  assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(),'새 음원 발매');
+  assert.equal(await page.locator('#dayScheduleDetail .schedule-category-label').textContent(),'발매');
+  assert.equal(await page.locator('#dayScheduleList .day-schedule-pick').count() > 0, true);
+  await page.locator('#dayScheduleModal button[data-site-dismiss=modal]').first().click();
   // 실제 등록으로 FullCalendar가 긴 제목의 높이와 배치를 다시 계산하게 한다.
   // 매월 1일에는 오늘(day)의 기본 일정들과 겹쳐 +more 팝오버로 접히므로, 1일 실행 시 2일을 사용한다.
   const longTitle='윤서연 온라인 팬사인회 및 새 앨범 발매 기념 행사';
@@ -211,15 +224,20 @@ const urls={
   await page.locator('#addScheduleForm .ar-submit').click();
   await page.locator('.site-feedback-dialog button[value=accept]').click();
   await page.waitForFunction(()=>document.getElementById('addScheduleModal').hidden);
+  function titledScheduleEvent(title){
+   return page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title})
+    .or(page.locator('#calendar .fc-event[title="'+title+'"], .fc-popover .fc-event[title="'+title+'"]'));
+  }
   async function visibleScheduleEvent(title){
-   let event=page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title}).first();
+   let event=titledScheduleEvent(title).first();
    try{await event.waitFor({state:'visible',timeout:3000});}
    catch(_){
-    await page.locator('#calendar .fc-event').filter({hasText:title}).first().waitFor({state:'attached'});
-    const day=page.locator('#calendar .fc-daygrid-day').filter({has:page.locator('.fc-event').filter({hasText:title})}).first();
+    const hidden=page.locator('#calendar .fc-event').filter({hasText:title}).or(page.locator('#calendar .fc-event[title="'+title+'"]')).first();
+    await hidden.waitFor({state:'attached'});
+    const day=page.locator('#calendar .fc-daygrid-day').filter({has:hidden}).first();
     const more=day.locator('.fc-more-link:visible');
     if(await more.count())await more.click();
-    event=page.locator('#calendar .fc-event:visible, .fc-popover .fc-event:visible').filter({hasText:title}).first();
+    event=titledScheduleEvent(title).first();
     await event.waitFor({state:'visible',timeout:10000}).catch(async error=>{
      console.log('일정 렌더링 진단',title,JSON.stringify(await page.locator('.fc-event').allTextContents()),JSON.stringify(pageErrors));
      throw error;
@@ -263,9 +281,9 @@ const urls={
    await visibleScheduleEvent('테스트 유닛 스티커');
    await visibleScheduleEvent(longTitle);
    await page.goto('https://filters.test/fixture/schedule?focus=1');
-   await page.locator('#viewScheduleModal.is-open').waitFor();
-   assert.equal(await page.locator('#modalScheduleTitle').textContent(),'팬사인회');
-   await page.locator('#viewScheduleModal .site-modal-close').click();
+   await page.locator('#dayScheduleModal.is-open').waitFor();
+   assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(),'팬사인회');
+   await page.locator('#dayScheduleModal [data-site-dismiss="modal"]').click();
    const nextRange=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/schedule/events');
    await page.locator('#calendar .fc-next-button').click();
    assert.equal((await nextRange).ok(),true);

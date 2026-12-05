@@ -29,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 @Controller
@@ -85,7 +86,20 @@ public class ScheduleController {
         model.addAttribute("scheduleInitialEnd", end.toString());
         model.addAttribute("isAdmin", aboutAdminAuth.isAdmin(request, session));
         model.addAttribute("artistOptions", artists);
-        model.addAttribute("memberPickerOptions", MemberPortraitOptions.fromArtists(artists, false));
+        List<Map<String, Object>> memberOptions = MemberPortraitOptions.fromArtists(artists, false);
+        model.addAttribute("memberPickerOptions", memberOptions);
+        Map<String, Object> memberCatalog = new LinkedHashMap<>();
+        memberCatalog.put("order", MemberPortraitOptions.koreanOrder());
+        memberCatalog.put("members", memberOptions.stream().map(row -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", row.get("value"));
+            item.put("image", row.get("image"));
+            item.put("color", row.get("color"));
+            item.put("id", row.get("artistId"));
+            item.put("frame", row.get("frame"));
+            return item;
+        }).toList());
+        model.addAttribute("memberCatalogJson", objectMapper.writeValueAsString(memberCatalog).replace("<", "\\u003c").replace("&", "\\u0026"));
         model.addAttribute("scheduleCategories", SchedulePresentation.categories());
         try {
             var units = unitService.listUnitCheckboxOptions();
@@ -134,10 +148,11 @@ public class ScheduleController {
                                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
                                                     @RequestParam(value = "artistNames", required = false) List<String> names,
                                                     @RequestParam(required = false) ScheduleCategory category,
+                                                    @RequestParam(required = false) String description,
                                                     HttpServletRequest request,
                                                     HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
-        Schedule saved=scheduleService.save(title,start,end,names==null?"":String.join(",",names),category);
+        Schedule saved=scheduleService.save(title,start,end,names==null?"":String.join(",",names),category,description);
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 
@@ -154,10 +169,11 @@ public class ScheduleController {
                                           @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                                           @RequestParam(value = "artistNames", required = false) List<String> names,
                                           @RequestParam(required = false) ScheduleCategory category,
+                                          @RequestParam(required = false) String description,
                                           HttpServletRequest request,
                                           HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
-        Schedule saved=scheduleService.update(String.valueOf(id),title,startDate,endDate,names==null?"":String.join(",",names),category);
+        Schedule saved=scheduleService.update(String.valueOf(id),title,startDate,endDate,names==null?"":String.join(",",names),category,description);
         return ResponseEntity.ok(SchedulePresentation.form(saved,artistRepository.findAll()));
     }
 

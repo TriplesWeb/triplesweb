@@ -30,9 +30,14 @@ public class ScheduleService {
     }
 
     public Schedule save(String title, LocalDate start, LocalDate end, String artistNames, ScheduleCategory category) {
+        return save(title, start, end, artistNames, category, null);
+    }
+
+    public Schedule save(String title, LocalDate start, LocalDate end, String artistNames, ScheduleCategory category, String description) {
         validate(title,start,end);
         Schedule schedule = new Schedule(title.trim(), start, end);
         schedule.setCategory(category==null?ScheduleCategory.AUTO:category);
+        schedule.setDescription(normalizeDescription(description));
         schedule.setArtists(resolveArtists(artistNames));
         return scheduleRepository.save(schedule);
     }
@@ -63,12 +68,17 @@ public class ScheduleService {
     }
 
     public Schedule update(String idStr, String title, LocalDate start, LocalDate end, String artistNames, ScheduleCategory category) {
+        return update(idStr, title, start, end, artistNames, category, null);
+    }
+
+    public Schedule update(String idStr, String title, LocalDate start, LocalDate end, String artistNames, ScheduleCategory category, String description) {
         validate(title,start,end);
         Long id = Long.parseLong(idStr);
         Schedule schedule = scheduleRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("해당 스케줄이 없습니다. id=" + id));
         schedule.setTitle(title.trim());
         if(category!=null)schedule.setCategory(category);
+        schedule.setDescription(normalizeDescription(description));
         schedule.setStart(start);
         schedule.setEnd(end);
         schedule.setArtists(resolveArtists(artistNames));
@@ -83,6 +93,14 @@ public class ScheduleService {
         if(title==null||title.isBlank()||title.trim().length()>200)throw new IllegalArgumentException("제목은 1~200자로 입력해 주세요.");
         if(start==null)throw new IllegalArgumentException("시작 날짜를 입력해 주세요.");
         if(end!=null&&end.isBefore(start))throw new IllegalArgumentException("종료 날짜는 시작 날짜보다 빠를 수 없습니다.");
+    }
+
+    private static String normalizeDescription(String description) {
+        if (description == null) return null;
+        String trimmed = description.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.length() > 2000) throw new IllegalArgumentException("상세 설명은 2000자 이하로 입력해 주세요.");
+        return trimmed;
     }
 
     private Set<Artist> resolveArtists(String names) {

@@ -65,19 +65,21 @@ class ScheduleCategoryControllerTest {
         String html=mvc.perform(get("/schedule").requestAttr(org.springframework.security.web.csrf.CsrfToken.class.getName(),
                 new org.springframework.security.web.csrf.DefaultCsrfToken("X-XSRF-TOKEN","_csrf","fixture-csrf"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).contains("addScheduleCategory","editScheduleCategory","#a78bfa","#fb923c","#22aeff","#f87171","#7dd3fc","🎂 윤서연 생일");
-        assertThat(html).contains("id=\"addSchedulePager\"","add-schedule-picker","data-member-pager");
+        assertThat(html).contains("id=\"addSchedulePager\"","add-schedule-picker","data-member-pager","addScheduleDescription","editScheduleDescription");
         assertThat(html).contains("addPaneDecoration","유닛·기념일","/api/schedule/decorations/birthdays");
         assertThat(html).doesNotContain("openDecorationManager").doesNotContain("id=\"decorationModal\"");
         Files.createDirectories(Path.of("build/filter-pages"));
         Files.writeString(Path.of("build/filter-pages/schedule.html"),html);
     }
     @Test void addAndEditReturnSavedIdAndAuthoritativePresentation() throws Exception {
-        when(service.save(eq("윤서연 생일"),eq(day),isNull(),eq("윤서연"),eq(ScheduleCategory.ANNIVERSARY)))
-                .thenReturn(schedule(42,"윤서연 생일",ScheduleCategory.ANNIVERSARY));
-        mvc.perform(post("/schedule").param("title","윤서연 생일").param("start",day.toString()).param("artistNames","윤서연").param("category","ANNIVERSARY"))
+        Schedule saved=schedule(42,"윤서연 생일",ScheduleCategory.ANNIVERSARY);saved.setDescription("안내");
+        when(service.save(eq("윤서연 생일"),eq(day),isNull(),eq("윤서연"),eq(ScheduleCategory.ANNIVERSARY),eq("안내")))
+                .thenReturn(saved);
+        mvc.perform(post("/schedule").param("title","윤서연 생일").param("start",day.toString()).param("artistNames","윤서연").param("category","ANNIVERSARY").param("description","안내"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("42")).andExpect(jsonPath("$.category").value("ANNIVERSARY"))
-                .andExpect(jsonPath("$.displayTitle").value("🎂 윤서연 생일")).andExpect(jsonPath("$.color").value("#22aeff"));
-        when(service.update(eq("42"),eq("방송"),eq(day),isNull(),eq("윤서연"),eq(ScheduleCategory.BROADCAST))).thenReturn(schedule(42,"방송",ScheduleCategory.BROADCAST));
+                .andExpect(jsonPath("$.displayTitle").value("🎂 윤서연 생일")).andExpect(jsonPath("$.color").value("#22aeff"))
+                .andExpect(jsonPath("$.description").value("안내"));
+        when(service.update(eq("42"),eq("방송"),eq(day),isNull(),eq("윤서연"),eq(ScheduleCategory.BROADCAST),isNull())).thenReturn(schedule(42,"방송",ScheduleCategory.BROADCAST));
         mvc.perform(post("/schedule/42/edit").param("title","방송").param("startDate",day.toString()).param("artistNames","윤서연").param("category","BROADCAST"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.color").value("#fb923c")).andExpect(jsonPath("$.displayTitle").value("방송"));
         verify(auth,times(2)).requireAdmin(any(),any());
@@ -86,7 +88,7 @@ class ScheduleCategoryControllerTest {
         mvc.perform(post("/schedule").param("title","일정").param("start",day.toString()).param("category","INVALID")).andExpect(status().isBadRequest());
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(auth).requireAdmin(any(),any());
         mvc.perform(post("/schedule").param("title","일정").param("start",day.toString()).param("category","EVENT")).andExpect(status().isForbidden());
-        verify(service,never()).save(anyString(),any(),any(),anyString(),any());
+        verify(service,never()).save(anyString(),any(),any(),anyString(),any(),any());
     }
     @Test void titlesCannotBreakOutOfEmbeddedJson() throws Exception {
         when(service.findOverlapping(any(), any(), isNull()))
