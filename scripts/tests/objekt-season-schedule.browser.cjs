@@ -208,9 +208,11 @@ const urls={
   assert.equal(posts[1].params.get('category'),'RELEASE');
   assert.equal(posts[1].headers['x-xsrf-token'],'fixture-csrf');
   await openEvent('새 음원 발매');
-  assert.equal(await page.locator('#modalScheduleTitle').textContent(),'새 음원 발매');
-  assert.equal(await page.locator('#modalScheduleCategory').textContent(),'발매');
-  await page.locator('#viewScheduleModal button[data-site-dismiss=modal]').first().click();
+  await page.locator('#dayScheduleModal.is-open').waitFor();
+  assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(),'새 음원 발매');
+  assert.equal(await page.locator('#dayScheduleDetail .schedule-category-label').textContent(),'발매');
+  assert.equal(await page.locator('#dayScheduleList .day-schedule-pick').count() > 0, true);
+  await page.locator('#dayScheduleModal button[data-site-dismiss=modal]').first().click();
   // 실제 등록으로 FullCalendar가 긴 제목의 높이와 배치를 다시 계산하게 한다.
   // 매월 1일에는 오늘(day)의 기본 일정들과 겹쳐 +more 팝오버로 접히므로, 1일 실행 시 2일을 사용한다.
   const longTitle='윤서연 온라인 팬사인회 및 새 앨범 발매 기념 행사';
@@ -279,9 +281,9 @@ const urls={
    await visibleScheduleEvent('테스트 유닛 스티커');
    await visibleScheduleEvent(longTitle);
    await page.goto('https://filters.test/fixture/schedule?focus=1');
-   await page.locator('#viewScheduleModal.is-open').waitFor();
-   assert.equal(await page.locator('#modalScheduleTitle').textContent(),'팬사인회');
-   await page.locator('#viewScheduleModal .site-modal-close').click();
+   await page.locator('#dayScheduleModal.is-open').waitFor();
+   assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(),'팬사인회');
+   await page.locator('#dayScheduleModal .site-modal-close').click();
    const nextRange=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/schedule/events');
    await page.locator('#calendar .fc-next-button').click();
    assert.equal((await nextRange).ok(),true);

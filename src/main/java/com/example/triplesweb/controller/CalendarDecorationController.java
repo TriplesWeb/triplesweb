@@ -104,7 +104,6 @@ public class CalendarDecorationController {
                     birthdayEvent.put("categoryLabel", "생일");
                     birthdayEvent.put("kind", "BIRTHDAY");
                     birthdayEvent.put("artistName", artist.getName());
-                    birthdayEvent.put("description", artist.getName() + "의 생일입니다.");
                     int biteImageNumber = MemberPortraitOptions.biteImageNumber(artist.getEngName());
                     if (biteImageNumber > 0) {
                         birthdayEvent.put("imageUrl", "/images/artist/bite/" + biteImageNumber + ".png");

@@ -77,44 +77,6 @@
                         <div id="dayScheduleDetail" class="day-schedule-detail"></div>
                     </div>
                 </div>
-                <div class="site-modal-footer">
-                    <button type="button" class="btn-custom-secondary" data-site-dismiss="modal">닫기</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 일정 상세 -->
-    <div class="site-modal" id="viewScheduleModal" tabindex="-1" aria-labelledby="viewScheduleLabel" aria-hidden="true">
-        <div class="site-modal-dialog">
-            <div class="site-modal-panel">
-                <div class="site-modal-header">
-                    <h2 class="site-modal-title flex items-center gap-2 font-sora text-brand" id="viewScheduleLabel">
-                        <span class="material-symbols-outlined">event</span>
-                        스케줄 상세 정보
-                    </h2>
-                    <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기"></button>
-                </div>
-                <div class="site-modal-body">
-                    <div class="schedule-view-card">
-                        <span id="modalScheduleCategory" class="schedule-category-label"></span>
-                        <h3 id="modalScheduleTitle" class="schedule-view-title"></h3>
-                        <dl class="schedule-view-dates">
-                            <div class="schedule-view-date">
-                                <dt>시작</dt>
-                                <dd id="modalScheduleStart"></dd>
-                            </div>
-                            <div class="schedule-view-date">
-                                <dt>종료</dt>
-                                <dd id="modalScheduleEnd"></dd>
-                            </div>
-                        </dl>
-                        <hr id="modalScheduleSplit" class="schedule-view-split hidden">
-                        <img id="modalScheduleImage" class="schedule-view-image hidden" alt="일정 이미지">
-                        <div id="modalScheduleImages" class="schedule-view-images hidden"></div>
-                        <p id="modalScheduleDescription" class="schedule-view-desc hidden"></p>
-                    </div>
-                </div>
                 <div class="site-modal-footer schedule-view-footer">
                     <div class="schedule-view-footer-start">
                         {{#isAdmin}}
@@ -594,7 +556,7 @@
             const selectedDateElement = document.getElementById('sideSelectedDate');
             const detailElement = document.getElementById('sideScheduleDetail');
             const todayButton = document.getElementById('showTodayButton');
-            const viewModalElement = document.getElementById('viewScheduleModal');
+            const dayModalElement = document.getElementById('dayScheduleModal');
             const editModalElement = document.getElementById('editScheduleModal');
             const addModalElement = document.getElementById('addScheduleModal');
 
@@ -630,14 +592,14 @@
                     if (event.target.closest('[data-site-dismiss="modal"]')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
+                        hideScheduleModalThen(element, element.id === 'dayScheduleModal' ? resetScheduleAddress : undefined);
                     }
                 }, true);
                 element.addEventListener('keydown', event => {
                     if (event.key === 'Escape' && element.classList.contains('is-open')) {
                         event.preventDefault();
                         event.stopPropagation();
-                        hideScheduleModalThen(element, element.id === viewModalElement.id ? resetScheduleAddress : undefined);
+                        hideScheduleModalThen(element, element.id === 'dayScheduleModal' ? resetScheduleAddress : undefined);
                     }
                 }, true);
             });
@@ -720,7 +682,7 @@
                 openButton.type = 'button';
                 openButton.className = 'btn-custom-secondary !px-3 !py-1.5 text-xs';
                 openButton.textContent = '상세 보기';
-                openButton.addEventListener('click', () => openEventDetails(event));
+                openButton.addEventListener('click', () => openDayModal(event.start, event));
                 actions.appendChild(openButton);
 
                 const category = document.createElement('span');
@@ -734,7 +696,7 @@
                     image.className = 'mb-2 max-h-24 rounded-lg object-contain';
                     item.appendChild(image);
                 }
-                const description = event.extendedProps.description;
+                const description = scheduleText(event);
                 if (description) {
                     const summary = document.createElement('p');
                     summary.className = 'mb-2 whitespace-pre-wrap text-xs text-[#b9cac4]';
@@ -790,7 +752,7 @@
                 });
                 detail.append(category, title, dates);
                 const imageUrl = event.extendedProps.imageUrl;
-                const description = event.extendedProps.description;
+                const description = scheduleText(event);
                 if (imageUrl || description) {
                     const split = document.createElement('hr');
                     split.className = 'schedule-view-split';
@@ -821,6 +783,7 @@
                     button.tabIndex = selected ? 0 : -1;
                 });
                 paintDayDetail(dayBoardEntries[index]);
+                syncViewedSchedule(dayBoardEntries[index]);
             }
 
             function renderDayBoard(dayEvents) {
@@ -829,7 +792,7 @@
                 const dialog = document.querySelector('#dayScheduleModal .site-modal-dialog');
                 if (!board || !list) return;
                 dayBoardEntries = scheduleEntries(dayEvents);
-                const split = dayBoardEntries.length > 1;
+                const split = dayBoardEntries.length > 0;
                 board.classList.toggle('is-split', split);
                 board.classList.toggle('is-empty', dayBoardEntries.length === 0);
                 if (dialog) dialog.classList.add('is-wide');
@@ -837,6 +800,7 @@
                 dayBoardButtons = [];
                 if (!dayBoardEntries.length) {
                     paintDayDetail(null);
+                    syncViewedSchedule(null);
                     return;
                 }
                 dayBoardEntries.forEach((event, index) => {
@@ -868,7 +832,7 @@
                 fillScheduleDetail(detailElement, eventsOnDay(selectedDay));
             }
 
-            function openDayModal(dateObject) {
+            function openDayModal(dateObject, focusEvent) {
                 renderSelectedDate(dateObject);
                 const dayModal = document.getElementById('dayScheduleModal');
                 const heading = document.getElementById('dayScheduleDate');
@@ -889,7 +853,36 @@
                     });
                 }
                 renderDayBoard(eventsOnDay(dateObject));
+                if (focusEvent) {
+                    const index = dayBoardEntries.findIndex(entry => String(entry.id || '') === String(focusEvent.id || ''));
+                    if (index > 0) selectDayEntry(index);
+                }
                 scheduleModal(dayModal).show();
+            }
+
+            function scheduleText(event) {
+                return String(event?.extendedProps?.description || '')
+                    .split('\n')
+                    .map(line => line.trim())
+                    .filter(line => line && !/의 생일입니다\.?$/.test(line))
+                    .join('\n');
+            }
+
+            function syncViewedSchedule(event) {
+                const decoration = Boolean(event?.extendedProps?.kind);
+                scheduleBeingViewed = !event || decoration ? null : event;
+                const deleteForm = document.getElementById('deleteForm');
+                if (deleteForm) {
+                    if (scheduleBeingViewed) deleteForm.action = `/schedule/${encodeURIComponent(scheduleBeingViewed.id)}/delete`;
+                    deleteForm.classList.toggle('hidden', !scheduleBeingViewed);
+                }
+                const editButton = document.getElementById('editBtn');
+                if (editButton) editButton.classList.toggle('hidden', !scheduleBeingViewed);
+                if (!scheduleBeingViewed) return;
+                const address = new URL(location.href);
+                address.pathname = '/schedule/' + encodeURIComponent(scheduleBeingViewed.id);
+                address.searchParams.delete('focus');
+                history.replaceState(history.state, '', address);
             }
 
             function plainScheduleTitle(event) {
@@ -981,86 +974,14 @@
                 history.replaceState(history.state, '', address);
             }
 
-            function openEventDetails(event) {
-                const sharedBirthdays = Array.isArray(event.extendedProps.members) && event.extendedProps.members.length > 1
-                    ? event.extendedProps.members : null;
-                const detailTitle = sharedBirthdays
-                    ? sharedBirthdays.map(member => member.title).filter(Boolean).join(' · ')
-                    : (event.title || '');
-                const detailDescription = sharedBirthdays
-                    ? sharedBirthdays.map(member => member.description).filter(Boolean).join('\n')
-                    : (event.extendedProps.description || '');
-                const detailImages = sharedBirthdays
-                    ? sharedBirthdays.filter(member => member.imageUrl).map(member => ({
-                        src: member.imageUrl, alt: member.title || '생일 캐릭터'
-                    }))
-                    : (event.extendedProps.imageUrl
-                        ? [{ src: event.extendedProps.imageUrl, alt: event.title || '일정 이미지' }]
-                        : []);
-                viewModalElement.style.setProperty('--schedule-color',event.extendedProps.color||'#00f5d4');
-                document.getElementById('modalScheduleCategory').textContent=event.extendedProps.categoryLabel||'일정';
-                document.getElementById('modalScheduleTitle').textContent = detailTitle;
-                const modalImage = document.getElementById('modalScheduleImage');
-                const modalImages = document.getElementById('modalScheduleImages');
-                const modalDescription = document.getElementById('modalScheduleDescription');
-                if (modalImage) {
-                    const single = detailImages.length === 1;
-                    modalImage.classList.toggle('hidden', !single);
-                    if (single) {
-                        modalImage.src = detailImages[0].src;
-                        modalImage.alt = detailImages[0].alt;
-                    } else modalImage.removeAttribute('src');
-                }
-                if (modalImages) {
-                    modalImages.replaceChildren();
-                    const multiple = detailImages.length > 1;
-                    modalImages.classList.toggle('hidden', !multiple);
-                    if (multiple) detailImages.forEach(image => {
-                        const img = document.createElement('img');
-                        img.src = image.src;
-                        img.alt = image.alt;
-                        img.className = 'schedule-view-thumb';
-                        modalImages.append(img);
-                    });
-                }
-                if (modalDescription) {
-                    modalDescription.textContent = detailDescription;
-                    modalDescription.classList.toggle('hidden', !detailDescription);
-                }
-                const detailSplit = document.getElementById('modalScheduleSplit');
-                if (detailSplit) detailSplit.classList.toggle('hidden', !detailDescription && detailImages.length === 0);
-                document.getElementById('modalScheduleStart').textContent = formatDate(event.startStr);
-                const endDay = inclusiveEnd(event);
-                document.getElementById('modalScheduleEnd').textContent = endDay ? formatDate(endDay) : '하루 일정';
-
-                const isCalendarDecoration = Boolean(event.extendedProps.kind);
-                if (!isCalendarDecoration) {
-                    const address = new URL(location.href);
-                    address.pathname = '/schedule/' + encodeURIComponent(event.id);
-                    address.searchParams.delete('focus');
-                    history.replaceState(history.state, '', address);
-                }
-                const deleteForm = document.getElementById('deleteForm');
-                if (deleteForm) {
-                    deleteForm.action = `/schedule/${encodeURIComponent(event.id)}/delete`;
-                    deleteForm.classList.toggle('hidden', isCalendarDecoration);
-                }
-
-                scheduleBeingViewed = isCalendarDecoration ? null : event;
-                const editButton = document.getElementById('editBtn');
-                if (editButton) {
-                    editButton.classList.toggle('hidden', isCalendarDecoration);
-                    if (!editButton.dataset.bound) {
-                        editButton.dataset.bound = 'true';
-                        editButton.addEventListener('click', () => {
-                            if (!scheduleBeingViewed) return;
-                            fillEditForm(scheduleBeingViewed);
-                            hideScheduleModalThen(viewModalElement, () => scheduleModal(editModalElement).show());
-                        });
-                    }
-                }
-
-                scheduleModal(viewModalElement).show();
+            const editButton = document.getElementById('editBtn');
+            if (editButton && !editButton.dataset.bound) {
+                editButton.dataset.bound = 'true';
+                editButton.addEventListener('click', () => {
+                    if (!scheduleBeingViewed) return;
+                    fillEditForm(scheduleBeingViewed);
+                    hideScheduleModalThen(dayModalElement, () => scheduleModal(editModalElement).show());
+                });
             }
 
             const decorationSource = {
@@ -1103,30 +1024,11 @@
                         const params = new URLSearchParams({ start: calendarDate(fetchInfo.start), end: calendarDate(end) });
                         const birthdays = (await fetchCalendarItems('/api/schedule/decorations/birthdays?' + params))
                             .filter(item => !selectedArtist || item.artistName === selectedArtist);
-                        const groups = new Map();
-                        birthdays.forEach(item => {
-                            const sameDay = groups.get(item.start) || [];
-                            sameDay.push(item);
-                            groups.set(item.start, sameDay);
-                        });
-                        return [...groups.values()].map(members => {
-                            if (members.length === 1) {
-                                return toCalendarEvent({ ...members[0], displayTitle: '🎂 ' + members[0].title });
-                            }
-                            const names = members.map(member => member.artistName).filter(Boolean);
-                            return toCalendarEvent({
-                                id: 'birthdays-' + members[0].start,
-                                title: names.join(' · ') + ' 생일',
-                                start: members[0].start,
-                                kind: 'BIRTHDAY',
-                                color: members[0].color,
-                                categoryLabel: '생일',
-                                description: members.map(member => member.description).filter(Boolean).join('\n'),
-                                imageUrls: members.map(member => member.imageUrl).filter(Boolean),
-                                members,
-                                artistName: names.join(',')
-                            });
-                        });
+                        return birthdays.map(item => toCalendarEvent({
+                            ...item,
+                            description: '',
+                            displayTitle: '🎂 ' + (item.title || ((item.artistName || '멤버') + ' 생일'))
+                        }));
                     }
                 }
             ];
@@ -1350,8 +1252,7 @@
                 },
                 eventClick: function (info) {
                     info.jsEvent.preventDefault();
-                    renderSelectedDate(info.event.start);
-                    openEventDetails(info.event);
+                    openDayModal(info.event.start, info.event);
                 },
                 eventsSet: () => {
                     markCrowdedDays();
@@ -1363,7 +1264,7 @@
                             fillEditForm(focused);
                             scheduleModal(editModalElement).show();
                         } else {
-                            openEventDetails(focused);
+                            openDayModal(focused.start, focused);
                         }
                     } else {
                         renderSelectedDate(selectedDay);
