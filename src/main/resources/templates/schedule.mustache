@@ -843,8 +843,6 @@
                     dates.appendChild(row);
                 });
                 detail.append(category, title, dates);
-                const members = dayDetailMembers(event);
-                if (members) detail.appendChild(members);
                 const imageUrl = event.extendedProps.imageUrl;
                 const description = scheduleText(event);
                 if (imageUrl || description) {
@@ -865,6 +863,78 @@
                     summary.textContent = description;
                     detail.appendChild(summary);
                 }
+                if (document.getElementById('deleteForm') && event.id) {
+                    detail.appendChild(entryActions(event));
+                }
+            }
+
+            function scheduleRecordId(event) {
+                const id = String(event?.id ?? '');
+                return /^\d+$/.test(id) ? id : '';
+            }
+
+            function decorationRecordId(event) {
+                const match = String(event?.id ?? '').match(/^decoration-(\d+)-\d+$/);
+                return match ? match[1] : '';
+            }
+
+            function editDayEntry(event) {
+                if (scheduleRecordId(event)) {
+                    fillEditForm(event);
+                    hideScheduleModalThen(dayModalElement, () => scheduleModal(editModalElement).show());
+                    return;
+                }
+                const decorationId = decorationRecordId(event);
+                if (!decorationId || typeof editDecoration !== 'function') return;
+                hideScheduleModalThen(dayModalElement, () => {
+                    selectAddPane('decoration');
+                    scheduleModal(document.getElementById('addScheduleModal')).show();
+                    fetch('/api/schedule/decorations', {credentials: 'same-origin'})
+                        .then(response => response.ok ? response.json() : Promise.reject(new Error('목록을 불러오지 못했습니다.')))
+                        .then(items => {
+                            const item = items.find(entry => String(entry.id) === decorationId);
+                            if (item) editDecoration(item);
+                        })
+                        .catch(error => console.error(error));
+                });
+            }
+
+            function deleteDayEntry(event) {
+                const scheduleId = scheduleRecordId(event);
+                if (scheduleId) {
+                    const form = document.getElementById('deleteForm');
+                    if (!form) return;
+                    form.action = '/schedule/' + encodeURIComponent(scheduleId) + '/delete';
+                    form.requestSubmit();
+                    return;
+                }
+                const decorationId = decorationRecordId(event);
+                if (decorationId && typeof deleteDecoration === 'function') deleteDecoration(decorationId);
+            }
+
+            function entryActions(event, index) {
+                const actions = document.createElement('div');
+                actions.className = 'pick-actions' + (index == null ? ' day-detail-actions' : '');
+                const edit = document.createElement('button');
+                edit.type = 'button';
+                edit.className = 'md-btn md-btn-filled btn-custom-primary pick-edit';
+                edit.textContent = '수정';
+                edit.addEventListener('click', click => {
+                    click.stopPropagation();
+                    if (index != null) selectDayEntry(index);
+                    editDayEntry(index != null ? dayBoardEntries[index] : event);
+                });
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'site-btn site-btn--danger pick-delete';
+                remove.textContent = '삭제';
+                remove.addEventListener('click', click => {
+                    click.stopPropagation();
+                    if (index != null) selectDayEntry(index);
+                    deleteDayEntry(index != null ? dayBoardEntries[index] : event);
+                });
+                actions.append(edit, remove);
+                return actions;
             }
 
             function selectDayEntry(index) {
@@ -921,35 +991,7 @@
                     button.append(category, title);
                     button.addEventListener('click', () => selectDayEntry(index));
                     row.appendChild(button);
-                    const editable = admin && event.id && !event.extendedProps?.kind;
-                    if (editable) {
-                        const actions = document.createElement('div');
-                        actions.className = 'pick-actions';
-                        const edit = document.createElement('button');
-                        edit.type = 'button';
-                        edit.className = 'md-btn md-btn-filled btn-custom-primary pick-edit';
-                        edit.textContent = '수정';
-                        edit.addEventListener('click', click => {
-                            click.stopPropagation();
-                            selectDayEntry(index);
-                            fillEditForm(dayBoardEntries[index]);
-                            hideScheduleModalThen(dayModalElement, () => scheduleModal(editModalElement).show());
-                        });
-                        const remove = document.createElement('button');
-                        remove.type = 'button';
-                        remove.className = 'site-btn site-btn--danger pick-delete';
-                        remove.textContent = '삭제';
-                        remove.addEventListener('click', click => {
-                            click.stopPropagation();
-                            selectDayEntry(index);
-                            const form = document.getElementById('deleteForm');
-                            if (!form) return;
-                            form.action = '/schedule/' + encodeURIComponent(dayBoardEntries[index].id) + '/delete';
-                            form.requestSubmit();
-                        });
-                        actions.append(edit, remove);
-                        row.appendChild(actions);
-                    }
+                    if (admin && event.id) row.appendChild(entryActions(event, index));
                     list.appendChild(row);
                     dayBoardButtons.push(button);
                 });

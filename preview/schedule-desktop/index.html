@@ -1800,8 +1800,6 @@
                     dates.appendChild(row);
                 });
                 detail.append(category, title, dates);
-                const members = dayDetailMembers(event);
-                if (members) detail.appendChild(members);
                 const imageUrl = event.extendedProps.imageUrl;
                 const description = scheduleText(event);
                 if (imageUrl || description) {
@@ -1822,6 +1820,54 @@
                     summary.textContent = description;
                     detail.appendChild(summary);
                 }
+                if (document.getElementById('deleteForm') && event.id) {
+                    detail.appendChild(entryActions(event));
+                }
+            }
+
+            function scheduleRecordId(event) {
+                const id = String(event?.id ?? '');
+                return /^\d+$/.test(id) ? id : '';
+            }
+
+            function editDayEntry(event) {
+                if (!scheduleRecordId(event)) return;
+                fillEditForm(event);
+                hideScheduleModalThen(document.getElementById('dayScheduleModal'), () => scheduleModal(document.getElementById('editScheduleModal')).show());
+            }
+
+            function deleteDayEntry(event) {
+                const scheduleId = scheduleRecordId(event);
+                if (!scheduleId) return;
+                const form = document.getElementById('deleteForm');
+                if (!form) return;
+                form.action = '/schedule/' + encodeURIComponent(scheduleId) + '/delete';
+                form.requestSubmit();
+            }
+
+            function entryActions(event, index) {
+                const actions = document.createElement('div');
+                actions.className = 'pick-actions' + (index == null ? ' day-detail-actions' : '');
+                const edit = document.createElement('button');
+                edit.type = 'button';
+                edit.className = 'md-btn md-btn-filled btn-custom-primary pick-edit';
+                edit.textContent = '수정';
+                edit.addEventListener('click', click => {
+                    click.stopPropagation();
+                    if (index != null) selectDayEntry(index);
+                    editDayEntry(index != null ? dayBoardEntries[index] : event);
+                });
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'site-btn site-btn--danger pick-delete';
+                remove.textContent = '삭제';
+                remove.addEventListener('click', click => {
+                    click.stopPropagation();
+                    if (index != null) selectDayEntry(index);
+                    deleteDayEntry(index != null ? dayBoardEntries[index] : event);
+                });
+                actions.append(edit, remove);
+                return actions;
             }
 
             function selectDayEntry(index) {
@@ -1876,35 +1922,7 @@
                     button.append(category, title);
                     button.addEventListener('click', () => selectDayEntry(index));
                     row.appendChild(button);
-                    const editable = admin && event.id && !event.extendedProps?.kind;
-                    if (editable) {
-                        const actions = document.createElement('div');
-                        actions.className = 'pick-actions';
-                        const edit = document.createElement('button');
-                        edit.type = 'button';
-                        edit.className = 'md-btn md-btn-filled btn-custom-primary pick-edit';
-                        edit.textContent = '수정';
-                        edit.addEventListener('click', click => {
-                            click.stopPropagation();
-                            selectDayEntry(index);
-                            fillEditForm(dayBoardEntries[index]);
-                            hideScheduleModalThen(document.getElementById('dayScheduleModal'), () => scheduleModal(document.getElementById('editScheduleModal')).show());
-                        });
-                        const remove = document.createElement('button');
-                        remove.type = 'button';
-                        remove.className = 'site-btn site-btn--danger pick-delete';
-                        remove.textContent = '삭제';
-                        remove.addEventListener('click', click => {
-                            click.stopPropagation();
-                            selectDayEntry(index);
-                            const form = document.getElementById('deleteForm');
-                            if (!form) return;
-                            form.action = '/schedule/' + encodeURIComponent(dayBoardEntries[index].id) + '/delete';
-                            form.requestSubmit();
-                        });
-                        actions.append(edit, remove);
-                        row.appendChild(actions);
-                    }
+                    if (admin && event.id) row.appendChild(entryActions(event, index));
                     list.appendChild(row);
                     dayBoardButtons.push(button);
                 });

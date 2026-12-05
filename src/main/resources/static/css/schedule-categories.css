@@ -335,6 +335,14 @@
     padding: .15rem .6rem;
     font-size: .72rem;
 }
+#dayScheduleModal .day-detail-actions {
+    margin-top: .2rem;
+}
+#dayScheduleModal .day-detail-actions :is(.pick-edit, .pick-delete) {
+    min-height: 2rem;
+    padding: .2rem .85rem;
+    font-size: .78rem;
+}
 #dayScheduleModal .day-schedule-pick.is-selected {
     background: color-mix(in srgb, var(--schedule-color, #00f5d4) 16%, #12141a);
     border-color: color-mix(in srgb, var(--schedule-color, #00f5d4) 50%, transparent);
