@@ -1823,6 +1823,8 @@
                     dates.appendChild(row);
                 });
                 detail.append(category, title, dates);
+                const members = dayDetailMembers(event);
+                if (members) detail.appendChild(members);
                 const imageUrl = event.extendedProps.imageUrl;
                 const description = scheduleText(event);
                 if (imageUrl || description) {
