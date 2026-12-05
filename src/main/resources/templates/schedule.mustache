@@ -762,7 +762,7 @@
                     const image = document.createElement('img');
                     image.src = imageUrl;
                     image.alt = event.title || '일정 이미지';
-                    image.className = 'day-detail-image';
+                    image.className = 'day-detail-image' + (event.extendedProps.kind === 'BIRTHDAY' ? ' is-birthday' : '');
                     detail.appendChild(image);
                 }
                 if (description) {

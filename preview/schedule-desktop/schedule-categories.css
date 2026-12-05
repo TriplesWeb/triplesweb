@@ -61,6 +61,7 @@
     display: block; width: auto; max-width: 100%; max-height: 16rem; margin-top: 0.25rem;
     border-radius: 0.9rem; object-fit: contain; background: rgba(13, 14, 18, 0.45);
 }
+#viewScheduleModal .schedule-view-image.is-birthday { max-width: 13.5rem; max-height: 13.5rem; }
 #viewScheduleModal .schedule-view-images { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 0.2rem; }
 #viewScheduleModal .schedule-view-thumb {
     width: 4.75rem; height: 4.75rem; object-fit: contain; border-radius: 0.75rem;
@@ -70,7 +71,7 @@
 #viewScheduleModal .schedule-view-images.hidden,
 #viewScheduleModal .schedule-view-desc.hidden { display: none !important; }
 #viewScheduleModal .schedule-view-dates {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; width: 100%; margin: 0.15rem 0 0;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; width: min(100%, 22rem); margin: 0.15rem 0 0;
 }
 #viewScheduleModal .schedule-view-split,
 #dayScheduleModal .schedule-view-split {
@@ -79,10 +80,12 @@
 }
 #viewScheduleModal .schedule-view-split.hidden { display: none !important; }
 #viewScheduleModal #editBtn.hidden,
-#viewScheduleModal #deleteForm.hidden { display: none !important; }
+#viewScheduleModal #deleteForm.hidden,
+#dayScheduleModal #editBtn.hidden,
+#dayScheduleModal #deleteForm.hidden { display: none !important; }
 #viewScheduleModal .schedule-view-date {
-    display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; margin: 0;
-    padding: 0.8rem 0.9rem; border-radius: 0.85rem;
+    display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; margin: 0;
+    padding: 0.5rem 0.65rem; border-radius: 0.7rem;
     background: rgba(13, 14, 18, 0.55); border: 1px solid rgba(255, 255, 255, 0.08);
     border-left: 3px solid var(--schedule-color, #00f5d4);
 }
@@ -90,7 +93,7 @@
     margin: 0; color: #8ea39c; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em;
 }
 #viewScheduleModal .schedule-view-date dd {
-    margin: 0; color: #f4f7f6; font-size: 1.02rem; font-weight: 700;
+    margin: 0; color: #f4f7f6; font-size: 0.9rem; font-weight: 700;
     line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 #viewScheduleModal .schedule-view-footer,
@@ -111,8 +114,10 @@
 @media (max-width: 640px) {
     #viewScheduleModal .schedule-view-dates { grid-template-columns: 1fr; }
     #viewScheduleModal .schedule-view-title { font-size: 1.2rem; }
-    #viewScheduleModal .schedule-view-footer { flex-wrap: wrap; }
-    #viewScheduleModal .schedule-view-actions { margin-left: auto; }
+    #viewScheduleModal .schedule-view-footer,
+    #dayScheduleModal .schedule-view-footer { flex-wrap: wrap; }
+    #viewScheduleModal .schedule-view-actions,
+    #dayScheduleModal .schedule-view-actions { margin-left: auto; }
 }
 .schedule-category-preview{--schedule-color:#00f5d4;margin-top:.6rem;padding:.65rem .8rem;border-left:3px solid var(--schedule-color);border-radius:.5rem;background:color-mix(in srgb,var(--schedule-color) 10%,#101419);color:var(--schedule-color);font-size:.85rem;overflow-wrap:anywhere}
 
@@ -213,9 +218,11 @@
 #editSchedulePager { margin-top: .75rem; }
 
 .schedule-board > aside { display: none; }
+.schedule-board > div:first-child { padding-inline: .7rem; }
 
 @media (min-width: 1024px) {
     .schedule-board { display: block; }
+    .schedule-board > div:first-child { padding-inline: 1.15rem; }
     #calendar .fc-daygrid-day-top { justify-content: center; }
     #calendar .fc-daygrid-day-number {
         float: none;
@@ -367,6 +374,7 @@
     object-fit: contain;
     background: rgba(13, 14, 18, .45);
 }
+#dayScheduleModal .day-detail-image.is-birthday { max-width: 10.5rem; max-height: 10.5rem; }
 #dayScheduleModal .day-detail-desc {
     margin: 0;
     color: #c9d8d2;
@@ -378,18 +386,18 @@
 #dayScheduleModal .day-detail-dates {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: .65rem;
-    width: 100%;
+    gap: .5rem;
+    width: min(100%, 22rem);
     margin: 0;
 }
 #dayScheduleModal .day-detail-dates > div {
     display: flex;
     flex-direction: column;
-    gap: .25rem;
+    gap: .15rem;
     min-width: 0;
     margin: 0;
-    padding: .7rem .8rem;
-    border-radius: .8rem;
+    padding: .5rem .65rem;
+    border-radius: .7rem;
     background: rgba(13, 14, 18, .55);
     border: 1px solid rgba(255, 255, 255, .08);
     border-left: 3px solid var(--schedule-color, #00f5d4);
@@ -403,7 +411,7 @@
 #dayScheduleModal .day-detail-dates dd {
     margin: 0;
     color: #f4f7f6;
-    font-size: .98rem;
+    font-size: .9rem;
     font-weight: 700;
     line-height: 1.35;
 }
