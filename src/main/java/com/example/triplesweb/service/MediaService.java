@@ -373,6 +373,18 @@ public class MediaService {
         return result;
     }
 
+    /** 기존 출연 집합을 비운 뒤 다시 채운다. 집합을 통째로 바꾸면 빠진 멤버가 남는다. */
+    private void replaceArtists(Media media, String artistNames) {
+        Set<Artist> next = resolveArtists(artistNames);
+        Set<Artist> current = media.getArtists();
+        if (current == null) {
+            media.setArtists(next);
+            return;
+        }
+        current.clear();
+        current.addAll(next);
+    }
+
     /**
      * 아티스트별 미디어 목록을 구성한다.
      * 각 아티스트에게 정렬 순서대로 최대 limit개를 제공한다.
@@ -528,7 +540,7 @@ public class MediaService {
         Media media = existing.get();
         media.setDescription(storeAdminDescription(description));
         media.setPublishedOn(parseDate(publishedOn));
-        media.setArtists(resolveArtists(artistNames));
+        replaceArtists(media, artistNames);
         String nextTab = mediaTab(tab);
         if (nextTab != null) media.setTab(visibleTab(nextTab, media.getMediaTitle()));
         media.setSubsection(storedSubsection(nextTab != null ? nextTab : media.getTab(), subsection));

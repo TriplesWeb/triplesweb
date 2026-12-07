@@ -670,6 +670,23 @@
     }
 
     let byId = new Map();
+    let currentVideo = null;
+    function latestVideo(video) {
+        if (!video?.youtubeId) return video;
+        const fresh = byId.get(video.youtubeId);
+        if (!fresh || fresh === video) return video;
+        return { ...video, ...fresh, description: fresh.description ?? video.description ?? '' };
+    }
+    function rememberCast(form) {
+        const id = form?.elements?.namedItem('youtubeId')?.value;
+        if (!id) return;
+        const picker = form.querySelector('.member-portrait-picker');
+        const names = (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(picker) : []).join(',');
+        const row = byId.get(id);
+        if (row) row.artistNames = names;
+        if (currentVideo?.youtubeId === id) currentVideo.artistNames = names;
+        if (featuredVideo?.youtubeId === id) featuredVideo.artistNames = names;
+    }
     function reloadCatalog() {
         const catalogNode = document.getElementById('mediaCatalog');
         let catalog = [];
@@ -679,13 +696,14 @@
             catalog = [];
         }
         byId = new Map(catalog.map((row) => [row.youtubeId, row]));
+        if (currentVideo?.youtubeId) currentVideo = latestVideo(currentVideo);
+        if (featuredVideo?.youtubeId) featuredVideo = latestVideo(featuredVideo);
     }
     reloadCatalog();
     const ytModal = document.getElementById('ytModal');
     let ytPlayer = document.getElementById('ytPlayer');
     const editModal = document.getElementById('mediaEditModal');
     const editPicker = document.getElementById('media-edit-picker');
-    let currentVideo = null;
     let youtubePlayer = null;
     let youtubePlayerReady = null;
     let requestedVideoId = null;
@@ -934,6 +952,7 @@
     }
 
     function openEdit(video) {
+        video = latestVideo(video);
         if (!editModal || !video || !video.youtubeId) return;
         currentVideo = video;
         const tab = document.getElementById('mediaEditTab');
@@ -1289,7 +1308,7 @@
 
     document.getElementById('ytModalEdit')?.addEventListener('click', () => {
         if (!currentVideo) return;
-        openEdit(currentVideo);
+        openEdit(latestVideo(currentVideo));
     });
 
     document.addEventListener('click', (event) => {
@@ -1543,6 +1562,7 @@
     });
 
     async function saveMediaForm(form) {
+        window.MemberSelectionSummary?.paintArtistMeta(form);
         const returnTo = form.elements.namedItem('returnTo');
         if (returnTo) returnTo.value = location.pathname + location.search;
         const submit = form.querySelector('button[type="submit"]');
@@ -1557,6 +1577,7 @@
                 headers: authHeaders({ 'X-Requested-With': 'XMLHttpRequest' })
             });
             if (response.ok) {
+                rememberCast(form);
                 closeArDialog(form.closest('.ar-dialog'));
                 try {
                     await refreshSavedMedia?.();
