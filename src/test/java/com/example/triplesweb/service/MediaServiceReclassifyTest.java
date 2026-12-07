@@ -43,6 +43,33 @@ class MediaServiceReclassifyTest {
         assertThat(show.getSubsection()).isNull();
     }
 
+    @Test
+    void thumbnailShortsLeaveOtherTabsEvenWhenTheShortsPlaylistMissesThem() {
+        YoutubeDataApiClient youtube = mock(YoutubeDataApiClient.class);
+        when(youtube.shortsThumbnail(anyString())).thenReturn(false);
+        when(youtube.shortsThumbnail("Gf0GALvv4k0")).thenReturn(true);
+        when(youtube.shortsThumbnail("c00s9INkQ44")).thenReturn(true);
+        Media portrait = row("Gf0GALvv4k0", "external", "chaeyeon", MediaSubsection.CHAEYEON_CHANNEL, "안정 연하와 햇살 연상", "0:11");
+        Media sister = row("c00s9INkQ44", "external", "chaeyeon", MediaSubsection.CHAEYEON_CHANNEL, "누가 언니지", "0:16");
+        Media longForm = row("longform011", "external", "chaeyeon", MediaSubsection.CHAEYEON_CHANNEL, "짧은 롱폼 브이로그", "0:40");
+        Media feature = row("feature001", "contents", null, "UCofficial", "긴 영상", "12:00");
+        MediaRepository repository = mock(MediaRepository.class);
+        when(repository.findAll()).thenReturn(List.of(portrait, sister, longForm, feature));
+        MediaCatalogCache cache = mock(MediaCatalogCache.class);
+        MediaService media = new MediaService(repository, null, null, youtube, null, cache);
+
+        assertThat(media.promoteThumbnailShorts()).isEqualTo(2);
+        assertThat(portrait.getTab()).isEqualTo("shorts");
+        assertThat(portrait.getSubsection()).isNull();
+        assertThat(sister.getTab()).isEqualTo("shorts");
+        assertThat(sister.getSubsection()).isNull();
+        assertThat(longForm.getTab()).isEqualTo("external");
+        assertThat(longForm.getSubsection()).isEqualTo("chaeyeon");
+        assertThat(feature.getTab()).isEqualTo("contents");
+        org.mockito.Mockito.verify(youtube, org.mockito.Mockito.never()).shortsThumbnail("feature001");
+        org.mockito.Mockito.verify(cache).evict();
+    }
+
     private static Media row(String id, String tab, String subsection, String channelId, String title, String duration) {
         Media media = Media.builder()
                 .youtubeId(id)

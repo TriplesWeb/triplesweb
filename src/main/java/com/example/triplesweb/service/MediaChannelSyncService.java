@@ -10,6 +10,7 @@ import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.repository.ArtistRepository;
+import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -246,8 +247,15 @@ public class MediaChannelSyncService {
                     || MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId)) continue;
             if (youtube.hasUploadFormat(video.channelId(), video.id(), true)) shortIds.add(video.id());
             else if (youtube.hasUploadFormat(video.channelId(), video.id(), false)) regularIds.add(video.id());
+            else if (shortClock(video) && youtube.shortsThumbnail(video.id())) shortIds.add(video.id());
         }
         return new UploadFormats(shortIds, regularIds);
+    }
+
+    /** 3분 미만만 썸네일로 쇼츠 여부를 확인한다. 더 긴 쇼츠는 쇼츠 목록으로 가른다. */
+    private static boolean shortClock(YoutubeDataApiClient.ChannelVideo video) {
+        Integer seconds = MediaOrdering.durationSeconds(video == null ? null : video.duration());
+        return seconds != null && seconds > 0 && seconds < 180;
     }
 
     /** 채연·하연 채널의 쇼츠 목록과 롱폼 목록. 길이로 가리지 않는다. */
@@ -460,7 +468,9 @@ public class MediaChannelSyncService {
                 if (memberChannel && platformShort) {
                     if (assignMemberShort(current)) changed = true;
                 } else if (memberChannel) {
-                    if (assignMemberChannel(current, video)) changed = true;
+                    boolean wasShort = MediaTab.SHORTS.getKey().equals(current.getTab());
+                    boolean confirmedRegular = formats.regular().contains(video.id());
+                    if (!(wasShort && !confirmedRegular) && assignMemberChannel(current, video)) changed = true;
                 } else {
                     boolean wasShort = MediaTab.SHORTS.getKey().equals(current.getTab());
                     boolean confirmedRegular = wasShort && !platformShort && formats.regular().contains(video.id());

@@ -28,6 +28,16 @@ public class MediaTabReclassifyRunner implements ApplicationRunner {
             if (changed > 0) log.info("Reclassified {} media tabs", changed);
             int subsections = media.classifyInitializedSubsections();
             if (subsections > 0) log.info("Classified {} media subsections", subsections);
+            Thread worker = new Thread(() -> {
+                try {
+                    int moved = media.promoteThumbnailShorts();
+                    if (moved > 0) log.info("Moved {} shorts by thumbnail", moved);
+                } catch (RuntimeException ex) {
+                    log.warn("Shorts thumbnail pass skipped: {}", ex.getMessage());
+                }
+            }, "media-shorts-thumbnails");
+            worker.setDaemon(true);
+            worker.start();
         } catch (RuntimeException ex) {
             log.warn("Media tab reclassify skipped: {}", ex.getMessage());
         }

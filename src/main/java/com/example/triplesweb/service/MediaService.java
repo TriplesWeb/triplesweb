@@ -588,6 +588,31 @@ public class MediaService {
     }
 
     /**
+     * 쇼츠 목록에 없는 기존 영상도 썸네일이 쇼츠 형식이면 Shorts 탭으로 보낸다.
+     * 이미지 조회는 요청 처리와 분리하고, 바뀐 행만 저장한다.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public int promoteThumbnailShorts() {
+        if (yt == null) return 0;
+        List<Media> changed = new ArrayList<>();
+        for (Media media : mediaRepository.findAll()) {
+            if (!thumbnailCandidate(media) || !yt.shortsThumbnail(media.getYoutubeId())) continue;
+            if (preferShorts(media)) changed.add(media);
+        }
+        if (changed.isEmpty()) return 0;
+        mediaRepository.saveAll(changed);
+        evictCatalog();
+        return changed.size();
+    }
+
+    private static boolean thumbnailCandidate(Media media) {
+        if (media == null || media.getYoutubeId() == null || media.getYoutubeId().isBlank()) return false;
+        if (MediaNavService.POOL.equals(media.getTab()) || MediaTab.SHORTS.getKey().equals(media.getTab())) return false;
+        Integer seconds = MediaOrdering.durationSeconds(media.getMediaDur());
+        return seconds == null || (seconds > 0 && seconds < 180);
+    }
+
+    /**
      * 속탭이 비어 있는 기존 영상을 분류 기준에 맞춰 넣고, 그 속탭이 없으면 만든다.
      * 전체를 저장한 영상과 이미 속탭이 있는 영상은 그대로 둔다. 한 번만 실행한다.
      */

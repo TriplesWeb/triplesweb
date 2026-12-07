@@ -912,6 +912,46 @@ class MediaChannelSyncServiceTest {
                 .containsExactly(tuple("chaeNewVid1", "external", "chaeyeon"));
     }
 
+    @Test
+    void thumbnailShortsMoveToShortsAndAStoredShortIsNotSentBackToExternal() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
+        when(youtube.resolveUploadsPlaylist(isNull(), eq(MediaSubsection.CHAEYEON_CHANNEL))).thenReturn("UUchae");
+        when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
+        when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0)))
+                .thenReturn(List.of("Gf0GALvv4k0", "c00s9INkQ44", "longform011"));
+        lenient().when(youtube.listUploadFormatVideoIds(any(), anyBoolean(), anyInt())).thenReturn(List.of());
+        when(youtube.hasUploadFormat(any(), any(), anyBoolean())).thenReturn(false);
+        when(youtube.shortsThumbnail(any())).thenReturn(false);
+        when(youtube.shortsThumbnail("Gf0GALvv4k0")).thenReturn(true);
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                new YoutubeDataApiClient.ChannelVideo(
+                        "Gf0GALvv4k0", "안정 연하와 햇살 연상", "2026-12-04", "0:11", "PT11S",
+                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
+                new YoutubeDataApiClient.ChannelVideo(
+                        "c00s9INkQ44", "누가 언니지", "2026-12-04", "0:16", "PT16S",
+                        100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
+                new YoutubeDataApiClient.ChannelVideo(
+                        "longform011", "짧은 롱폼 브이로그", "2026-12-04", "0:40", "PT40S",
+                        100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "")));
+        Media portrait = Media.builder().youtubeId("Gf0GALvv4k0").tab("external").subsection("chaeyeon")
+                .mediaTitle("안정 연하와 햇살 연상").mediaDur("0:11").build();
+        Media kept = Media.builder().youtubeId("c00s9INkQ44").tab("shorts").mediaTitle("누가 언니지").mediaDur("0:16").build();
+        Media longForm = Media.builder().youtubeId("longform011").tab("external").subsection("chaeyeon")
+                .mediaTitle("짧은 롱폼 브이로그").mediaDur("0:40").build();
+        when(mediaRepository.findAllWithArtists()).thenReturn(List.of(portrait, kept, longForm));
+        when(artistRepository.findAll()).thenReturn(List.of());
+
+        service.syncFull();
+
+        assertThat(portrait.getTab()).isEqualTo("shorts");
+        assertThat(portrait.getSubsection()).isNull();
+        assertThat(kept.getTab()).isEqualTo("shorts");
+        assertThat(longForm.getTab()).isEqualTo("external");
+        assertThat(longForm.getSubsection()).isEqualTo("chaeyeon");
+    }
+
     private void stubSearchableNamuMusicBank() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);

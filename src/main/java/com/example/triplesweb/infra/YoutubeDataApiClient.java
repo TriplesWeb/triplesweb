@@ -1,5 +1,6 @@
 package com.example.triplesweb.infra;
 
+import com.example.triplesweb.media.ShortsFrame;
 import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.Data;
@@ -13,6 +14,9 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -370,6 +374,19 @@ public class YoutubeDataApiClient {
                     && videoId.equals(item.getContentDetails().getVideoId())) return true;
         }
         return false;
+    }
+
+    /** 쇼츠 목록에 없어도, 썸네일 좌우가 흐리면 쇼츠 형식이다. 실패하면 쇼츠로 보지 않는다. */
+    public boolean shortsThumbnail(String videoId) {
+        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) return false;
+        try {
+            byte[] bytes = rest.getForObject("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg", byte[].class);
+            if (bytes == null || bytes.length == 0) return false;
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+            return ShortsFrame.blurredSides(image);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private PlaylistItemsResponse requestPlaylistItems(String playlistId, String pageToken) {
