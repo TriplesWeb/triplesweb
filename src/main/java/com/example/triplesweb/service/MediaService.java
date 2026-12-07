@@ -28,6 +28,11 @@ import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service @RequiredArgsConstructor @Transactional
@@ -41,6 +46,10 @@ public class MediaService {
 
     @Autowired(required = false)
     private MediaNavService mediaNav;
+
+    private final Set<String> judgedThumbnails = ConcurrentHashMap.newKeySet();
+    private final Set<String> inflightThumbnails = ConcurrentHashMap.newKeySet();
+    private volatile ExecutorService thumbnailPool;
 
     @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
     private String officialChannelId;
@@ -585,6 +594,88 @@ public class MediaService {
 
     private static boolean memberSubsection(String subsection) {
         return "chaeyeon".equals(subsection) || "hayeon".equals(subsection);
+    }
+
+    /**
+     * 지금 목록 앞에 있는 세로 여백 영상을 Shorts 탭으로 바꾼다.
+     * 한 번에 48개만 보고, 이미 본 영상은 다시 받지 않는다.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public int liftMarginShorts(List<MediaDto> videos) {
+        if (yt == null || videos == null || videos.isEmpty()) return 0;
+        List<MediaDto> pending = new ArrayList<>();
+        List<MediaDto> newest = new ArrayList<>(videos);
+        newest.sort(Comparator.comparing((MediaDto video) -> video.getPublishedOn() == null ? "" : video.getPublishedOn()).reversed());
+        for (MediaDto video : newest) {
+            if (pending.size() >= 48) break;
+            if (!marginCandidate(video) || !inflightThumbnails.add(video.getYoutubeId())) continue;
+            pending.add(video);
+        }
+        if (pending.isEmpty()) return 0;
+        List<MediaDto> moved = new ArrayList<>();
+        ExecutorService pool = thumbnailPool();
+        List<Future<MediaDto>> waits = new ArrayList<>();
+        for (MediaDto video : pending) {
+            waits.add(pool.submit(() -> judgeMargin(video)));
+        }
+        for (Future<MediaDto> wait : waits) {
+            try {
+                MediaDto video = wait.get(4, TimeUnit.SECONDS);
+                if (video != null) moved.add(video);
+            } catch (Exception ignored) {
+                // 다음 목록에서 다시 본다.
+            }
+        }
+        if (moved.isEmpty()) return 0;
+        for (MediaDto video : moved) {
+            video.setTab(MediaTab.SHORTS.getKey());
+            video.setSubsection(null);
+            mediaRepository.findByYoutubeIdIgnoreCase(video.getYoutubeId()).ifPresent(row -> {
+                row.setTab(MediaTab.SHORTS.getKey());
+                if (row.getSubsection() != null) row.setSubsection(null);
+                mediaRepository.save(row);
+            });
+        }
+        evictCatalog();
+        return moved.size();
+    }
+
+    private MediaDto judgeMargin(MediaDto video) {
+        String id = video.getYoutubeId();
+        try {
+            if (!yt.shortsThumbnail(id)) {
+                judgedThumbnails.add(id);
+                return null;
+            }
+            return video;
+        } catch (RuntimeException ex) {
+            return null;
+        } finally {
+            inflightThumbnails.remove(id);
+        }
+    }
+
+    private boolean marginCandidate(MediaDto video) {
+        if (video == null || video.getYoutubeId() == null || video.getYoutubeId().isBlank()) return false;
+        if (MediaTab.SHORTS.getKey().equals(video.getTab()) || MediaNavService.POOL.equals(video.getTab())) return false;
+        if (judgedThumbnails.contains(video.getYoutubeId())) return false;
+        Integer seconds = MediaOrdering.durationSeconds(video.getDuration());
+        return seconds == null || (seconds > 0 && seconds < 180);
+    }
+
+    private ExecutorService thumbnailPool() {
+        ExecutorService existing = thumbnailPool;
+        if (existing != null) return existing;
+        synchronized (this) {
+            if (thumbnailPool == null) {
+                thumbnailPool = Executors.newFixedThreadPool(8, runnable -> {
+                    Thread thread = new Thread(runnable, "media-shorts-thumb");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+            }
+            return thumbnailPool;
+        }
     }
 
     /**

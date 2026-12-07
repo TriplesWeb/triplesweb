@@ -160,6 +160,7 @@ public class MediaArchiveController {
         boolean dateFiltered = rangeStart != null || rangeEnd != null;
         List<Artist> artists = loadArtists();
         List<MediaDto> source = all ? media.listAll() : media.allByTab(tab);
+        if (!shortsOnly) media.liftMarginShorts(source);
         MediaSignalEra eraFilter = "signal".equals(tab) ? MediaSignalEra.fromKey(era) : null;
         if (eraFilter != null && knownSub(navDefs, "signal", eraFilter.getKey()) == null) eraFilter = null;
         final MediaSignalEra selectedEra = eraFilter;
