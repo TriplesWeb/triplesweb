@@ -65,6 +65,7 @@ jobs:
             gradle
             scripts
             src
+            data/media
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

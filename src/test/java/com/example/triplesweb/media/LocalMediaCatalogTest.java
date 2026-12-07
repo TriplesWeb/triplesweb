@@ -51,7 +51,9 @@ class LocalMediaCatalogTest {
 
     @Test
     void shippedHashtagCatalogIncludesTheMissingYooyeonVideo() {
-        var catalog = new LocalMediaCatalog(new ObjectMapper(), "", "data/media/local-hashtag-videos.json");
+        Path catalogFile = Path.of("data/media/local-hashtag-videos.json");
+        assertThat(catalogFile).isRegularFile();
+        var catalog = new LocalMediaCatalog(new ObjectMapper(), "", catalogFile.toString());
 
         MediaDto video = catalog.findOne("Mw6pBsWMepo").orElseThrow();
 
