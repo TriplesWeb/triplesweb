@@ -388,28 +388,63 @@
     setExpanded(alertsOpens, open);
   }
 
+  // Separate preferences from read state. Existing catalog read key stays compatible.
+  const ALERTS_PREF_KEY = "site-alerts-preferences-v1";
+  const ALERTS_SEEN_KEY = "site-alerts-seen-v1";
+  const alertTypes = [
+    { key: "objekts", label: "오브젝트", empty: "새로 출시된 오브젝트가 없습니다." },
+    { key: "notices", label: "코스모 공지" },
+    { key: "rooms", label: "코스모 룸" },
+    { key: "lives", label: "라이브" }
+  ];
+  function readStoredObject(key) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || "{}");
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch (_) { return {}; }
+  }
+  let alertPrefs = readStoredObject(ALERTS_PREF_KEY);
+  let alertSeen = readStoredObject(ALERTS_SEEN_KEY);
+  try { if (!alertSeen.objekts) alertSeen.objekts = localStorage.getItem(ALERTS_CATALOG_KEY) || ""; } catch (_) {}
+  function enabled(key) { return alertPrefs[key] !== false; }
+  function alertItems(data, key) {
+    return data && Array.isArray(data[key]) ? data[key].filter(item => item && typeof item === "object").slice(0, key === "objekts" ? 3 : 10) : [];
+  }
+  function sourceReady(data, key) {
+    if (key === "objekts") return !!data;
+    return !!(data && (data.sources?.[key] === "ready" || (data.sources?.[key] == null && Array.isArray(data[key]))));
+  }
+  function signature(data, key) {
+    const items = alertItems(data, key);
+    if (!items.length || !sourceReady(data, key)) return "";
+    if (key === "objekts" && data.catalogSig) return String(data.catalogSig);
+    return JSON.stringify(items.map(item => [item.id || "", item.createdAt || "", item.href || "", item.label || ""]));
+  }
   function markAlertsSeen(data) {
     if (!data) return;
+    alertTypes.forEach(({key}) => {
+      if (!enabled(key)) return;
+      const sig = signature(data, key);
+      if (sig) alertSeen[key] = sig;
+    });
     try {
-      if (data.catalogSig) localStorage.setItem(ALERTS_CATALOG_KEY, String(data.catalogSig));
+      localStorage.setItem(ALERTS_SEEN_KEY, JSON.stringify(alertSeen));
+      if (enabled("objekts") && alertSeen.objekts) localStorage.setItem(ALERTS_CATALOG_KEY, alertSeen.objekts);
     } catch (_) {}
-    alertsBadges.forEach((badge) => { badge.hidden = true; });
+    alertsBadges.forEach(badge => { badge.hidden = true; });
   }
-
-  function releasedObjekts(data) {
-    return data && Array.isArray(data.objekts) ? data.objekts.slice(0, 3) : [];
-  }
-
   function hasUnreadAlerts(data) {
-    if (!data) return false;
-    if (!releasedObjekts(data).length) return false;
-    let seenSig = "";
-    try {
-      seenSig = localStorage.getItem(ALERTS_CATALOG_KEY) || "";
-    } catch (_) {}
-    return !!(data.catalogSig && String(data.catalogSig) !== seenSig);
+    return alertTypes.some(({key}) => {
+      const sig = signature(data, key);
+      return enabled(key) && !!sig && sig !== alertSeen[key];
+    });
   }
-
+  function safeAlertHref(value, fallback) {
+    try {
+      const url = new URL(String(value || ""), location.origin);
+      return url.origin === location.origin || url.protocol === "https:" ? url.href : fallback;
+    } catch (_) { return fallback; }
+  }
   function renderAlerts(data) {
     if (!alertsPanel) return;
     const status = alertsPanel.querySelector("[data-alerts-status]");
@@ -417,37 +452,107 @@
     if (!body) return;
     body.replaceChildren();
     if (!data) {
-      if (status) {
-        status.hidden = false;
-        status.textContent = "알림을 불러오지 못했습니다.";
-      }
+      if (status) { status.hidden = false; status.textContent = "알림을 불러오지 못했습니다."; }
       return;
     }
     if (status) status.hidden = true;
-    const objekts = releasedObjekts(data);
-    if (objekts.length) {
-      const drop = document.createElement("a");
-      drop.className = "site-header-popover__drop";
-      drop.href = "/cosmo/objekts";
-      drop.textContent = "오브젝트 드롭시간입니다";
-      body.appendChild(drop);
-      const list = document.createElement("ul");
-      list.className = "site-header-popover__list";
-      objekts.forEach((item) => {
-        const li = document.createElement("li");
-        const link = document.createElement("a");
-        link.href = item && item.href ? String(item.href) : "/cosmo/objekts";
-        link.textContent = item && item.label ? String(item.label) : "오브젝트";
-        li.appendChild(link);
-        list.appendChild(li);
-      });
-      body.appendChild(list);
-    }
-    if (!objekts.length) {
+    alertTypes.forEach(({key}) => {
+      const source = alertsPanel.querySelector('[data-alert-source="' + key + '"]');
+      if (source) source.textContent = sourceReady(data, key) ? "연동됨" : "연동 예정";
+    });
+    const active = alertTypes.filter(({key}) => enabled(key));
+    if (!active.length) {
       const empty = document.createElement("p");
       empty.className = "site-header-popover__empty";
-      empty.textContent = "새로 출시된 오브젝트가 없습니다.";
+      empty.textContent = "모든 알림이 꺼져 있습니다. 설정에서 다시 켤 수 있습니다.";
       body.appendChild(empty);
+      return;
+    }
+    let rendered = false;
+    active.forEach(({key, label}) => {
+      if (!sourceReady(data, key)) return;
+      const items = alertItems(data, key);
+      if (!items.length) return;
+      rendered = true;
+      const section = document.createElement("section");
+      section.className = "ed-alert-group";
+      const heading = document.createElement("h3");
+      heading.textContent = label;
+      section.appendChild(heading);
+      if (key === "objekts") {
+        const drop = document.createElement("a");
+        drop.className = "site-header-popover__drop";
+        drop.href = "/cosmo/objekts";
+        drop.textContent = "오브젝트 드롭시간입니다";
+        section.appendChild(drop);
+      }
+      const list = document.createElement("ul");
+      list.className = "site-header-popover__list";
+      items.forEach(item => {
+        const li = document.createElement("li");
+        const link = document.createElement("a");
+        const fallback = key === "objekts" ? "/cosmo/objekts" : "/";
+        const title = item.label || item.title || label;
+        if (item.href || key === "objekts") {
+          link.href = safeAlertHref(item.href || fallback, fallback);
+          link.textContent = String(title);
+          li.appendChild(link);
+        } else {
+          const copy = document.createElement("span");
+          copy.className = "ed-alert-item";
+          copy.textContent = String(title);
+          li.appendChild(copy);
+        }
+        list.appendChild(li);
+      });
+      section.appendChild(list);
+      body.appendChild(section);
+    });
+    if (!rendered) {
+      const empty = document.createElement("p");
+      empty.className = "site-header-popover__empty";
+      empty.textContent = active.length === 1 && active[0].key === "objekts" ||
+        (enabled("objekts") && active.every(({key}) => key === "objekts" || !sourceReady(data, key)))
+        ? "새로 출시된 오브젝트가 없습니다." : "새로운 알림이 없습니다.";
+      body.appendChild(empty);
+    }
+    if (active.some(({key}) => !sourceReady(data, key))) {
+      const note = document.createElement("p");
+      note.className = "ed-alert-source-note";
+      note.textContent = "코스모 공지·룸·라이브는 데이터 연동 후 알림이 표시됩니다.";
+      body.appendChild(note);
+    }
+  }
+  if (alertsPanel) {
+    const toggle = alertsPanel.querySelector("[data-alerts-settings-toggle]");
+    const settings = alertsPanel.querySelector("[data-alerts-settings]");
+    if (toggle && settings) {
+      toggle.addEventListener("click", () => {
+        settings.hidden = !settings.hidden;
+        toggle.setAttribute("aria-expanded", String(!settings.hidden));
+      });
+      const switches = Array.from(settings.querySelectorAll("[data-alert-pref]"));
+      const sync = () => switches.forEach(input => { input.checked = enabled(input.dataset.alertPref); });
+      sync();
+      switches.forEach(input => input.addEventListener("change", () => {
+        alertPrefs[input.dataset.alertPref] = input.checked;
+        const status = settings.querySelector("[data-alert-save-status]");
+        try {
+          localStorage.setItem(ALERTS_PREF_KEY, JSON.stringify(alertPrefs));
+          if (status) status.textContent = "알림 설정 저장됨";
+        } catch (_) { if (status) status.textContent = "현재 탭에만 적용됩니다."; }
+        if (alertsCache) { renderAlerts(alertsCache); markAlertsSeen(alertsCache); }
+      }));
+      window.addEventListener("storage", event => {
+        if (event.key !== ALERTS_PREF_KEY && event.key !== ALERTS_SEEN_KEY) return;
+        alertPrefs = readStoredObject(ALERTS_PREF_KEY);
+        alertSeen = readStoredObject(ALERTS_SEEN_KEY);
+        sync();
+        if (alertsCache) {
+          alertsBadges.forEach(badge => { badge.hidden = !hasUnreadAlerts(alertsCache); });
+          if (!alertsPanel.hidden) renderAlerts(alertsCache);
+        }
+      });
     }
   }
 

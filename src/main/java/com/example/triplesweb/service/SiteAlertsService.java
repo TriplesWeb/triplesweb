@@ -28,6 +28,12 @@ public class SiteAlertsService {
         body.put("catalogCount", objekts.catalogCount());
         body.put("dropWindow", live.dropWindow() && !drops.isEmpty());
         body.put("objekts", drops);
+        // A pending source is not the same as an empty live feed.
+        // New integrations can populate these arrays and mark the corresponding source ready.
+        body.put("notices", List.of());
+        body.put("rooms", List.of());
+        body.put("lives", List.of());
+        body.put("sources", Map.of("objekts", "ready", "notices", "pending", "rooms", "pending", "lives", "pending"));
         return body;
     }
 

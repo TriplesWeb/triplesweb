@@ -17,3 +17,8 @@ These are native CSS/Mustache adaptations, not React component installations. Pr
 - Check desktop/mobile home (320/390/768/1280), keyboard focus, no overflow, album title and missing art, video facade, calendar month navigation/day links, archive empty and populated states.
 - Check search results and deferred groups, header COSMO nickname autocomplete/error, notifications/admin login, mobile menu, policy routes and link visibility.
 - Verify scope by visiting all menu pages; main content should retain original appearance (shared chrome excepted).
+
+## Notification center
+- Four switches: Objekt, COSMO notice, COSMO room, live. Enabled by default; localStorage per browser; unread signatures are tracked separately per type. The switches control the in-site feed/badge (not OS push notifications).
+- Existing Objekt feed stays live. The API exposes explicit pending source states for the other three categories; no fabricated notification or false empty result. Integrate authorized upstream sources later by populating notices/rooms/lives (items: id, label, href, createdAt) and setting sources.{key}=ready. Existing archive COSMO_ROOM source is not a real-time feed.
+- Lucian #433, shadcn Switch, Animate UI transition patterns; keyboard operable and reduced-motion aware.
