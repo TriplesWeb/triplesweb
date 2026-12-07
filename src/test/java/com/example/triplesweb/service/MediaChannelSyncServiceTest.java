@@ -4,6 +4,7 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.NamuWikiYoutubeClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -583,6 +585,8 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasUploadFormat("UC1thekxxxxxxxxxxxxxxx", "0hNuXQ0-FZM", true)).thenReturn(true);
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "DRB_vCLbu7A", true)).thenReturn(false);
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "DRB_vCLbu7A", false)).thenReturn(true);
+        when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "tenminutes1", true)).thenReturn(false);
+        when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "tenminutes1", false)).thenReturn(true);
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo("0hNuXQ0-FZM", "배지전쟁", "2025-06-04", "5:59", "PT5M59S",
                         10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", ""),
@@ -602,8 +606,53 @@ class MediaChannelSyncServiceTest {
         assertThat(shortClip.isCuratedTab()).isTrue();
         assertThat(vlog.getTab()).isEqualTo("external");
         assertThat(tenMinutes.getTab()).isEqualTo("external");
-        verify(youtube, never()).hasUploadFormat(any(), eq("tenminutes1"), anyBoolean());
         verify(mediaRepository, never()).deleteAll(any());
+    }
+
+    @Test
+    void memberShortsMoveRegardlessOfLengthAndShortLongFormStaysOnItsTab() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
+        when(youtube.resolveUploadsPlaylist(isNull(), eq(MediaSubsection.CHAEYEON_CHANNEL))).thenReturn("UUchae");
+        when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
+        when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0)))
+                .thenReturn(List.of("Gf0GALvv4k0", "longform011", "longshort12"));
+        lenient().when(youtube.listUploadFormatVideoIds(any(), anyBoolean(), anyInt())).thenReturn(List.of());
+        when(youtube.listUploadFormatVideoIds(eq(MediaSubsection.CHAEYEON_CHANNEL), eq(true), eq(0)))
+                .thenReturn(List.of("Gf0GALvv4k0", "longshort12"));
+        when(youtube.listUploadFormatVideoIds(eq(MediaSubsection.CHAEYEON_CHANNEL), eq(false), eq(0)))
+                .thenReturn(List.of("longform011"));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                new YoutubeDataApiClient.ChannelVideo(
+                        "Gf0GALvv4k0", "안정 연하와 햇살 연상", "2026-12-04", "0:11", "PT11S",
+                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
+                new YoutubeDataApiClient.ChannelVideo(
+                        "longform011", "짧은 롱폼 브이로그", "2026-12-04", "0:40", "PT40S",
+                        100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
+                new YoutubeDataApiClient.ChannelVideo(
+                        "longshort12", "긴 쇼츠", "2026-12-04", "12:00", "PT12M",
+                        100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "")));
+        Media portrait = Media.builder().youtubeId("Gf0GALvv4k0").tab("external").subsection("chaeyeon")
+                .mediaTitle("안정 연하와 햇살 연상").mediaDur("0:11").build();
+        Media longForm = Media.builder().youtubeId("longform011").tab("external").subsection("chaeyeon")
+                .mediaTitle("짧은 롱폼 브이로그").mediaDur("0:40").build();
+        when(mediaRepository.findAllWithArtists()).thenReturn(List.of(portrait, longForm));
+        when(artistRepository.findAll()).thenReturn(List.of());
+        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.syncFull();
+
+        assertThat(portrait.getTab()).isEqualTo("shorts");
+        assertThat(portrait.getSubsection()).isNull();
+        assertThat(longForm.getTab()).isEqualTo("external");
+        assertThat(longForm.getSubsection()).isEqualTo("chaeyeon");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> captor = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactly(tuple("longshort12", "shorts"));
+        verify(youtube, never()).hasUploadFormat(eq(MediaSubsection.CHAEYEON_CHANNEL), eq("Gf0GALvv4k0"), anyBoolean());
     }
 
     @Test

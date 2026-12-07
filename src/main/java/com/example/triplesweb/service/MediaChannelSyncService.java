@@ -9,7 +9,6 @@ import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
-import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
@@ -184,6 +183,8 @@ public class MediaChannelSyncService {
             allIds.addAll(memberIds);
             allIds.addAll(popularIds);
             Set<String> artistShorts = externalPages > 0 ? recentArtistShortIds() : Set.of();
+            Set<String> memberShorts = memberIds.isEmpty() ? Set.of() : memberFormatIds(true);
+            Set<String> memberRegular = memberIds.isEmpty() ? Set.of() : memberFormatIds(false);
             Set<String> candidateIds = new LinkedHashSet<>(allIds);
             candidateIds.addAll(artistShorts);
             List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(candidateIds).stream()
@@ -193,7 +194,7 @@ public class MediaChannelSyncService {
             Set<String> hashtagUploads = eligibleHashtagUploads(videos, hashtagIds, allowedIds);
             Set<String> officialSet = new LinkedHashSet<>(officialIds);
             List<String> handles = splitCsv(externalHandles);
-            UploadFormats formats = uploadFormats(videos, officialSet, artistShorts, officialPages);
+            UploadFormats formats = uploadFormats(videos, officialSet, artistShorts, memberShorts, memberRegular, officialPages);
             UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                     upsert(candidateIds.size(), videos, officialSet, namuIds, namuExternalIds, mvIds,
                             fallbackIds, allowedIds, handles, externalPages > 0, formats, hashtagUploads,
@@ -231,23 +232,32 @@ public class MediaChannelSyncService {
     }
 
     private UploadFormats uploadFormats(List<YoutubeDataApiClient.ChannelVideo> videos,
-                                        Set<String> officialIds, Set<String> artistShorts, int maxPages) {
+                                        Set<String> officialIds, Set<String> artistShorts,
+                                        Set<String> memberShorts, Set<String> memberRegular, int maxPages) {
         Set<String> shortIds = formatPlaylistIds(true, maxPages);
         shortIds.addAll(artistShorts);
+        shortIds.addAll(memberShorts);
         Set<String> regularIds = formatPlaylistIds(false, maxPages);
+        regularIds.addAll(memberRegular);
+        regularIds.removeAll(shortIds);
         for (YoutubeDataApiClient.ChannelVideo video : videos) {
-            if (video == null || video.liveOrUpcoming() || shortIds.contains(video.id()) || officialIds.contains(video.id())
+            if (video == null || video.liveOrUpcoming() || shortIds.contains(video.id()) || regularIds.contains(video.id())
+                    || officialIds.contains(video.id())
                     || MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId)) continue;
-            if (!hasShortsDuration(video)) continue;
             if (youtube.hasUploadFormat(video.channelId(), video.id(), true)) shortIds.add(video.id());
             else if (youtube.hasUploadFormat(video.channelId(), video.id(), false)) regularIds.add(video.id());
         }
         return new UploadFormats(shortIds, regularIds);
     }
 
-    private static boolean hasShortsDuration(YoutubeDataApiClient.ChannelVideo video) {
-        Integer seconds = MediaOrdering.durationSeconds(video.duration());
-        return seconds != null && seconds > 0 && seconds < 600;
+    /** 채연·하연 채널의 쇼츠 목록과 롱폼 목록. 길이로 가리지 않는다. */
+    private Set<String> memberFormatIds(boolean shorts) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String channel : List.of(MediaSubsection.CHAEYEON_CHANNEL, MediaSubsection.HAYEON_CHANNEL)) {
+            List<String> found = youtube.listUploadFormatVideoIds(channel, shorts, 0);
+            if (found != null) ids.addAll(found);
+        }
+        return ids;
     }
 
     private Set<String> formatPlaylistIds(boolean shorts, int maxPages) {
@@ -414,7 +424,7 @@ public class MediaChannelSyncService {
                 skipped++;
                 continue;
             }
-            boolean platformShort = formats.shorts().contains(video.id()) && hasShortsDuration(video);
+            boolean platformShort = formats.shorts().contains(video.id());
             boolean collaborationShort = platformShort && !official && video.channelId() != null
                     && MediaHashtags.officialCollaborationChannels().contains(video.channelId())
                     && MediaHashtags.hasTripleSGroupHashtag(video.title(), video.description());
