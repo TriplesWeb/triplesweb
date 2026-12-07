@@ -865,9 +865,9 @@ class ArchiveControllerTest {
         stubFolder(MediaType.VIDEO, video);
 
         String html = mvc.perform(get("/media/archive").param("type", "video").param("folder", "s")).andExpect(status().isOk())
-                .andExpect(content().string(containsString("data-poster=\"/uploads/poster.webp\"")))
+                .andExpect(content().string(containsString("data-thumbnail-url=\"/uploads/poster.webp\"")))
                 .andExpect(content().string(containsString("src=\"/uploads/poster.webp\"")))
-                .andExpect(content().string(containsString("data-archive-video")))
+                .andExpect(content().string(containsString("<button type=\"button\" class=\"ar-photo-link ar-video-thumb\" data-archive-video aria-haspopup=\"dialog\"")))
                 .andExpect(content().string(containsString("id=\"archiveVideoPlayer\"")))
                 .andExpect(content().string(not(containsString("<video controls preload=\"metadata\""))))
                 .andExpect(content().string(containsString("무대영상")))
@@ -879,7 +879,7 @@ class ArchiveControllerTest {
                 .andReturn().getResponse().getContentAsString();
         int gridStart = html.indexOf("id=\"archiveGrid\"");
         org.assertj.core.api.Assertions.assertThat(html.substring(gridStart, html.indexOf("</section>", gridStart)))
-                .doesNotContain("data-archive-edit", "data-archive-delete");
+                .doesNotContain("data-archive-edit", "data-archive-delete", "href=\"/uploads/a.mp4\"");
         org.assertj.core.api.Assertions.assertThat(html.substring(html.indexOf("id=\"archiveVideoPlayer\"")))
                 .contains("data-archive-edit", "data-archive-delete");
         mvc.perform(get("/media/archive/admin-forms").param("type", "video"))
