@@ -209,6 +209,32 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void addAndEditModalsFollowSavedTabsAndSubsections() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("fancam", "직캠", "sub", "media-subtabs", "직캠",
+                        List.of(new MediaNavService.SubDef("group", "단체"), new MediaNavService.SubDef("solo", "개인"))),
+                new MediaNavService.TabDef("stage", "무대", "sub", "media-subtabs", "무대",
+                        List.of(new MediaNavService.SubDef("encore", "앵콜")))
+        )));
+
+        String html = mvc.perform(get("/media/official").param("tab", "stage"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document document = Jsoup.parse(html);
+        assertThat(document.select("#mediaAddTab option").eachText()).containsExactly("직캠", "무대");
+        assertThat(document.select("#mediaEditTab option").eachText()).containsExactly("직캠", "무대");
+        assertThat(document.select("#mediaPickTab option").eachText()).containsExactly("전체", "직캠", "무대");
+        assertThat(document.select("#mediaAddSub option").eachText()).containsExactly("전체");
+        assertThat(document.select("#mediaEditSub option").eachText()).containsExactly("전체");
+        assertThat(document.getElementById("mediaNavChoices").data())
+                .contains("\"stage\"")
+                .contains("앵콜")
+                .contains("encore")
+                .contains("단체");
+        assertThat(html).contains("유닛에 없는 멤버가 있으면 그 유닛 멤버로 바꿉니다.");
+    }
+
+    @Test
     void ajaxSavesReturnNoNavigationAndTraditionalAddReturnsToTheOriginalPage() throws Exception {
         String youtubeId = "HwTZTz9j2e0";
         String returnTo = "/media/official?tab=signal&page=2&sort=oldest&cols=5";

@@ -1964,6 +1964,46 @@ body.media-page {
     .media-page .site-footer { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 }
 
+#mediaAddForm .ar-picker-meta [data-picker-summary],
+#mediaEditForm .ar-picker-meta [data-picker-summary] {
+    margin-left: 0.85rem;
+    white-space: nowrap;
+}
+
+#mediaAddForm .ar-artist-editor .ar-picker-meta,
+#mediaEditForm .ar-artist-editor .ar-picker-meta {
+    flex-wrap: wrap;
+    row-gap: 0.45rem;
+    min-height: 2rem;
+    align-items: center;
+}
+
+#mediaAddForm .ar-artist-editor .ar-picker-meta .ar-text-btn,
+#mediaEditForm .ar-artist-editor .ar-picker-meta .ar-text-btn {
+    padding: 0.28rem 0.7rem;
+    border: 1px solid rgba(0, 245, 212, 0.55);
+    border-radius: 999px;
+    background: rgba(0, 245, 212, 0.16);
+    color: #d9fff6;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+}
+
+#mediaAddForm .ar-artist-editor .ar-picker-meta .ar-text-btn:hover,
+#mediaEditForm .ar-artist-editor .ar-picker-meta .ar-text-btn:hover {
+    background: rgba(0, 245, 212, 0.28);
+    border-color: #00f5d4;
+}
+
+#mediaAddForm .ar-artist-editor .ar-picker-meta .ar-text-btn:focus-visible,
+#mediaEditForm .ar-artist-editor .ar-picker-meta .ar-text-btn:focus-visible {
+    outline: 2px solid #00f5d4;
+    outline-offset: 2px;
+}
+
 @media (hover: none) {
     .media-card__play { opacity: 1; }
 }

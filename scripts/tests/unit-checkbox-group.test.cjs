@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 
 const source = readFileSync(resolve(__dirname, '../../src/main/resources/static/js/unit-checkbox-group.js'), 'utf8');
 
-function setup(initialMembers = []) {
+function setup(initialMembers = [], options = {}) {
   class Checkbox {
     constructor(value, members, formationDate = '') {
       Object.assign(this, { value, type: 'checkbox', checked: false, dataset: { members, formationDate } });
@@ -36,7 +36,8 @@ function setup(initialMembers = []) {
     applyMembers: names => {
       members = Array.from(names);
       sync();
-    }
+    },
+    replaceOutsiders: options.replaceOutsiders === true
   });
   return {
     root,
@@ -102,6 +103,29 @@ test('restoring an edit keeps saved units and suppresses inferred units for the 
   form.groups.selectManual(form.root, []);
   form.sync('2024-04-02');
   assert.deepEqual(form.checked(), []);
+});
+
+test('a unit with an outsider replaces the cast and drops the other units', () => {
+  const form = setup(['이지우'], { replaceOutsiders: true });
+  form.toggle(0, true);
+  assert.deepEqual(form.checked(), ['7']);
+  assert.deepEqual(form.members(), ['윤서연', '정혜린']);
+});
+
+test('members already inside the unit are kept and the unit roster is added', () => {
+  const form = setup(['정혜린'], { replaceOutsiders: true });
+  form.toggle(0, true);
+  assert.deepEqual(form.checked(), ['7']);
+  assert.deepEqual(form.members(), ['윤서연', '정혜린']);
+});
+
+test('removing any member of a checked unit clears that unit', () => {
+  const form = setup([], { replaceOutsiders: true });
+  form.toggle(0, true);
+  assert.deepEqual(form.members(), ['윤서연', '정혜린']);
+  form.selectMembers(['윤서연']);
+  assert.deepEqual(form.checked(), []);
+  assert.deepEqual(form.members(), ['윤서연']);
 });
 
 test('artist editing can still restore an array of unit checkboxes with setChecks', () => {

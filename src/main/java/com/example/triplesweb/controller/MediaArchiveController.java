@@ -267,6 +267,8 @@ public class MediaArchiveController {
         List<ChemistryDto> chemistries = resultsPartial ? List.of() : safeChemistries();
         List<ChemistryGroupDto> chemistryGroups = resultsPartial ? List.of() : safeChemistryGroups();
         model.addAttribute("unitCheckboxOptions", unitOptions);
+        model.addAttribute("unitFieldHint",
+                "고른 멤버가 모두 유닛 안에 있으면 그 유닛 멤버를 더합니다. 유닛에 없는 멤버가 있으면 그 유닛 멤버로 바꿉니다. 멤버를 하나라도 빼면 유닛 체크가 해제됩니다.");
         model.addAttribute("chemistryNamesJson", MemberSetCatalogJson.chemistry(chemistries, chemistryGroups));
         model.addAttribute("unitRosterJson", MemberSetCatalogJson.units(unitOptions));
         model.addAttribute("openMediaAdd", add != null && (add.equals("1") || add.equalsIgnoreCase("true")));

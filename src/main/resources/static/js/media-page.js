@@ -916,7 +916,8 @@
             applyMembers: (names) => {
                 MemberPortraitPicker.setValues(picker, names);
                 paint();
-            }
+            },
+            replaceOutsiders: true
         });
         paint();
     }
@@ -1512,7 +1513,7 @@
         if (!show) return;
         const auto = document.createElement('option');
         auto.value = '';
-        auto.textContent = '자동';
+        auto.textContent = '전체';
         select.append(auto);
         choices.forEach((choice) => {
             const option = document.createElement('option');
