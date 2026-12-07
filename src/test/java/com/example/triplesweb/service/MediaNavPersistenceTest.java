@@ -1,9 +1,11 @@
 package com.example.triplesweb.service;
 
 import com.example.triplesweb.entity.MediaNavSubsection;
+import com.example.triplesweb.entity.MediaNavSubsectionId;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.repository.MediaNavSubsectionRepository;
 import com.example.triplesweb.repository.MediaNavTabRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -25,6 +27,11 @@ class MediaNavPersistenceTest {
     @Autowired MediaNavService service;
     @Autowired MediaNavTabRepository tabs;
     @Autowired MediaNavSubsectionRepository subsections;
+
+    @BeforeEach
+    void resetNavCache() {
+        service.forgetCache();
+    }
 
     @Test
     void addingASubsectionStoresTheDefaultTabFirst() {
@@ -52,5 +59,19 @@ class MediaNavPersistenceTest {
                 .contains("signal", "mv");
         assertThat(service.state().tabs()).extracting(MediaNavService.TabDef::label)
                 .contains("SIGNAL", "새 탭");
+    }
+
+    @Test
+    void missingClassificationSubsectionIsCreatedFromTheDefaultName() {
+        service.createTab("자리");
+        subsections.deleteById(new MediaNavSubsectionId("music", "other"));
+        service.forgetCache();
+
+        assertThat(service.ensureClassificationSubsection("music", "other")).isEqualTo("other");
+        assertThat(subsections.findById(new MediaNavSubsectionId("music", "other")))
+                .get().extracting(MediaNavSubsection::getLabel).isEqualTo("기타");
+        assertThat(service.ensureClassificationSubsection("music", "other")).isEqualTo("other");
+        assertThat(service.ensureClassificationSubsection("music", "없는키")).isNull();
+        assertThat(service.ensureClassificationSubsection("없는탭", "other")).isNull();
     }
 }

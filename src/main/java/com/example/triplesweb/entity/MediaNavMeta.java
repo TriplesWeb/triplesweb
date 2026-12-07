@@ -19,4 +19,8 @@ public class MediaNavMeta {
 
     @Column(nullable = false)
     private boolean ready;
+
+    /** 비어 있던 기존 영상의 속탭을 기준에 맞춰 한 번 채웠는지. */
+    @Column(nullable = false)
+    private boolean subsectionsClassified;
 }

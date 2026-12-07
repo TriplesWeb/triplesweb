@@ -51,6 +51,10 @@ public class MediaNavService {
     private final MediaCatalogCache catalogCache;
     private volatile NavState cache;
 
+    void forgetCache() {
+        cache = null;
+    }
+
     @Transactional(readOnly = true)
     public NavState state() {
         NavState current = cache;
@@ -75,6 +79,40 @@ public class MediaNavService {
         if (!current.ready()) return classified == null || classified.isBlank() ? POOL : classified;
         if (classified == null || classified.isBlank() || POOL.equals(classified)) return POOL;
         return hasTab(classified) ? classified : POOL;
+    }
+
+    public boolean subsectionsClassified() {
+        return meta.findById(META_ID).map(MediaNavMeta::isSubsectionsClassified).orElse(false);
+    }
+
+    @Transactional
+    public void markSubsectionsClassified() {
+        MediaNavMeta row = meta.findById(META_ID).orElseGet(MediaNavMeta::new);
+        row.setId(META_ID);
+        row.setSubsectionsClassified(true);
+        meta.save(row);
+    }
+
+    /**
+     * 분류 기준의 속탭이 없으면 기본 이름으로 만든다.
+     * 탭이 없거나 기준에 없는 키면 null.
+     */
+    @Transactional
+    public String ensureClassificationSubsection(String tabKey, String subKey) {
+        if (tabKey == null || tabKey.isBlank() || subKey == null || subKey.isBlank() || !state().ready()) return null;
+        if (!hasTab(tabKey)) return null;
+        String existing = storedSubsection(tabKey, subKey);
+        if (existing != null) return existing;
+        String label = defaultSubLabel(tabKey, subKey);
+        if (label == null) return null;
+        MediaNavSubsection row = new MediaNavSubsection();
+        row.setId(new MediaNavSubsectionId(tabKey, subKey));
+        row.setLabel(label);
+        row.setSortOrder(nextSubOrder(tabKey));
+        subsections.save(row);
+        catalogCache.evict();
+        cache = null;
+        return subKey;
     }
 
     /** 저장할 속탭. 전체·자동·없는 키는 비운다. */
@@ -324,6 +362,16 @@ public class MediaNavService {
         String ascii = label.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "");
         if (ascii.isEmpty()) return "tab";
         return ascii.substring(0, Math.min(24, ascii.length()));
+    }
+
+    private static String defaultSubLabel(String tabKey, String subKey) {
+        for (TabDef def : defaults()) {
+            if (!def.key().equals(tabKey)) continue;
+            for (SubDef sub : def.subsections()) {
+                if (sub.key().equals(subKey)) return sub.label();
+            }
+        }
+        return null;
     }
 
     private static String blankToNull(String value) {

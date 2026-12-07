@@ -26,6 +26,8 @@ public class MediaTabReclassifyRunner implements ApplicationRunner {
         try {
             int changed = media.reclassifyStoredTabs();
             if (changed > 0) log.info("Reclassified {} media tabs", changed);
+            int subsections = media.classifyInitializedSubsections();
+            if (subsections > 0) log.info("Classified {} media subsections", subsections);
         } catch (RuntimeException ex) {
             log.warn("Media tab reclassify skipped: {}", ex.getMessage());
         }

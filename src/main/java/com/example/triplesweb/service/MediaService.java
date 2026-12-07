@@ -534,6 +534,28 @@ public class MediaService {
         return changed;
     }
 
+    /**
+     * 속탭이 비어 있는 기존 영상을 분류 기준에 맞춰 넣고, 그 속탭이 없으면 만든다.
+     * 전체를 저장한 영상과 이미 속탭이 있는 영상은 그대로 둔다. 한 번만 실행한다.
+     */
+    public int classifyInitializedSubsections() {
+        if (mediaNav == null || !mediaNav.state().ready() || mediaNav.subsectionsClassified()) return 0;
+        int changed = 0;
+        for (Media media : mediaRepository.findAll()) {
+            if (media.getSubsection() != null || MediaNavService.POOL.equals(media.getTab())) continue;
+            String key = MediaSubsection.automaticKey(
+                    media.getTab(), media.getMediaTitle(), media.getChannelId(), media.getPublishedOn());
+            if (key == null) continue;
+            String stored = mediaNav.ensureClassificationSubsection(media.getTab(), key);
+            if (stored == null) continue;
+            media.setSubsection(stored);
+            changed++;
+        }
+        mediaNav.markSubsectionsClassified();
+        if (changed > 0) evictCatalog();
+        return changed;
+    }
+
     private static boolean containsMvId(Set<String> mvIds, String youtubeId) {
         if (youtubeId == null || youtubeId.isBlank() || mvIds == null || mvIds.isEmpty()) return false;
         if (mvIds.contains(youtubeId)) return true;

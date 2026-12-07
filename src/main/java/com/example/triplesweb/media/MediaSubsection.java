@@ -2,6 +2,7 @@ package com.example.triplesweb.media;
 
 import com.example.triplesweb.util.MemberPortraitOptions;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -118,6 +119,21 @@ public final class MediaSubsection {
         String pinned = normalize(tab, stored);
         if (pinned != null) return pinned;
         return keyFor(tab, title, channelId);
+    }
+
+    /** 저장된 속탭이 없는 영상을 제목·채널·날짜로 가른다. 기준이 없으면 null. */
+    public static String automaticKey(String tab, String title, String channelId, LocalDate publishedOn) {
+        if ("signal".equals(tab)) {
+            String day = publishedOn == null ? null : publishedOn.toString();
+            MediaSignalEra era = MediaSignalEra.from(day, title);
+            return era == null ? null : era.getKey();
+        }
+        if ("shorts".equals(tab)) {
+            MediaShortsCategory category = MediaShortsCategory.fromVideo(title, channelId);
+            return category == null ? null : category.getKey();
+        }
+        String key = keyFor(tab, title, channelId);
+        return key == null || key.isBlank() ? null : key;
     }
 
     public static String keyFor(String tab, String title, String channelId) {

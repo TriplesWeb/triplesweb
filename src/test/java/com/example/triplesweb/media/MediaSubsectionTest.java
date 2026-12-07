@@ -2,6 +2,8 @@ package com.example.triplesweb.media;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class MediaSubsectionTest {
@@ -76,6 +78,18 @@ class MediaSubsectionTest {
                 .isEqualTo("mcountdown");
         assertThat(MediaSubsection.keyFor("music", "뮤직뱅크 무대", MediaSubsection.INKIGAYO_CHANNEL)).isEqualTo("inkigayo");
         assertThat(MediaSubsection.matches("music", "musicbank", "무대", MediaSubsection.INKIGAYO_CHANNEL)).isFalse();
+    }
+
+    @Test
+    void automaticKeyFillsAnEmptySubsectionFromTheSameRules() {
+        assertThat(MediaSubsection.automaticKey("music", "인가 무대", MediaSubsection.INKIGAYO_CHANNEL, null))
+                .isEqualTo("inkigayo");
+        assertThat(MediaSubsection.automaticKey("music", "무대 모음", "UCother", null)).isEqualTo("other");
+        assertThat(MediaSubsection.automaticKey("contents", "Dance Practice", null, null)).isEqualTo("other");
+        assertThat(MediaSubsection.automaticKey("external", "이름 없는 방송", "UCother", null)).isEqualTo("guest");
+        assertThat(MediaSubsection.automaticKey("signal", "SIGNAL", null, LocalDate.of(2022, 11, 1)))
+                .isEqualTo("gapyeong");
+        assertThat(MediaSubsection.automaticKey("mv", "Official MV", null, null)).isNull();
     }
 
     @Test
