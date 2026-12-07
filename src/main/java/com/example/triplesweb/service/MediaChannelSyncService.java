@@ -472,6 +472,7 @@ public class MediaChannelSyncService {
             Media created = newMedia(video, artists, official, placeTab(targetTab));
             if (memberChannel && platformShort) assignMemberShort(created);
             else if (memberChannel) assignMemberChannel(created, video);
+            assignAutomaticSubsection(created);
             if (fromHashtag || collaborationShort) {
                 created.setCuratedTab(true);
                 Set<Artist> tagged = resolveTaggedMembers(video, artists);
@@ -645,6 +646,7 @@ public class MediaChannelSyncService {
                 changed = true;
             }
         }
+        if (assignAutomaticSubsection(media)) changed = true;
         return changed;
     }
 
@@ -670,6 +672,20 @@ public class MediaChannelSyncService {
                 .build();
         media.setArtists(matchArtists(video.title(), artists));
         return media;
+    }
+
+    /** 속탭이 비어 있으면 그 탭의 분류 규칙을 저장한다. 전체로 둔 영상은 그대로 둔다. */
+    private boolean assignAutomaticSubsection(Media media) {
+        if (media == null || media.getSubsection() != null || MediaNavService.POOL.equals(media.getTab())) return false;
+        String key = MediaSubsection.automaticKey(
+                media.getTab(), media.getMediaTitle(), media.getChannelId(), media.getPublishedOn());
+        if (key == null) return false;
+        if (mediaNav != null && mediaNav.state().ready()) {
+            key = mediaNav.storedSubsection(media.getTab(), key);
+        }
+        if (key == null) return false;
+        media.setSubsection(key);
+        return true;
     }
 
     private boolean assignMemberShort(Media media) {

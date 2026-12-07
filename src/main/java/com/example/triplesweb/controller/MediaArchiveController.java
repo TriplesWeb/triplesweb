@@ -808,7 +808,7 @@ public class MediaArchiveController {
             row.put("youtubeId", video.getYoutubeId());
             row.put("channelId", video.getChannelId() == null ? "" : video.getChannelId());
             row.put("tab", video.getTab());
-            row.put("subsection", video.getSubsection() == null ? "" : video.getSubsection());
+            row.put("subsection", catalogSubsection(video));
             row.put("tabLabel", video.getTabLabel());
             row.put("subsectionLabel", video.getSubsectionLabel());
             if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
@@ -1001,7 +1001,17 @@ public class MediaArchiveController {
                 }
             }
             video.setDisplaySubsection(navLabel == null ? "" : navLabel);
+            video.setAppliedSubsection(key);
         }
+    }
+
+    private String catalogSubsection(MediaDto video) {
+        if (video.getAppliedSubsection() != null) return video.getAppliedSubsection();
+        if (video.getSubsection() != null) return video.getSubsection();
+        MediaNavService.NavState state = mediaNav.state();
+        List<MediaNavService.TabDef> tabs = state == null || !state.ready()
+                ? MediaNavService.defaults() : state.tabs();
+        return resolvedSubKey(video, tabs);
     }
 
     private static String defaultLabel(String key) {
@@ -1057,18 +1067,10 @@ public class MediaArchiveController {
         String stored = video.getSubsection();
         if (stored != null && stored.isEmpty()) return "";
         if (stored != null && !stored.isBlank() && !"all".equalsIgnoreCase(stored)) return stored.trim();
-        String tab = video.getTab();
-        if ("signal".equals(tab)) {
-            MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
-            MediaSignalEra era = pinned != null ? pinned : MediaSignalEra.from(video.getPublishedOn(), video.getTitle());
-            return era == null ? video.getSubsection() : era.getKey();
-        }
-        if ("shorts".equals(tab)) {
-            MediaShortsCategory category = MediaShortsCategory.effective(video.getTitle(), video.getChannelId(), video.getSubsection());
-            return category == null ? video.getSubsection() : category.getKey();
-        }
-        String key = MediaSubsection.effectiveKey(tab, video.getTitle(), video.getChannelId(), video.getSubsection());
-        return key == null || key.isBlank() ? video.getSubsection() : key;
+        String key = MediaSubsection.automaticKey(
+                video.getTab(), video.getTitle(), video.getChannelId(),
+                MediaOrdering.parseDate(video.getPublishedOn()));
+        return key == null ? "" : key;
     }
 
     private List<Map<String, Object>> safeUnitOptions() {

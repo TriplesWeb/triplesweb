@@ -36,6 +36,8 @@ public class MediaDto {
     private String displayTab;
     /** 관리자가 이름을 바꾼 속탭. 비어 있으면 기본 분류 이름을 쓴다. */
     private String displaySubsection;
+    /** 화면에 적용한 속탭 키. 저장값이 없으면 분류 규칙으로 정한다. */
+    private String appliedSubsection;
     public boolean hasMembers() {
         return memberBadges != null && !memberBadges.isEmpty();
     }

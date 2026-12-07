@@ -523,6 +523,63 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void unsetVideosFollowEveryTabRule() throws Exception {
+        MediaDto season = video(60, "secret", "Secret Base Season 2 #3", "12:00", "2024-05-01");
+        MediaDto solo = video(61, "fancam", "윤서연 직캠", "3:10", "2024-05-02");
+        MediaDto badge = video(62, "external", "배지전쟁 1화", "5:00", "2024-05-03");
+        badge.setChannelId("UCother");
+        MediaDto live = video(63, "contents", "시그널 라이브", "18:00", "2024-05-04");
+        MediaDto preview = video(64, "shorts", "Episode #SIGNAL", "0:20", "2024-05-05");
+        MediaDto era = video(65, "signal", "SIGNAL", "8:00", "2022-11-01");
+        MediaDto stage = video(66, "music", "무대", "3:30", "2024-05-06");
+        stage.setChannelId(MediaSubsection.INKIGAYO_CHANNEL);
+        when(media.allByTab("secret")).thenReturn(List.of(season));
+        when(media.allByTab("fancam")).thenReturn(List.of(solo));
+        when(media.allByTab("external")).thenReturn(List.of(badge));
+        when(media.allByTab("contents")).thenReturn(List.of(live));
+        when(media.allByTab("shorts")).thenReturn(List.of(preview));
+        when(media.allByTab("signal")).thenReturn(List.of(era));
+        when(media.allByTab("music")).thenReturn(List.of(stage));
+
+        assertThat(kinds("secret", null)).containsExactly("시크릿베이스 · 시즌2");
+        assertThat(titles("secret", "s2")).containsExactly("Secret Base Season 2 #3");
+        assertThat(kinds("fancam", null)).containsExactly("직캠 · 개인");
+        assertThat(titles("fancam", "solo")).containsExactly("윤서연 직캠");
+        assertThat(kinds("external", null)).containsExactly("외부 콘텐츠 · 배지전쟁");
+        assertThat(titles("external", "badge")).containsExactly("배지전쟁 1화");
+        assertThat(kinds("contents", null)).containsExactly("기타 컨텐츠 · 라이브");
+        assertThat(titles("contents", "live")).containsExactly("시그널 라이브");
+        String shorts = page("shorts", null);
+        assertThat(shorts).contains("\"subsection\":\"signal-preview\"", "\"subsectionLabel\":\"시그널 미리보기\"");
+        assertThat(titles("shorts", "signal-preview")).containsExactly("Episode #SIGNAL");
+        assertThat(kinds("signal", null)).containsExactly("SIGNAL · 가평 HAUS");
+        assertThat(titles("signal", "gapyeong")).containsExactly("SIGNAL");
+        assertThat(kinds("music", null)).containsExactly("음방 · 인가");
+        assertThat(titles("music", "inkigayo")).containsExactly("무대");
+    }
+
+    private List<String> kinds(String tab, String ignored) throws Exception {
+        return Jsoup.parse(page(tab, null)).select(".media-card__kind").eachText();
+    }
+
+    private List<String> titles(String tab, String sub) throws Exception {
+        String html = page(tab, sub);
+        org.jsoup.nodes.Document document = Jsoup.parse(html);
+        if ("shorts".equals(tab)) return document.select(".media-short__caption strong").eachText();
+        return document.select(".media-archive .media-card__title").eachText();
+    }
+
+    private String page(String tab, String sub) throws Exception {
+        var request = get("/media/official").param("tab", tab);
+        if (sub != null) {
+            if ("signal".equals(tab)) request.param("era", sub);
+            else if ("shorts".equals(tab)) request.param("shortsCategory", sub);
+            else request.param("sub", sub);
+        }
+        return mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
     void secretSubtabsSitBesideTheParentTab() throws Exception {
         String html = mvc.perform(get("/media/official").param("tab", "secret"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

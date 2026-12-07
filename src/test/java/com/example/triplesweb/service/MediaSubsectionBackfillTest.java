@@ -21,11 +21,16 @@ class MediaSubsectionBackfillTest {
     void emptySubsectionsAreStoredByTheClassificationRules() throws Exception {
         Media stage = video("music", "인가 무대", MediaSubsection.INKIGAYO_CHANNEL, null);
         Media stray = video("music", "무대 모음", "UCother", null);
+        Media season = video("secret", "Secret Base Season 2", null, null);
+        Media solo = video("fancam", "윤서연 직캠", null, null);
+        Media badge = video("external", "배지전쟁 1화", "UCother", null);
+        Media live = video("contents", "시그널 라이브", null, null);
+        Media preview = video("shorts", "Episode #SIGNAL", null, null);
         Media whole = video("external", "전체로 둔 영상", "UCother", "");
         Media kept = video("external", "게스트 영상", "UCother", "guest");
         Media clip = video("mv", "Official MV", null, null);
         MediaRepository repository = mock(MediaRepository.class);
-        when(repository.findAll()).thenReturn(List.of(stage, stray, whole, kept, clip));
+        when(repository.findAll()).thenReturn(List.of(stage, stray, season, solo, badge, live, preview, whole, kept, clip));
         MediaNavService nav = mock(MediaNavService.class);
         when(nav.state()).thenReturn(new MediaNavService.NavState(true, MediaNavService.defaults()));
         when(nav.subsectionsClassified()).thenReturn(false);
@@ -36,14 +41,23 @@ class MediaSubsectionBackfillTest {
         field.setAccessible(true);
         field.set(media, nav);
 
-        assertThat(media.classifyInitializedSubsections()).isEqualTo(2);
+        assertThat(media.classifyInitializedSubsections()).isEqualTo(7);
         assertThat(stage.getSubsection()).isEqualTo("inkigayo");
         assertThat(stray.getSubsection()).isEqualTo("other");
+        assertThat(season.getSubsection()).isEqualTo("s2");
+        assertThat(solo.getSubsection()).isEqualTo("solo");
+        assertThat(badge.getSubsection()).isEqualTo("badge");
+        assertThat(live.getSubsection()).isEqualTo("live");
+        assertThat(preview.getSubsection()).isEqualTo("signal-preview");
         assertThat(whole.getSubsection()).isEmpty();
         assertThat(kept.getSubsection()).isEqualTo("guest");
         assertThat(clip.getSubsection()).isNull();
         verify(nav).ensureClassificationSubsection("music", "inkigayo");
-        verify(nav).ensureClassificationSubsection("music", "other");
+        verify(nav).ensureClassificationSubsection("secret", "s2");
+        verify(nav).ensureClassificationSubsection("fancam", "solo");
+        verify(nav).ensureClassificationSubsection("external", "badge");
+        verify(nav).ensureClassificationSubsection("contents", "live");
+        verify(nav).ensureClassificationSubsection("shorts", "signal-preview");
         verify(nav).markSubsectionsClassified();
     }
 
