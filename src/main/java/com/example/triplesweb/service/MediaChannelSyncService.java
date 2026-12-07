@@ -325,16 +325,18 @@ public class MediaChannelSyncService {
                 }
                 List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(found.videoIds());
                 Long lastViews = null;
+                List<YoutubeDataApiClient.ChannelVideo> ready = new ArrayList<>();
                 if (videos != null) {
                     for (YoutubeDataApiClient.ChannelVideo video : videos) {
                         if (video == null || video.id() == null || video.viewCount() == null) continue;
                         lastViews = video.viewCount();
-                        if (lastViews >= MIN_EXTERNAL_AUDIENCE
-                                && MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) {
-                            ids.add(video.id());
-                        }
+                        if (lastViews < MIN_EXTERNAL_AUDIENCE
+                                || !MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) continue;
+                        ids.add(video.id());
+                        ready.add(video);
                     }
                 }
+                storeReadyHashtagVideos(ready);
                 String next = found.nextPageToken();
                 if (lastViews == null || lastViews < MIN_EXTERNAL_AUDIENCE
                         || next == null || next.isBlank() || pages[i] >= 10) {
@@ -346,6 +348,35 @@ public class MediaChannelSyncService {
             if (!progressed) break;
         }
         return ids;
+    }
+
+    /** 검색 페이지에서 조건을 통과한 영상을 그 자리에서 저장하고 목록을 갱신한다. */
+    private void storeReadyHashtagVideos(List<YoutubeDataApiClient.ChannelVideo> ready) {
+        if (ready == null || ready.isEmpty()) return;
+        Map<String, YoutubeDataApiClient.ChannelAudience> audiences = youtube.fetchChannelAudiences(
+                ready.stream().map(YoutubeDataApiClient.ChannelVideo::channelId).toList());
+        List<YoutubeDataApiClient.ChannelVideo> accepted = new ArrayList<>();
+        for (YoutubeDataApiClient.ChannelVideo video : ready) {
+            if (video.liveOrUpcoming() || EXCLUDED_VIDEO_IDS.contains(video.id())) continue;
+            YoutubeDataApiClient.ChannelAudience audience = audiences.get(video.channelId());
+            if (audience != null && audience.subscribers() >= MIN_EXTERNAL_AUDIENCE) accepted.add(video);
+        }
+        if (accepted.isEmpty()) return;
+        Set<String> ids = accepted.stream().map(YoutubeDataApiClient.ChannelVideo::id)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        UploadFormats formats = hashtagPageFormats(accepted);
+        UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
+                upsert(accepted.size(), accepted, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
+                        List.of(), false, formats, ids, Set.of(), Set.of()));
+        if (outcome != null && outcome.changed()) catalogCache.refreshAllInBackground();
+    }
+
+    private UploadFormats hashtagPageFormats(List<YoutubeDataApiClient.ChannelVideo> videos) {
+        Set<String> shorts = new LinkedHashSet<>();
+        for (YoutubeDataApiClient.ChannelVideo video : videos) {
+            if (video != null && shortClock(video) && youtube.shortsThumbnail(video.id())) shorts.add(video.id());
+        }
+        return new UploadFormats(shorts, new LinkedHashSet<>());
     }
 
     private Set<String> eligibleHashtagUploads(List<YoutubeDataApiClient.ChannelVideo> videos, Set<String> searched,
@@ -489,7 +520,7 @@ public class MediaChannelSyncService {
             boolean official = fromOfficialPlaylist
                     || MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId);
             boolean fromHashtag = !official && hashtagUploads.contains(video.id());
-            if (!official && (MediaHashtags.reviewedFanChannel(video.channelId())
+            if (!official && !fromHashtag && (MediaHashtags.reviewedFanChannel(video.channelId())
                     || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), null))) {
                 skipped++;
                 continue;

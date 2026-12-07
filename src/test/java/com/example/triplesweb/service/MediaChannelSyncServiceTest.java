@@ -30,6 +30,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -164,7 +165,7 @@ class MediaChannelSyncServiceTest {
         assertThat(result.inserted()).isEqualTo(1);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Media>> inserted = ArgumentCaptor.forClass(List.class);
-        verify(mediaRepository).saveAll(inserted.capture());
+        verify(mediaRepository, atLeastOnce()).saveAll(inserted.capture());
         assertThat(inserted.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::isCuratedTab)
                 .containsExactly(tuple(kept, "external", true));
         assertThat(inserted.getValue().get(0).getArtists()).extracting(Artist::getName).containsExactly("윤서연");
