@@ -561,18 +561,20 @@
 {{#mediaEditVideoJson}}<script type="application/json" id="mediaEditVideo">{{{mediaEditVideoJson}}}</script>{{/mediaEditVideoJson}}
 <div class="ar-dialog" id="mediaNavModal" hidden>
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
-    <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="mediaNavLabel">
+        <div class="ar-dialog-panel media-nav-panel" role="dialog" aria-modal="true" aria-labelledby="mediaNavLabel">
         <div class="ar-dialog-head">
             <h2 id="mediaNavLabel">탭 관리</h2>
             <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
         </div>
-        <div class="ar-dialog-body">
+        <div class="ar-dialog-body media-nav">
+            <p class="media-nav-hint">각 카드가 탭입니다. 속탭은 카드 안에 있고, 전체는 그 탭을 연 상태라 수정하거나 지우지 않습니다.</p>
             <p id="mediaNavError" class="media-nav-error" role="alert" hidden></p>
-            <form id="mediaNavAdd" class="media-nav-add">
-                <label class="ar-field">새 탭
-                    <input name="label" type="text" maxlength="40" required placeholder="탭 이름" autocomplete="off">
-                </label>
-                <button type="submit" class="ar-submit">추가</button>
+            <form id="mediaNavAdd" class="media-nav-create">
+                <label class="media-nav-create__label" for="mediaNavAddName">새 탭</label>
+                <div class="media-nav-create__row">
+                    <input id="mediaNavAddName" name="label" type="text" maxlength="40" required placeholder="탭 이름" autocomplete="off">
+                    <button type="submit" class="site-btn site-btn--primary">추가</button>
+                </div>
             </form>
             <div id="mediaNavList" class="media-nav-list"></div>
         </div>
@@ -597,6 +599,7 @@
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-selection-summary.js{{/asset}}"></script>
 <script src="{{#asset}}/js/unit-checkbox-group.js{{/asset}}"></script>
+<script src="{{#asset}}/js/media-nav-list.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-page.js{{/asset}}"></script>
 {{#openMediaAdd}}
 <script>window.__openMediaAdd = true;</script>

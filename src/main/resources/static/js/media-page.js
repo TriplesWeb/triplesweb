@@ -1648,107 +1648,27 @@
         return text ? JSON.parse(text) : [];
     }
 
-    function navField(label, value) {
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.maxLength = 40;
-        input.value = value;
-        input.setAttribute('aria-label', label);
-        return input;
-    }
-
-    function navButton(label, className) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = className;
-        button.textContent = label;
-        return button;
+    async function commitNav(task) {
+        navError('');
+        try {
+            renderNav(await task());
+            window.location.reload();
+        } catch (error) {
+            navError(error.message);
+        }
     }
 
     function renderNav(tabs) {
         const list = document.getElementById('mediaNavList');
-        if (!list) return;
-        list.replaceChildren();
-        tabs.forEach((tab) => {
-            const block = document.createElement('section');
-            block.className = 'media-nav-tab';
-            const row = document.createElement('div');
-            row.className = 'media-nav-row';
-            const name = navField(tab.label + ' 이름', tab.label);
-            const save = navButton('이름 저장', 'ar-text-btn');
-            const remove = navButton('삭제', 'ar-text-btn');
-            save.addEventListener('click', async () => {
-                navError('');
-                try {
-                    renderNav(await navRequest('/api/media/official/nav/tabs/' + encodeURIComponent(tab.key), { label: name.value }));
-                    window.location.reload();
-                } catch (error) {
-                    navError(error.message);
-                }
-            });
-            remove.addEventListener('click', async () => {
-                const ok = !window.SiteFeedback?.confirm || await window.SiteFeedback.confirm('이 탭의 영상은 전체 목록에만 남습니다. 탭을 지울까요?');
-                if (!ok) return;
-                navError('');
-                try {
-                    renderNav(await navRequest('/api/media/official/nav/tabs/' + encodeURIComponent(tab.key) + '/delete', {}));
-                    window.location.reload();
-                } catch (error) {
-                    navError(error.message);
-                }
-            });
-            row.append(name, save, remove);
-            block.append(row);
-            (tab.subsections || []).forEach((sub) => {
-                const subRow = document.createElement('div');
-                subRow.className = 'media-nav-row media-nav-sub';
-                const subName = navField(sub.label + ' 이름', sub.label);
-                const subSave = navButton('이름 저장', 'ar-text-btn');
-                const subRemove = navButton('삭제', 'ar-text-btn');
-                const path = '/api/media/official/nav/tabs/' + encodeURIComponent(tab.key) + '/subsections/' + encodeURIComponent(sub.key);
-                subSave.addEventListener('click', async () => {
-                    navError('');
-                    try {
-                        renderNav(await navRequest(path, { label: subName.value }));
-                        window.location.reload();
-                    } catch (error) {
-                        navError(error.message);
-                    }
-                });
-                subRemove.addEventListener('click', async () => {
-                    const ok = !window.SiteFeedback?.confirm || await window.SiteFeedback.confirm('이 속탭의 영상은 이 탭의 전체로 이동합니다. 속탭을 지울까요?');
-                    if (!ok) return;
-                    navError('');
-                    try {
-                        renderNav(await navRequest(path + '/delete', {}));
-                        window.location.reload();
-                    } catch (error) {
-                        navError(error.message);
-                    }
-                });
-                subRow.append(subName, subSave, subRemove);
-                block.append(subRow);
-            });
-            const addSub = document.createElement('form');
-            addSub.className = 'media-nav-row media-nav-sub';
-            const addName = navField('새 속탭', '');
-            addName.placeholder = '새 속탭';
-            addName.required = true;
-            const add = navButton('속탭 추가', 'ar-text-btn');
-            add.type = 'submit';
-            addSub.append(addName, add);
-            addSub.addEventListener('submit', async (event) => {
-                event.preventDefault();
-                navError('');
-                try {
-                    renderNav(await navRequest('/api/media/official/nav/tabs/' + encodeURIComponent(tab.key) + '/subsections', { label: addName.value }));
-                    window.location.reload();
-                } catch (error) {
-                    navError(error.message);
-                }
-            });
-            block.append(addSub);
-            list.append(block);
+        if (!list || !window.MediaNavList) return;
+        const tabPath = (key) => '/api/media/official/nav/tabs/' + encodeURIComponent(key);
+        MediaNavList.render(list, tabs, {
+            confirm: (message) => !window.SiteFeedback?.confirm || window.SiteFeedback.confirm(message),
+            renameTab: (tab, label) => commitNav(() => navRequest(tabPath(tab.key), { label })),
+            deleteTab: (tab) => commitNav(() => navRequest(tabPath(tab.key) + '/delete', {})),
+            renameSub: (tab, sub, label) => commitNav(() => navRequest(tabPath(tab.key) + '/subsections/' + encodeURIComponent(sub.key), { label })),
+            deleteSub: (tab, sub) => commitNav(() => navRequest(tabPath(tab.key) + '/subsections/' + encodeURIComponent(sub.key) + '/delete', {})),
+            addSub: (tab, label) => commitNav(() => navRequest(tabPath(tab.key) + '/subsections', { label }))
         });
     }
 
