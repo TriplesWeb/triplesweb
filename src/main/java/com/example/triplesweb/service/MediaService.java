@@ -18,6 +18,7 @@ import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,9 @@ public class MediaService {
     private final YoutubeDataApiClient yt;
     private final LocalMediaCatalog localCatalog;
     private final MediaCatalogCache catalogCache;
+
+    @Autowired(required = false)
+    private MediaNavService mediaNav;
 
     @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
     private String officialChannelId;
@@ -153,7 +157,7 @@ public class MediaService {
             MediaDto video = entry.getValue();
             video.setArtistNames(joinNames(names.get(entry.getKey())));
             localCatalog.applyTabOverride(video);
-            video.setTab(MediaTabClassifier.correctMvTab(video.getTab(), video.getTitle()));
+            video.setTab(visibleTab(video.getTab(), video.getTitle()));
         }
         applyAdminDescriptions(byId.values());
         return new ArrayList<>(localCatalog.appendMissing(List.copyOf(byId.values())));
@@ -245,7 +249,7 @@ public class MediaService {
         String ytId=dto.getYoutubeId().trim();
         String storedTab = mediaTab(tab);
         if (storedTab == null) storedTab = MediaTabClassifier.tabFor(dto.getTitle());
-        storedTab = MediaTabClassifier.correctMvTab(storedTab, dto.getTitle());
+        storedTab = visibleTab(storedTab, dto.getTitle());
         mediaRepository.findByYoutubeIdIgnoreCase(ytId).ifPresent(mediaRepository::delete);
         long sortOrder=addFirst ? mediaRepository.minSortOrder(storedTab)-1 : mediaRepository.maxSortOrder(storedTab)+1;
         Media entity=Media.builder().youtubeId(ytId).tab(storedTab)
@@ -254,7 +258,7 @@ public class MediaService {
                 .viewCount(dto.getViews()!=null?dto.getViews():0L)
                 .description(storeAdminDescription(dto.getDescription()))
                 .publishedOn(parseDate(dto.getPublishedOn()))
-                .subsection(MediaSubsection.storedKey(storedTab, dto.getSubsection()))
+                .subsection(storedSubsection(storedTab, dto.getSubsection()))
                 .sortOrder(sortOrder).build();
         entity.setArtists(resolveArtists(artistNames));
         mediaRepository.save(entity);
@@ -437,8 +441,18 @@ public class MediaService {
                 .title(m.getMediaTitle()).duration(m.getMediaDur()).views(views)
                 .viewCountFmt(NumberFormat.getInstance().format(views)).description(visibleDescription(m.getDescription()))
                 .artistNames(m.getArtistNames()).publishedOn(m.getPublishedOn()==null?"":m.getPublishedOn().toString()).build());
-        dto.setTab(MediaTabClassifier.correctMvTab(dto.getTab(), dto.getTitle()));
+        dto.setTab(visibleTab(dto.getTab(), dto.getTitle()));
         return dto;
+    }
+
+    private String visibleTab(String tab, String title) {
+        String corrected = MediaTabClassifier.correctMvTab(tab, title);
+        return mediaNav == null ? corrected : mediaNav.place(corrected);
+    }
+
+    private String storedSubsection(String tab, String raw) {
+        if (mediaNav != null) return mediaNav.storedSubsection(tab, raw);
+        return MediaSubsection.storedKey(tab, raw);
     }
 
     public int reclassifyStoredTabs() {
@@ -455,6 +469,7 @@ public class MediaService {
         }
         int changed = 0;
         for (Media media : mediaRepository.findAll()) {
+            if (MediaNavService.POOL.equals(media.getTab())) continue;
             String member = MediaSubsection.memberKey(media.getChannelId());
             if (member != null) {
                 if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
@@ -463,8 +478,17 @@ public class MediaService {
                     media.setTab(MediaTab.EXTERNAL.getKey());
                     rowChanged = true;
                 }
-                if (!member.equals(media.getSubsection())) {
-                    media.setSubsection(member);
+                String stored = member;
+                if (mediaNav != null && mediaNav.state().ready()) {
+                    stored = mediaNav.storedSubsection(MediaTab.EXTERNAL.getKey(), member);
+                }
+                if (stored == null) {
+                    if (media.getSubsection() != null) {
+                        media.setSubsection(null);
+                        rowChanged = true;
+                    }
+                } else if (!stored.equals(media.getSubsection())) {
+                    media.setSubsection(stored);
                     rowChanged = true;
                 }
                 if (rowChanged) changed++;
@@ -481,8 +505,10 @@ public class MediaService {
                     : MediaTabClassifier.tabFor(
                     media.getMediaTitle(), media.getMediaDur(), official, musicShow,
                     inMv, namuExternal, false);
-            if (next.equals(media.getTab())) continue;
-            media.setTab(next);
+            String placed = mediaNav == null ? next : mediaNav.place(next);
+            if (placed.equals(media.getTab())) continue;
+            media.setTab(placed);
+            if (MediaNavService.POOL.equals(placed)) media.setSubsection(null);
             changed++;
         }
         if (changed > 0) evictCatalog();
@@ -504,15 +530,16 @@ public class MediaService {
         media.setPublishedOn(parseDate(publishedOn));
         media.setArtists(resolveArtists(artistNames));
         String nextTab = mediaTab(tab);
-        if (nextTab != null) media.setTab(MediaTabClassifier.correctMvTab(nextTab, media.getMediaTitle()));
-        media.setSubsection(MediaSubsection.storedKey(nextTab != null ? nextTab : media.getTab(), subsection));
+        if (nextTab != null) media.setTab(visibleTab(nextTab, media.getMediaTitle()));
+        media.setSubsection(storedSubsection(nextTab != null ? nextTab : media.getTab(), subsection));
         evictCatalog();
         return true;
     }
 
-    private static String mediaTab(String tab) {
+    private String mediaTab(String tab) {
         if (tab == null || tab.isBlank()) return null;
         String key = tab.trim().toLowerCase(Locale.ROOT);
+        if (mediaNav != null && mediaNav.hasTab(key)) return key;
         for (MediaTab candidate : MediaTab.values()) {
             if (candidate.getKey().equals(key)) return candidate.getKey();
         }

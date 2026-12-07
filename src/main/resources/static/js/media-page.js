@@ -259,6 +259,11 @@
                     subtabs.replaceWith(document.importNode(nextSubtabs, true));
                     revealActiveMediaTab();
                 }
+                const picker = shell.querySelector('.media-subtab-picker');
+                const nextPicker = nextShell.querySelector('.media-subtab-picker');
+                if (picker && nextPicker) picker.replaceWith(document.importNode(nextPicker, true));
+                else if (picker) picker.remove();
+                else if (nextPicker) shell.querySelector('.media-tabs')?.after(document.importNode(nextPicker, true));
                 const catalog = document.getElementById('mediaCatalog');
                 const nextCatalog = doc.getElementById('mediaCatalog');
                 if (catalog && nextCatalog) {
@@ -1065,7 +1070,6 @@
                 if (!day || (from && day < from) || (to && day > to)) return false;
             }
             if (members.length) {
-                if ((row.fullLineup || row.memberBadges?.some((badge) => badge.fullLineup)) && members.length < 24) return false;
                 const names = String(row.artistNames || '').split(',').map((name) => name.trim().toLowerCase().replace(/\s+/g, '')).filter(Boolean);
                 if (!members.some((member) => names.includes(member))) return false;
             }
@@ -1464,49 +1468,16 @@
         syncSubsectionField(form, '');
     }
 
-    const subsectionChoices = {
-        signal: [
-            { key: 'gapyeong', label: '가평 HAUS' },
-            { key: 'tokyo', label: '도쿄 HAUS' },
-            { key: 'seongsu', label: '성수/여의도/남산' },
-            { key: 'allHaus', label: '모두 HAUS' },
-            { key: 'debut24', label: '24명 데뷔 이후' }
-        ],
-        music: [
-            { key: 'theshow', label: '더쇼' },
-            { key: 'showchamp', label: '쇼챔' },
-            { key: 'mcountdown', label: '엠카' },
-            { key: 'musicbank', label: '뮤뱅' },
-            { key: 'musiccore', label: '음중' },
-            { key: 'inkigayo', label: '인가' },
-            { key: 'other', label: '기타' }
-        ],
-        shorts: [
-            { key: 'collaboration', label: '챌린지 품앗이' },
-            { key: 'challenge', label: '챌린지' },
-            { key: 'signal-preview', label: '시그널 미리보기' }
-        ],
-        shorts: [
-            { key: 'collaboration', label: '챌린지 품앗이' },
-            { key: 'challenge', label: '챌린지' },
-            { key: 'signal-preview', label: '시그널 미리보기' }
-        ],
-        secret: [{ key: 's1', label: '시즌1' }, { key: 's2', label: '시즌2' }],
-        fancam: [{ key: 'group', label: '단체' }, { key: 'solo', label: '개인' }],
-        external: [
-            { key: 'chaeyeon', label: '채연 유튜브' },
-            { key: 'badge', label: '배지전쟁' },
-            { key: 'hayeon', label: '하연 유튜브' },
-            { key: 'guest', label: '게스트' }
-        ],
-        contents: [
-            { key: 'teaser', label: '티저' },
-            { key: 'clip', label: '클립' },
-            { key: 'live', label: '라이브' },
-            { key: 'cover', label: '커버곡' },
-            { key: 'other', label: '기타' }
-        ]
-    };
+    function subsectionChoicesFor(tab) {
+        const node = document.getElementById('mediaNavChoices');
+        if (!node) return [];
+        try {
+            const choices = JSON.parse(node.textContent || '{}');
+            return choices[tab] || [];
+        } catch (_) {
+            return [];
+        }
+    }
 
     function syncSubsectionField(form, selected) {
         if (!form) return;
@@ -1514,7 +1485,7 @@
         const select = form.querySelector('[name=subsection]');
         const tab = form.querySelector('[name=tab]');
         if (!field || !select || !tab) return;
-        const choices = subsectionChoices[tab.value] || [];
+        const choices = subsectionChoicesFor(tab.value);
         const show = choices.length > 0;
         field.hidden = !show;
         select.disabled = !show;
@@ -1603,6 +1574,184 @@
             if (submit) submit.disabled = false;
         }
     }
+
+    function closeSubtabMenu() {
+        const menu = document.getElementById('mediaSubtabMenu');
+        const button = document.querySelector('.media-subtab-picker__toggle');
+        if (menu) menu.hidden = true;
+        if (button) button.setAttribute('aria-expanded', 'false');
+    }
+
+    document.addEventListener('click', (event) => {
+        const toggle = event.target.closest?.('.media-subtab-picker__toggle');
+        if (toggle) {
+            const menu = document.getElementById('mediaSubtabMenu');
+            if (!menu) return;
+            const open = menu.hidden;
+            menu.hidden = !open;
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            return;
+        }
+        if (!event.target.closest?.('.media-subtab-picker')) closeSubtabMenu();
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeSubtabMenu();
+    });
+
+    function navError(message) {
+        const error = document.getElementById('mediaNavError');
+        if (!error) return;
+        error.hidden = !message;
+        error.textContent = message || '';
+    }
+
+    async function navRequest(url, fields) {
+        const headers = authHeaders({ Accept: 'application/json' });
+        const requestHeaders = headers instanceof Headers ? headers : new Headers(headers || {});
+        const options = { method: fields ? 'POST' : 'GET', headers: requestHeaders, credentials: 'same-origin' };
+        if (fields) {
+            requestHeaders.set('Content-Type', 'application/x-www-form-urlencoded');
+            options.body = new URLSearchParams(fields);
+        }
+        const response = await fetch(url, options);
+        const text = await response.text();
+        if (!response.ok) {
+            let detail = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            try {
+                const body = JSON.parse(text);
+                detail = body.detail || body.message || detail;
+            } catch (_) { /* 본문이 글이다 */ }
+            throw new Error(detail || '저장하지 못했습니다.');
+        }
+        return text ? JSON.parse(text) : [];
+    }
+
+    function navField(label, value) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.maxLength = 40;
+        input.value = value;
+        input.setAttribute('aria-label', label);
+        return input;
+    }
+
+    function navButton(label, className) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.textContent = label;
+        return button;
+    }
+
+    function renderNav(tabs) {
+        const list = document.getElementById('mediaNavList');
+        if (!list) return;
+        list.replaceChildren();
+        tabs.forEach((tab) => {
+            const block = document.createElement('section');
+            block.className = 'media-nav-tab';
+            const row = document.createElement('div');
+            row.className = 'media-nav-row';
+            const name = navField(tab.label + ' 이름', tab.label);
+            const save = navButton('이름 저장', 'ar-text-btn');
+            const remove = navButton('삭제', 'ar-text-btn');
+            save.addEventListener('click', async () => {
+                navError('');
+                try {
+                    renderNav(await navRequest('/api/media/official/nav/tabs/' + encodeURIComponent(tab.key), { label: name.value }));
+                    window.location.reload();
+                } catch (error) {
+                    navError(error.message);
+                }
+            });
+            remove.addEventListener('click', async () => {
+                const ok = !window.SiteFeedback?.confirm || await window.SiteFeedback.confirm('이 탭의 영상은 전체 목록에만 남습니다. 탭을 지울까요?');
+                if (!ok) return;
+                navError('');
+                try {
+                    renderNav(await navRequest('/api/media/official/nav/tabs/' + encodeURIComponent(tab.key) + '/delete', {}));
+                    window.location.reload();
+                } catch (error) {
+                    navError(error.message);
+                }
+            });
+            row.append(name, save, remove);
+            block.append(row);
+            (tab.subsections || []).forEach((sub) => {
+                const subRow = document.createElement('div');
+                subRow.className = 'media-nav-row media-nav-sub';
+                const subName = navField(sub.label + ' 이름', sub.label);
+                const subSave = navButton('이름 저장', 'ar-text-btn');
+                const subRemove = navButton('삭제', 'ar-text-btn');
+                const path = '/api/media/official/nav/tabs/' + encodeURIComponent(tab.key) + '/subsections/' + encodeURIComponent(sub.key);
+                subSave.addEventListener('click', async () => {
+                    navError('');
+                    try {
+                        renderNav(await navRequest(path, { label: subName.value }));
+                        window.location.reload();
+                    } catch (error) {
+                        navError(error.message);
+                    }
+                });
+                subRemove.addEventListener('click', async () => {
+                    const ok = !window.SiteFeedback?.confirm || await window.SiteFeedback.confirm('이 속탭의 영상은 이 탭의 전체로 이동합니다. 속탭을 지울까요?');
+                    if (!ok) return;
+                    navError('');
+                    try {
+                        renderNav(await navRequest(path + '/delete', {}));
+                        window.location.reload();
+                    } catch (error) {
+                        navError(error.message);
+                    }
+                });
+                subRow.append(subName, subSave, subRemove);
+                block.append(subRow);
+            });
+            const addSub = document.createElement('form');
+            addSub.className = 'media-nav-row media-nav-sub';
+            const addName = navField('새 속탭', '');
+            addName.placeholder = '새 속탭';
+            addName.required = true;
+            const add = navButton('속탭 추가', 'ar-text-btn');
+            add.type = 'submit';
+            addSub.append(addName, add);
+            addSub.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                navError('');
+                try {
+                    renderNav(await navRequest('/api/media/official/nav/tabs/' + encodeURIComponent(tab.key) + '/subsections', { label: addName.value }));
+                    window.location.reload();
+                } catch (error) {
+                    navError(error.message);
+                }
+            });
+            block.append(addSub);
+            list.append(block);
+        });
+    }
+
+    document.getElementById('mediaNavOpen')?.addEventListener('click', async () => {
+        const dialog = document.getElementById('mediaNavModal');
+        navError('');
+        openArDialog(dialog);
+        try {
+            renderNav(await navRequest('/api/media/official/nav'));
+        } catch (error) {
+            navError(error.message);
+        }
+    });
+    document.getElementById('mediaNavAdd')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const input = event.currentTarget.elements.namedItem('label');
+        navError('');
+        try {
+            renderNav(await navRequest('/api/media/official/nav/tabs', { label: input.value }));
+            input.value = '';
+            window.location.reload();
+        } catch (error) {
+            navError(error.message);
+        }
+    });
 
     if (window.__openMediaAdd) openAddModal();
     const initialEdit = document.getElementById('mediaEditVideo');

@@ -13,6 +13,7 @@ import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -59,6 +60,9 @@ public class MediaChannelSyncService {
     private final PlatformTransactionManager transactionManager;
     private final MediaCatalogCache catalogCache;
     private final ReentrantLock lock = new ReentrantLock();
+
+    @Autowired(required = false)
+    private MediaNavService mediaNav;
     private final AtomicBoolean searchedOnce = new AtomicBoolean(false);
     private final AtomicBoolean searchStarted = new AtomicBoolean(false);
 
@@ -126,7 +130,7 @@ public class MediaChannelSyncService {
         worker.start();
     }
 
-    @Scheduled(fixedDelayString = "${media.sync.latest-ms:1800000}", initialDelayString = "${media.sync.initial-delay-ms:5000}")
+    @Scheduled(fixedDelayString = "${media.sync.latest-ms:60000}", initialDelayString = "${media.sync.initial-delay-ms:5000}")
     public void scheduledLatest() {
         runQuietly(() -> searchedOnce.get() ? syncLatest() : searchAndMark());
     }
@@ -450,8 +454,9 @@ public class MediaChannelSyncService {
                 } else {
                     boolean wasShort = MediaTab.SHORTS.getKey().equals(current.getTab());
                     boolean confirmedRegular = wasShort && !platformShort && formats.regular().contains(video.id());
-                    if ((!wasShort && platformShort) || (!current.isCuratedTab() && confirmedRegular)) {
-                        current.setTab(targetTab);
+                    if (!MediaNavService.POOL.equals(current.getTab())
+                            && ((!wasShort && platformShort) || (!current.isCuratedTab() && confirmedRegular))) {
+                        current.setTab(placeTab(targetTab));
                         changed = true;
                     }
                 }
@@ -464,7 +469,7 @@ public class MediaChannelSyncService {
                 continue;
             }
             if (fromHashtag && !platformShort) targetTab = MediaTab.EXTERNAL.getKey();
-            Media created = newMedia(video, artists, official, targetTab);
+            Media created = newMedia(video, artists, official, placeTab(targetTab));
             if (memberChannel && platformShort) assignMemberShort(created);
             else if (memberChannel) assignMemberChannel(created, video);
             if (fromHashtag || collaborationShort) {
@@ -668,6 +673,7 @@ public class MediaChannelSyncService {
     }
 
     private boolean assignMemberShort(Media media) {
+        if (MediaNavService.POOL.equals(media.getTab())) return false;
         boolean changed = false;
         if (!MediaTab.SHORTS.getKey().equals(media.getTab())) {
             media.setTab(MediaTab.SHORTS.getKey());
@@ -677,10 +683,11 @@ public class MediaChannelSyncService {
             media.setSubsection(null);
             changed = true;
         }
-        return changed;
+        return keepVisibleTab(media) || changed;
     }
 
     private boolean assignMemberChannel(Media media, YoutubeDataApiClient.ChannelVideo video) {
+        if (MediaNavService.POOL.equals(media.getTab())) return false;
         String subsection = MediaSubsection.memberKey(video == null ? null : video.channelId());
         if (subsection == null) return false;
         boolean changed = false;
@@ -688,11 +695,33 @@ public class MediaChannelSyncService {
             media.setTab(MediaTab.EXTERNAL.getKey());
             changed = true;
         }
-        if (!subsection.equals(media.getSubsection())) {
+        if (mediaNav != null && mediaNav.state().ready()) {
+            subsection = mediaNav.storedSubsection(MediaTab.EXTERNAL.getKey(), subsection);
+        }
+        if (subsection == null) {
+            if (media.getSubsection() != null) {
+                media.setSubsection(null);
+                changed = true;
+            }
+        } else if (!subsection.equals(media.getSubsection())) {
             media.setSubsection(subsection);
             changed = true;
         }
-        return changed;
+        return keepVisibleTab(media) || changed;
+    }
+
+    private String placeTab(String classified) {
+        return mediaNav == null || classified == null ? classified : mediaNav.place(classified);
+    }
+
+    /** 지운 탭으로 다시 넣지 않는다. */
+    private boolean keepVisibleTab(Media media) {
+        if (mediaNav == null || media == null || MediaNavService.POOL.equals(media.getTab())) return false;
+        String placed = mediaNav.place(media.getTab());
+        if (placed.equals(media.getTab())) return false;
+        media.setTab(placed);
+        media.setSubsection(null);
+        return true;
     }
 
     private String storedChannelId(YoutubeDataApiClient.ChannelVideo video, boolean official) {

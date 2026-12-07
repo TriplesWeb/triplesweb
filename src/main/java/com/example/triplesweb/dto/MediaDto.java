@@ -32,6 +32,10 @@ public class MediaDto {
     private String publishedOn;
     @Builder.Default private List<Map<String, Object>> memberBadges = new ArrayList<>();
     @Builder.Default private boolean addFirst = true;
+    /** 관리자가 이름을 바꿨거나 기본 탭이 아닐 때 카드에 보이는 탭 이름. */
+    private String displayTab;
+    /** 관리자가 이름을 바꾼 속탭. 비어 있으면 기본 분류 이름을 쓴다. */
+    private String displaySubsection;
     public boolean hasMembers() {
         return memberBadges != null && !memberBadges.isEmpty();
     }
@@ -40,6 +44,7 @@ public class MediaDto {
 
     /** 프로필 등 UI 표시용 탭 한글명 */
     public String getTabLabel() {
+        if (displayTab != null && !displayTab.isBlank()) return displayTab;
         return MediaTab.from(tab == null ? "mv" : tab).getKor();
     }
 
@@ -49,6 +54,7 @@ public class MediaDto {
 
     /** 카드와 재생창에서 상위 탭 이름 오른쪽에 붙는 속탭 이름. */
     public String getSubsectionLabel() {
+        if (displaySubsection != null) return displaySubsection;
         if (tab == null || tab.isBlank()) return "";
         if (MediaTab.SIGNAL.getKey().equals(tab)) {
             MediaSignalEra pinned = MediaSignalEra.fromKey(subsection);

@@ -15,6 +15,7 @@ import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
 import com.example.triplesweb.service.MediaChannelSyncService;
 import com.example.triplesweb.service.MediaGroupCast;
+import com.example.triplesweb.service.MediaNavService;
 import com.example.triplesweb.service.MediaService;
 import com.example.triplesweb.service.MediaViewCountService;
 import com.example.triplesweb.service.MediaYoutubeCastService;
@@ -62,6 +63,7 @@ class MediaArchiveControllerTest {
     @MockitoBean MediaViewCountService mediaViewCounts;
     @MockitoBean MediaYoutubeCastService youtubeCast;
     @MockitoBean MediaGroupCast groupCast;
+    @MockitoBean MediaNavService mediaNav;
     @MockitoBean MediaChannelSyncService youtubeSync;
     @MockitoBean ArtistRepository artistRepository;
     @MockitoBean ScheduleRepository scheduleRepository;
@@ -238,7 +240,7 @@ class MediaArchiveControllerTest {
     }
 
     @Test
-    void partialMemberFiltersExcludeTheFullLineupButKeepIndividualVideos() throws Exception {
+    void memberFilterKeepsEveryVideoThatStoresTheSelectedMember() throws Exception {
         List<String> lineup = MemberPortraitOptions.koreanOrder();
         MediaDto full = video(1, "contents", "단체 무대", "3:20", "2026-11-02");
         full.setArtistNames(String.join(",", lineup));
@@ -254,11 +256,29 @@ class MediaArchiveControllerTest {
             var html = mvc.perform(request).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             var page = Jsoup.parse(html);
-            assertThat(page.select(".media-card__title").eachText()).contains("두 명 영상");
+            assertThat(page.select(".media-card__title").eachText()).contains("두 명 영상", "단체 무대");
             assertThat(page.select(".media-card__members")).isEmpty();
-            assertThat(page.select(".media-card__title").eachText().contains("단체 무대"))
-                    .isEqualTo(memberCount == 0 || memberCount == 24);
         }
+    }
+
+    @Test
+    void memberFilterUsesOnlyStoredCast() throws Exception {
+        MediaDto seoyeon = video(1, "fancam", "윤서연 직캠", "3:10", "2026-11-02");
+        seoyeon.setArtistNames("윤서연");
+        seoyeon.setDescription("#김채연");
+        MediaDto empty = video(2, "fancam", "출연 없는 영상", "3:20", "2026-11-01");
+        empty.setArtistNames("");
+        when(media.allByTab("fancam")).thenReturn(List.of(seoyeon, empty));
+        when(groupCast.membersMentioned(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of("김채연"));
+
+        String hers = mvc.perform(get("/media/official").param("tab", "fancam").param("members", "윤서연"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(hers).select(".media-card__title").eachText()).containsExactly("윤서연 직캠");
+
+        String other = mvc.perform(get("/media/official").param("tab", "fancam").param("members", "김채연"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(other).select(".media-card__title")).isEmpty();
     }
 
     @Test
@@ -401,8 +421,8 @@ class MediaArchiveControllerTest {
 
         String html = mvc.perform(get("/media/official").param("tab", "signal").param("members", "곽연지"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(html).select(".media-card__title").eachText()).contains("대구즈의 막창 먹방 | SIGNAL 261014");
-        assertThat(html).contains("\"name\":\"코토네\"", "\"name\":\"곽연지\"");
+        assertThat(Jsoup.parse(html).select(".media-card__title")).isEmpty();
+        assertThat(html).doesNotContain("\"name\":\"코토네\"", "\"name\":\"곽연지\"");
         assertThat(clip.getArtistNames()).isNull();
 
         mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", clip.getYoutubeId()).param("tab", "signal"))
@@ -434,8 +454,8 @@ class MediaArchiveControllerTest {
 
         String html = mvc.perform(get("/media/official").param("tab", "signal").param("members", "윤서연"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(html).select(".media-card__title").eachText()).containsExactly(clip.getTitle());
-        assertThat(html).contains("\"name\":\"윤서연\"");
+        assertThat(Jsoup.parse(html).select(".media-card__title")).isEmpty();
+        assertThat(html).doesNotContain("\"name\":\"윤서연\"");
         assertThat(clip.getArtistNames()).isNull();
         mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", clip.getYoutubeId())
                         .param("tab", "signal"))
