@@ -6,21 +6,24 @@
     <link rel="stylesheet" href="{{#asset}}/css/main-upcoming.css{{/asset}}">
 </head><body class="site-page main-page min-h-screen flex flex-col bg-background text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container">
 
-<!-- 엠비언트 배경 은은한 빛 효과 -->
-<div class="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-    <div class="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-secondary-container/10 blur-[120px]"></div>
-    <div class="absolute top-1/3 -right-32 w-[30rem] h-[30rem] rounded-full bg-primary-container/5 blur-[140px]"></div>
-    <div class="absolute -bottom-32 left-1/3 w-[36rem] h-[36rem] rounded-full bg-primary-container/5 blur-[160px]"></div>
-</div>
+<!-- Editorial home: real content first, no ambient animation. -->
 
 <!-- 헤더 레이아웃 포함 -->
 {{>layout/header}}
 
 <!-- 메인 레이아웃 컨테이너 -->
-<main class="relative z-10 max-w-7xl w-full mx-auto px-4 py-6 flex flex-col gap-6">
+<main id="home-main" class="home-editorial relative z-10 max-w-7xl w-full mx-auto px-4 py-6 flex flex-col gap-6">
+    <div class="home-masthead">
+        <div>
+            <p class="ed-kicker"><span aria-hidden="true"></span> THE COSMOS OF ALL POSSIBILITIES</p>
+            <h1>tripleS<span class="home-masthead-accent">.</span> <span class="home-masthead-sub">Community</span></h1>
+            <p class="home-masthead-description">트리플에스의 음악, 일정과 순간을 한곳에서.</p>
+        </div>
+        <div class="home-masthead-index" aria-hidden="true"><span>24 S</span><span>ONE COSMOS</span></div>
+    </div>
 
     <!-- 1. 최신 앨범 히어로(좌) + 공식 미디어(우) -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <section class="home-feature-grid grid grid-cols-1 lg:grid-cols-12 gap-5" aria-label="최신 음악과 공식 영상">
 
         <!-- 한·일 최신 발매 앨범 (선공개·정보 부족 제외) -->
         <a href="{{homeAlbumHero.href}}" class="main-hero-card lg:col-span-5 bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-4 backdrop-blur-md shadow-xl flex flex-col relative overflow-hidden group no-underline">
@@ -30,8 +33,8 @@
                 <span class="main-hero-sheen" aria-hidden="true"></span>
 
                 <div class="main-hero-copy">
-                    <span class="main-hero-badge">컴백</span>
-                    <h3 class="main-hero-title">{{homeAlbumHero.title}}</h3>
+                    <span class="main-hero-badge">LATEST RELEASE · 컴백</span>
+                    <h2 class="main-hero-title">{{homeAlbumHero.title}}</h2>
                     <p class="main-hero-summary">{{homeAlbumHero.summary}}</p>
                     <span class="main-hero-cta">{{homeAlbumHero.ctaLabel}} <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
                 </div>
@@ -39,12 +42,12 @@
         </a>
 
         <!-- 비디오 영역 -->
-        <div class="lg:col-span-7 bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-4 backdrop-blur-md shadow-xl flex flex-col justify-between">
-            <div class="flex items-center justify-between pb-3 mb-2 border-b border-outline-variant/30">
+        <div class="home-media-card lg:col-span-7 bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-4 backdrop-blur-md shadow-xl flex flex-col justify-between">
+            <div class="home-media-heading flex items-center justify-between pb-3 mb-2 border-b border-outline-variant/30">
                 <div class="flex items-center gap-2">
-                    <span class="font-mono text-xs text-on-surface font-semibold tracking-wider">OFFICIAL MEDIA</span>
+                    <span class="ed-kicker">02 / OFFICIAL MEDIA</span>
                 </div>
-                <span class="text-xs text-on-surface-variant font-mono">LOVE &amp; POP Pt.2 : Andless</span>
+                <span class="home-media-title">LOVE &amp; POP Pt.2 : Andless</span>
             </div>
             <div class="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-outline-variant/30" id="home-yt-facade"
                  data-youtube-id="uqJ6GDJSyfY" data-youtube-title="tripleS LOVE &amp; POP Pt.2 : Andless">
@@ -81,11 +84,11 @@
     </section>
 
     <!-- 2. 스케줄: 미니 달력 + 다가오는 일정 -->
-    <section class="bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-5 backdrop-blur-md shadow-xl">
+    <section class="home-panel home-schedule bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-5 backdrop-blur-md shadow-xl" aria-labelledby="home-schedule-title">
         <div class="flex items-center justify-between border-b border-outline-variant/30 pb-3 mb-4">
             <div class="flex items-center gap-2">
                 <span class="material-symbols-outlined text-primary-container text-xl">calendar_month</span>
-                <h3 class="text-base font-bold text-on-surface">스케줄</h3>
+                <div><p class="ed-kicker">03 / SCHEDULE</p><h2 id="home-schedule-title" class="home-section-title">스케줄</h2></div>
             </div>
             <a href="/schedule" class="text-xs text-on-surface-variant hover:text-primary-container flex items-center gap-0.5 transition-colors">
                 전체 달력 <span class="material-symbols-outlined text-sm">chevron_right</span>
@@ -129,7 +132,7 @@
     </section>
 
     <!-- 3. 아티스트 소개 섹션 -->
-    <section class="main-fade-up bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-6 backdrop-blur-md shadow-xl">
+    <section class="home-panel home-intro main-fade-up bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-6 backdrop-blur-md shadow-xl">
         <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
             <div class="md:col-span-4 rounded-xl overflow-hidden border border-outline-variant/30 aspect-video md:aspect-[4/3]">
                 <img src="/uploads/images/tripleS.jpg" {{#uploadVariants}}srcset|360,480,720|/uploads/images/tripleS.jpg{{/uploadVariants}} sizes="(min-width: 1024px) 30vw, calc(100vw - 5rem)" loading="lazy" decoding="async" alt="tripleS" class="w-full h-full object-cover hover:scale-105 transition-transform duration-500">
@@ -137,7 +140,7 @@
             <div class="md:col-span-8 space-y-3">
                 <div class="flex items-center gap-3">
                     <span class="w-1.5 h-6 bg-primary-container rounded-full"></span>
-                    <h2 class="text-2xl font-bold text-on-surface">Who is tripleS?</h2>
+                    <div><p class="ed-kicker">04 / ABOUT</p><h2 class="home-section-title">Who is tripleS?</h2></div>
                 </div>
                 <p class="text-sm text-on-surface-variant leading-relaxed text-justify">
                     tripleS(트리플에스)는 모드하우스가 결성한 대한민국의 24인조 걸그룹이다. 팬 투표 '그래비티(Gravity)'로 유닛인 '디멘션(Dimension)' 구성과 활동 방향을 정하며, 국내 최다 인원 걸그룹으로 활동하고 있다.
@@ -152,11 +155,11 @@
     </section>
 
     <section class="grid grid-cols-1 gap-6 items-start">
-        <div class="main-fade-up bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-5 backdrop-blur-md shadow-xl">
+        <div class="home-panel home-archive main-fade-up bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-5 backdrop-blur-md shadow-xl">
             <div class="flex items-center justify-between border-b border-outline-variant/30 pb-3 mb-4">
                 <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary-container text-xl">photo_library</span>
-                    <h3 class="text-base font-bold text-on-surface">아카이브</h3>
+                    <div><p class="ed-kicker">05 / ARCHIVE</p><h2 class="home-section-title">아카이브</h2></div>
                 </div>
                 <a href="/media/archive" class="text-xs text-on-surface-variant hover:text-primary-container flex items-center gap-0.5 transition-colors">
                     전체보기 <span class="material-symbols-outlined text-sm">chevron_right</span>
@@ -170,14 +173,14 @@
                 {{#recentPhotos}}
                     <a href="/media/archive" class="main-archive-card group block rounded-xl overflow-hidden border border-outline-variant/30 bg-black/30 no-underline">
                         <img src="{{previewUrl}}" alt="{{title}}" referrerpolicy="no-referrer" loading="lazy" decoding="async" class="aspect-[4/3] w-full object-cover transition-transform duration-300 group-hover:scale-105">
-                        <span class="block truncate px-2.5 py-2 text-xs font-medium text-on-surface">{{title}}</span>
+                        <span class="home-archive-kind">PHOTO</span><span class="home-archive-title block px-2.5 py-2 text-xs font-medium text-on-surface">{{title}}</span>
                     </a>
                 {{/recentPhotos}}
                 {{#recentVideos}}
                     <a href="/media/archive?type=video" class="main-archive-card group block rounded-xl overflow-hidden border border-outline-variant/30 bg-black/30 no-underline">
                         {{#thumbnailUrl}}<img src="{{thumbnailUrl}}" alt="{{title}}" referrerpolicy="no-referrer" loading="lazy" class="aspect-[4/3] w-full object-cover transition-transform duration-300 group-hover:scale-105">{{/thumbnailUrl}}
                         {{^thumbnailUrl}}<span class="main-video-placeholder aspect-[4/3] w-full flex items-center justify-center text-xs text-on-surface-variant">영상</span>{{/thumbnailUrl}}
-                        <span class="block truncate px-2.5 py-2 text-xs font-medium text-on-surface">{{title}}</span>
+                        <span class="home-archive-kind">VIDEO</span><span class="home-archive-title block px-2.5 py-2 text-xs font-medium text-on-surface">{{title}}</span>
                     </a>
                 {{/recentVideos}}
                 {{^recentPhotos}}

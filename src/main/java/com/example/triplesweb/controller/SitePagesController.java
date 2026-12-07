@@ -20,13 +20,13 @@ public class SitePagesController {
     public String account(Model model) { return pending(model, "마이페이지"); }
 
     @GetMapping("/terms")
-    public String terms(Model model) { return pending(model, "이용약관"); }
+    public String terms(Model model) { model.addAttribute("pageTitle", "이용약관"); return "navigation/policy-pending"; }
 
     @GetMapping("/privacy")
-    public String privacy(Model model) { return pending(model, "개인정보처리방침"); }
+    public String privacy(Model model) { model.addAttribute("pageTitle", "개인정보처리방침"); return "navigation/policy-pending"; }
 
     @GetMapping("/policy")
-    public String policy(Model model) { return pending(model, "운영정책"); }
+    public String policy(Model model) { model.addAttribute("pageTitle", "운영정책"); return "navigation/policy-pending"; }
 
     private String pending(Model model, String title) {
         model.addAttribute("pageTitle", title);
