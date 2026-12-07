@@ -213,7 +213,7 @@ public class MediaArchiveController {
             shortForm = new ArrayList<>();
             for (MediaDto video : filtered) {
                 if (shortForm(video)) shortForm.add(video);
-                else longForm.add(video);
+                else if (archiveOnInitialScreen(video, all)) longForm.add(video);
             }
         }
         MediaDto featured = null;
@@ -638,7 +638,7 @@ public class MediaArchiveController {
         List<MediaDto> shortForm = new ArrayList<>();
         for (MediaDto video : filtered) {
             if (shortForm(video)) shortForm.add(video);
-            else longForm.add(video);
+            else if (archiveOnInitialScreen(video, all)) longForm.add(video);
         }
         SortedSplit built = new SortedSplit(source, List.copyOf(longForm), List.copyOf(shortForm));
         sortedSplitCache.put(key, built);
@@ -1111,6 +1111,11 @@ public class MediaArchiveController {
 
     private static boolean shortForm(MediaDto video) {
         return video != null && MediaTab.SHORTS.getKey().equals(video.getTab());
+    }
+
+    /** 전체 초기 화면의 아카이브 그리드에는 1분 이하 영상을 두지 않는다. Shorts 영역은 그대로 둔다. */
+    private static boolean archiveOnInitialScreen(MediaDto video, boolean all) {
+        return !all || !MediaOrdering.isShort(video.getDuration());
     }
 
     private static boolean belongsToTab(MediaDto video, String tab) {
