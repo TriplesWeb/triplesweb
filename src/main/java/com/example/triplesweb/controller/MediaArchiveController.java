@@ -620,13 +620,6 @@ public class MediaArchiveController {
         return list != null && list.getClass().getName().startsWith("java.util.ImmutableCollections");
     }
 
-    private static List<MediaDto> copyPageItems(List<MediaDto> items) {
-        if (items == null || items.isEmpty()) return List.of();
-        List<MediaDto> copy = new ArrayList<>(items.size());
-        for (MediaDto item : items) copy.add(MediaService.copyOf(item));
-        return copy;
-    }
-
     private static List<String> selectedMembers(List<String> members, String artist) {
         LinkedHashSet<String> names = new LinkedHashSet<>();
         if (members != null) {
