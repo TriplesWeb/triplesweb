@@ -296,31 +296,53 @@ public class MediaChannelSyncService {
     }
 
     /**
-     * 한글 멤버 해시태그 영상을 조회수 순으로 모은다.
-     * 한 페이지에 조회수 1만 미만이 나오면 그 검색은 멈춘다.
+     * 이름·활동명마다 조회수 순으로 모은다.
+     * 한 바퀴에 검색어를 한 페이지씩만 넘기고, 마지막 영상 조회수가 1만 미만이면 그 검색어는 멈춘다.
      */
     private Set<String> koreanAudienceHashtagIds() {
+        List<String> queries = MediaHashtags.koreanMemberHashtagSearchQueries();
+        List<String> tokens = new ArrayList<>();
+        int[] pages = new int[queries.size()];
+        boolean[] active = new boolean[queries.size()];
+        for (int i = 0; i < queries.size(); i++) {
+            tokens.add(null);
+            active[i] = true;
+        }
         Set<String> ids = new LinkedHashSet<>();
-        for (String query : MediaHashtags.koreanMemberHashtagSearchQueries()) {
-            String pageToken = null;
-            for (int page = 0; page < 10; page++) {
-                YoutubeDataApiClient.SearchPage found = youtube.searchVideoPage(query, null, pageToken, "viewCount");
-                if (found == null || found.videoIds() == null || found.videoIds().isEmpty()) break;
+        int budget = 80;
+        while (budget > 0) {
+            boolean progressed = false;
+            for (int i = 0; i < queries.size() && budget > 0; i++) {
+                if (!active[i]) continue;
+                YoutubeDataApiClient.SearchPage found = youtube.searchVideoPage(queries.get(i), null, tokens.get(i), "viewCount");
+                budget--;
+                progressed = true;
+                pages[i]++;
+                if (found == null || found.videoIds() == null || found.videoIds().isEmpty()) {
+                    active[i] = false;
+                    continue;
+                }
                 List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(found.videoIds());
-                boolean below = false;
+                Long lastViews = null;
                 if (videos != null) {
                     for (YoutubeDataApiClient.ChannelVideo video : videos) {
-                        if (video == null || video.id() == null) continue;
-                        if (video.viewCount() == null || video.viewCount() < MIN_EXTERNAL_AUDIENCE) {
-                            below = true;
-                            continue;
+                        if (video == null || video.id() == null || video.viewCount() == null) continue;
+                        lastViews = video.viewCount();
+                        if (lastViews >= MIN_EXTERNAL_AUDIENCE
+                                && MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) {
+                            ids.add(video.id());
                         }
-                        if (MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) ids.add(video.id());
                     }
                 }
-                if (below || found.nextPageToken() == null || found.nextPageToken().isBlank()) break;
-                pageToken = found.nextPageToken();
+                String next = found.nextPageToken();
+                if (lastViews == null || lastViews < MIN_EXTERNAL_AUDIENCE
+                        || next == null || next.isBlank() || pages[i] >= 10) {
+                    active[i] = false;
+                } else {
+                    tokens.set(i, next);
+                }
             }
+            if (!progressed) break;
         }
         return ids;
     }

@@ -232,27 +232,22 @@ public final class MediaHashtags {
         return queries;
     }
 
-    /** 상세의 #트리플에스와 한글 이름·활동명 해시태그를 조회수 순으로 찾을 검색어. */
+    /**
+     * 24명 이름·활동명과 #트리플에스를 하나씩 검색한다.
+     * 한 줄로 묶으면 흔한 활동명 결과가 이름 검색을 밀어 낸다.
+     */
     public static List<String> koreanMemberHashtagSearchQueries() {
-        List<String> tags = new ArrayList<>();
+        LinkedHashSet<String> tags = new LinkedHashSet<>();
         tags.add("#트리플에스");
+        for (String name : MemberPortraitOptions.koreanOrder()) {
+            if (name.matches("[가-힣]+")) tags.add("#" + name);
+        }
         for (String name : MemberPortraitOptions.koreanOrder()) {
             for (String alias : MemberPortraitOptions.memberAliases(name)) {
                 if (alias.matches("[가-힣]+")) tags.add("#" + alias);
             }
         }
-        List<String> queries = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        for (String tag : tags) {
-            if (current.length() > 0 && current.length() + tag.length() + 1 > 180) {
-                queries.add(current.toString());
-                current.setLength(0);
-            }
-            if (current.length() > 0) current.append('|');
-            current.append(tag);
-        }
-        if (current.length() > 0) queries.add(current.toString());
-        return List.copyOf(queries);
+        return List.copyOf(tags);
     }
 
     /** 제목·상세에 #트리플에스 또는 한글 멤버 이름·활동명 해시태그가 있다. */

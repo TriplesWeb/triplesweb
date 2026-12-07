@@ -167,6 +167,10 @@ class MediaChannelSyncServiceTest {
         assertThat(inserted.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::isCuratedTab)
                 .containsExactly(tuple(kept, "external", true));
         assertThat(inserted.getValue().get(0).getArtists()).extracting(Artist::getName).containsExactly("윤서연");
+        verify(youtube).searchVideoPage(eq("#김유연"), isNull(), isNull(), eq("viewCount"));
+        verify(youtube).searchVideoPage(eq("#유연"), isNull(), isNull(), eq("viewCount"));
+        verify(youtube).searchVideoPage(eq("#트리플에스"), isNull(), isNull(), eq("viewCount"));
+        verify(youtube).searchVideoPage(eq("#지연"), isNull(), isNull(), eq("viewCount"));
     }
 
     private static YoutubeDataApiClient.ChannelVideo described(String id, String channel, String name, long views, String description) {
