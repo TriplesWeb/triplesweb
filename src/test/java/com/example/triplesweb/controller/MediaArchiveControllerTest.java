@@ -152,7 +152,7 @@ class MediaArchiveControllerTest {
     }
 
     @Test
-    void initialScreenKeepsShortLengthVideosOutOfTheArchiveGrid() throws Exception {
+    void initialScreenKeepsShortLengthLongFormAndLimitsShortsToTheirSection() throws Exception {
         MediaDto clip = video(70, "external", "안정 연하와 햇살 연상", "0:11", "2026-12-04");
         clip.setChannelId(MediaSubsection.CHAEYEON_CHANNEL);
         MediaDto full = video(71, "external", "긴 외부 영상", "4:12", "2026-12-03");
@@ -164,8 +164,8 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document homePage = Jsoup.parse(home);
         assertThat(homePage.select(".media-archive .media-card__title").eachText())
-                .contains("긴 외부 영상")
-                .doesNotContain("안정 연하와 햇살 연상", "릴스 한 편");
+                .contains("안정 연하와 햇살 연상", "긴 외부 영상")
+                .doesNotContain("릴스 한 편");
         assertThat(homePage.select(".media-shorts .media-short__caption strong").eachText())
                 .containsExactly("릴스 한 편");
 
@@ -830,8 +830,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-suggest__card")).isEmpty();
         assertThat(document.select(".media-card__views")).isNotEmpty();
         assertThat(document.select(".media-archive .media-card__title").eachText())
-                .contains("ANDLESS Official MV")
-                .doesNotContain("ANDLESS teaser", "ANDLESS official short");
+                .contains("ANDLESS teaser").doesNotContain("ANDLESS official short");
         assertThat(document.select(".media-short")).hasSize(1);
     }
 
