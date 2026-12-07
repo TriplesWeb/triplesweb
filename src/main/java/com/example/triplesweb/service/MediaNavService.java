@@ -109,6 +109,7 @@ public class MediaNavService {
     @Transactional
     public void renameTab(String key, String label) {
         String name = requireLabel(label);
+        ensureReady();
         MediaNavTab row = requireTab(key);
         row.setLabel(name);
         tabs.save(row);
@@ -117,6 +118,7 @@ public class MediaNavService {
 
     @Transactional
     public void deleteTab(String key) {
+        ensureReady();
         requireTab(key);
         mediaRepository.moveTabToPool(key, POOL);
         subsections.deleteByIdTabKey(key);
@@ -128,6 +130,7 @@ public class MediaNavService {
     @Transactional
     public SubDef createSubsection(String tabKey, String label) {
         String name = requireLabel(label);
+        ensureReady();
         MediaNavTab tab = requireTab(tabKey);
         if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
             tab.setSubParam("sub");
@@ -149,6 +152,7 @@ public class MediaNavService {
     public void renameSubsection(String tabKey, String subKey, String label) {
         rejectWhole(subKey);
         String name = requireLabel(label);
+        ensureReady();
         MediaNavSubsection row = requireSub(tabKey, subKey);
         row.setLabel(name);
         subsections.save(row);
@@ -158,6 +162,7 @@ public class MediaNavService {
     @Transactional
     public void deleteSubsection(String tabKey, String subKey) {
         rejectWhole(subKey);
+        ensureReady();
         requireSub(tabKey, subKey);
         mediaRepository.clearSubsection(tabKey, subKey);
         subsections.deleteById(new MediaNavSubsectionId(tabKey, subKey));
@@ -210,8 +215,40 @@ public class MediaNavService {
         return List.copyOf(rows);
     }
 
+    /**
+     * 화면은 준비가 안 됐으면 기본 탭을 보여 준다. 그 상태에서 저장하면 탭 행이 없어 400이 된다.
+     * 처음 고칠 때 기본 탭과 속탭을 넣고 준비된 것으로 표시한다.
+     */
     private void ensureReady() {
-        if (!state().ready()) throw new IllegalStateException("탭 정의가 아직 준비되지 않았습니다.");
+        if (state().ready()) {
+            cache = null;
+            return;
+        }
+        Set<String> present = usedTabKeys();
+        int order = nextTabOrder();
+        for (TabDef def : defaults()) {
+            if (present.contains(def.key())) continue;
+            MediaNavTab row = new MediaNavTab();
+            row.setTabKey(def.key());
+            row.setLabel(def.label());
+            row.setSortOrder(order++);
+            row.setSubParam(def.subParam());
+            row.setSpanClass(def.spanClass());
+            row.setGroupLabel(def.groupLabel());
+            tabs.save(row);
+            int subOrder = 1;
+            for (SubDef sub : def.subsections()) {
+                MediaNavSubsection child = new MediaNavSubsection();
+                child.setId(new MediaNavSubsectionId(def.key(), sub.key()));
+                child.setLabel(sub.label());
+                child.setSortOrder(subOrder++);
+                subsections.save(child);
+            }
+        }
+        MediaNavMeta row = meta.findById(META_ID).orElseGet(MediaNavMeta::new);
+        row.setId(META_ID);
+        row.setReady(true);
+        meta.save(row);
         cache = null;
     }
 
