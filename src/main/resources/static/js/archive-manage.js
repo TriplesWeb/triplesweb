@@ -2300,21 +2300,15 @@
     /**
      * soft-refresh 후 수정 폼에 넣을 소스.
      * 사진 카드는 그리드에 data-archive-edit가 없고 상세 버튼만 있어,
-     * 상세 버튼의 낡은 data-images로 폼을 되돌리지 않도록 카드 메타를 우선한다.
+     * 상세 버튼의 낡은 메타로 폼을 되돌리지 않도록 갱신된 카드만 사용한다.
      */
     function findRefreshedEditSource(id) {
         if (!id) return null;
         const key = CSS.escape(String(id));
         const card = document.querySelector('#archiveGrid .ar-card[data-id="' + key + '"]');
-        if (card) {
-            window.syncArchiveDetailCard?.(card);
-            const gridEdit = card.querySelector('[data-archive-edit]');
-            if (gridEdit) return gridEdit;
-            const detailEdit = document.getElementById('archiveDetailEdit');
-            if (detailEdit && String(detailEdit.dataset.id || '') === String(id)) return detailEdit;
-            return card;
-        }
-        return document.querySelector('[data-archive-edit][data-id="' + key + '"]');
+        if (!card) return null;
+        window.syncArchiveDetailCard?.(card);
+        return card.querySelector('[data-archive-edit]') || card;
     }
 
     function showEdit(button) {

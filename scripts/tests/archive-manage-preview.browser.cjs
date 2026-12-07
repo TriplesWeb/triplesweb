@@ -462,6 +462,7 @@ async function assertPostArtists(page) {
       path: path.join(artifactDir, 'archive-live-photo-card.png')
     });
     await page.evaluate(() => window.showAddModal());
+    await page.locator('#uploadModal .mpp-item.is-active').waitFor();
     const preselected = await page.evaluate(() => {
       const active = document.querySelectorAll('#uploadModal .mpp-item.is-active');
       return {
@@ -681,6 +682,27 @@ async function assertPostArtists(page) {
     await finishEdit();
     await assertSelected(editInput, ['b.png', 'a.png']);
   }, { filePicker: true });
+
+  await withPage(photoReorderHtml(), async (page) => {
+    await page.click('[data-archive-open]');
+    await page.click('#archiveDetailEdit');
+    const form = page.locator('#archiveEditForm');
+    await page.locator('#editPreview:not([hidden])').waitFor();
+    const description = form.locator('[name="description"]');
+    assert.equal(await description.inputValue(), '지서연');
+    await description.fill('');
+
+    await page.evaluate(() => {
+      // 설명으로 검색한 결과에서는 설명을 비운 카드가 빠진다.
+      window.refreshArchiveGrid = async () => document.getElementById('archiveGrid').replaceChildren();
+    });
+    await page.route('**/media/archive/1/edit', route => route.fulfill({ status: 200, body: 'ok' }));
+    const body = await archiveSave(page, form, '/media/archive/1/edit');
+
+    assert.equal(body.get('description'), '');
+    assert.equal(await page.locator('#archiveGrid .ar-card').count(), 0);
+    assert.equal(await description.inputValue(), '', '검색에서 빠진 사진의 예전 설명으로 폼을 되돌렸다');
+  });
 
   await withPage(photoReorderHtml(), async (page) => {
     await page.click('[data-archive-open]');
