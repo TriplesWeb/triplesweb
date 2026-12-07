@@ -66,17 +66,15 @@
     }
 
     document.addEventListener('click', event => {
-        const link = event.target.closest('[data-archive-video]');
-        if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        const card = link.closest('.ar-card');
-        if (!card) return;
-        event.preventDefault();
-        trigger = link;
+        const button = event.target.closest('[data-archive-video]');
+        const card = button?.closest('.ar-card');
+        if (!card?.dataset.url) return;
+        trigger = button;
         if (title) title.textContent = card.dataset.title || '영상 재생';
-        video.src = link.href;
-        if (link.dataset.poster) video.poster = link.dataset.poster;
+        const { id, url, thumbnailUrl, registered, sourceLabel, source: sourceValue } = card.dataset;
+        video.src = url;
+        if (thumbnailUrl) video.poster = thumbnailUrl;
         else video.removeAttribute('poster');
-        const { id, registered, sourceLabel, source: sourceValue } = card.dataset;
         if (date && dateValue) {
             date.hidden = !registered;
             dateValue.textContent = registered || '';
@@ -114,7 +112,7 @@
         document.getElementById('archiveVideoClose')?.focus();
         const playing = video.play();
         playing?.catch(() => {
-            if (dialog.open && trigger === link && !video.error) {
+            if (dialog.open && trigger === button && !video.error) {
                 message('재생 버튼을 눌러 영상을 시작해 주세요.');
             }
         });
