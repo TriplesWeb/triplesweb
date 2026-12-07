@@ -487,9 +487,14 @@ public class MediaService {
                 if (id != null && !id.isBlank()) mvIds.add(id);
             }
         }
+        Set<String> shortsIds = shortsFormatIds();
         int changed = 0;
         for (Media media : mediaRepository.findAll()) {
             if (MediaNavService.POOL.equals(media.getTab())) continue;
+            if (inShortsFormat(shortsIds, media.getYoutubeId())) {
+                if (preferShorts(media)) changed++;
+                continue;
+            }
             String member = MediaSubsection.memberKey(media.getChannelId());
             if (member != null) {
                 if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
@@ -540,6 +545,46 @@ public class MediaService {
         }
         if (changed > 0) evictCatalog();
         return changed;
+    }
+
+    /** 쇼츠 목록은 멤버 채널·제목·MV 규칙보다 먼저 적용한다. */
+    private Set<String> shortsFormatIds() {
+        if (yt == null || !yt.hasApiKey()) return Set.of();
+        Set<String> ids = new LinkedHashSet<>();
+        List<String> channels = new ArrayList<>();
+        if (officialChannelId != null && !officialChannelId.isBlank()) channels.add(officialChannelId.trim());
+        channels.add(MediaSubsection.CHAEYEON_CHANNEL);
+        channels.add(MediaSubsection.HAYEON_CHANNEL);
+        for (String channel : channels) {
+            List<String> found = yt.listUploadFormatVideoIds(channel, true, 0);
+            if (found == null) continue;
+            for (String id : found) {
+                if (id != null && !id.isBlank()) ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    private static boolean inShortsFormat(Set<String> shortsIds, String youtubeId) {
+        return youtubeId != null && shortsIds.contains(youtubeId);
+    }
+
+    /** 쇼츠 형식이면 저장된 탭과 채연·하연 속탭보다 쇼츠 탭을 우선한다. */
+    private static boolean preferShorts(Media media) {
+        boolean rowChanged = false;
+        if (!MediaTab.SHORTS.getKey().equals(media.getTab())) {
+            media.setTab(MediaTab.SHORTS.getKey());
+            rowChanged = true;
+            if (media.getSubsection() != null) media.setSubsection(null);
+        } else if (memberSubsection(media.getSubsection())) {
+            media.setSubsection(null);
+            rowChanged = true;
+        }
+        return rowChanged;
+    }
+
+    private static boolean memberSubsection(String subsection) {
+        return "chaeyeon".equals(subsection) || "hayeon".equals(subsection);
     }
 
     /**

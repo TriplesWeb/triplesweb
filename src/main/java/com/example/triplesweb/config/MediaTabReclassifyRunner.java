@@ -10,8 +10,8 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 /**
- * 배포 직후 기존 일반 영상의 탭을 제목과 공식 MV 목록에 맞춘다.
- * 쇼츠 여부는 YouTube 업로드 목록을 조회하는 채널 동기화에서 갱신한다.
+ * 배포 직후 기존 영상의 탭을 다시 맞춘다.
+ * 쇼츠 목록에 있는 영상은 멤버 채널과 제목 규칙보다 먼저 Shorts 탭으로 보낸다.
  */
 @Slf4j
 @Component
