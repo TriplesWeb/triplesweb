@@ -463,6 +463,46 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void unmatchedVideosJoinTheMiscSubsection() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "sub", "media-subtabs", "외부 콘텐츠 분류",
+                        List.of(new MediaNavService.SubDef("chaeyeon", "채연 유튜브"),
+                                new MediaNavService.SubDef("misc", "기타"))),
+                new MediaNavService.TabDef("music", "음방", "sub", "media-subtabs", "음방 방송",
+                        List.of(new MediaNavService.SubDef("inkigayo", "인가"),
+                                new MediaNavService.SubDef("other", "그 외")))
+        )));
+        MediaDto stray = video(50, "external", "이름 없는 방송", "3:00", "2024-05-06");
+        stray.setChannelId("UCother");
+        MediaDto kept = video(51, "external", "채연 일상", "4:00", "2024-05-07");
+        kept.setChannelId(MediaSubsection.CHAEYEON_CHANNEL);
+        MediaDto whole = video(52, "external", "전체로 둔 영상", "2:00", "2024-05-08");
+        whole.setSubsection("");
+        MediaDto stage = video(53, "music", "인가 무대", "3:30", "2024-06-01");
+        stage.setChannelId(MediaSubsection.INKIGAYO_CHANNEL);
+        MediaDto unknownStage = video(54, "music", "무대 모음", "4:00", "2024-06-02");
+        unknownStage.setChannelId("UCother");
+        when(media.allByTab("external")).thenReturn(List.of(stray, kept, whole));
+        when(media.allByTab("music")).thenReturn(List.of(stage, unknownStage));
+
+        String external = mvc.perform(get("/media/official").param("tab", "external"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document externalPage = Jsoup.parse(external);
+        assertThat(externalPage.select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("외부 콘텐츠 · 기타", "외부 콘텐츠 · 채연 유튜브", "외부 콘텐츠");
+
+        String misc = mvc.perform(get("/media/official").param("tab", "external").param("sub", "misc"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(misc).select(".media-archive .media-card__title").eachText())
+                .containsExactly("이름 없는 방송");
+
+        String music = mvc.perform(get("/media/official").param("tab", "music"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(music).select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("음방 · 인가", "음방 · 그 외");
+    }
+
+    @Test
     void wholeSubsectionDropsTheKindLabelAndStaysOutOfASubtab() throws Exception {
         MediaDto chosen = video(43, "external", "비하인드 EP.6", "9:19", "2024-05-06");
         chosen.setChannelId(MediaSubsection.HAYEON_CHANNEL);

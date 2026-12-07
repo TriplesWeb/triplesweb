@@ -165,7 +165,6 @@ public class MediaArchiveController {
         final MediaSignalEra selectedEra = eraFilter;
         final String activeTab = tab;
         final String subKey = knownSub(navDefs, activeTab, sub);
-        final boolean builtinSub = subKey != null && subKey.equals(MediaSubsection.normalize(activeTab, subKey));
         MediaShortsCategory shortsFilter = shortsTab ? MediaShortsCategory.fromKey(shortsCategory) : null;
         if (shortsFilter != null && knownSub(navDefs, "shorts", shortsFilter.getKey()) == null) shortsFilter = null;
         final MediaShortsCategory selectedShortsCategory = shortsFilter;
@@ -197,24 +196,17 @@ public class MediaArchiveController {
                 filtered.removeIf(v -> !matchesPublished(v.getPublishedOn(), rangeStart, rangeEnd));
             }
             if (selectedEra != null) {
-                filtered.removeIf(v -> explicitlyWhole(v) || pinnedToAnotherSub(v, "signal", selectedEra.getKey(), navDefs)
-                        || !MediaSignalEra.matches(v.getPublishedOn(), v.getTitle(), selectedEra.getKey(), v.getSubsection()));
+                filtered.removeIf(v -> !selectedEra.getKey().equals(resolvedSubKey(v, navDefs)));
             } else if (customEra != null) {
-                filtered.removeIf(v -> !customEra.equals(v.getSubsection()));
+                filtered.removeIf(v -> !customEra.equals(resolvedSubKey(v, navDefs)));
             }
-            if (builtinSub) {
-                filtered.removeIf(video -> explicitlyWhole(video) || pinnedToAnotherSub(video, activeTab, subKey, navDefs)
-                        || !MediaSubsection.matches(
-                        activeTab, subKey, video.getTitle(), video.getChannelId(), video.getSubsection()));
-            } else if (subKey != null) {
-                filtered.removeIf(video -> !subKey.equals(video.getSubsection()));
+            if (subKey != null) {
+                filtered.removeIf(video -> !subKey.equals(resolvedSubKey(video, navDefs)));
             }
             if (selectedShortsCategory != null) {
-                filtered.removeIf(video -> explicitlyWhole(video) || pinnedToAnotherSub(video, "shorts", selectedShortsCategory.getKey(), navDefs)
-                        || MediaShortsCategory.effective(
-                        video.getTitle(), video.getChannelId(), video.getSubsection()) != selectedShortsCategory);
+                filtered.removeIf(video -> !selectedShortsCategory.getKey().equals(resolvedSubKey(video, navDefs)));
             } else if (customShorts != null) {
-                filtered.removeIf(video -> !customShorts.equals(video.getSubsection()));
+                filtered.removeIf(video -> !customShorts.equals(resolvedSubKey(video, navDefs)));
             }
             MediaOrdering.sort(filtered, sortKey);
             longForm = new ArrayList<>();
@@ -1001,13 +993,9 @@ public class MediaArchiveController {
                 String original = defaultLabel(video.getTab());
                 if (original != null && !original.equals(def.label())) video.setDisplayTab(def.label());
             }
-            if (def == null || def.subsections().isEmpty()) {
-                video.setDisplaySubsection("");
-                continue;
-            }
-            String key = subsectionKey(video);
+            String key = resolvedSubKey(video, defs);
             String navLabel = null;
-            if (key != null && !key.isBlank()) {
+            if (def != null && key != null && !key.isBlank()) {
                 for (MediaNavService.SubDef sub : def.subsections()) {
                     if (sub.key().equals(key)) navLabel = sub.label();
                 }
@@ -1033,16 +1021,36 @@ public class MediaArchiveController {
         return null;
     }
 
+    /** 기준에 맞는 속탭이 있으면 그 키. 없으면 기타 속탭. 전체를 저장한 영상은 비운다. */
+    private static String resolvedSubKey(MediaDto video, List<MediaNavService.TabDef> defs) {
+        if (explicitlyWhole(video)) return "";
+        MediaNavService.TabDef def = null;
+        for (MediaNavService.TabDef candidate : defs) {
+            if (candidate.key().equals(video.getTab())) def = candidate;
+        }
+        if (def == null || def.subsections().isEmpty()) return "";
+        String key = subsectionKey(video);
+        if (key != null && !key.isBlank()) {
+            for (MediaNavService.SubDef sub : def.subsections()) {
+                if (sub.key().equals(key)) return sub.key();
+            }
+        }
+        String misc = miscSubKey(def);
+        return misc == null ? "" : misc;
+    }
+
+    private static String miscSubKey(MediaNavService.TabDef def) {
+        String labeled = null;
+        for (MediaNavService.SubDef sub : def.subsections()) {
+            if ("other".equals(sub.key())) return sub.key();
+            if (labeled == null && sub.label() != null && "기타".equals(sub.label().trim())) labeled = sub.key();
+        }
+        return labeled;
+    }
+
     private static boolean explicitlyWhole(MediaDto video) {
         String stored = video.getSubsection();
         return stored != null && stored.isEmpty();
-    }
-
-    private static boolean pinnedToAnotherSub(MediaDto video, String tab, String subKey,
-                                               List<MediaNavService.TabDef> defs) {
-        String stored = video.getSubsection();
-        if (stored == null || stored.isBlank() || subKey.equals(stored)) return false;
-        return knownSub(defs, tab, stored) != null;
     }
 
     private static String subsectionKey(MediaDto video) {
