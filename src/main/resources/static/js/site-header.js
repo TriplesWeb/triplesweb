@@ -378,14 +378,14 @@
 
   function setAlertsOpen(open) {
     if (!alertsPanel) return;
+    alertsPanel.hidden = !open;
+    setExpanded(alertsOpens, open);
     if (open) {
       setMobileMenuOpen(false);
       setHeaderSearchOpen(false);
       setCosmoIdOpen(false);
       loadAlerts(true);
     }
-    alertsPanel.hidden = !open;
-    setExpanded(alertsOpens, open);
   }
 
   // Separate preferences from read state. Existing catalog read key stays compatible.
@@ -418,7 +418,7 @@
     const items = alertItems(data, key);
     if (!items.length || !sourceReady(data, key)) return "";
     if (key === "objekts" && data.catalogSig) return String(data.catalogSig);
-    return JSON.stringify(items.map(item => [item.id || "", item.createdAt || "", item.href || "", item.label || ""]));
+    return JSON.stringify(items.map(item => [item.id || "", item.createdAt || "", item.href || "", item.label || item.title || ""]));
   }
   function markAlertsSeen(data) {
     if (!data) return;
@@ -560,15 +560,12 @@
     const apply = (data) => {
       alertsCache = data;
       alertsBadges.forEach((badge) => { badge.hidden = !hasUnreadAlerts(data); });
-      if (markSeen) {
+      if (markSeen && alertsPanel && !alertsPanel.hidden) {
         renderAlerts(data);
         markAlertsSeen(data);
       }
     };
-    if (alertsCache && markSeen) {
-      apply(alertsCache);
-      return;
-    }
+    if (alertsCache && markSeen) apply(alertsCache);
     fetch("/api/site/alerts", { headers: { Accept: "application/json" } })
       .then((res) => (res.ok ? res.json() : Promise.reject()))
       .then(apply)

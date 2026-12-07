@@ -254,6 +254,33 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
   assert.equal(await page.getByText('새로 출시된 오브젝트가 없습니다.').isVisible(),true);
   assert.equal(await page.locator('.site-header-popover__title').filter({hasText:'알림'}).count(),0);
   assert.equal(await page.locator('[data-alerts-panel] a[href*="/article/notice"]').count(),0);
+  // Four independent preferences, persisted on reload, and future source-ready items.
+  alertsPayload={...alertsWithDrops,notices:[{id:'n1',label:'테스트 공지',href:'/notice/1'}],rooms:[{id:'r1',label:'테스트 룸'}],lives:[{id:'l1',label:'테스트 라이브'}],sources:{objekts:'ready',notices:'ready',rooms:'ready',lives:'ready'}};
+  await page.reload({waitUntil:'load'});
+  await page.locator('[data-alerts-open]').click();
+  await page.getByText('테스트 공지',{exact:true}).waitFor();
+  await page.locator('[data-alerts-settings-toggle]').click();
+  const prefs=page.locator('[data-alert-pref]');
+  assert.equal(await prefs.count(),4);
+  for(const key of ['objekts','notices','rooms','lives']){
+    const input=page.locator('[data-alert-pref="'+key+'"]');
+    assert.equal(await input.isChecked(),true);
+    await input.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await input.isChecked(),false);
+  }
+  await page.getByText('모든 알림이 꺼져 있습니다.',{exact:false}).waitFor();
+  assert.equal(await page.getByText('테스트 공지',{exact:true}).count(),0);
+  assert.equal(await page.locator('[data-alerts-badge]').evaluate(n=>n.hidden),true);
+  await page.reload({waitUntil:'load'});
+  await page.locator('[data-alerts-open]').click();
+  await page.locator('[data-alerts-settings-toggle]').click();
+  for(const key of ['objekts','notices','rooms','lives']) assert.equal(await page.locator('[data-alert-pref="'+key+'"]').isChecked(),false);
+  await page.locator('[data-alert-pref="lives"]').focus();
+  await page.keyboard.press('Space');
+  await page.getByText('테스트 라이브',{exact:true}).waitFor();
+  assert.equal(await page.getByText('테스트 공지',{exact:true}).count(),0);
+  await page.evaluate(()=>localStorage.removeItem('site-alerts-preferences-v1'));
   assert.deepEqual(errors,[]);console.log('PASS: chromium header 320/360/390/1024/1040/1280/1440px, keyboard, navigation, community removed, outside click, search, alerts, cosmo id');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1)});

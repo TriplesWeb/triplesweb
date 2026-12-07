@@ -10,7 +10,7 @@
 /* Common chrome: desktop NavigationMenu, mobile Sheet, combobox/popover and auth dialog. */
 body.site-page #top-header {background:#10131bf5;border-bottom:1px solid var(--ed-border);box-shadow:0 4px 22px #0002;backdrop-filter:blur(16px)}
 #top-header #navbar {gap:clamp(.4rem,1.15vw,1.15rem);letter-spacing:0}
-#top-header #navbar .nav-item-link {padding:.6rem .45rem;border-radius:9px;font-size:.81rem;font-weight:650;color:var(--ed-muted);white-space:nowrap;transition:color .16s,background .16s}
+#top-header #navbar .nav-item-link {padding:.6rem .15rem;border-radius:9px;font-size:.78rem;font-weight:650;color:var(--ed-muted);white-space:nowrap;transition:color .16s,background .16s}
 #top-header #navbar .nav-item-link:hover,#top-header #navbar .nav-item-link:focus-visible {color:var(--ed-fg);background:#ffffff09}
 #top-header #navbar .group:focus-within > .absolute {display:block}
 #top-header #navbar .group > .absolute > div,#top-header .site-header-popover,#top-header [data-user-menu-panel]>div {background:var(--ed-raised);border:1px solid var(--ed-border);border-radius:15px;box-shadow:0 18px 48px #0007}

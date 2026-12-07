@@ -30,6 +30,10 @@ class SiteAlertsServiceTest {
 
         Map<String, Object> body = new SiteAlertsService(objekts, live).alerts();
         assertThat(body.get("catalogSig")).isEqualTo("sig-2");
+        assertThat(body.get("sources")).isEqualTo(Map.of("objekts", "ready", "notices", "pending", "rooms", "pending", "lives", "pending"));
+        assertThat(body.get("notices")).isEqualTo(List.of());
+        assertThat(body.get("rooms")).isEqualTo(List.of());
+        assertThat(body.get("lives")).isEqualTo(List.of());
         assertThat(body.get("dropWindow")).isEqualTo(true);
         List<Map<String, Object>> newest = (List<Map<String, Object>>) body.get("objekts");
         assertThat(newest).hasSize(1);
