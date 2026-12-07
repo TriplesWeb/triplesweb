@@ -1407,6 +1407,13 @@
             const res = await fetch('/api/media/official/resolve?urlOrId=' + encodeURIComponent(url), { credentials: 'same-origin' });
             if (!res.ok) throw new Error('resolve failed');
             const data = await res.json();
+            if (data.ok === false) {
+                const message = data.error || '영상 정보를 가져오지 못했습니다. URL을 확인하세요.';
+                if (data.youtubeId && /^[a-zA-Z0-9_-]{11}$/.test(data.youtubeId)) setField('mediaAddUrl', data.youtubeId);
+                if (statusEl) statusEl.textContent = message;
+                window.SiteFeedback?.alert(message);
+                return false;
+            }
             if (data.youtubeId) setField('mediaAddUrl', data.youtubeId);
             setField('mediaAddTitle', data.title || '');
             setField('mediaAddDuration', data.duration || '');

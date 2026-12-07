@@ -482,27 +482,10 @@ public class YoutubeDataApiClient {
     }
 
     public VideosResponse fetchVideo(String urlOrId) {
-        if (!hasApiKey()) {
-            return null;
-        }
-        if (urlOrId == null || urlOrId.isBlank()) {
-            return null;
-        }
-
+        if (!hasApiKey()) return null;
         String videoId = YoutubeIdExtractor.extract(urlOrId);
-        if (videoId == null || videoId.isBlank()) {
-            videoId = urlOrId.trim();
-        }
-
-        try {
-            String url = VIDEOS
-                    + "?part=snippet,contentDetails,statistics&id=" + videoId
-                    + "&key=" + apiKey();
-            return rest.getForObject(URI.create(url), VideosResponse.class);
-
-        } catch (Throwable t) {
-            return null;
-        }
+        if (videoId == null || !videoId.matches("^[a-zA-Z0-9_-]{11}$")) return null;
+        return requestVideos(List.of(videoId), rest);
     }
 
     private static <T> T get(RestTemplate template, URI uri, Class<T> type) {

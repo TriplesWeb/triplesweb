@@ -25,51 +25,22 @@ public class YoutubeOembedClient {
     }
 
     public OembedResponse fetch(String urlOrId) {
-        if (urlOrId == null || urlOrId.isBlank()) {
-            return createDefaultResponse("Unknown");
-        }
-
-        // 1. 철저하게 11자리 비디오 ID 추출
         String videoId = YoutubeIdExtractor.extract(urlOrId);
-
-        if (videoId == null || videoId.isBlank() || !videoId.matches("^[a-zA-Z0-9_-]{11}$")) {
-            videoId = urlOrId.trim();
-            if (videoId.length() > 11) {
-                videoId = videoId.substring(0, 11);
-            }
-        }
+        if (videoId == null || !videoId.matches("^[a-zA-Z0-9_-]{11}$")) return null;
 
         try {
             String targetUrl = "https://www.youtube.com/watch?v=" + videoId;
-            String encodedTargetUrl = URLEncoder.encode(targetUrl, StandardCharsets.UTF_8);
-
-            String requestUrl = "https://www.youtube.com/oembed?format=json&url=" + encodedTargetUrl;
-
-
-            URI uri = URI.create(requestUrl);
-            OembedResponse response = rest.getForObject(uri, OembedResponse.class);
-
-
-                if (response != null) {
-                    if (response.getTitle() == null || response.getTitle().isBlank()) {
-                        response.setTitle("YouTube Video (" + videoId + ")");
-                    }
-                    // 💡 [정확한 주소로 수정]: 깨진 주소 대신 올바른 이미지 도메인 주소 포맷을 매핑합니다.
-                    if (response.getThumbnail_url() == null || response.getThumbnail_url().isBlank()) {
-                        response.setThumbnail_url("https://img.youtube.com/vi/" + videoId + "/hqdefault.jpg");
-                    }
-                    return response;
-                }
-        } catch (Exception e) {
+            String requestUrl = "https://www.youtube.com/oembed?format=json&url="
+                    + URLEncoder.encode(targetUrl, StandardCharsets.UTF_8);
+            OembedResponse response = rest.getForObject(URI.create(requestUrl), OembedResponse.class);
+            if (response == null || response.getTitle() == null || response.getTitle().isBlank()) return null;
+            if (response.getThumbnail_url() == null || response.getThumbnail_url().isBlank()) {
+                response.setThumbnail_url("https://img.youtube.com/vi/" + videoId + "/hqdefault.jpg");
+            }
+            return response;
+        } catch (RuntimeException ignored) {
+            return null;
         }
-        return createDefaultResponse(videoId);
-    }
-
-    private OembedResponse createDefaultResponse(String videoId) {
-        OembedResponse res = new OembedResponse();
-        res.setTitle("YouTube Video (" + videoId + ")");
-        res.setThumbnail_url("https://img.youtube.com/vi/" + videoId + "/hqdefault.jpg");
-        return res;
     }
 
     @Data

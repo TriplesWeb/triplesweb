@@ -440,18 +440,24 @@ public class MediaArchiveController {
         String tab = form != null ? form.normalizedTab() : "mv";
         String rawId = form != null && form.getYoutubeId() != null ? form.getYoutubeId() : "";
         String ytId = YoutubeIdExtractor.extract(rawId);
+        String lookupError = null;
         if (ytId == null || ytId.isBlank() || !ytId.matches("^[a-zA-Z0-9_-]{11}$")) {
             binding.rejectValue("youtubeId", "invalid", "유효한 유튜브 ID 또는 URL을 입력하세요.");
         } else {
             form.setYoutubeId(ytId);
-            Map<String, Object> info = media.makeYoutubeInfo(ytId);
-            if (form.getTitle() == null || form.getTitle().isBlank()) {
+            boolean needsLookup = blank(form.getTitle())
+                    || blank(form.getDuration()) || "03:00".equals(form.getDuration())
+                    || form.getViews() == null || form.getViews() == 0L
+                    || blank(form.getPublishedOn());
+            Map<String, Object> info = needsLookup ? media.makeYoutubeInfo(ytId) : Map.of();
+            if (info == null) info = Map.of();
+            if (blank(form.getTitle())) {
                 Object title = info.get("title");
-                if (title != null) form.setTitle(title.toString());
+                if (title != null && !title.toString().isBlank()) form.setTitle(title.toString());
             }
-            if (form.getDuration() == null || form.getDuration().isBlank() || "03:00".equals(form.getDuration())) {
+            if (blank(form.getDuration()) || "03:00".equals(form.getDuration())) {
                 Object duration = info.get("duration");
-                if (duration != null) form.setDuration(duration.toString());
+                if (duration != null && !duration.toString().isBlank()) form.setDuration(duration.toString());
             }
             if (form.getViews() == null || form.getViews() == 0L) {
                 Object views = info.get("views");
@@ -463,10 +469,20 @@ public class MediaArchiveController {
                     }
                 }
             }
+            if (blank(form.getPublishedOn())) {
+                Object publishedOn = info.get("publishedOn");
+                if (publishedOn != null && !publishedOn.toString().isBlank()) {
+                    form.setPublishedOn(publishedOn.toString());
+                }
+            }
+            if (Boolean.FALSE.equals(info.get("ok")) && info.get("error") != null) {
+                lookupError = info.get("error").toString();
+            }
         }
 
         if (form.getTitle() == null || form.getTitle().isBlank()) {
-            binding.rejectValue("title", "required", "영상 제목을 확인한 뒤 다시 저장해 주세요.");
+            binding.rejectValue("title", "required",
+                    lookupError != null ? lookupError : "영상 제목을 확인한 뒤 다시 저장해 주세요.");
         }
 
         if (binding.hasErrors()) {
@@ -943,6 +959,10 @@ public class MediaArchiveController {
         if (requested != null && requested.equalsIgnoreCase("XMLHttpRequest")) return true;
         String accept = request.getHeader("Accept");
         return accept != null && accept.contains("application/json");
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 
     private static String firstBindingMessage(BindingResult binding, String fallback) {
