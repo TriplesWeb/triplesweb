@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -171,6 +172,14 @@ class MediaChannelSyncServiceTest {
         verify(youtube).searchVideoPage(eq("#유연"), isNull(), isNull(), eq("viewCount"));
         verify(youtube).searchVideoPage(eq("#트리플에스"), isNull(), isNull(), eq("viewCount"));
         verify(youtube).searchVideoPage(eq("#지연"), isNull(), isNull(), eq("viewCount"));
+    }
+
+    @Test
+    void qualifyingHashtagVideosImportOnStartupAndAgainEveryTwelveHours() throws Exception {
+        Scheduled scheduled = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
+        assertThat(scheduled.fixedDelayString()).isEqualTo("${media.sync.hashtag-ms:43200000}");
+        assertThat(scheduled.initialDelayString()).isEqualTo("${media.sync.hashtag-initial-ms:43200000}");
+        assertThat(scheduled.cron()).isEmpty();
     }
 
     private static YoutubeDataApiClient.ChannelVideo described(String id, String channel, String name, long views, String description) {

@@ -115,7 +115,7 @@ public class MediaChannelSyncService {
         ensureExternalSearch();
     }
 
-    /** 공식 계정이 아닌 영상을 아직 안 모았으면 백그라운드에서 나무위키 유튜브 링크를 읽는다. */
+    /** 기동 직후 구독자·조회수·이름 조건을 채운 영상을 저장한다. 아직 안 모았으면 백그라운드에서 읽는다. */
     public void ensureExternalSearch() {
         if (!enabled || searchedOnce.get() || !youtube.hasApiKey()) return;
         if (!searchStarted.compareAndSet(false, true)) return;
@@ -135,7 +135,8 @@ public class MediaChannelSyncService {
         runQuietly(() -> searchedOnce.get() ? syncLatest() : searchAndMark());
     }
 
-    @Scheduled(cron = "${media.sync.cron:0 20 4 * * *}", zone = "Asia/Seoul")
+    /** 기동 때 한 번 저장한 뒤, 12시간마다 새 업로드를 다시 받는다. */
+    @Scheduled(fixedDelayString = "${media.sync.hashtag-ms:43200000}", initialDelayString = "${media.sync.hashtag-initial-ms:43200000}")
     public void scheduledSearch() {
         runQuietly(this::syncSearch);
     }
