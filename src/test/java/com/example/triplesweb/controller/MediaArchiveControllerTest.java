@@ -463,6 +463,26 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void wholeSubsectionDropsTheKindLabelAndStaysOutOfASubtab() throws Exception {
+        MediaDto chosen = video(43, "external", "비하인드 EP.6", "9:19", "2024-05-06");
+        chosen.setChannelId(MediaSubsection.HAYEON_CHANNEL);
+        chosen.setSubsection("");
+        MediaDto automatic = video(44, "external", "하연 일상", "4:00", "2024-05-07");
+        automatic.setChannelId(MediaSubsection.HAYEON_CHANNEL);
+        when(media.allByTab("external")).thenReturn(List.of(chosen, automatic));
+
+        String html = mvc.perform(get("/media/official").param("tab", "external"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("외부 콘텐츠", "외부 콘텐츠 · 하연 유튜브");
+
+        String hayeon = mvc.perform(get("/media/official").param("tab", "external").param("sub", "hayeon"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(hayeon).select(".media-archive .media-card__title").eachText())
+                .containsExactly("하연 일상");
+    }
+
+    @Test
     void secretSubtabsSitBesideTheParentTab() throws Exception {
         String html = mvc.perform(get("/media/official").param("tab", "secret"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

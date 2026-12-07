@@ -63,6 +63,20 @@ class MediaServiceArtistUpdateTest {
         assertThat(row.getArtists()).isSameAs(cast);
     }
 
+    @Test
+    void blankSubsectionIsStoredAsTheWholeTab() {
+        Media row = new Media();
+        row.setYoutubeId("aaaaaaaaaaa");
+        row.setSubsection("hayeon");
+        when(mediaRepository.findByYoutubeIdIgnoreCase("aaaaaaaaaaa")).thenReturn(Optional.of(row));
+
+        assertThat(media.updateDetails("aaaaaaaaaaa", "", "", "", "external", "")).isTrue();
+        assertThat(row.getSubsection()).isEmpty();
+
+        assertThat(media.updateDetails("aaaaaaaaaaa", "", "", "", "external", null)).isTrue();
+        assertThat(row.getSubsection()).isNull();
+    }
+
     private static Artist artist(long id, String name) {
         Artist artist = new Artist();
         artist.setArtistId(id);

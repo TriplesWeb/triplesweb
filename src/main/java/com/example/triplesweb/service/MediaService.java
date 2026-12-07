@@ -485,6 +485,13 @@ public class MediaService {
             String member = MediaSubsection.memberKey(media.getChannelId());
             if (member != null) {
                 if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
+                if ("".equals(media.getSubsection())) {
+                    if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
+                        media.setTab(MediaTab.EXTERNAL.getKey());
+                        changed++;
+                    }
+                    continue;
+                }
                 boolean rowChanged = false;
                 if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
                     media.setTab(MediaTab.EXTERNAL.getKey());
@@ -543,7 +550,9 @@ public class MediaService {
         replaceArtists(media, artistNames);
         String nextTab = mediaTab(tab);
         if (nextTab != null) media.setTab(visibleTab(nextTab, media.getMediaTitle()));
-        media.setSubsection(storedSubsection(nextTab != null ? nextTab : media.getTab(), subsection));
+        media.setSubsection(subsection != null && subsection.isBlank()
+                ? ""
+                : storedSubsection(nextTab != null ? nextTab : media.getTab(), subsection));
         evictCatalog();
         return true;
     }

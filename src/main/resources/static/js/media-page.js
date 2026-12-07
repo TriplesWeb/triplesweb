@@ -952,8 +952,72 @@
         window.bindArchiveDateFields?.(dialog);
     }
 
+    let editPreview = null;
+    let editKindSaved = false;
+
+    function kindLabel(tabLabel, subsectionLabel) {
+        const tab = String(tabLabel || '').trim();
+        const sub = String(subsectionLabel || '').trim();
+        return sub ? tab + ' · ' + sub : tab;
+    }
+
+    function paintKind(youtubeId, tabLabel, subsectionLabel, tab) {
+        const label = kindLabel(tabLabel, subsectionLabel);
+        document.querySelectorAll('a.media-card__link[data-ytid]').forEach((link) => {
+            if (link.getAttribute('data-ytid') !== youtubeId) return;
+            const kind = link.querySelector('.media-card__kind');
+            if (kind) kind.textContent = label;
+        });
+        const modal = document.getElementById('ytModal');
+        if (currentVideo?.youtubeId === youtubeId && modal && !modal.hidden) {
+            text('ytModalKind', tab === 'shorts' ? '' : label);
+        }
+    }
+
+    function editedKind() {
+        const form = document.getElementById('mediaEditForm');
+        const tabSelect = form?.querySelector('[name=tab]');
+        const subSelect = form?.querySelector('[name=subsection]');
+        const tabLabel = tabSelect?.selectedOptions?.[0]?.textContent.trim() || '';
+        const showSub = subSelect && !subSelect.disabled && subSelect.value;
+        return {
+            tab: tabSelect?.value || '',
+            tabLabel,
+            subsection: showSub ? subSelect.value : '',
+            subsectionLabel: showSub ? (subSelect.selectedOptions[0]?.textContent.trim() || '') : ''
+        };
+    }
+
+    function paintEditedKind() {
+        if (!editPreview) return;
+        const next = editedKind();
+        const row = byId.get(editPreview.youtubeId);
+        if (row) {
+            row.tab = next.tab || row.tab;
+            row.tabLabel = next.tabLabel;
+            row.subsection = next.subsection;
+            row.subsectionLabel = next.subsectionLabel;
+        }
+        paintKind(editPreview.youtubeId, next.tabLabel, next.subsectionLabel, next.tab);
+    }
+
+    function restoreEditedKind() {
+        if (!editPreview) return;
+        const row = byId.get(editPreview.youtubeId);
+        if (row) {
+            row.tab = editPreview.tab;
+            row.tabLabel = editPreview.tabLabel;
+            row.subsection = editPreview.subsection;
+            row.subsectionLabel = editPreview.subsectionLabel;
+        }
+        paintKind(editPreview.youtubeId, editPreview.tabLabel, editPreview.subsectionLabel, editPreview.tab);
+        editPreview = null;
+    }
+
     function closeArDialog(dialog) {
         if (!dialog) return;
+        if (dialog.id === 'mediaEditModal' && !editKindSaved) restoreEditedKind();
+        editKindSaved = false;
         dialog.hidden = true;
         if (!document.querySelector('.ar-dialog:not([hidden])')) document.body.style.overflow = '';
     }
@@ -1028,6 +1092,14 @@
         const date = document.getElementById('mediaEditDate');
         const desc = document.getElementById('mediaEditDesc');
         if (tab) tab.value = video.tab || 'contents';
+        editPreview = {
+            youtubeId: video.youtubeId,
+            tab: video.tab || '',
+            tabLabel: video.tabLabel || '',
+            subsection: video.subsection || '',
+            subsectionLabel: video.subsectionLabel || ''
+        };
+        editKindSaved = false;
         syncSubsectionField(document.getElementById('mediaEditForm'), video.subsection || '');
         if (id) {
             id.value = video.youtubeId;
@@ -1596,7 +1668,9 @@
     });
     document.getElementById('mediaEditTab')?.addEventListener('change', (event) => {
         syncSubsectionField(event.target.form, '');
+        paintEditedKind();
     });
+    document.getElementById('mediaEditSub')?.addEventListener('change', paintEditedKind);
 
     function openAddModal() {
         const dialog = document.getElementById('mediaAddModal');
@@ -1646,6 +1720,7 @@
             });
             if (response.ok) {
                 rememberCast(form);
+                if (form.id === 'mediaEditForm') editKindSaved = true;
                 closeArDialog(form.closest('.ar-dialog'));
                 try {
                     await refreshSavedMedia?.();

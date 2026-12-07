@@ -197,20 +197,20 @@ public class MediaArchiveController {
                 filtered.removeIf(v -> !matchesPublished(v.getPublishedOn(), rangeStart, rangeEnd));
             }
             if (selectedEra != null) {
-                filtered.removeIf(v -> pinnedToAnotherSub(v, "signal", selectedEra.getKey(), navDefs)
+                filtered.removeIf(v -> explicitlyWhole(v) || pinnedToAnotherSub(v, "signal", selectedEra.getKey(), navDefs)
                         || !MediaSignalEra.matches(v.getPublishedOn(), v.getTitle(), selectedEra.getKey(), v.getSubsection()));
             } else if (customEra != null) {
                 filtered.removeIf(v -> !customEra.equals(v.getSubsection()));
             }
             if (builtinSub) {
-                filtered.removeIf(video -> pinnedToAnotherSub(video, activeTab, subKey, navDefs)
+                filtered.removeIf(video -> explicitlyWhole(video) || pinnedToAnotherSub(video, activeTab, subKey, navDefs)
                         || !MediaSubsection.matches(
                         activeTab, subKey, video.getTitle(), video.getChannelId(), video.getSubsection()));
             } else if (subKey != null) {
                 filtered.removeIf(video -> !subKey.equals(video.getSubsection()));
             }
             if (selectedShortsCategory != null) {
-                filtered.removeIf(video -> pinnedToAnotherSub(video, "shorts", selectedShortsCategory.getKey(), navDefs)
+                filtered.removeIf(video -> explicitlyWhole(video) || pinnedToAnotherSub(video, "shorts", selectedShortsCategory.getKey(), navDefs)
                         || MediaShortsCategory.effective(
                         video.getTitle(), video.getChannelId(), video.getSubsection()) != selectedShortsCategory);
             } else if (customShorts != null) {
@@ -1033,6 +1033,11 @@ public class MediaArchiveController {
         return null;
     }
 
+    private static boolean explicitlyWhole(MediaDto video) {
+        String stored = video.getSubsection();
+        return stored != null && stored.isEmpty();
+    }
+
     private static boolean pinnedToAnotherSub(MediaDto video, String tab, String subKey,
                                                List<MediaNavService.TabDef> defs) {
         String stored = video.getSubsection();
@@ -1042,6 +1047,7 @@ public class MediaArchiveController {
 
     private static String subsectionKey(MediaDto video) {
         String stored = video.getSubsection();
+        if (stored != null && stored.isEmpty()) return "";
         if (stored != null && !stored.isBlank() && !"all".equalsIgnoreCase(stored)) return stored.trim();
         String tab = video.getTab();
         if ("signal".equals(tab)) {

@@ -698,6 +698,9 @@ public class MediaChannelSyncService {
         if (mediaNav != null && mediaNav.state().ready()) {
             subsection = mediaNav.storedSubsection(MediaTab.EXTERNAL.getKey(), subsection);
         }
+        if ("".equals(media.getSubsection())) {
+            return keepVisibleTab(media) || changed;
+        }
         if (subsection == null) {
             if (media.getSubsection() != null) {
                 media.setSubsection(null);
