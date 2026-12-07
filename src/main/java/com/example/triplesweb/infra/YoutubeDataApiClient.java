@@ -482,10 +482,6 @@ public class YoutubeDataApiClient {
     }
 
     public VideosResponse fetchVideo(String urlOrId) {
-
-        System.out.println("==================================================");
-        System.out.println(">>> [DEBUG] 전달된 id의 글자 수: " + (urlOrId != null ? urlOrId.length() : "null"));
-
         if (!hasApiKey()) {
             return null;
         }
