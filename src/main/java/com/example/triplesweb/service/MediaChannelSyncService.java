@@ -177,7 +177,8 @@ public class MediaChannelSyncService {
             allIds.addAll(mvIds);
             allIds.addAll(fallbackIds);
             if (externalPages > 0) allIds.addAll(officialHashtagSearchIds());
-            Set<String> hashtagIds = externalPages > 0 ? hashtagSearchIds(Math.min(externalPages, 2)) : Set.of();
+            Set<String> hashtagIds = externalPages > 0 ? hashtagSearchIds(Math.min(externalPages, 2)) : new LinkedHashSet<>();
+            if (externalPages > 0) hashtagIds.addAll(koreanAudienceHashtagIds());
             allIds.addAll(hashtagIds);
             Set<String> memberIds = discoverNotable || externalPages > 0 ? chaeyeonChannelVideoIds() : Set.of();
             Set<String> popularIds = discoverNotable ? popularVideoIds() : Set.of();
@@ -294,6 +295,36 @@ public class MediaChannelSyncService {
         return ids;
     }
 
+    /**
+     * 한글 멤버 해시태그 영상을 조회수 순으로 모은다.
+     * 한 페이지에 조회수 1만 미만이 나오면 그 검색은 멈춘다.
+     */
+    private Set<String> koreanAudienceHashtagIds() {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String query : MediaHashtags.koreanMemberHashtagSearchQueries()) {
+            String pageToken = null;
+            for (int page = 0; page < 10; page++) {
+                YoutubeDataApiClient.SearchPage found = youtube.searchVideoPage(query, null, pageToken, "viewCount");
+                if (found == null || found.videoIds() == null || found.videoIds().isEmpty()) break;
+                List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(found.videoIds());
+                boolean below = false;
+                if (videos != null) {
+                    for (YoutubeDataApiClient.ChannelVideo video : videos) {
+                        if (video == null || video.id() == null) continue;
+                        if (video.viewCount() == null || video.viewCount() < MIN_EXTERNAL_AUDIENCE) {
+                            below = true;
+                            continue;
+                        }
+                        if (MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) ids.add(video.id());
+                    }
+                }
+                if (below || found.nextPageToken() == null || found.nextPageToken().isBlank()) break;
+                pageToken = found.nextPageToken();
+            }
+        }
+        return ids;
+    }
+
     private Set<String> eligibleHashtagUploads(List<YoutubeDataApiClient.ChannelVideo> videos, Set<String> searched,
                                                Set<String> allowedIds) {
         if (searched.isEmpty()) return Set.of();
@@ -310,15 +341,23 @@ public class MediaChannelSyncService {
         Set<String> accepted = new LinkedHashSet<>();
         for (YoutubeDataApiClient.ChannelVideo video : candidates) {
             YoutubeDataApiClient.ChannelAudience audience = audiences.get(video.channelId());
-            if (audience != null && audience.subscribers() >= MIN_EXTERNAL_AUDIENCE
-                    && MediaHashtags.hasTripleSDiscoveryTag(video.title(), video.description(), video.channelTitle(), audience.description())
-                    && (allowedIds.contains(video.channelId()) || MediaHashtags.channelNameEndsWithOfficial(video.channelTitle())
-                        || MediaHashtags.hasPublisherEvidence(video.channelId(), audience.description(), video.description()))
-                    && !MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())) {
-                accepted.add(video.id());
-            }
+            if (qualifiedHashtagUpload(video, audience, allowedIds)) accepted.add(video.id());
         }
         return accepted;
+    }
+
+    /** 조회수·구독자 1만 이상. 한글 멤버 해시태그는 허용 채널 목록 밖이어도 받는다. */
+    private static boolean qualifiedHashtagUpload(YoutubeDataApiClient.ChannelVideo video,
+                                                  YoutubeDataApiClient.ChannelAudience audience,
+                                                  Set<String> allowedIds) {
+        if (audience == null || audience.subscribers() < MIN_EXTERNAL_AUDIENCE) return false;
+        if (MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())) {
+            return false;
+        }
+        if (MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) return true;
+        return MediaHashtags.hasTripleSDiscoveryTag(video.title(), video.description(), video.channelTitle(), audience.description())
+                && (allowedIds.contains(video.channelId()) || MediaHashtags.channelNameEndsWithOfficial(video.channelTitle())
+                    || MediaHashtags.hasPublisherEvidence(video.channelId(), audience.description(), video.description()));
     }
 
     private Set<String> allowedChannelIds() {

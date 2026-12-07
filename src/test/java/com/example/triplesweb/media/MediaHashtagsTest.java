@@ -8,6 +8,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MediaHashtagsTest {
     @Test
+    void koreanMemberHashtagsCoverGroupAndStageNames() {
+        String description = "출연 #트리플에스 #윤서연 #서연 #혜린 #정혜린 #지우 #지연";
+        assertThat(MediaHashtags.hasKoreanMemberHashtag("브이로그", description)).isTrue();
+        assertThat(MediaHashtags.hasKoreanMemberHashtag("브이로그", "설명만 있는 영상")).isFalse();
+        String queries = String.join("|", MediaHashtags.koreanMemberHashtagSearchQueries());
+        assertThat(queries).contains("#트리플에스", "#윤서연", "#서연", "#혜린", "#정혜린", "#지우", "#지연");
+    }
+
+    @Test
     void findsHashtagsHandlesAndKoreanName() {
         assertThat(MediaHashtags.mentionsTripleS("GAP CRUSH #tripleS", "")).isTrue();
         assertThat(MediaHashtags.mentions("안녕 @triples 팬이에요")).isTrue();

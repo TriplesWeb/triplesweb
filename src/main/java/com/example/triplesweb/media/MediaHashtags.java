@@ -232,6 +232,38 @@ public final class MediaHashtags {
         return queries;
     }
 
+    /** 상세의 #트리플에스와 한글 이름·활동명 해시태그를 조회수 순으로 찾을 검색어. */
+    public static List<String> koreanMemberHashtagSearchQueries() {
+        List<String> tags = new ArrayList<>();
+        tags.add("#트리플에스");
+        for (String name : MemberPortraitOptions.koreanOrder()) {
+            for (String alias : MemberPortraitOptions.memberAliases(name)) {
+                if (alias.matches("[가-힣]+")) tags.add("#" + alias);
+            }
+        }
+        List<String> queries = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String tag : tags) {
+            if (current.length() > 0 && current.length() + tag.length() + 1 > 180) {
+                queries.add(current.toString());
+                current.setLength(0);
+            }
+            if (current.length() > 0) current.append('|');
+            current.append(tag);
+        }
+        if (current.length() > 0) queries.add(current.toString());
+        return List.copyOf(queries);
+    }
+
+    /** 제목·상세에 #트리플에스 또는 한글 멤버 이름·활동명 해시태그가 있다. */
+    public static boolean hasKoreanMemberHashtag(String title, String description) {
+        for (String tag : exactHashtags(title, description)) {
+            if ("트리플에스".equals(tag)) return true;
+            if (tag.matches("[가-힣]+") && MemberPortraitOptions.memberIndex(tag) < 24) return true;
+        }
+        return false;
+    }
+
     public static List<String> taggedTripleSMembers(String title, String description) {
         Set<String> names = new LinkedHashSet<>();
         for (String tag : exactHashtags(title, description)) {

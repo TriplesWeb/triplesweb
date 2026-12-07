@@ -134,6 +134,46 @@ class MediaChannelSyncServiceTest {
         verify(mediaRepository, never()).deleteAll(any());
     }
 
+    @Test
+    void importsKoreanMemberHashtagVideosAtTenThousandViewsAndSubscribers() {
+        String channel = "UCbroadchannel0123456789";
+        String small = "UCsmallchannel0123456789";
+        String kept = "korTag00001";
+        String lowViews = "lowView0001";
+        String lowSubs = "lowSub00001";
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
+        when(youtube.searchVideoPage(any(), isNull(), isNull(), eq("viewCount"))).thenReturn(
+                new YoutubeDataApiClient.SearchPage(List.of(kept, lowViews, lowSubs), ""));
+        when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
+                channel, new YoutubeDataApiClient.ChannelAudience(10_000L, ""),
+                small, new YoutubeDataApiClient.ChannelAudience(9_999L, "")));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                described(kept, channel, "방송 채널", 10_000L, "자세히\n#윤서연 #서연"),
+                described(lowViews, channel, "방송 채널", 9_999L, "자세히\n#혜린 #정혜린"),
+                described(lowSubs, small, "작은 채널", 10_000L, "자세히\n#지우 #지연")));
+        when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
+        when(artistRepository.findAll()).thenReturn(List.of(artist("윤서연", "seoyeon")));
+        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        MediaChannelSyncService.Result result = service.syncSearch();
+
+        assertThat(result.inserted()).isEqualTo(1);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> inserted = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(inserted.capture());
+        assertThat(inserted.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::isCuratedTab)
+                .containsExactly(tuple(kept, "external", true));
+        assertThat(inserted.getValue().get(0).getArtists()).extracting(Artist::getName).containsExactly("윤서연");
+    }
+
+    private static YoutubeDataApiClient.ChannelVideo described(String id, String channel, String name, long views, String description) {
+        return new YoutubeDataApiClient.ChannelVideo(id, "멤버 출연 영상", "2026-11-26",
+                "3:15", "PT3M15S", views, "none", channel, name, description);
+    }
+
     private static YoutubeDataApiClient.ChannelVideo collaborationVideo(String id, String channel, String title) {
         return new YoutubeDataApiClient.ChannelVideo(id, title, "2026-11-26",
                 "0:30", "PT30S", 781L, "none", channel, "BOYNEXTDOOR", "");
