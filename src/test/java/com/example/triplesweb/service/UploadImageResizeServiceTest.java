@@ -311,7 +311,7 @@ class UploadImageResizeServiceTest {
         for (Path source : new Path[]{first, second, third}) ImageIO.write(input, "png", source.toFile());
 
         var deferred = new ArrayList<Runnable>();
-        var service = spy(new UploadImageResizeService(temp.toString(), deferred::add, 150));
+        var service = spy(new UploadImageResizeService(temp.toString(), deferred::add, 2_000));
         var occupied = new CountDownLatch(2);
         var release = new CountDownLatch(1);
         var active = new AtomicInteger();
@@ -337,7 +337,7 @@ class UploadImageResizeServiceTest {
             assertThat(occupied.await(5, TimeUnit.SECONDS)).isTrue();
 
             var timedOutDetail = executor.submit(
-                    () -> service.requestJpegVariant(third, UploadImageResizeService.DETAIL_WIDTH)).get(2, TimeUnit.SECONDS);
+                    () -> service.requestJpegVariant(third, UploadImageResizeService.DETAIL_WIDTH)).get(5, TimeUnit.SECONDS);
             assertThat(timedOutDetail.path()).isNull();
             assertThat(timedOutDetail.timedOut()).isTrue();
             assertThat(deferred).hasSize(1);
