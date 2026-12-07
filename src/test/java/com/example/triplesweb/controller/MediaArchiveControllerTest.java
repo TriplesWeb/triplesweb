@@ -152,6 +152,17 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void unclassifiedSecretSeasonTwoShowsItsSubsection() throws Exception {
+        MediaDto season = video(80, "secret", "S16 Mayu 마유 | SecretBase season2", "6:22", "2026-12-03");
+        when(media.listAll()).thenReturn(List.of(season));
+
+        String html = mvc.perform(get("/media/official"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select(".media-card__kind").eachText())
+                .containsExactly("시크릿베이스 · 시즌2");
+    }
+
+    @Test
     void initialScreenKeepsShortLengthLongFormAndLimitsShortsToTheirSection() throws Exception {
         MediaDto clip = video(70, "external", "안정 연하와 햇살 연상", "0:11", "2026-12-04");
         clip.setChannelId(MediaSubsection.CHAEYEON_CHANNEL);

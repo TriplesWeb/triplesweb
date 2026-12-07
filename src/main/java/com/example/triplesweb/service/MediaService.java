@@ -146,7 +146,7 @@ public class MediaService {
                 dto = listingRow(id, string(row[1]), string(row[2]), string(row[3]), string(row[4]),
                         row[5] instanceof Number number ? number.longValue() : 0L,
                         MediaOrdering.localDate(row[6]),
-                        string(row[7]), string(row[8]));
+                        string(row[7]), catalogSubsection(row[8]));
                 byId.put(id, dto);
                 names.put(id, new LinkedHashSet<>());
             }
@@ -193,6 +193,14 @@ public class MediaService {
                 .artistNames("")
                 .publishedOn(publishedOn == null ? "" : publishedOn.toString())
                 .build();
+    }
+
+    /**
+     * 목록 열의 null은 아직 분류하지 않은 영상이다. 빈 문자열만 관리자가 고른 전체다.
+     * null을 빈 문자열로 바꾸면 시즌2처럼 제목에 맞는 속탭이 빠진다.
+     */
+    static String catalogSubsection(Object column) {
+        return column == null ? null : column.toString();
     }
 
     private static String string(Object value) {
