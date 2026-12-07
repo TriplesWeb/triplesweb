@@ -26,8 +26,12 @@ public class LocalMediaCatalog {
     private final Map<String, Video> videos;
 
     public LocalMediaCatalog(ObjectMapper mapper,
-                             @Value("${media.local-catalog.path:${MEDIA_LOCAL_CATALOG_PATH:}}") String path) {
-        videos = read(mapper, path);
+                             @Value("${media.local-catalog.path:${MEDIA_LOCAL_CATALOG_PATH:}}") String path,
+                             @Value("${media.local-catalog.extra:${MEDIA_LOCAL_CATALOG_EXTRA:}}") String extra) {
+        Map<String, Video> loaded = new LinkedHashMap<>();
+        loaded.putAll(read(mapper, extra));
+        read(mapper, path).forEach(loaded::put);
+        videos = loaded;
     }
 
     public boolean hasTab(String tab) {
