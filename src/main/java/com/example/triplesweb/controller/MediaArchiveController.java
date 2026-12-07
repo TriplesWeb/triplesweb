@@ -160,11 +160,15 @@ public class MediaArchiveController {
         boolean dateFiltered = rangeStart != null || rangeEnd != null;
         List<Artist> artists = loadArtists();
         List<MediaDto> source = all ? media.listAll() : media.allByTab(tab);
-        MediaSignalEra selectedEra = "signal".equals(tab) ? MediaSignalEra.fromKey(era) : null;
+        MediaSignalEra eraFilter = "signal".equals(tab) ? MediaSignalEra.fromKey(era) : null;
+        if (eraFilter != null && knownSub(navDefs, "signal", eraFilter.getKey()) == null) eraFilter = null;
+        final MediaSignalEra selectedEra = eraFilter;
         final String activeTab = tab;
-        final String builtinSub = MediaSubsection.normalize(activeTab, sub);
-        final String subKey = builtinSub != null ? builtinSub : knownSub(navDefs, activeTab, sub);
-        MediaShortsCategory selectedShortsCategory = shortsTab ? MediaShortsCategory.fromKey(shortsCategory) : null;
+        final String subKey = knownSub(navDefs, activeTab, sub);
+        final boolean builtinSub = subKey != null && subKey.equals(MediaSubsection.normalize(activeTab, subKey));
+        MediaShortsCategory shortsFilter = shortsTab ? MediaShortsCategory.fromKey(shortsCategory) : null;
+        if (shortsFilter != null && knownSub(navDefs, "shorts", shortsFilter.getKey()) == null) shortsFilter = null;
+        final MediaShortsCategory selectedShortsCategory = shortsFilter;
         final String customEra = "signal".equals(tab) && selectedEra == null ? knownSub(navDefs, "signal", era) : null;
         final String customShorts = shortsTab && selectedShortsCategory == null
                 ? knownSub(navDefs, "shorts", shortsCategory) : null;
@@ -193,18 +197,21 @@ public class MediaArchiveController {
                 filtered.removeIf(v -> !matchesPublished(v.getPublishedOn(), rangeStart, rangeEnd));
             }
             if (selectedEra != null) {
-                filtered.removeIf(v -> !MediaSignalEra.matches(v.getPublishedOn(), v.getTitle(), selectedEra.getKey(), v.getSubsection()));
+                filtered.removeIf(v -> pinnedToAnotherSub(v, "signal", selectedEra.getKey(), navDefs)
+                        || !MediaSignalEra.matches(v.getPublishedOn(), v.getTitle(), selectedEra.getKey(), v.getSubsection()));
             } else if (customEra != null) {
                 filtered.removeIf(v -> !customEra.equals(v.getSubsection()));
             }
-            if (builtinSub != null) {
-                filtered.removeIf(video -> !MediaSubsection.matches(
-                        activeTab, builtinSub, video.getTitle(), video.getChannelId(), video.getSubsection()));
+            if (builtinSub) {
+                filtered.removeIf(video -> pinnedToAnotherSub(video, activeTab, subKey, navDefs)
+                        || !MediaSubsection.matches(
+                        activeTab, subKey, video.getTitle(), video.getChannelId(), video.getSubsection()));
             } else if (subKey != null) {
                 filtered.removeIf(video -> !subKey.equals(video.getSubsection()));
             }
             if (selectedShortsCategory != null) {
-                filtered.removeIf(video -> MediaShortsCategory.effective(
+                filtered.removeIf(video -> pinnedToAnotherSub(video, "shorts", selectedShortsCategory.getKey(), navDefs)
+                        || MediaShortsCategory.effective(
                         video.getTitle(), video.getChannelId(), video.getSubsection()) != selectedShortsCategory);
             } else if (customShorts != null) {
                 filtered.removeIf(video -> !customShorts.equals(video.getSubsection()));
@@ -994,16 +1001,18 @@ public class MediaArchiveController {
                 String original = defaultLabel(video.getTab());
                 if (original != null && !original.equals(def.label())) video.setDisplayTab(def.label());
             }
-            if (def == null) continue;
-            String key = subsectionKey(video);
-            if (key == null || key.isBlank()) continue;
-            String navLabel = null;
-            for (MediaNavService.SubDef sub : def.subsections()) {
-                if (sub.key().equals(key)) navLabel = sub.label();
+            if (def == null || def.subsections().isEmpty()) {
+                video.setDisplaySubsection("");
+                continue;
             }
-            if (navLabel == null) continue;
-            String originalSub = defaultSubLabel(video.getTab(), key);
-            if (originalSub == null || !originalSub.equals(navLabel)) video.setDisplaySubsection(navLabel);
+            String key = subsectionKey(video);
+            String navLabel = null;
+            if (key != null && !key.isBlank()) {
+                for (MediaNavService.SubDef sub : def.subsections()) {
+                    if (sub.key().equals(key)) navLabel = sub.label();
+                }
+            }
+            video.setDisplaySubsection(navLabel == null ? "" : navLabel);
         }
     }
 
@@ -1024,7 +1033,16 @@ public class MediaArchiveController {
         return null;
     }
 
+    private static boolean pinnedToAnotherSub(MediaDto video, String tab, String subKey,
+                                               List<MediaNavService.TabDef> defs) {
+        String stored = video.getSubsection();
+        if (stored == null || stored.isBlank() || subKey.equals(stored)) return false;
+        return knownSub(defs, tab, stored) != null;
+    }
+
     private static String subsectionKey(MediaDto video) {
+        String stored = video.getSubsection();
+        if (stored != null && !stored.isBlank() && !"all".equalsIgnoreCase(stored)) return stored.trim();
         String tab = video.getTab();
         if ("signal".equals(tab)) {
             MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());

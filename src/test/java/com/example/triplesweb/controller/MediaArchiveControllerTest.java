@@ -6,6 +6,7 @@ import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
+import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
@@ -420,6 +421,45 @@ class MediaArchiveControllerTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(Jsoup.parse(all).select(".media-card__kind").eachText())
                 .containsExactlyInAnyOrder("SIGNAL · 성수/여의도/남산", "SIGNAL · 24명 데뷔 이후");
+    }
+
+    @Test
+    void deletedSubsectionReturnsItsVideosToTheWholeTabWithoutALabel() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "sub", "media-subtabs", "외부 콘텐츠 분류",
+                        List.of(new MediaNavService.SubDef("chaeyeon", "채연 유튜브"),
+                                new MediaNavService.SubDef("trip", "수학여행"),
+                                new MediaNavService.SubDef("guest", "게스트")))
+        )));
+        MediaDto hayeon = video(40, "external", "비하인드 EP.6", "9:19", "2024-05-06");
+        hayeon.setChannelId(MediaSubsection.HAYEON_CHANNEL);
+        MediaDto trip = video(41, "external", "강화도 수학여행", "27:14", "2024-05-07");
+        trip.setSubsection("trip");
+        MediaDto guest = video(42, "external", "게스트 영상", "4:00", "2024-05-08");
+        guest.setSubsection("guest");
+        when(media.allByTab("external")).thenReturn(List.of(hayeon, trip, guest));
+
+        String html = mvc.perform(get("/media/official").param("tab", "external").param("sub", "hayeon"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document page = Jsoup.parse(html);
+        assertThat(page.select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("외부 콘텐츠", "외부 콘텐츠 · 수학여행", "외부 콘텐츠 · 게스트");
+        assertThat(page.select(".media-archive .media-card__title").eachText())
+                .containsExactlyInAnyOrder("비하인드 EP.6", "강화도 수학여행", "게스트 영상");
+        assertThat(page.select(".media-subtabs .site-section-tab").eachText())
+                .containsExactly("전체", "채연 유튜브", "수학여행", "게스트");
+        assertThat(page.select(".media-subtabs a[aria-current=page]").text()).isEqualTo("전체");
+        assertThat(page.select("input[name=sub]")).isEmpty();
+
+        String guestPage = mvc.perform(get("/media/official").param("tab", "external").param("sub", "guest"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(guestPage).select(".media-archive .media-card__title").eachText())
+                .containsExactly("게스트 영상");
+        String tripPage = mvc.perform(get("/media/official").param("tab", "external").param("sub", "trip"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document tripDocument = Jsoup.parse(tripPage);
+        assertThat(tripDocument.select(".media-archive .media-card__title").eachText()).containsExactly("강화도 수학여행");
+        assertThat(tripDocument.select(".media-card__kind").eachText()).containsExactly("외부 콘텐츠 · 수학여행");
     }
 
     @Test

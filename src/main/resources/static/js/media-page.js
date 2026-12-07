@@ -8,6 +8,7 @@
     const memberCount = document.getElementById('mediaMemberCount');
     const search = form?.querySelector('[name=q]');
     let refreshSavedMedia;
+    let refreshAfterNav = async () => {};
 
     function revealActiveMediaTab() {
         document.querySelectorAll('.media-tabbar [aria-current="page"]').forEach((tab) => {
@@ -83,23 +84,29 @@
             menu.hidden = !open;
             trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
         }
-        [...select.options].forEach((option) => {
-            const item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'ar-sort-option';
-            item.setAttribute('role', 'option');
-            item.dataset.value = option.value;
-            item.textContent = option.textContent.trim();
-            item.addEventListener('click', () => {
-                if (select.value !== option.value) {
-                    select.value = option.value;
-                    select.dispatchEvent(new Event('change', { bubbles: true }));
-                }
-                sync();
-                setOpen(false);
+        function fill() {
+            menu.replaceChildren();
+            [...select.options].forEach((option) => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'ar-sort-option';
+                item.setAttribute('role', 'option');
+                item.dataset.value = option.value;
+                item.textContent = option.textContent.trim();
+                item.addEventListener('click', () => {
+                    if (select.value !== option.value) {
+                        select.value = option.value;
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    sync();
+                    setOpen(false);
+                });
+                menu.appendChild(item);
             });
-            menu.appendChild(item);
-        });
+            sync();
+        }
+        fill();
+        select.addEventListener('media-options', fill);
         trigger.addEventListener('click', () => {
             const willOpen = menu.hidden;
             window.closeArchiveOverlays?.(trigger);
@@ -107,7 +114,6 @@
         });
         select.after(trigger);
         control.appendChild(menu);
-        sync();
     }
 
     const COLS_KEY = 'triples-media-archive-cols';
@@ -253,12 +259,9 @@
                 }
                 swapSection(shell, nextShell, 'media-archive');
                 swapSection(shell, nextShell, 'media-shorts');
-                const subtabs = shell.querySelector('.media-subtabs');
-                const nextSubtabs = nextShell.querySelector('.media-subtabs');
-                if (subtabs && nextSubtabs) {
-                    subtabs.replaceWith(document.importNode(nextSubtabs, true));
-                    revealActiveMediaTab();
-                }
+                const tabsNav = shell.querySelector('nav.media-tabs');
+                const nextTabs = nextShell.querySelector('nav.media-tabs');
+                if (tabsNav && nextTabs) tabsNav.replaceWith(document.importNode(nextTabs, true));
                 const picker = shell.querySelector('.media-subtab-picker');
                 const nextPicker = nextShell.querySelector('.media-subtab-picker');
                 if (picker && nextPicker) picker.replaceWith(document.importNode(nextPicker, true));
@@ -270,6 +273,10 @@
                     catalog.textContent = nextCatalog.textContent;
                     reloadCatalog();
                 }
+                const choices = document.getElementById('mediaNavChoices');
+                const nextChoices = doc.getElementById('mediaNavChoices');
+                if (choices && nextChoices) choices.textContent = nextChoices.textContent;
+                syncFormTabs();
                 const reset = form.querySelector('.ar-reset');
                 const nextReset = nextShell.querySelector('.ar-reset');
                 if (reset && nextReset) reset.hidden = nextReset.hidden;
@@ -289,6 +296,66 @@
         }
 
         refreshSavedMedia = () => applyResults(location.href, false, true, true);
+        refreshAfterNav = (tabs) => applyResults(navQuery(tabs), false, true, true);
+
+        function navQuery(tabs) {
+            const url = new URL(location.href);
+            const tab = url.searchParams.get('tab') || 'all';
+            const known = !tabs || tab === 'all' || tabs.some((item) => item.key === tab);
+            if (!known) {
+                url.searchParams.set('tab', 'all');
+                ['sub', 'era', 'shortsCategory'].forEach((name) => url.searchParams.delete(name));
+            } else {
+                const def = (tabs || []).find((item) => item.key === tab);
+                const keys = new Set((def?.subsections || []).map((sub) => sub.key));
+                ['sub', 'era', 'shortsCategory'].forEach((name) => {
+                    const value = url.searchParams.get(name);
+                    if (value && def && !keys.has(value)) url.searchParams.delete(name);
+                });
+            }
+            const tabInput = form.elements.namedItem('tab');
+            if (tabInput) tabInput.value = url.searchParams.get('tab') || 'all';
+            ['sub', 'era', 'shortsCategory'].forEach((name) => {
+                const input = form.querySelector('input[name="' + name + '"]');
+                const value = url.searchParams.get(name);
+                if (!input) return;
+                if (value) input.value = value;
+                else input.remove();
+            });
+            return url.pathname + url.search;
+        }
+
+        function syncFormTabs() {
+            const tabs = [...document.querySelectorAll('nav.media-tabs > a.site-section-tab')].flatMap((link) => {
+                const key = new URL(link.getAttribute('href'), location.href).searchParams.get('tab') || '';
+                return key && key !== 'all' ? [{ key, label: link.textContent.trim() }] : [];
+            });
+            ['mediaAddTab', 'mediaEditTab', 'mediaPickTab'].forEach((id) => {
+                const select = document.getElementById(id);
+                if (!select) return;
+                const current = select.value;
+                select.replaceChildren();
+                if (id === 'mediaPickTab') {
+                    const all = document.createElement('option');
+                    all.value = '';
+                    all.textContent = '전체';
+                    select.append(all);
+                }
+                tabs.forEach((tab) => {
+                    const option = document.createElement('option');
+                    option.value = tab.key;
+                    option.textContent = tab.label;
+                    select.append(option);
+                });
+                const values = [...select.options].map((option) => option.value);
+                select.value = values.includes(current) ? current : (values[0] || '');
+                select.dispatchEvent(new Event('media-options'));
+            });
+            ['mediaAddForm', 'mediaEditForm'].forEach((id) => {
+                const target = document.getElementById(id);
+                syncSubsectionField(target, target?.querySelector('[name=subsection]')?.value || '');
+            });
+        }
         form.addEventListener('media-page-size-change', () => {
             window.clearTimeout(filterTimer);
             applyResults();
@@ -1650,9 +1717,16 @@
 
     async function commitNav(task) {
         navError('');
+        const body = document.querySelector('#mediaNavModal .ar-dialog-body');
+        const top = body ? body.scrollTop : 0;
+        const pin = () => { if (body) body.scrollTop = top; };
         try {
-            renderNav(await task());
-            window.location.reload();
+            const tabs = await task();
+            renderNav(tabs);
+            pin();
+            await refreshAfterNav(tabs);
+            pin();
+            requestAnimationFrame(pin);
         } catch (error) {
             navError(error.message);
         }
@@ -1682,17 +1756,15 @@
             navError(error.message);
         }
     });
-    document.getElementById('mediaNavAdd')?.addEventListener('submit', async (event) => {
+    document.getElementById('mediaNavAdd')?.addEventListener('submit', (event) => {
         event.preventDefault();
         const input = event.currentTarget.elements.namedItem('label');
-        navError('');
-        try {
-            renderNav(await navRequest('/api/media/official/nav/tabs', { label: input.value }));
-            input.value = '';
-            window.location.reload();
-        } catch (error) {
-            navError(error.message);
-        }
+        const label = input ? input.value : '';
+        commitNav(async () => {
+            const tabs = await navRequest('/api/media/official/nav/tabs', { label });
+            if (input) input.value = '';
+            return tabs;
+        });
     });
 
     if (window.__openMediaAdd) openAddModal();
