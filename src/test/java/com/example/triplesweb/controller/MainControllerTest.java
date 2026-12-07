@@ -83,10 +83,14 @@ class MainControllerTest {
                 .andExpect(content().string(not(containsString("src=\"/uploads/images/archive/photo.jpg\""))))
                 .andExpect(content().string(containsString("src=\"https://example.com/photo.jpg\"")))
                 .andExpect(content().string(containsString("/media/archive?type=video")))
-                .andExpect(content().string(containsString("text-2xl font-bold text-on-surface\">Who is tripleS?</h2>")))
+                .andExpect(content().string(containsString("home-section-title\">Who is tripleS?</h2>")))
                 .andExpect(content().string(containsString("href=\"/about/members\"")))
                 .andExpect(content().string(not(containsString("href=\"/artist\""))))
-                .andExpect(content().string(containsString("header-objekt-jump")));
+                .andExpect(content().string(containsString("header-objekt-jump")))
+                .andExpect(content().string(containsString("id=\"home-main\"")))
+                .andExpect(content().string(containsString("home-masthead")))
+                .andExpect(content().string(containsString("editorial-refresh.css")))
+                .andExpect(content().string(containsString("site-footer__brand")));
         verifyNoInteractions(schedules, archives, albumService, artists);
     }
 }

@@ -72,7 +72,7 @@ body.main-page .home-editorial {max-width:1280px;padding:clamp(1.25rem,4vw,3.5re
 .home-editorial .home-panel a:not(.main-upcoming-item):not(.main-archive-card):not(.main-calendar-day):not(.site-section-tab) {min-height:40px;font-size:.83rem;font-weight:650}
 .home-editorial .main-mini-calendar {background:#10131a;padding:clamp(.6rem,1.3vw,1rem);border:1px solid var(--ed-border);border-radius:13px}
 .home-editorial .main-calendar-toolbar {margin:0 0 .8rem;gap:.4rem}
-.home-editorial .main-calendar-title {text-align:left;font:700 .98rem/1.5 inherit;color:var(--ed-fg)}
+.home-editorial .main-calendar-title {text-align:left;font-size:.98rem;font-weight:700;line-height:1.5;color:var(--ed-fg)}
 .home-editorial .main-calendar-nav {gap:.3rem}
 .home-editorial .main-calendar-nav button {background:var(--ed-raised);border:1px solid var(--ed-border);border-radius:8px;width:38px;height:38px;font-size:1.35rem;line-height:1}
 .home-editorial .main-calendar-grid {border:0;border-spacing:3px}
@@ -98,51 +98,14 @@ body.main-page .home-editorial {max-width:1280px;padding:clamp(1.25rem,4vw,3.5re
 .home-editorial .home-archive-title {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:3rem;line-height:1.4;padding:.4rem .75rem .8rem;font-size:.84rem;color:var(--ed-fg);overflow-wrap:anywhere}
 .home-editorial .main-fade-up.is-pending {opacity:1;transform:none}
 .home-editorial .main-fade-up.is-visible {transition:none}
-/* Linked pages: target only the entry templates. Reuse current IDs, filters, modals,
-   lazy loading, forms, and route/query state. Do not style excluded page content. */
-body:is(.ed-search,.ed-schedule,.ed-album,.ed-artist,.ed-archive,.ed-collection,.ed-objekt,.ed-policy) {background:var(--ed-bg);color:var(--ed-fg)}
-.ed-search main>div>div,.ed-album .album-detail-card,.ed-artist main>.card-box,.ed-archive .ar-panel,.ed-collection .gv-panel,.ed-objekt main>.card-box,.ed-schedule :is(.schedule-page-header,.schedule-panel,#calendar) {background:var(--ed-surface);border:1px solid var(--ed-border);border-radius:var(--ed-radius);box-shadow:none;backdrop-filter:none}
+/* Scope: header utilities only; menu destinations are deferred. */
+body:is(.ed-search,.ed-policy) {background:var(--ed-bg);color:var(--ed-fg)}
+.ed-search main>div>div {background:var(--ed-surface);border:1px solid var(--ed-border);border-radius:var(--ed-radius);box-shadow:none;backdrop-filter:none;padding:clamp(1rem,3vw,2rem)}
 .ed-search main>div {max-width:1040px}
-.ed-search main>div>div {padding:clamp(1rem,3vw,2rem)}
 .ed-search :is(.search-member,.search-hit,.search-objekt,.search-section__empty) {background:#10131a;border:1px solid var(--ed-border);border-radius:12px}
 .ed-search :is(.search-member,.search-hit,.search-objekt):hover {background:var(--ed-raised);border-color:#8decd961}
 .ed-search :is(.search-hit__snippet,.search-objekt__snippet,.search-member__go) {color:var(--ed-muted)}
 .ed-search .search-section__head h2,.ed-search .search-members__head h2 {letter-spacing:-.025em;font-size:1.2rem}
-.ed-schedule .schedule-page-header {padding:clamp(1rem,2.5vw,1.75rem)}
-.ed-schedule .schedule-panel {padding:1.2rem}
-.ed-schedule .schedule-legend {color:var(--ed-muted)}
-.ed-schedule #calendar {padding:clamp(.3rem,1vw,1rem)}
-.ed-schedule #calendar .fc-toolbar-title {font-weight:750;letter-spacing:-.03em}
-.ed-schedule #calendar .fc-button {border-radius:8px;box-shadow:none}
-.ed-schedule #calendar .fc-day-today {background:#8decd912}
-.ed-schedule #calendar .fc-col-header-cell-cushion {color:var(--ed-muted)}
-.ed-schedule #calendar .fc-daygrid-day-number {color:var(--ed-fg)}
-.ed-album .album-detail-card .site-back--bar {border-bottom:1px solid var(--ed-border);background:#10131a}
-.ed-album .album-detail-body {padding:clamp(1rem,3vw,2.25rem)}
-.ed-album #albumDetailTable h1 {font-size:clamp(1.8rem,4vw,3.25rem);letter-spacing:-.045em;overflow-wrap:anywhere}
-.ed-album #albumImage img {box-shadow:none;border-radius:15px}
-.ed-album .album-track-table tr {border-bottom:1px solid var(--ed-border)}
-.ed-album .album-track-table tbody tr:hover {background:#ffffff04}
-.ed-album .album-lyrics {background:#10131a;border-color:var(--ed-border);border-radius:11px}
-.ed-album .album-lyrics summary {min-height:44px}
-.ed-artist .artist-member-tabs {border-color:var(--ed-border)}
-.ed-artist .artist-member-tabs .nav-tab-btn {border-radius:12px}
-.ed-artist .artist-member-tabs .nav-tab-btn:hover {background:#ffffff07}
-.ed-artist .artist-member-tabs .nav-tab-btn.is-active {background:#ffffff0b}
-.ed-artist #groupImageDisplay {box-shadow:none;border-radius:14px}
-.ed-archive .ar-headline {padding:clamp(1rem,3vw,2rem)}
-.ed-archive :is(.ar-folder,.ar-card,.ar-stat) {background:var(--ed-surface);border:1px solid var(--ed-border);border-radius:13px;box-shadow:none}
-.ed-archive :is(.ar-folder,.ar-card):hover {border-color:#8decd961}
-.ed-archive .ar-stat {background:#10131a}
-.ed-archive .ar-stat strong {font-variant-numeric:tabular-nums}
-.ed-collection .collection-search-hero {padding:clamp(1rem,3vw,2rem)}
-.ed-collection .collection-search-hero h1,.ed-objekt .objekt-head-title {letter-spacing:-.04em;font-weight:760}
-.ed-collection .collection-filter-panel {border-color:var(--ed-border)}
-.ed-collection .cns-dd,.ed-objekt .objekt-dropdown-menu {background:var(--ed-raised);border-color:var(--ed-border);border-radius:13px;box-shadow:0 14px 40px #0007}
-.ed-objekt .objekt-head-kicker {color:var(--ed-mint);letter-spacing:.12em}
-.ed-objekt .objekt-fav-link,.ed-collection .collection-action-btn {border-radius:10px;min-height:40px}
-.ed-objekt .objekt-result-bar {padding:.6rem .2rem}
-.ed-objekt #objekt-result-summary strong {font-variant-numeric:tabular-nums}
 .ed-policy-main {max-width:920px;width:100%;margin:0 auto;padding:clamp(1.5rem,5vw,4rem) 1.25rem 4rem;box-sizing:border-box}
 .ed-policy-main>.ed-kicker {margin-top:2rem}
 .ed-policy-main h1 {margin:.5rem 0 1.5rem;font-size:clamp(1.9rem,4vw,3rem);font-weight:800;letter-spacing:-.04em}
@@ -152,7 +115,7 @@ body:is(.ed-search,.ed-schedule,.ed-album,.ed-artist,.ed-archive,.ed-collection,
 .ed-policy-card h2 {font-size:1.25rem;font-weight:750;margin:.5rem 0}
 .ed-policy-card p {font-size:.9rem;color:var(--ed-muted);margin:0 0 .5rem}
 .ed-policy-links {display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;margin-top:1rem}
-:is(.home-editorial,.ed-search main,.ed-schedule main,.ed-album main,.ed-artist main,.ed-archive main,.ed-collection main,.ed-objekt main,.ed-policy main) :is(a,button,input,summary):focus-visible {outline:2px solid var(--ed-mint);outline-offset:3px}
+:is(.home-editorial,.ed-search main,.ed-policy main) :is(a,button,input,summary):focus-visible {outline:2px solid var(--ed-mint);outline-offset:3px}
 @media(max-width:1023px) {
   .home-editorial .main-hero-visual {min-height:300px}
   .home-editorial .home-media-card {min-width:0}
