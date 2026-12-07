@@ -1,16 +1,21 @@
 package com.example.triplesweb.media;
 
+import com.example.triplesweb.config.ProjectRoot;
 import com.example.triplesweb.dto.MediaDto;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.NumberFormat;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -19,19 +24,45 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Applies local catalog additions and corrections to the normal database results. */
+/**
+ * Applies local catalog additions and corrections to the normal database results.
+ * The hashtag list is on the classpath so an IntelliJ run finds it without the process
+ * working directory being the project root. Production does not use the local profile,
+ * so that list stays out of the shared database catalog.
+ */
 @Slf4j
 @Component
 public class LocalMediaCatalog {
+    static final String BUNDLED = "/media/local-hashtag-videos.json";
+
     private final Map<String, Video> videos;
 
+    @Autowired
     public LocalMediaCatalog(ObjectMapper mapper,
                              @Value("${media.local-catalog.path:${MEDIA_LOCAL_CATALOG_PATH:}}") String path,
-                             @Value("${media.local-catalog.extra:${MEDIA_LOCAL_CATALOG_EXTRA:}}") String extra) {
+                             @Value("${media.local-catalog.extra:${MEDIA_LOCAL_CATALOG_EXTRA:}}") String extra,
+                             Environment environment) {
+        this(mapper, path, extra, localProfile(environment));
+    }
+
+    LocalMediaCatalog(ObjectMapper mapper, String path, String extra) {
+        this(mapper, path, extra, false);
+    }
+
+    LocalMediaCatalog(ObjectMapper mapper, String path, String extra, boolean bundled) {
         Map<String, Video> loaded = new LinkedHashMap<>();
+        if (bundled) loaded.putAll(readResource(mapper, BUNDLED));
         loaded.putAll(read(mapper, extra));
         read(mapper, path).forEach(loaded::put);
         videos = loaded;
+    }
+
+    /** 활성 프로파일이 있으면 그것만 본다. 테스트의 default=local 이 운영 목록을 끼워 넣지 않게 한다. */
+    static boolean localProfile(Environment environment) {
+        if (environment == null) return false;
+        String[] active = environment.getActiveProfiles();
+        if (active.length > 0) return Arrays.asList(active).contains("local");
+        return Arrays.asList(environment.getDefaultProfiles()).contains("local");
     }
 
     public boolean hasTab(String tab) {
@@ -82,23 +113,41 @@ public class LocalMediaCatalog {
     }
 
     private static Map<String, Video> read(ObjectMapper mapper, String path) {
-        if (path.isBlank() || !Files.isRegularFile(Path.of(path))) return Map.of();
-        var result = new LinkedHashMap<String, Video>();
-        try (var reader = Files.newBufferedReader(Path.of(path))) {
-            List<Video> entries = mapper.readValue(reader, new TypeReference<>() {});
-            if (entries == null) return Map.of();
-            for (Video entry : entries) {
-                if (entry != null && entry.youtubeId() != null && entry.youtubeId().matches("[A-Za-z0-9_-]{11}")
-                        && (entry.hidden() || (entry.tab() != null && entry.title() != null && !entry.title().isBlank()))) {
-                    result.putIfAbsent(key(entry.youtubeId()), entry);
-                }
-            }
-            log.info("Loaded {} local media videos", result.size());
-            return result;
+        Path file = ProjectRoot.locate(path, ProjectRoot.searchStarts());
+        if (file == null) return Map.of();
+        try (InputStream in = Files.newInputStream(file)) {
+            return parse(mapper, in, file.toString());
         } catch (IOException ex) {
-            log.warn("Could not read local media catalog: {}", ex.getMessage());
+            log.warn("Could not read local media catalog {}: {}", file, ex.getMessage());
             return Map.of();
         }
+    }
+
+    private static Map<String, Video> readResource(ObjectMapper mapper, String resource) {
+        try (InputStream in = LocalMediaCatalog.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                log.warn("Bundled local media catalog is missing: {}", resource);
+                return Map.of();
+            }
+            return parse(mapper, in, "classpath:" + resource);
+        } catch (IOException ex) {
+            log.warn("Could not read local media catalog {}: {}", resource, ex.getMessage());
+            return Map.of();
+        }
+    }
+
+    private static Map<String, Video> parse(ObjectMapper mapper, InputStream in, String source) throws IOException {
+        List<Video> entries = mapper.readValue(in, new TypeReference<>() {});
+        if (entries == null) return Map.of();
+        var result = new LinkedHashMap<String, Video>();
+        for (Video entry : entries) {
+            if (entry != null && entry.youtubeId() != null && entry.youtubeId().matches("[A-Za-z0-9_-]{11}")
+                    && (entry.hidden() || (entry.tab() != null && entry.title() != null && !entry.title().isBlank()))) {
+                result.putIfAbsent(key(entry.youtubeId()), entry);
+            }
+        }
+        log.info("Loaded {} local media videos from {}", result.size(), source);
+        return result;
     }
 
     private static String key(String youtubeId) {

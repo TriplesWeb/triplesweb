@@ -31,8 +31,8 @@ public class DotenvEnvironmentPostProcessor implements EnvironmentPostProcessor,
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         if (!environment.getProperty("app.dotenv.enabled", Boolean.class, true)) return;
-        Path file = Path.of(environment.getProperty("app.dotenv.path", ".env"));
-        if (!Files.isRegularFile(file)) return;
+        Path file = ProjectRoot.locate(environment.getProperty("app.dotenv.path", ".env"), ProjectRoot.searchStarts());
+        if (file == null) return;
 
         Map<String, Object> values;
         try {
@@ -56,7 +56,11 @@ public class DotenvEnvironmentPostProcessor implements EnvironmentPostProcessor,
                     + environment.getProperty("MYSQL_PORT", "3306") + "/" + database + "?useSSL=false");
         }
         // .env가 있는 개발 PC에서만 local을 기본으로 쓴다. 명시한 프로파일은 우선한다.
+        // bootRun은 시스템 속성으로 같은 기본값을 준다. 인텔리제이는 여기서 환경에 직접 넣어야
+        // ConfigData가 application-local.properties를 읽는다.
         sources.addLast(new MapPropertySource("projectDotenvDefaults", Map.of("spring.profiles.default", "local")));
+        String active = environment.getProperty("spring.profiles.active");
+        if (active == null || active.isBlank()) environment.setDefaultProfiles("local");
     }
 
     private static void alias(ConfigurableEnvironment environment, Map<String, Object> values,
