@@ -533,6 +533,132 @@ ${read('css/media-page.css')}
       assert.equal(page.url(), previousUrl);
       assert.equal(await page.evaluate(() => window.scrollY), y, id);
     }
+
+    const subtabPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await subtabPage.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<style>
+${read('css/site-ui.css')}
+${read('css/media-page.css')}
+</style></head>
+<body class="site-page media-page">
+<header style="height:80px"></header>
+<main class="media-shell">
+  <section class="media-filters" aria-label="미디어 분류">
+    <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
+      <a class="site-section-tab" href="/media/official?tab=all">전체</a>
+      <a class="site-section-tab" href="/media/official?tab=mv">MV</a>
+      <a class="site-section-tab" href="/media/official?tab=signal">SIGNAL</a>
+      <a class="site-section-tab" href="/media/official?tab=behind">비하인드</a>
+      <a class="site-section-tab" href="/media/official?tab=secret">시크릿베이스</a>
+      <a class="site-section-tab" href="/media/official?tab=shorts">Shorts &amp; 릴스</a>
+      <a class="site-section-tab is-active" href="/media/official?tab=music" aria-current="page">음방</a>
+      <span class="media-subtabs" role="group" aria-label="음방 방송">
+        <a class="site-section-tab" href="/media/official?tab=music">전체</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=theshow">더쇼</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=showchamp">쇼챔</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=mcountdown">엠카</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=musicbank">뮤뱅</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=musiccore">음중</a>
+        <a class="site-section-tab is-active" href="/media/official?tab=music&amp;sub=inkigayo" aria-current="page">인가</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=other">기타</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=special">스페셜</a>
+        <a class="site-section-tab" href="/media/official?tab=music&amp;sub=year">연말</a>
+      </span>
+      <a class="site-section-tab" href="/media/official?tab=fancam">직캠</a>
+      <a class="site-section-tab" href="/media/official?tab=contents">기타 콘텐츠</a>
+      <a class="site-section-tab" href="/media/official?tab=external">외부 콘텐츠</a>
+    </nav>
+    <div class="media-subtab-picker">
+      <button type="button" class="media-subtab-picker__toggle" aria-expanded="false">인가</button>
+      <div class="media-subtab-picker__menu" hidden><a href="/media/official?tab=music">전체</a></div>
+    </div>
+    <form id="mediaFilterForm" method="get" action="/media/official"></form>
+  </section>
+</main>
+<script>${read('js/media-page.js')}</script>
+</body></html>`, { waitUntil: 'load' });
+
+    const mobileLayout = await subtabPage.evaluate(() => {
+      const nav = document.querySelector('nav.media-tabs');
+      const subs = document.querySelector('.media-subtabs');
+      const picker = document.querySelector('.media-subtab-picker');
+      const parents = [...nav.querySelectorAll(':scope > a.site-section-tab')];
+      const children = [...subs.querySelectorAll('.site-section-tab')];
+      const parentTop = parents[0].getBoundingClientRect().top;
+      const subTop = children[0].getBoundingClientRect().top;
+      const before = subs.getBoundingClientRect().left;
+      nav.scrollLeft = 120;
+      const after = subs.getBoundingClientRect().left;
+      const subStyle = getComputedStyle(subs);
+      const subLink = getComputedStyle(children[6]);
+      const parentLink = getComputedStyle(parents[6]);
+      return {
+        subsAfterNav: subs.previousElementSibling === nav,
+        parentsOneRow: parents.every((tab) => Math.abs(tab.getBoundingClientRect().top - parentTop) < 2),
+        subsOneRow: children.every((tab) => Math.abs(tab.getBoundingClientRect().top - subTop) < 2),
+        subsBelow: subTop >= nav.getBoundingClientRect().bottom - 2,
+        subsStay: Math.abs(after - before) < 1,
+        parentScrolls: nav.scrollWidth > nav.clientWidth + 8,
+        subScrolls: subs.scrollWidth > subs.clientWidth + 8,
+        pickerHidden: getComputedStyle(picker).display === 'none',
+        groupBorder: subStyle.borderLeftWidth,
+        subFont: subLink.fontSize,
+        parentFont: parentLink.fontSize,
+        subColor: subLink.color,
+        subBorder: subLink.borderBottomColor,
+        subPad: subLink.paddingInlineStart
+      };
+    });
+    assert.equal(mobileLayout.subsAfterNav, true);
+    assert.equal(mobileLayout.parentsOneRow, true);
+    assert.equal(mobileLayout.subsOneRow, true);
+    assert.equal(mobileLayout.subsBelow, true);
+    assert.equal(mobileLayout.subsStay, true);
+    assert.equal(mobileLayout.parentScrolls, true);
+    assert.equal(mobileLayout.subScrolls, true);
+    assert.equal(mobileLayout.pickerHidden, true);
+    assert.equal(mobileLayout.groupBorder, '1px');
+    assert.ok(parseFloat(mobileLayout.subFont) < parseFloat(mobileLayout.parentFont));
+    assert.equal(mobileLayout.subColor, 'rgb(0, 245, 212)');
+    assert.equal(mobileLayout.subBorder, 'rgb(0, 245, 212)');
+    assert.equal(mobileLayout.subPad, '8.8px');
+    await subtabPage.screenshot({ path: '/tmp/media-subtabs-mobile.png' });
+
+    await subtabPage.setViewportSize({ width: 1280, height: 800 });
+    await subtabPage.waitForFunction(() => {
+      const nav = document.querySelector('nav.media-tabs');
+      const subs = document.querySelector('.media-subtabs');
+      return subs.parentElement === nav
+        && subs.previousElementSibling?.getAttribute('href') === '/media/official?tab=music';
+    });
+    const desktopLayout = await subtabPage.evaluate(() => {
+      const nav = document.querySelector('nav.media-tabs');
+      const subs = document.querySelector('.media-subtabs');
+      const link = subs.querySelector('[aria-current="page"]');
+      const navBox = nav.getBoundingClientRect();
+      const subBox = subs.getBoundingClientRect();
+      const style = getComputedStyle(link);
+      return {
+        sameRow: subBox.top < navBox.bottom && subBox.bottom > navBox.top,
+        font: style.fontSize,
+        pad: style.paddingInlineStart,
+        border: style.borderBottomColor,
+        groupBorder: getComputedStyle(subs).borderLeftWidth
+      };
+    });
+    assert.equal(desktopLayout.sameRow, true);
+    assert.equal(desktopLayout.font, mobileLayout.subFont);
+    assert.equal(desktopLayout.pad, mobileLayout.subPad);
+    assert.equal(desktopLayout.border, mobileLayout.subBorder);
+    assert.equal(desktopLayout.groupBorder, mobileLayout.groupBorder);
+    await subtabPage.screenshot({ path: '/tmp/media-subtabs-desktop.png' });
+
+    await subtabPage.setViewportSize({ width: 390, height: 844 });
+    await subtabPage.waitForFunction(() => {
+      const nav = document.querySelector('nav.media-tabs');
+      return document.querySelector('.media-subtabs')?.previousElementSibling === nav;
+    });
+    await subtabPage.close();
   } finally {
     await browser.close();
   }

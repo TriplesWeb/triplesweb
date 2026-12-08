@@ -1907,6 +1907,22 @@ body.media-page {
 
     .media-page .media-tabs .media-subtabs { display: none; }
 
+    .media-page .media-filters > .media-subtabs {
+        display: flex;
+        align-self: flex-start;
+        width: max-content;
+        max-width: 100%;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .media-page .media-filters > .media-subtabs::-webkit-scrollbar { display: none; }
+
+    .media-page .media-filters:has(> .media-subtabs) .media-subtab-picker { display: none; }
+
     .media-subtab-picker {
         display: block;
         position: relative;
