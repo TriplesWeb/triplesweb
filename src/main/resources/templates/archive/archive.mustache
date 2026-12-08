@@ -81,7 +81,7 @@
 
 {{#imageArchive}}{{^archiveFolderHome}}{{>partials/archive-photo-detail}}{{/archiveFolderHome}}{{/imageArchive}}
 {{#videoArchive}}
-<dialog class="ar-video-player ar-detail-panel" id="archiveVideoPlayer" aria-labelledby="archiveVideoTitle">
+<dialog class="ar-video-player ar-detail-panel" id="archiveVideoPlayer" aria-label="영상 상세">
     <div class="ar-detail-photo" id="archiveVideoPane">
         <video id="archiveVideoElement" controls playsinline preload="none"></video>
         <p class="ar-video-status" id="archiveVideoStatus" role="status" aria-live="polite" hidden></p>
@@ -89,7 +89,7 @@
     <div class="ar-detail-side">
         <button type="button" class="ar-close ar-detail-close" id="archiveVideoClose" aria-label="닫기">&times;</button>
         <div class="ar-detail-body">
-            <h2 class="ar-detail-desc" id="archiveVideoTitle">영상 재생</h2>
+            <p class="ar-detail-desc" id="archiveVideoDescription" hidden></p>
             <div class="ar-detail-meta" id="archiveVideoMeta" hidden>
                 <p class="ar-detail-date" id="archiveVideoDate" hidden>
                     <span class="ar-detail-kicker">{{mediaDateLabel}}</span>

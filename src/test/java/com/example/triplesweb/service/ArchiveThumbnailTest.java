@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,6 +42,25 @@ class ArchiveThumbnailTest {
 
     @Test void uploadWithoutThumbnailRemainsSupported() throws Exception {
         assertThat(service.uploadVideoOnly(video, "영상", MediaType.VIDEO, "서연").getThumbnailUrl()).isNull();
+    }
+
+    @Test void uploadStoresDescriptionWithoutTitle() throws Exception {
+        Archive saved = service.uploadVideoOnly(video, null, MediaType.VIDEO, "서연", image, null, null, " 새 설명 ");
+        assertThat(saved.getTitle()).isEmpty();
+        assertThat(saved.getDescription()).isEqualTo("새 설명");
+        assertThat(saved.getThumbnailUrl()).isEqualTo("/uploads/images/new.jfif");
+    }
+
+    @Test void descriptionEditPreservesLegacyTitleAndThumbnail() throws Exception {
+        assertThat(archive.getDescription()).isNull();
+        Archive updated = service.update(7L, null, List.of(), "서연", null, false, null, null, " 새 설명 ");
+        assertThat(updated.getTitle()).isEqualTo("영상");
+        assertThat(updated.getDescription()).isEqualTo("새 설명");
+        assertThat(updated.getThumbnailUrl()).isEqualTo("/uploads/images/old.webp");
+
+        service.update(7L, null, List.of(), "서연", null, false, null, null, "");
+        assertThat(updated.getDescription()).isNull();
+        assertThat(updated.getTitle()).isEqualTo("영상");
     }
 
     @Test void metadataEditKeepsThumbnail() throws Exception {

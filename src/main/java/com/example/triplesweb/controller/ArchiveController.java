@@ -1387,7 +1387,9 @@ public class ArchiveController {
     @PostMapping("/upload/video")
     public String uploadVideo(@RequestParam("file") MultipartFile file,
                               @RequestParam(value = "thumbnail", required = false) MultipartFile thumbnail,
-                              @RequestParam("title") String title, @RequestParam(value="artistNames", required=false) List<String> artistNames,
+                              @RequestParam(value = "title", required = false) String title,
+                              @RequestParam(value = "description", required = false) String description,
+                              @RequestParam(value = "artistNames", required = false) List<String> artistNames,
                               @RequestParam("registeredOn") LocalDate registeredOn,
                               @RequestParam("source") String source,
                               @RequestParam(value = "unitIds", required = false) List<String> unitIds,
@@ -1401,7 +1403,8 @@ public class ArchiveController {
         }
         try {
             String names = artistNames == null ? "" : String.join(",", artistNames);
-            Archive saved = archiveService.uploadVideoOnly(file, title, MediaType.VIDEO, names, thumbnail, requireDate(registeredOn), requireSource(source));
+            Archive saved = archiveService.uploadVideoOnly(file, title, MediaType.VIDEO, names, thumbnail,
+                    requireDate(registeredOn), requireSource(source), description);
             Set<Long> assignedUnitIds = parseUnitIds(unitIds, unitId);
             applyUploadedUnitIds(saved, assignedUnitIds);
             String location = folderRedirect(MediaType.VIDEO, names, assignedUnitIds.stream().findFirst().orElse(null));
@@ -1436,7 +1439,7 @@ public class ArchiveController {
             String sourceCode = source == null || source.isBlank()
                     ? null
                     : archiveSourceService.requireExisting(source).getCode();
-            archiveService.update(id, title == null ? "" : title, files, artistNames == null ? "" : artistNames, thumbnail, clearThumbnail,
+            archiveService.update(id, title, files, artistNames == null ? "" : artistNames, thumbnail, clearThumbnail,
                     requireDate(registeredOn),
                     sourceCode,
                     description,

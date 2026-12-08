@@ -68,7 +68,7 @@
         dialogTriggers.set(dialog, document.activeElement);
         dialog.hidden = false;
         document.body.style.overflow = "hidden";
-        dialog.querySelector("[name='title'], [name='registeredOn'], [name='description']")?.focus();
+        dialog.querySelector("[name='registeredOn'], [name='description']")?.focus();
     }
 
     function closeDialog(dialog) {
@@ -1133,9 +1133,8 @@
         if (!preview) return;
         const title = preview.querySelector('[data-preview-title]');
         if (title) {
-            const typedTitle = form.querySelector('[name="title"]')?.value.trim() || '';
             const typedDescription = form.querySelector('[name="description"]')?.value.trim() || '';
-            title.textContent = typedTitle || typedDescription || (kind === 'video' ? '영상 제목' : '사진');
+            title.textContent = typedDescription || form.dataset.legacyVideoTitle || noun;
         }
         const badgeRow = preview.querySelector('[data-preview-badges]');
         const sourceBadge = preview.querySelector('[data-preview-source]');
@@ -2015,8 +2014,6 @@
         }
         releaseCoverFrames(uploadForm);
         resetThumbnail(uploadForm);
-        const titleInput = uploadForm.querySelector("[name='title']");
-        if (titleInput) titleInput.value = "";
         const descriptionInput = uploadForm.querySelector("[name='description']");
         if (descriptionInput) descriptionInput.value = "";
         showPreview(uploadPreview, "");
@@ -2125,12 +2122,7 @@
 
     uploadForm?.addEventListener("submit", async event => {
         event.preventDefault();
-        const title = uploadForm.querySelector("[name='title']")?.value.trim();
         const files = Array.from(uploadFile?.files || []);
-        if (kind === "video" && !title) {
-            window.SiteFeedback.alert("제목을 입력해 주세요.");
-            return;
-        }
         if (!files.length) {
             window.SiteFeedback.alert(noun + " 파일을 선택해 주세요.");
             return;
@@ -2261,8 +2253,7 @@
         })), { syncInput: false });
         editForm._archiveCoverSlot = slotsOf(editForm).find(slot => slot.url === coverUrl) || slotsOf(editForm)[0];
         editForm._archiveSlotPreviewIndex = -1;
-        const titleInput = editForm.querySelector("[name='title']");
-        if (titleInput) titleInput.value = button.dataset.title || "";
+        editForm.dataset.legacyVideoTitle = kind === "video" ? (button.dataset.title || "") : "";
         const descriptionInput = editForm.querySelector("[name='description']");
         if (descriptionInput) {
             descriptionInput.value = button.dataset.description
@@ -2423,12 +2414,7 @@
 
     editForm?.addEventListener("submit", async event => {
         event.preventDefault();
-        const title = editForm.querySelector("[name='title']")?.value.trim() || "";
         const description = editForm.querySelector("[name='description']")?.value.trim() || "";
-        if (kind === "video" && !title) {
-            window.SiteFeedback.alert("제목을 입력해 주세요.");
-            return;
-        }
         const registeredOn = editForm.querySelector("[name='registeredOn']")?.value || "";
         if (!registeredOn) {
             window.SiteFeedback.alert(dateLabel + "를 선택해 주세요.");
@@ -2474,8 +2460,7 @@
         if (kind === 'video') await ensureAutoCover(editForm);
         if (!validThumbnail(editForm)) return;
         const body = new FormData();
-        if (kind === "video") body.set("title", title);
-        else body.set("description", description);
+        body.set("description", description);
         body.set("registeredOn", registeredOn);
         body.set("artistNames", selectedArtists(editDialog).join(","));
         appendSelectedUnit(body, editDialog);
