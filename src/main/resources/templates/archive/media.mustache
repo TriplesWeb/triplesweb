@@ -199,7 +199,7 @@
                 </a>
                 <div class="media-card__foot">
                     <span class="media-card__meta">
-                        <span class="media-card__views">조회수 {{viewCountFmt}}</span>
+                        <span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
                         {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
                     </span>
                     <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit data-admin-only
@@ -252,7 +252,7 @@
                     <span class="media-short__caption">
                         <strong>{{title}}</strong>
                         <span class="media-short__meta">
-                            <span>조회수 {{viewCountFmt}}</span>
+                            <span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
                             {{#publishedLabel}}<time datetime="{{publishedOn}}" aria-label="유튜브 등록일 {{publishedLabel}}">{{publishedLabel}}</time>{{/publishedLabel}}
                         </span>
                     </span>
@@ -602,6 +602,7 @@
 <script src="{{#asset}}/js/unit-checkbox-group.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-nav-list.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-page.js{{/asset}}"></script>
+<script src="{{#asset}}/js/media-view-live.js{{/asset}}"></script>
 {{#openMediaAdd}}
 <script>window.__openMediaAdd = true;</script>
 {{/openMediaAdd}}

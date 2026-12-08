@@ -243,6 +243,7 @@ public class MediaArchiveController {
         }
         List<MediaDto> shown = new ArrayList<>(videos);
         shown.addAll(shorts);
+        mediaViewCounts.apply(shown);
         attachMemberBadges(shown, artists);
         applyNavLabels(shown, navDefs);
         model.addAttribute("featured", featured);
@@ -317,6 +318,12 @@ public class MediaArchiveController {
     }
 
     // TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
+    @GetMapping(value = "/api/media/official/view-counts", produces = "application/json")
+    @ResponseBody
+    public List<MediaViewCountService.ViewCount> viewCounts(@RequestParam(name = "id", required = false) List<String> ids) {
+        return mediaViewCounts.published(ids);
+    }
+
     @GetMapping(value = {"/api/media/official/pick-catalog", "/media/pick-catalog.json"}, produces = "application/json")
     @ResponseBody
     public String pickCatalogJson(@RequestParam(defaultValue = "false") boolean includeShorts) {
@@ -406,11 +413,16 @@ public class MediaArchiveController {
         MediaDto video = media.findOne(MediaTab.MV, youtubeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
         MediaTab videoTab = MediaTab.from(video.getTab());
+        List<MediaDto> relatedVideos = media.related(videoTab, youtubeId, 8);
+        List<MediaDto> liveTargets = new ArrayList<>();
+        liveTargets.add(video);
+        liveTargets.addAll(relatedVideos);
+        mediaViewCounts.apply(liveTargets);
         model.addAttribute("currentTab", videoTab.getKey());
         model.addAttribute("tabNameKo", videoTab.getKor());
         model.addAttribute("shortsVideo", videoTab == MediaTab.SHORTS);
         model.addAttribute("video", video);
-        model.addAttribute("related", media.related(videoTab, youtubeId, 8));
+        model.addAttribute("related", relatedVideos);
 
         List<String> names = splitNames(video.getArtistNames());
         List<Schedule> relatedSchedules = names.isEmpty()
