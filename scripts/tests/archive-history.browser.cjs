@@ -32,7 +32,8 @@ const bulkScript = fs.readFileSync(path.join(__dirname, '../../src/main/resource
     assert.equal(await page.locator('#archiveGrid').innerText(), '1첫검색');
 
     let failFragment = false;
-    await page.route('https://archive-history.test/media/archive**', route => {
+    let holdFragment = null;
+    await page.route('https://archive-history.test/media/archive**', async route => {
       const url = new URL(route.request().url());
       const { searchParams: params, pathname } = url;
       const kind = params.get('type') || 'image';
@@ -65,6 +66,18 @@ const bulkScript = fs.readFileSync(path.join(__dirname, '../../src/main/resource
       const sort = params.get('sort') || 'newest';
       const members = params.getAll('members');
       if (route.request().headers()['x-archive-filter']) {
+        if (holdFragment && holdFragment.match(params)) {
+          holdFragment.started();
+          await holdFragment.release;
+          try {
+            return await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+              <div id="archiveFilterResponse" data-kind="${kind}" data-date-label="날짜" data-home-path="${pathname}" data-source="${source}">
+                ${tabs}${sourceTabs}<select id="archiveSort"><option value="${sort}" selected></option></select>${grid}
+              </div>` });
+          } catch {
+            return;
+          }
+        }
         if (failFragment) return route.fulfill({ status: 500, body: '' });
         return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
           <div id="archiveFilterResponse" data-kind="${kind}" data-date-label="날짜" data-home-path="${pathname}" data-source="${source}">
@@ -194,6 +207,61 @@ const bulkScript = fs.readFileSync(path.join(__dirname, '../../src/main/resource
       assert.equal(await page.locator('[name=source]').inputValue(), 'official_sns', label);
       assert.equal(await page.locator('#archiveGrid').innerText(), 'video official_sns 연습', label);
     }
+
+    // Clicking the currently active source tab cancels an in-flight switch to another source
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('https://archive-history.test/media/archive?type=video&q=%EC%97%B0%EC%8A%B5');
+    const raceStart = await page.evaluate(() => {
+      window.archiveDocumentMarker = 'source-race-keep';
+      return history.length;
+    });
+    let markStarted;
+    let releaseHold;
+    const startedPromise = new Promise(resolve => { markStarted = resolve; });
+    const releasePromise = new Promise(resolve => { releaseHold = resolve; });
+    holdFragment = { match: params => params.get('source') === 'official_sns', started: markStarted, release: releasePromise };
+    const abortedPromise = new Promise(resolve => {
+      const onFailed = req => {
+        if (new URL(req.url()).searchParams.get('source') === 'official_sns') {
+          page.off('requestfailed', onFailed);
+          resolve(req.failure()?.errorText || '');
+        }
+      };
+      page.on('requestfailed', onFailed);
+    });
+    await page.locator('.ar-source-tabs a', { hasText: '공식 SNS' }).click();
+    await startedPromise;
+    await page.locator('.ar-source-tabs a', { hasText: '전체' }).click();
+    const abortReason = await abortedPromise;
+    assert.match(abortReason, /ABORTED/i);
+    holdFragment = null;
+    releaseHold();
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 60)));
+    assert.equal(new URL(page.url()).searchParams.get('source'), null);
+    assert.equal(await page.locator('#archiveGrid').innerText(), 'video all 연습');
+    assert.equal(await page.locator('[name=source]').inputValue(), '');
+    assert.equal(await page.locator('.ar-source-tabs a[aria-current="page"]').innerText(), '전체');
+    assert.deepEqual(await page.evaluate(() => [window.archiveDocumentMarker, history.length]),
+      ['source-race-keep', raceStart]);
+
+    // Clicking the active source tab does NOT cancel an in-flight non-tab search request
+    let markSearchStarted;
+    let releaseSearch;
+    const searchStartedPromise = new Promise(resolve => { markSearchStarted = resolve; });
+    const searchReleasePromise = new Promise(resolve => { releaseSearch = resolve; });
+    holdFragment = { match: params => params.get('q') === '새검색', started: markSearchStarted, release: searchReleasePromise };
+    await page.locator('[name=q]').fill('새검색');
+    await searchStartedPromise;
+    await page.locator('.ar-source-tabs a', { hasText: '전체' }).click();
+    holdFragment = null;
+    releaseSearch();
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('q') === '새검색');
+    assert.equal(await page.locator('#archiveGrid').innerText(), 'video all 새검색');
+
+    // Subsequent source switch still works cleanly after cancelling a pending switch
+    await page.locator('.ar-source-tabs a', { hasText: '공식 SNS' }).click();
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('source') === 'official_sns');
+    assert.equal(await page.locator('#archiveGrid').innerText(), 'video official_sns 새검색');
 
     // Source tab fallback to full navigation when fragment fetch fails
     failFragment = true;

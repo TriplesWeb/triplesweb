@@ -554,7 +554,16 @@
     });
     let filterSeq = 0;
     let pendingFilter;
+    let pendingFilterKind = null;
     let usedLiveTabs = false;
+
+    function cancelPendingTabSwitch(kind) {
+        if (!pendingFilter || pendingFilterKind !== kind) return;
+        filterSeq += 1;
+        pendingFilter.abort();
+        pendingFilter = undefined;
+        pendingFilterKind = null;
+    }
 
     function syncArchiveType(fragment) {
         if (!archivePage || !fragment) return;
@@ -598,11 +607,12 @@
         }
     }
 
-    async function loadArchiveFilter(url, push, navigateOnFailure = true) {
+    async function loadArchiveFilter(url, push, navigateOnFailure = true, kind = null) {
         const seq = ++filterSeq;
         pendingFilter?.abort();
         const controller = new AbortController();
         pendingFilter = controller;
+        pendingFilterKind = kind;
         try {
             const response = await fetch(url, { credentials: 'same-origin', signal: controller.signal, headers: { 'X-Archive-Filter': '1' } });
             if (seq !== filterSeq) return;
@@ -684,7 +694,10 @@
                 else throw error;
             }
         } finally {
-            if (pendingFilter === controller) pendingFilter = undefined;
+            if (pendingFilter === controller) {
+                pendingFilter = undefined;
+                pendingFilterKind = null;
+            }
         }
     }
     form?.addEventListener('submit', (event) => {
@@ -707,7 +720,10 @@
         if (tabUrl && tabUrl.origin !== location.origin) return;
         event.preventDefault();
         if (typeTab) {
-            if (typeTab.dataset.archiveType === archivePage.dataset.archiveKind) return;
+            if (typeTab.dataset.archiveType === archivePage.dataset.archiveKind) {
+                cancelPendingTabSwitch('type');
+                return;
+            }
             window.clearTimeout(filterTimer);
             appliedDates = dateSnapshot();
             submitWhenDateCloses = false;
@@ -715,12 +731,15 @@
             url.searchParams.set('type', typeTab.dataset.archiveType);
             if (typeTab.dataset.archiveType === 'image' && url.searchParams.get('sort') === 'title') url.searchParams.delete('sort');
             usedLiveTabs = true;
-            loadArchiveFilter(url.pathname + url.search);
+            loadArchiveFilter(url.pathname + url.search, undefined, true, 'type');
             return;
         }
         const nextSource = (tabUrl.searchParams.get('source') || '').trim();
         const currentSource = (form.querySelector('[name=source]')?.value || '').trim();
-        if (nextSource === currentSource && sourceTab.getAttribute('aria-current') === 'page') return;
+        if (nextSource === currentSource && sourceTab.getAttribute('aria-current') === 'page') {
+            cancelPendingTabSwitch('source');
+            return;
+        }
         window.clearTimeout(filterTimer);
         appliedDates = dateSnapshot();
         submitWhenDateCloses = false;
@@ -728,7 +747,7 @@
         if (nextSource) url.searchParams.set('source', nextSource);
         else url.searchParams.delete('source');
         usedLiveTabs = true;
-        loadArchiveFilter(url.pathname + url.search);
+        loadArchiveFilter(url.pathname + url.search, undefined, true, 'source');
     });
     window.addEventListener('popstate', () => {
         if (!form) return;
