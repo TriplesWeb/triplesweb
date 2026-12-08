@@ -517,6 +517,7 @@
     });
   });
   document.addEventListener("click", (event) => {
+    if (event.target.closest(".ar-type-tabs a[data-archive-type]")) return;
     closeArchiveOverlays(event.target);
   });
   document.addEventListener("keydown", (event) => {

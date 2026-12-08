@@ -1,4 +1,8 @@
-(function () {
+window.bindArchiveManageForms = function () {
+    window.unbindArchiveManageForms?.();
+    const bindings = new AbortController();
+    const { signal } = bindings;
+    window.unbindArchiveManageForms = () => bindings.abort();
     const kind = document.querySelector("[data-archive-kind]")?.dataset.archiveKind || "image";
     const noun = kind === "video" ? "영상" : "사진";
     const dateLabel = document.querySelector("[data-date-label]")?.dataset.dateLabel || (noun + " 날짜");
@@ -935,9 +939,9 @@
                 if (!Number.isInteger(from) || !Number.isInteger(to) || from === to) return;
                 moveSlot(form, from, to);
             };
-            window.addEventListener('pointermove', onMove, true);
-            window.addEventListener('pointerup', onUp, true);
-            window.addEventListener('pointercancel', onUp, true);
+            window.addEventListener('pointermove', onMove, { capture: true, signal });
+            window.addEventListener('pointerup', onUp, { capture: true, signal });
+            window.addEventListener('pointercancel', onUp, { capture: true, signal });
         });
     }
 
@@ -1875,13 +1879,13 @@
                     dragging = true;
                     slider.value = String(valueFromClientX(event.clientX));
                     onScrub();
-                    window.addEventListener('pointermove', move);
-                    window.addEventListener('pointerup', end);
+                    window.addEventListener('pointermove', move, { signal });
+                    window.addEventListener('pointerup', end, { signal });
                 });
             }
             window.addEventListener('resize', () => {
                 if (form._archiveCover?.ready) updateCoverWindow(form, slider.value);
-            });
+            }, { signal });
         }
         input.addEventListener('change', () => {
             releaseUrl(input._archiveLastFile);
@@ -1943,7 +1947,7 @@
         if (chemistry && !chemistry.classList.contains("hidden")) return;
         const open = [...document.querySelectorAll(".ar-dialog:not([hidden])")].pop();
         if (open) closeDialog(open);
-    });
+    }, { signal });
 
     const uploadDialog = document.getElementById("uploadModal");
     const uploadForm = document.getElementById("archiveUploadForm");
@@ -1963,18 +1967,18 @@
     // 첫 화면 대역폭을 보호하려고 load 이후 첫 조작 또는 6초 뒤에 한 번만 데운다.
     let archiveWarmed = false;
     function warmArchiveMemberPickersOnce() {
-        if (archiveWarmed) return;
+        if (archiveWarmed || signal.aborted) return;
         archiveWarmed = true;
         ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.removeEventListener(name, warmArchiveMemberPickersOnce, true));
         warmArchiveMemberPickers();
     }
-    ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.addEventListener(name, warmArchiveMemberPickersOnce, { capture: true, passive: true, once: true }));
+    ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.addEventListener(name, warmArchiveMemberPickersOnce, { capture: true, passive: true, once: true, signal }));
     const scheduleWarmAfterLoad = () => setTimeout(() => {
         if (window.requestIdleCallback) window.requestIdleCallback(warmArchiveMemberPickersOnce, { timeout: 2000 });
         else warmArchiveMemberPickersOnce();
     }, 6000);
     if (document.readyState === 'complete') scheduleWarmAfterLoad();
-    else window.addEventListener('load', scheduleWarmAfterLoad, { once: true });
+    else window.addEventListener('load', scheduleWarmAfterLoad, { once: true, signal });
 
     function defaultUploadArtists() {
         const fromPage = document.querySelector("[data-archive-kind]")?.dataset.defaultArtists;
@@ -2197,6 +2201,14 @@
     const editForm = document.getElementById("archiveEditForm");
     const editPreview = document.getElementById("editPreview");
     const editFile = editForm?.querySelector('input[name="file"]');
+    signal.addEventListener('abort', () => {
+        afterUploadLocation = null;
+        for (const dialog of [uploadDialog, editDialog]) {
+            if (dialog && !dialog.hidden) closeDialog(dialog);
+        }
+        releaseCoverFrames(uploadForm);
+        releaseCoverFrames(editForm);
+    }, { once: true });
     bindPicker(editDialog);
     bindThumbnail(editForm);
     bindFileNames(editForm);
@@ -2216,7 +2228,7 @@
         if (!files.length) return;
         event.preventDefault();
         assignFilesToInput(input, files, { append: Boolean(input.multiple) });
-    });
+    }, { signal });
 
     function setEditStatus(message) {
         if (!editForm) return;
@@ -2409,7 +2421,7 @@
         }
         const remove = event.target.closest("[data-archive-delete]");
         if (remove) removeArchive(remove.dataset.id, remove.dataset.description || remove.dataset.title);
-    });
+    }, { signal });
 
     editForm?.addEventListener("submit", async event => {
         event.preventDefault();
@@ -2512,4 +2524,5 @@
             if (button) button.disabled = false;
         }
     });
-})();
+};
+window.bindArchiveManageForms();

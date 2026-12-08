@@ -185,7 +185,7 @@ class SiteSearchServiceTest {
 
         SiteSearchService.Page mediaPage = search.search("서연", "media");
         assertThat(tab(mediaPage, "media").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .contains("/media/archive?q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
+                .contains("/media/archive/all?type=image&q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
                         "/media/official/abcdefghijk");
         assertThat(tab(mediaPage, "info").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .containsExactly("/info/goods/5");
@@ -223,7 +223,7 @@ class SiteSearchServiceTest {
 
         assertThat(tab(search.search("연습", null), "media").getHits()).singleElement().satisfies(hit -> {
             assertThat(hit.getLabel()).isEqualTo("연습 영상");
-            assertThat(hit.getHref()).isEqualTo("/media/archive?type=video&q=%EC%97%B0%EC%8A%B5%20%EC%98%81%EC%83%81");
+            assertThat(hit.getHref()).isEqualTo("/media/archive/all?type=video&q=%EC%97%B0%EC%8A%B5%20%EC%98%81%EC%83%81");
         });
     }
 

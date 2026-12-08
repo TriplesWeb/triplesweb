@@ -36,7 +36,7 @@
                     {{/archiveFolderIndex}}
                     {{^archiveFolderView}}{{^archiveFolderIndex}}
                     <h1>아카이브</h1>
-                    {{#archiveBrowse}}<p>사진 전체</p>{{/archiveBrowse}}
+                    {{#archiveBrowse}}<p data-archive-browse-label>{{#imageArchive}}사진{{/imageArchive}}{{#videoArchive}}영상{{/videoArchive}} 전체</p>{{/archiveBrowse}}
                     {{/archiveFolderIndex}}{{/archiveFolderView}}
                 </div>
                 {{#archiveFolderHome}}
@@ -79,8 +79,8 @@
     {{/archiveFolderHome}}
 </main>
 
-{{#imageArchive}}{{^archiveFolderHome}}{{>partials/archive-photo-detail}}{{/archiveFolderHome}}{{/imageArchive}}
-{{#videoArchive}}
+{{^archiveFolderHome}}
+{{>partials/archive-photo-detail}}
 <dialog class="ar-video-player ar-detail-panel" id="archiveVideoPlayer" aria-label="영상 상세">
     <div class="ar-detail-photo" id="archiveVideoPane">
         <video id="archiveVideoElement" controls playsinline preload="none"></video>
@@ -111,7 +111,7 @@
         </div>
     </div>
 </dialog>
-{{/videoArchive}}
+{{/archiveFolderHome}}
 
 {{#chemistryNamesJson}}
 <script type="application/json" id="archiveChemistryNames">{{{chemistryNamesJson}}}</script>
@@ -130,12 +130,8 @@
 <script src="{{#asset}}/js/triples-members.js{{/asset}}"></script>
 <script src="{{#asset}}/js/chemistry-sanitize.js{{/asset}}"></script>
 <script src="{{#asset}}/js/chemistry.js{{/asset}}"></script>
-{{#imageArchive}}
 <script src="{{#asset}}/js/archive-detail.js{{/asset}}"></script>
-{{/imageArchive}}
-{{#videoArchive}}
 <script src="{{#asset}}/js/archive-video-player.js{{/asset}}"></script>
-{{/videoArchive}}
 {{/archiveFolderHome}}
 <div id="archiveAdminMount">
     <span data-admin-script="{{#asset}}/js/unit-checkbox-group.js{{/asset}}" hidden></span>

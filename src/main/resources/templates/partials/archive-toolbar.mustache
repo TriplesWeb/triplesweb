@@ -1,6 +1,6 @@
 <section class="ar-panel ar-toolbar">
     <form class="ar-filters" id="archiveFilterForm" method="get" action="{{archivePath}}">
-        {{#videoArchive}}<input type="hidden" name="type" value="video">{{/videoArchive}}
+        <input type="hidden" name="type" value="{{#imageArchive}}image{{/imageArchive}}{{#videoArchive}}video{{/videoArchive}}">
         {{#folderKey}}<input type="hidden" name="folder" value="{{folderKey}}">{{/folderKey}}
         {{#hasCombo}}<input type="hidden" name="combo" value="{{comboValue}}">{{/hasCombo}}
         {{#hasSourceFilter}}<input type="hidden" name="source" value="{{sourceKey}}">{{/hasSourceFilter}}
@@ -15,9 +15,7 @@
                     <select id="archiveSort" name="sort" aria-labelledby="archiveSortLabel">
                         <option value="newest"{{#sortNewest}} selected{{/sortNewest}}>최신순</option>
                         <option value="oldest"{{#sortOldest}} selected{{/sortOldest}}>오래된 순</option>
-                        {{#videoArchive}}
-                        <option value="title"{{#sortTitle}} selected{{/sortTitle}}>제목순</option>
-                        {{/videoArchive}}
+                        <option value="title"{{#sortTitle}} selected{{/sortTitle}}{{^videoArchive}} hidden disabled{{/videoArchive}}>제목순</option>
                         {{^folderIsSolo}}
                         <option value="first-member" data-member-sort{{#sortFirstMember}} selected{{/sortFirstMember}}>멤버번호 낮은순</option>
                         <option value="last-member" data-member-sort{{#sortLastMember}} selected{{/sortLastMember}}>멤버번호 높은순</option>
@@ -47,7 +45,7 @@
             {{/showMemberFilter}}
             <div class="ar-search-row objekt-search-row">
                 {{<partials/ui/search-control}}
-                    {{$inputAttributes}}name="q" value="{{query}}" placeholder="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 제목 검색{{/imageArchive}}" aria-label="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 제목 검색{{/imageArchive}}" autocomplete="off"{{/inputAttributes}}
+                    {{$inputAttributes}}name="q" value="{{query}}" placeholder="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 설명 검색{{/imageArchive}}" aria-label="{{#imageArchive}}사진 설명 검색{{/imageArchive}}{{^imageArchive}}영상 설명 검색{{/imageArchive}}" autocomplete="off"{{/inputAttributes}}
                 {{/partials/ui/search-control}}
                 <a class="site-btn site-btn--reset ar-reset objekt-reset-button" href="{{archiveHomePath}}"{{^hasActiveArchiveFilters}} hidden{{/hasActiveArchiveFilters}}>초기화</a>
             </div>

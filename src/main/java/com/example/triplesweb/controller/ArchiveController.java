@@ -111,7 +111,8 @@ public class ArchiveController {
     }
 
     @GetMapping("/all")
-    public String showAllImages(@RequestParam(defaultValue = "0") int page,
+    public String showAllArchives(@RequestParam(defaultValue = "image") String type,
+                                @RequestParam(defaultValue = "0") int page,
                                 @RequestParam(defaultValue = "10") int size,
                                 @RequestParam(required = false) String q,
                                 @RequestParam(required = false) String from,
@@ -126,7 +127,7 @@ public class ArchiveController {
         response.addHeader(HttpHeaders.VARY, FILTER_HEADER);
         String jump = pageJumpRedirect(go, request);
         if (jump != null) return jump;
-        return renderArchive("image", page, size, q, from, to, on, members, null, null, source, null, sort,
+        return renderArchive(type, page, size, q, from, to, on, members, null, null, source, null, sort,
                 true, request, session, model);
     }
 
@@ -386,11 +387,11 @@ public class ArchiveController {
                 folderQuery(folderKey, ""), sourceQuery, sourceKey, "", safeSize, sizeQuery, sortQuery);
         // 고정 멤버 폴더에서 검색·날짜·출처만 초기화해도 같은 폴더에 남긴다.
         if (!browse && lockedFolderMembers && !selectedMembers.isEmpty()) {
-            String typeQuery = type == MediaType.VIDEO ? "&type=video" : "";
+            String typeQuery = type == MediaType.VIDEO ? "&type=video" : "&type=image";
             model.addAttribute("archiveHomePath",
                     joinHref("/media/archive", folderQuery(folderKey, "") + membersQuery + typeQuery));
         }
-        String keptFilters = (type == MediaType.VIDEO ? "&type=video" : "") + folderQuery(folderKey, "")
+        String keptFilters = (type == MediaType.VIDEO ? "&type=video" : "&type=image") + folderQuery(folderKey, "")
                 + (q == null || q.isBlank() ? "" : "&q=" + URLEncoder.encode(q.trim(), StandardCharsets.UTF_8))
                 + memberQuery(selectedMembers) + dateQuery;
         model.addAttribute("sourceTabs", sourceTabs(browse ? "/media/archive/all" : "/media/archive",
@@ -662,8 +663,7 @@ public class ArchiveController {
         model.addAttribute("hasCustomArchiveSize", size != DEFAULT_ARCHIVE_SIZE);
         model.addAttribute("archiveSizeOptions", archiveSizeOptions(size));
         boolean video = type == MediaType.VIDEO;
-        String typeQuery = video ? "&type=video" : "";
-        String pageQuery = current > 0 ? "&page=" + current : "";
+        String typeQuery = video ? "&type=video" : "&type=image";
         String qQuery = query.isEmpty() ? "" : "&q=" + URLEncoder.encode(query, StandardCharsets.UTF_8);
         String keptFolder = folderQuery == null ? "" : folderQuery;
         String keptSource = sourceQuery == null ? "" : sourceQuery;
@@ -671,7 +671,7 @@ public class ArchiveController {
         String filterQuery = qQuery + (memberQuery == null ? "" : memberQuery) + (dateQuery == null ? "" : dateQuery)
                 + keptFolder + keptSource + keptChem + keptSizeQuery + keptSortQuery;
         String folderBase = browse ? "/media/archive/all" : "/media/archive";
-        model.addAttribute("archiveHomePath", browse ? folderBase : joinHref("/media/archive", keptFolder + typeQuery));
+        model.addAttribute("archiveHomePath", joinHref(folderBase, keptFolder + typeQuery));
         model.addAttribute("archiveFoldersPath", "/media/archive");
         model.addAttribute("archivePath", folderBase);
         model.addAttribute("archiveBrowsePath", "/media/archive/all");
@@ -686,8 +686,8 @@ public class ArchiveController {
         model.addAttribute("dateFromLabel", "시작");
         model.addAttribute("dateToLabel", "끝");
         model.addAttribute("dateExactLabel", "이날");
-        model.addAttribute("imageTabHref", joinHref("/media/archive", filterQuery + pageQuery));
-        model.addAttribute("videoTabHref", joinHref("/media/archive?type=video", filterQuery + pageQuery));
+        model.addAttribute("imageTabHref", joinHref(folderBase + "?type=image", filterQuery));
+        model.addAttribute("videoTabHref", joinHref(folderBase + "?type=video", filterQuery));
         model.addAttribute("browseQuery", joinHref("", filterQuery));
         List<Map<String, Object>> archivePages = new ArrayList<>();
         int start = Math.max(0, current - 2);

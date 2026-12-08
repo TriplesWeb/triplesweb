@@ -1,6 +1,7 @@
 (function () {
     const grid = document.getElementById('archiveGrid');
     if (!grid) return;
+    const archivePage = grid.closest('[data-archive-kind]');
     let cards = [...grid.querySelectorAll('.ar-card')];
     const sort = document.getElementById('archiveSort');
     let numberOffset = Math.max(0, Number(grid.dataset.numberOffset) || 0);
@@ -553,6 +554,50 @@
     });
     let filterSeq = 0;
     let pendingFilter;
+    let usedTypeTabs = false;
+
+    function syncArchiveType(fragment) {
+        if (!archivePage || !fragment) return;
+        const { kind, dateLabel, homePath, source } = fragment.dataset;
+        if (!kind) return;
+        const previousKind = archivePage.dataset.archiveKind;
+        const video = kind === 'video';
+        archivePage.dataset.archiveKind = kind;
+        archivePage.dataset.dateLabel = dateLabel;
+        form.querySelector('[name=type]').value = kind;
+        const search = form.querySelector('[name=q]');
+        const searchLabel = video ? '영상 설명 검색' : '사진 설명 검색';
+        search.placeholder = searchLabel;
+        search.setAttribute('aria-label', searchLabel);
+        form.querySelector('[data-date-popover]')?.setAttribute('aria-label', dateLabel);
+        const titleSort = sort?.querySelector('option[value=title]');
+        if (titleSort) titleSort.hidden = titleSort.disabled = !video;
+        const kicker = archivePage.querySelector('.ar-kicker .material-symbols-outlined');
+        if (kicker) kicker.textContent = video ? 'play_circle' : 'photo_library';
+        const browseLabel = archivePage.querySelector('[data-archive-browse-label]');
+        if (browseLabel) browseLabel.textContent = video ? '영상 전체' : '사진 전체';
+        for (const addButton of archivePage.querySelectorAll('[data-archive-add]')) {
+            addButton.textContent = video ? '영상 추가' : '사진 추가';
+        }
+        form.querySelector('.ar-reset')?.setAttribute('href', homePath);
+        const sourceInput = form.querySelector('[name=source]');
+        if (source) {
+            const input = sourceInput || document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'source';
+            input.value = source;
+            if (!sourceInput) form.append(input);
+        } else {
+            sourceInput?.remove();
+        }
+        if (previousKind !== kind) {
+            window.closeArchiveVideoPlayer?.();
+            const photo = document.querySelector('#archiveDetail:not([hidden]) .ar-detail-close');
+            photo?.click();
+            document.dispatchEvent(new CustomEvent('archive:type-change', { detail: { kind } }));
+        }
+    }
+
     async function loadArchiveFilter(url, push, navigateOnFailure = true) {
         const seq = ++filterSeq;
         pendingFilter?.abort();
@@ -568,16 +613,20 @@
             if (!nextGrid) throw new Error('grid');
             const y = window.scrollY;
             const x = window.scrollX;
+            const previousKind = archivePage?.dataset.archiveKind;
+            syncArchiveType(doc.getElementById('archiveFilterResponse'));
+            const kindChanged = previousKind !== archivePage?.dataset.archiveKind;
+            grid.setAttribute('aria-label', nextGrid.getAttribute('aria-label') || '아카이브 목록');
             const nextOffset = nextGrid.dataset.numberOffset || '0';
-            if (grid.innerHTML !== nextGrid.innerHTML || grid.dataset.numberOffset !== nextOffset) {
+            const gridChanged = grid.innerHTML !== nextGrid.innerHTML || grid.dataset.numberOffset !== nextOffset;
+            if (gridChanged) {
                 grid.innerHTML = nextGrid.innerHTML;
                 grid.dataset.numberOffset = nextOffset;
                 numberOffset = Math.max(0, Number(nextOffset) || 0);
                 cards = [...grid.querySelectorAll('.ar-card')];
-                apply();
             }
-            const nextEmpty = doc.querySelector('.archive-page > .ar-empty');
-            const empty = document.querySelector('.archive-page > .ar-empty');
+            const nextEmpty = nextGrid.parentElement.querySelector(':scope > .ar-empty');
+            const empty = grid.parentElement.querySelector(':scope > .ar-empty');
             if (nextEmpty) {
                 if (!empty || empty.textContent !== nextEmpty.textContent) {
                     const imported = document.importNode(nextEmpty, true);
@@ -589,16 +638,18 @@
             }
             const nextPager = doc.querySelector('.ar-pager');
             const pager = document.querySelector('.ar-pager');
-            if (nextPager && pager && pager.innerHTML !== nextPager.innerHTML) {
+            if (nextPager && pager && (kindChanged || pager.innerHTML !== nextPager.innerHTML)) {
                 pager.replaceWith(document.importNode(nextPager, true));
             }
             const nextSize = doc.getElementById('archivePageSize');
             if (nextSize) syncArchiveSize(nextSize.value || '10');
             const nextSort = doc.getElementById('archiveSort');
-            if (nextSort && sort && sort.value !== nextSort.value) {
+            const sortChanged = nextSort && sort && (kindChanged || sort.value !== nextSort.value);
+            if (sortChanged) {
                 sort.value = nextSort.value;
                 rebuildSortMenu?.();
             }
+            if (gridChanged || sortChanged) apply();
             syncFolderTitleFrom(doc);
             const nextHeadline = doc.querySelector('.ar-headline');
             const headline = document.querySelector('.ar-headline');
@@ -610,7 +661,12 @@
             for (const selector of ['.ar-type-tabs', '.ar-source-tabs']) {
                 const current = document.querySelector(selector);
                 const next = doc.querySelector(selector);
-                if (current && next) current.replaceWith(document.importNode(next, true));
+                if (current && next) {
+                    const hadFocus = current.contains(document.activeElement);
+                    const replacement = document.importNode(next, true);
+                    current.replaceWith(replacement);
+                    if (hadFocus) replacement.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+                }
             }
             const currentStats = document.getElementById('archiveStats');
             const nextStats = doc.getElementById('archiveStats');
@@ -641,9 +697,40 @@
         const url = archiveFilterUrl();
         loadArchiveFilter(url);
     });
+    document.addEventListener('click', event => {
+        const tab = event.target.closest('.ar-type-tabs a[data-archive-type]');
+        if (!archivePage || !form || !tab || event.defaultPrevented || event.button !== 0
+                || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (tab.dataset.archiveType === archivePage.dataset.archiveKind) return;
+        window.clearTimeout(filterTimer);
+        appliedDates = dateSnapshot();
+        submitWhenDateCloses = false;
+        const url = new URL(archiveFilterUrl(), location.href);
+        url.searchParams.set('type', tab.dataset.archiveType);
+        if (tab.dataset.archiveType === 'image' && url.searchParams.get('sort') === 'title') url.searchParams.delete('sort');
+        usedTypeTabs = true;
+        loadArchiveFilter(url.pathname + url.search);
+    });
     window.addEventListener('popstate', () => {
         if (!form) return;
-        window.location.reload();
+        if (!usedTypeTabs) {
+            window.location.reload();
+            return;
+        }
+        window.clearTimeout(filterTimer);
+        const params = new URLSearchParams(location.search);
+        for (const name of ['q', 'from', 'to', 'on']) {
+            const field = form.querySelector('[name="' + name + '"]');
+            if (!field) continue;
+            field.value = params.get(name) || '';
+            if (name !== 'q') field.dispatchEvent(new Event('input'));
+        }
+        if (panel) window.MemberPortraitPicker?.setValues(panel, params.getAll('members'));
+        updateMemberToggle();
+        appliedDates = dateSnapshot();
+        submitWhenDateCloses = false;
+        loadArchiveFilter(location.pathname + location.search, false);
     });
     /** 추가·수정·삭제 후 전체 reload 대신 그리드만 갱신한다. */
     window.refreshArchiveGrid = function (url) {

@@ -58,6 +58,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 
@@ -513,7 +514,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(not(containsString("ar-search-go"))))
                 .andExpect(content().string(containsString("멤버번호 낮은순")))
                 .andExpect(content().string(containsString("멤버번호 높은순")))
-                .andExpect(content().string(not(containsString("제목순"))))
+                .andExpect(content().string(containsString("value=\"title\" hidden disabled")))
                 .andExpect(content().string(not(containsString("첫멤버순"))))
                 .andExpect(content().string(containsString("data-member-order=\"0\"")))
                 .andExpect(content().string(not(containsString("data-stats-toggle"))))
@@ -622,6 +623,29 @@ class ArchiveControllerTest {
                 eq("POLAROID"), anyBoolean(), anyBoolean(), any());
     }
 
+    @Test void archiveTypeLinksStayInTheirListAndPreserveFilters() throws Exception {
+        var date = java.time.LocalDate.of(2026, 12, 8);
+        var members = List.of("윤서연");
+        when(archiveService.pageByType(eq(MediaType.VIDEO), eq(0), eq(20), eq("연습"), eq(members),
+                eq(date), eq(date), eq("COSMO_ROOM"), anyBoolean(), anyBoolean(), any())).thenReturn(Page.empty());
+        var all = Jsoup.parse(mvc.perform(get("/media/archive/all").param("type", "video").param("q", "연습")
+                        .param("members", "윤서연").param("on", date.toString()).param("source", "cosmo_room").param("size", "20"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(all.selectFirst("main").attr("data-archive-kind")).isEqualTo("video");
+        assertThat(all.selectFirst(".ar-type-tabs [data-archive-type=image]").attr("href"))
+                .startsWith("/media/archive/all?type=image")
+                .contains("q=%EC%97%B0%EC%8A%B5", "members=%EC%9C%A4%EC%84%9C%EC%97%B0",
+                        "on=2026-12-08", "source=cosmo_room", "size=20");
+
+        stubFolder(MediaType.IMAGE, photo());
+        var folder = Jsoup.parse(mvc.perform(get("/media/archive").param("type", "image").param("folder", "s")
+                        .param("q", "연습").header("X-Archive-Filter", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(folder.selectFirst("#archiveFilterResponse").attr("data-kind")).isEqualTo("image");
+        assertThat(folder.selectFirst(".ar-type-tabs [data-archive-type=video]").attr("href"))
+                .startsWith("/media/archive?type=video").contains("folder=s", "q=%EC%97%B0%EC%8A%B5");
+    }
+
     @Test void oldTeaserLinkSelectsTheTeaserBehindSource() throws Exception {
         Archive teaserBehind = photo();
         teaserBehind.setSource("TEASER_BEHIND");
@@ -715,7 +739,7 @@ class ArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(html).contains(">멤버 선택<");
         org.assertj.core.api.Assertions.assertThat(html).contains("멤버번호 낮은순");
         org.assertj.core.api.Assertions.assertThat(html).contains("멤버번호 높은순");
-        org.assertj.core.api.Assertions.assertThat(html).doesNotContain("제목순");
+        assertThat(Jsoup.parse(html).selectFirst("#archiveSort option[value=title]").hasAttr("disabled")).isTrue();
     }
 
     @Test void emptyFolderShowsPageOneAndMemberTitle() throws Exception {
@@ -785,7 +809,7 @@ class ArchiveControllerTest {
             var doc = org.jsoup.Jsoup.parse(html);
             org.assertj.core.api.Assertions.assertThat(doc.selectFirst(".ar-reset").hasAttr("hidden"))
                     .as(filter[0]).isFalse();
-            org.assertj.core.api.Assertions.assertThat(doc.selectFirst(".ar-reset").attr("href")).isEqualTo("/media/archive?folder=s");
+            org.assertj.core.api.Assertions.assertThat(doc.selectFirst(".ar-reset").attr("href")).isEqualTo("/media/archive?folder=s&type=image");
         }
     }
 
@@ -804,7 +828,7 @@ class ArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(filteredDoc.select(".ar-member-filter")).isEmpty();
         org.assertj.core.api.Assertions.assertThat(filteredDoc.selectFirst(".ar-reset").hasAttr("hidden")).isFalse();
         org.assertj.core.api.Assertions.assertThat(filteredDoc.selectFirst(".ar-reset").attr("href"))
-                .isEqualTo("/media/archive?folder=s&members=%EC%9D%B4%EC%A7%80%EC%9A%B0");
+                .isEqualTo("/media/archive?folder=s&members=%EC%9D%B4%EC%A7%80%EC%9A%B0&type=image");
 
         String group = mvc.perform(get("/media/archive").param("folder", "s"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
