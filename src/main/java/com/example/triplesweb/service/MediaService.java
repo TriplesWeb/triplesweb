@@ -15,8 +15,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import com.example.triplesweb.repository.MediaRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.util.ISODuration;
+import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,11 @@ import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service @RequiredArgsConstructor @Transactional
@@ -36,6 +43,13 @@ public class MediaService {
     private final YoutubeDataApiClient yt;
     private final LocalMediaCatalog localCatalog;
     private final MediaCatalogCache catalogCache;
+
+    @Autowired(required = false)
+    private MediaNavService mediaNav;
+
+    private final Set<String> judgedThumbnails = ConcurrentHashMap.newKeySet();
+    private final Set<String> inflightThumbnails = ConcurrentHashMap.newKeySet();
+    private volatile ExecutorService thumbnailPool;
 
     @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
     private String officialChannelId;
@@ -100,6 +114,12 @@ public class MediaService {
         return snapshot;
     }
 
+    /** 화면에 붙이기 전에 캐시된 행을 복사한다. 배지처럼 요청마다 다는 값은 원본을 건드리지 않는다. */
+    public List<MediaDto> detach(List<MediaDto> source) {
+        if (source == null || source.isEmpty()) return List.of();
+        return copyAll(source);
+    }
+
     private List<MediaDto> loadTab(String tab) {
         List<Media> candidates = MediaTab.BEHIND.getKey().equals(tab)
                 ? mediaRepository.findAllWithArtistsByTabs(List.of(MediaTab.MV.getKey(), tab))
@@ -122,8 +142,91 @@ public class MediaService {
     }
 
     private List<MediaDto> cachedAll() {
-        return catalogCache.getOrLoad("all", () -> localCatalog.appendMissing(
-                mediaRepository.findAllWithArtists().stream().map(this::toDto).toList()));
+        return catalogCache.getOrLoad("all", this::loadCatalog);
+    }
+
+    private List<MediaDto> loadCatalog() {
+        Map<Long, MediaDto> byId = new LinkedHashMap<>();
+        Map<Long, LinkedHashSet<String>> names = new LinkedHashMap<>();
+        for (Object[] row : mediaRepository.findCatalogRows()) {
+            long id = row[0] instanceof Number number ? number.longValue() : 0L;
+            MediaDto dto = byId.get(id);
+            if (dto == null) {
+                dto = listingRow(id, string(row[1]), string(row[2]), string(row[3]), string(row[4]),
+                        row[5] instanceof Number number ? number.longValue() : 0L,
+                        MediaOrdering.localDate(row[6]),
+                        string(row[7]), catalogSubsection(row[8]));
+                byId.put(id, dto);
+                names.put(id, new LinkedHashSet<>());
+            }
+            String artist = string(row[9]);
+            if (!artist.isBlank()) names.get(id).add(artist);
+        }
+        for (Map.Entry<Long, MediaDto> entry : byId.entrySet()) {
+            MediaDto video = entry.getValue();
+            video.setArtistNames(joinNames(names.get(entry.getKey())));
+            localCatalog.applyTabOverride(video);
+            video.setTab(visibleTab(video.getTab(), video.getTitle()));
+        }
+        applyAdminDescriptions(byId.values());
+        return new ArrayList<>(localCatalog.appendMissing(List.copyOf(byId.values())));
+    }
+
+    private void applyAdminDescriptions(Collection<MediaDto> videos) {
+        Map<String, MediaDto> byYoutubeId = new HashMap<>();
+        for (MediaDto video : videos) {
+            if (video.getYoutubeId() != null && !video.getYoutubeId().isBlank()) {
+                byYoutubeId.put(video.getYoutubeId().toLowerCase(Locale.ROOT), video);
+            }
+        }
+        for (Object[] row : mediaRepository.findAdminDescriptions(ADMIN_DESCRIPTION)) {
+            String youtubeId = string(row[0]).toLowerCase(Locale.ROOT);
+            MediaDto video = byYoutubeId.get(youtubeId);
+            if (video != null) video.setDescription(visibleDescription(string(row[1])));
+        }
+    }
+
+    private static MediaDto listingRow(long id, String youtubeId, String tab, String title, String duration,
+                                       long views, LocalDate publishedOn, String channelId, String subsection) {
+        return MediaDto.builder()
+                .id(id)
+                .tab(tab)
+                .youtubeId(youtubeId)
+                .channelId(channelId)
+                .subsection(subsection)
+                .title(title)
+                .duration(duration)
+                .views(views)
+                .viewCountFmt(NumberFormat.getInstance().format(views))
+                .description("")
+                .artistNames("")
+                .publishedOn(publishedOn == null ? "" : publishedOn.toString())
+                .build();
+    }
+
+    /**
+     * 목록 열의 null은 아직 분류하지 않은 영상이다. 빈 문자열만 관리자가 고른 전체다.
+     * null을 빈 문자열로 바꾸면 시즌2처럼 제목에 맞는 속탭이 빠진다.
+     */
+    static String catalogSubsection(Object column) {
+        return column == null ? null : column.toString();
+    }
+
+    private static String string(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static String joinNames(Set<String> names) {
+        if (names == null || names.isEmpty()) return "";
+        List<String> sorted = new ArrayList<>(names);
+        sorted.sort(String.CASE_INSENSITIVE_ORDER);
+        return String.join(",", sorted);
+    }
+
+    private static List<MediaDto> copyAll(List<MediaDto> source) {
+        List<MediaDto> copy = new ArrayList<>(source.size());
+        for (MediaDto video : source) copy.add(copyOf(video));
+        return copy;
     }
 
     public static MediaDto copyOf(MediaDto source) {
@@ -163,7 +266,7 @@ public class MediaService {
         String ytId=dto.getYoutubeId().trim();
         String storedTab = mediaTab(tab);
         if (storedTab == null) storedTab = MediaTabClassifier.tabFor(dto.getTitle());
-        storedTab = MediaTabClassifier.correctMvTab(storedTab, dto.getTitle());
+        storedTab = visibleTab(storedTab, dto.getTitle());
         mediaRepository.findByYoutubeIdIgnoreCase(ytId).ifPresent(mediaRepository::delete);
         long sortOrder=addFirst ? mediaRepository.minSortOrder(storedTab)-1 : mediaRepository.maxSortOrder(storedTab)+1;
         Media entity=Media.builder().youtubeId(ytId).tab(storedTab)
@@ -172,7 +275,7 @@ public class MediaService {
                 .viewCount(dto.getViews()!=null?dto.getViews():0L)
                 .description(storeAdminDescription(dto.getDescription()))
                 .publishedOn(parseDate(dto.getPublishedOn()))
-                .subsection(MediaSubsection.storedKey(storedTab, dto.getSubsection()))
+                .subsection(storedSubsection(storedTab, dto.getSubsection()))
                 .sortOrder(sortOrder).build();
         entity.setArtists(resolveArtists(artistNames));
         mediaRepository.save(entity);
@@ -186,12 +289,71 @@ public class MediaService {
         return true;
     }
     public Map<String,Object> makeYoutubeInfo(String urlOrId) {
-        String id=YoutubeIdExtractor.extract(urlOrId);
-        if(id==null||id.isBlank()) id=urlOrId.trim();
-        if(id.length()!=11) { Map<String,Object> fallback=new LinkedHashMap<>(); fallback.put("youtubeId",urlOrId!=null?urlOrId:""); fallback.put("title","올바르지 않은 유튜브 ID 또는 링크입니다."); fallback.put("thumbnail",""); fallback.put("duration","03:00"); fallback.put("views",0L); return fallback; }
-        Map<String,Object> res=new LinkedHashMap<>(); res.put("youtubeId",id); res.put("title","유튜브 영상 ("+id+")"); res.put("thumbnail","https://img.youtube.com/vi/"+id+"/hqdefault.jpg"); res.put("duration","03:00"); res.put("views",0L);
-        try { var oe=oembed.fetch("https://www.youtube.com/watch?v="+id); if(oe!=null) { if(oe.getTitle()!=null&&!oe.getTitle().isBlank())res.put("title",oe.getTitle()); if(oe.getThumbnail_url()!=null&&!oe.getThumbnail_url().isBlank())res.put("thumbnail",oe.getThumbnail_url()); } } catch(Exception ignored) {}
-        try { var vr=yt.fetchVideo(id); if(vr!=null&&vr.getItems()!=null&&vr.getItems().length>0) { var item=vr.getItems()[0]; if(item.getSnippet()!=null) { if(item.getSnippet().getTitle()!=null&&!item.getSnippet().getTitle().isBlank())res.put("title",item.getSnippet().getTitle()); String pub=item.getSnippet().getPublishedAt(); if(pub!=null&&pub.length()>=10){ String day=pub.substring(0,10); res.put("publishedAt",day.replace("-",".")); res.put("publishedOn",day); } } if(item.getContentDetails()!=null&&item.getContentDetails().getDuration()!=null) { String d=ISODuration.toClock(item.getContentDetails().getDuration()); if(d!=null&&!d.isBlank())res.put("duration",d); } if(item.getStatistics()!=null&&item.getStatistics().getViewCount()!=null)res.put("views",item.getStatistics().getViewCount()); } } catch(Exception ignored) {}
+        String id = YoutubeIdExtractor.extract(urlOrId);
+        Map<String,Object> res = new LinkedHashMap<>();
+        if (id == null || !id.matches("^[a-zA-Z0-9_-]{11}$")) {
+            res.put("ok", false);
+            res.put("youtubeId", "");
+            res.put("title", "");
+            res.put("thumbnail", "");
+            res.put("duration", "");
+            res.put("views", 0L);
+            res.put("error", "올바르지 않은 유튜브 ID 또는 링크입니다.");
+            return res;
+        }
+        res.put("ok", false);
+        res.put("youtubeId", id);
+        res.put("title", "");
+        res.put("thumbnail", "https://img.youtube.com/vi/" + id + "/hqdefault.jpg");
+        res.put("duration", "");
+        res.put("views", 0L);
+        boolean resolved = false;
+        try {
+            var oe = oembed.fetch("https://www.youtube.com/watch?v=" + id);
+            if (oe != null) {
+                if (oe.getTitle() != null && !oe.getTitle().isBlank()) {
+                    res.put("title", oe.getTitle());
+                    resolved = true;
+                }
+                if (oe.getThumbnail_url() != null && !oe.getThumbnail_url().isBlank()) {
+                    res.put("thumbnail", oe.getThumbnail_url());
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            var vr = yt.fetchVideo(id);
+            if (vr != null && vr.getItems() != null && vr.getItems().length > 0) {
+                var item = vr.getItems()[0];
+                if (item.getSnippet() != null) {
+                    if (item.getSnippet().getTitle() != null && !item.getSnippet().getTitle().isBlank()) {
+                        res.put("title", item.getSnippet().getTitle());
+                        resolved = true;
+                    }
+                    String pub = item.getSnippet().getPublishedAt();
+                    if (pub != null && pub.length() >= 10) {
+                        String day = pub.substring(0, 10);
+                        res.put("publishedAt", day.replace("-", "."));
+                        res.put("publishedOn", day);
+                        resolved = true;
+                    }
+                }
+                if (item.getContentDetails() != null && item.getContentDetails().getDuration() != null) {
+                    String d = ISODuration.toClock(item.getContentDetails().getDuration());
+                    if (d != null && !d.isBlank()) {
+                        res.put("duration", d);
+                        resolved = true;
+                    }
+                }
+                if (item.getStatistics() != null && item.getStatistics().getViewCount() != null) {
+                    res.put("views", item.getStatistics().getViewCount());
+                    resolved = true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        res.put("ok", resolved);
+        if (!resolved) res.put("error", "영상 정보를 가져오지 못했습니다.");
         return res;
     }
     public void registerMedia(String tab,MediaDto form) { registerMedia(tab,form,form==null?"":form.getArtistNames()); }
@@ -200,17 +362,18 @@ public class MediaService {
         String rawId=form.getYoutubeId().trim(); String ytId=YoutubeIdExtractor.extract(rawId); if(ytId==null||ytId.isBlank()) ytId="Unknown";
         String title=form.getTitle()==null?"":form.getTitle().trim(); String dur=form.getDuration()==null?"":form.getDuration().trim();
         long views=form.getViews()!=null?form.getViews():0L; String description=form.getDescription()==null?"":form.getDescription().trim();
-        if(!ytId.isBlank()&&(title.isBlank()||dur.isBlank()||dur.equals("03:00"))) try {
-            Map<String,Object> info=makeYoutubeInfo(ytId);
-            if(title.isBlank()&&info.get("title")!=null)title=(String)info.get("title");
-            if((dur.isBlank()||dur.equals("03:00"))&&info.get("duration")!=null)dur=(String)info.get("duration");
-            if(views==0&&info.get("views")!=null)views=Long.parseLong(info.get("views").toString());
-        } catch(Exception ignored) {}
         String publishedOn=form.getPublishedOn()==null?"":form.getPublishedOn().trim();
-        if(publishedOn.isBlank()) try {
+        boolean needsInfo = title.isBlank() || dur.isBlank() || "03:00".equals(dur) || publishedOn.isBlank() || views == 0L;
+        if (ytId.matches("^[a-zA-Z0-9_-]{11}$") && needsInfo) try {
             Map<String,Object> info=makeYoutubeInfo(ytId);
-            if(info.get("publishedOn")!=null) publishedOn=info.get("publishedOn").toString();
-        } catch(Exception ignored) {}
+            if (Boolean.TRUE.equals(info.get("ok"))) {
+                if(title.isBlank()&&info.get("title")!=null)title=info.get("title").toString();
+                Object duration = info.get("duration");
+                if((dur.isBlank()||"03:00".equals(dur))&&duration!=null&&!duration.toString().isBlank())dur=duration.toString();
+                if(views==0&&info.get("views")!=null)views=Long.parseLong(info.get("views").toString());
+                if(publishedOn.isBlank()&&info.get("publishedOn")!=null)publishedOn=info.get("publishedOn").toString();
+            }
+        } catch(RuntimeException ignored) {}
         MediaDto dto=MediaDto.builder().youtubeId(ytId).title(title).duration(dur).views(views).viewCountFmt(NumberFormat.getInstance().format(views)).description(description).artistNames(artistNames==null?"":artistNames).publishedOn(publishedOn).subsection(form.getSubsection()).build();
         addMedia(tab,dto,form.isAddFirst(),artistNames);
     }
@@ -225,6 +388,18 @@ public class MediaService {
                     .ifPresent(result::add);
         }
         return result;
+    }
+
+    /** 기존 출연 집합을 비운 뒤 다시 채운다. 집합을 통째로 바꾸면 빠진 멤버가 남는다. */
+    private void replaceArtists(Media media, String artistNames) {
+        Set<Artist> next = resolveArtists(artistNames);
+        Set<Artist> current = media.getArtists();
+        if (current == null) {
+            media.setArtists(next);
+            return;
+        }
+        current.clear();
+        current.addAll(next);
     }
 
     /**
@@ -295,8 +470,18 @@ public class MediaService {
                 .title(m.getMediaTitle()).duration(m.getMediaDur()).views(views)
                 .viewCountFmt(NumberFormat.getInstance().format(views)).description(visibleDescription(m.getDescription()))
                 .artistNames(m.getArtistNames()).publishedOn(m.getPublishedOn()==null?"":m.getPublishedOn().toString()).build());
-        dto.setTab(MediaTabClassifier.correctMvTab(dto.getTab(), dto.getTitle()));
+        dto.setTab(visibleTab(dto.getTab(), dto.getTitle()));
         return dto;
+    }
+
+    private String visibleTab(String tab, String title) {
+        String corrected = MediaTabClassifier.correctMvTab(tab, title);
+        return mediaNav == null ? corrected : mediaNav.place(corrected);
+    }
+
+    private String storedSubsection(String tab, String raw) {
+        if (mediaNav != null) return mediaNav.storedSubsection(tab, raw);
+        return MediaSubsection.storedKey(tab, raw);
     }
 
     public int reclassifyStoredTabs() {
@@ -311,18 +496,40 @@ public class MediaService {
                 if (id != null && !id.isBlank()) mvIds.add(id);
             }
         }
+        Set<String> shortsIds = shortsFormatIds();
         int changed = 0;
         for (Media media : mediaRepository.findAll()) {
+            if (MediaNavService.POOL.equals(media.getTab())) continue;
+            if (inShortsFormat(shortsIds, media.getYoutubeId())) {
+                if (preferShorts(media)) changed++;
+                continue;
+            }
             String member = MediaSubsection.memberKey(media.getChannelId());
             if (member != null) {
                 if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
+                if ("".equals(media.getSubsection())) {
+                    if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
+                        media.setTab(MediaTab.EXTERNAL.getKey());
+                        changed++;
+                    }
+                    continue;
+                }
                 boolean rowChanged = false;
                 if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
                     media.setTab(MediaTab.EXTERNAL.getKey());
                     rowChanged = true;
                 }
-                if (!member.equals(media.getSubsection())) {
-                    media.setSubsection(member);
+                String stored = member;
+                if (mediaNav != null && mediaNav.state().ready()) {
+                    stored = mediaNav.storedSubsection(MediaTab.EXTERNAL.getKey(), member);
+                }
+                if (stored == null) {
+                    if (media.getSubsection() != null) {
+                        media.setSubsection(null);
+                        rowChanged = true;
+                    }
+                } else if (!stored.equals(media.getSubsection())) {
+                    media.setSubsection(stored);
                     rowChanged = true;
                 }
                 if (rowChanged) changed++;
@@ -339,10 +546,181 @@ public class MediaService {
                     : MediaTabClassifier.tabFor(
                     media.getMediaTitle(), media.getMediaDur(), official, musicShow,
                     inMv, namuExternal, false);
-            if (next.equals(media.getTab())) continue;
-            media.setTab(next);
+            String placed = mediaNav == null ? next : mediaNav.place(next);
+            if (placed.equals(media.getTab())) continue;
+            media.setTab(placed);
+            if (MediaNavService.POOL.equals(placed)) media.setSubsection(null);
             changed++;
         }
+        if (changed > 0) evictCatalog();
+        return changed;
+    }
+
+    /** 쇼츠 목록은 멤버 채널·제목·MV 규칙보다 먼저 적용한다. */
+    private Set<String> shortsFormatIds() {
+        if (yt == null || !yt.hasApiKey()) return Set.of();
+        Set<String> ids = new LinkedHashSet<>();
+        List<String> channels = new ArrayList<>();
+        if (officialChannelId != null && !officialChannelId.isBlank()) channels.add(officialChannelId.trim());
+        channels.add(MediaSubsection.CHAEYEON_CHANNEL);
+        channels.add(MediaSubsection.HAYEON_CHANNEL);
+        for (String channel : channels) {
+            List<String> found = yt.listUploadFormatVideoIds(channel, true, 0);
+            if (found == null) continue;
+            for (String id : found) {
+                if (id != null && !id.isBlank()) ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    private static boolean inShortsFormat(Set<String> shortsIds, String youtubeId) {
+        return youtubeId != null && shortsIds.contains(youtubeId);
+    }
+
+    /** 쇼츠 형식이면 저장된 탭과 채연·하연 속탭보다 쇼츠 탭을 우선한다. */
+    private static boolean preferShorts(Media media) {
+        boolean rowChanged = false;
+        if (!MediaTab.SHORTS.getKey().equals(media.getTab())) {
+            media.setTab(MediaTab.SHORTS.getKey());
+            rowChanged = true;
+            if (media.getSubsection() != null) media.setSubsection(null);
+        } else if (memberSubsection(media.getSubsection())) {
+            media.setSubsection(null);
+            rowChanged = true;
+        }
+        return rowChanged;
+    }
+
+    private static boolean memberSubsection(String subsection) {
+        return "chaeyeon".equals(subsection) || "hayeon".equals(subsection);
+    }
+
+    /**
+     * 지금 목록 앞에 있는 세로 여백 영상을 Shorts 탭으로 바꾼다.
+     * 한 번에 48개만 보고, 이미 본 영상은 다시 받지 않는다.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public int liftMarginShorts(List<MediaDto> videos) {
+        if (yt == null || videos == null || videos.isEmpty()) return 0;
+        List<MediaDto> pending = new ArrayList<>();
+        List<MediaDto> newest = new ArrayList<>(videos);
+        newest.sort(Comparator.comparing((MediaDto video) -> video.getPublishedOn() == null ? "" : video.getPublishedOn()).reversed());
+        for (MediaDto video : newest) {
+            if (pending.size() >= 48) break;
+            if (!marginCandidate(video) || !inflightThumbnails.add(video.getYoutubeId())) continue;
+            pending.add(video);
+        }
+        if (pending.isEmpty()) return 0;
+        List<MediaDto> moved = new ArrayList<>();
+        ExecutorService pool = thumbnailPool();
+        List<Future<MediaDto>> waits = new ArrayList<>();
+        for (MediaDto video : pending) {
+            waits.add(pool.submit(() -> judgeMargin(video)));
+        }
+        for (Future<MediaDto> wait : waits) {
+            try {
+                MediaDto video = wait.get(4, TimeUnit.SECONDS);
+                if (video != null) moved.add(video);
+            } catch (Exception ignored) {
+                // 다음 목록에서 다시 본다.
+            }
+        }
+        if (moved.isEmpty()) return 0;
+        for (MediaDto video : moved) {
+            video.setTab(MediaTab.SHORTS.getKey());
+            video.setSubsection(null);
+            mediaRepository.findByYoutubeIdIgnoreCase(video.getYoutubeId()).ifPresent(row -> {
+                row.setTab(MediaTab.SHORTS.getKey());
+                if (row.getSubsection() != null) row.setSubsection(null);
+                mediaRepository.save(row);
+            });
+        }
+        evictCatalog();
+        return moved.size();
+    }
+
+    private MediaDto judgeMargin(MediaDto video) {
+        String id = video.getYoutubeId();
+        try {
+            if (!yt.shortsThumbnail(id)) {
+                judgedThumbnails.add(id);
+                return null;
+            }
+            return video;
+        } catch (RuntimeException ex) {
+            return null;
+        } finally {
+            inflightThumbnails.remove(id);
+        }
+    }
+
+    private boolean marginCandidate(MediaDto video) {
+        if (video == null || video.getYoutubeId() == null || video.getYoutubeId().isBlank()) return false;
+        if (MediaTab.SHORTS.getKey().equals(video.getTab()) || MediaNavService.POOL.equals(video.getTab())) return false;
+        if (judgedThumbnails.contains(video.getYoutubeId())) return false;
+        Integer seconds = MediaOrdering.durationSeconds(video.getDuration());
+        return seconds == null || (seconds > 0 && seconds < 180);
+    }
+
+    private ExecutorService thumbnailPool() {
+        ExecutorService existing = thumbnailPool;
+        if (existing != null) return existing;
+        synchronized (this) {
+            if (thumbnailPool == null) {
+                thumbnailPool = Executors.newFixedThreadPool(8, runnable -> {
+                    Thread thread = new Thread(runnable, "media-shorts-thumb");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+            }
+            return thumbnailPool;
+        }
+    }
+
+    /**
+     * 쇼츠 목록에 없는 기존 영상도 썸네일이 쇼츠 형식이면 Shorts 탭으로 보낸다.
+     * 이미지 조회는 요청 처리와 분리하고, 바뀐 행만 저장한다.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public int promoteThumbnailShorts() {
+        if (yt == null) return 0;
+        List<Media> changed = new ArrayList<>();
+        for (Media media : mediaRepository.findAll()) {
+            if (!thumbnailCandidate(media) || !yt.shortsThumbnail(media.getYoutubeId())) continue;
+            if (preferShorts(media)) changed.add(media);
+        }
+        if (changed.isEmpty()) return 0;
+        mediaRepository.saveAll(changed);
+        evictCatalog();
+        return changed.size();
+    }
+
+    private static boolean thumbnailCandidate(Media media) {
+        if (media == null || media.getYoutubeId() == null || media.getYoutubeId().isBlank()) return false;
+        if (MediaNavService.POOL.equals(media.getTab()) || MediaTab.SHORTS.getKey().equals(media.getTab())) return false;
+        Integer seconds = MediaOrdering.durationSeconds(media.getMediaDur());
+        return seconds == null || (seconds > 0 && seconds < 180);
+    }
+
+    /**
+     * 속탭이 비어 있는 기존 영상을 분류 기준에 맞춰 넣고, 그 속탭이 없으면 만든다.
+     * 전체를 저장한 영상과 이미 속탭이 있는 영상은 그대로 둔다. 한 번만 실행한다.
+     */
+    public int classifyInitializedSubsections() {
+        if (mediaNav == null || !mediaNav.state().ready() || mediaNav.subsectionsClassified()) return 0;
+        int changed = 0;
+        for (Media media : mediaRepository.findAll()) {
+            if (media.getSubsection() != null || MediaNavService.POOL.equals(media.getTab())) continue;
+            String key = MediaSubsection.automaticKey(
+                    media.getTab(), media.getMediaTitle(), media.getChannelId(), media.getPublishedOn());
+            if (key == null) continue;
+            String stored = mediaNav.ensureClassificationSubsection(media.getTab(), key);
+            if (stored == null) continue;
+            media.setSubsection(stored);
+            changed++;
+        }
+        mediaNav.markSubsectionsClassified();
         if (changed > 0) evictCatalog();
         return changed;
     }
@@ -360,17 +738,20 @@ public class MediaService {
         Media media = existing.get();
         media.setDescription(storeAdminDescription(description));
         media.setPublishedOn(parseDate(publishedOn));
-        media.setArtists(resolveArtists(artistNames));
+        replaceArtists(media, artistNames);
         String nextTab = mediaTab(tab);
-        if (nextTab != null) media.setTab(MediaTabClassifier.correctMvTab(nextTab, media.getMediaTitle()));
-        media.setSubsection(MediaSubsection.storedKey(nextTab != null ? nextTab : media.getTab(), subsection));
+        if (nextTab != null) media.setTab(visibleTab(nextTab, media.getMediaTitle()));
+        media.setSubsection(subsection != null && subsection.isBlank()
+                ? ""
+                : storedSubsection(nextTab != null ? nextTab : media.getTab(), subsection));
         evictCatalog();
         return true;
     }
 
-    private static String mediaTab(String tab) {
+    private String mediaTab(String tab) {
         if (tab == null || tab.isBlank()) return null;
         String key = tab.trim().toLowerCase(Locale.ROOT);
+        if (mediaNav != null && mediaNav.hasTab(key)) return key;
         for (MediaTab candidate : MediaTab.values()) {
             if (candidate.getKey().equals(key)) return candidate.getKey();
         }

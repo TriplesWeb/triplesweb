@@ -1,0 +1,388 @@
+package com.example.triplesweb.service;
+
+import com.example.triplesweb.entity.MediaNavMeta;
+import com.example.triplesweb.entity.MediaNavSubsection;
+import com.example.triplesweb.entity.MediaNavSubsectionId;
+import com.example.triplesweb.entity.MediaNavTab;
+import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.repository.MediaNavMetaRepository;
+import com.example.triplesweb.repository.MediaNavSubsectionRepository;
+import com.example.triplesweb.repository.MediaNavTabRepository;
+import com.example.triplesweb.repository.MediaRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * 공식 미디어 탭과 속탭 이름. 속탭 '전체'는 행이 아니라 탭을 연 상태다.
+ * 탭을 지우면 영상은 pool로 가 전체 목록에만 남고, 속탭을 지우면 상위 탭의 전체로 돌아간다.
+ */
+@Service
+@RequiredArgsConstructor
+public class MediaNavService {
+    public static final String POOL = "pool";
+    private static final int META_ID = 1;
+    private static final int LABEL_MAX = 40;
+
+    public record SubDef(String key, String label) {}
+
+    public record TabDef(
+            String key,
+            String label,
+            String subParam,
+            String spanClass,
+            String groupLabel,
+            List<SubDef> subsections
+    ) {}
+
+    /** ready가 아니면 화면 기본값이다. ready인데 탭이 없으면 관리자가 전부 지운 것이다. */
+    public record NavState(boolean ready, List<TabDef> tabs) {}
+
+    private final MediaNavTabRepository tabs;
+    private final MediaNavSubsectionRepository subsections;
+    private final MediaNavMetaRepository meta;
+    private final MediaRepository mediaRepository;
+    private final MediaCatalogCache catalogCache;
+    private volatile NavState cache;
+
+    void forgetCache() {
+        cache = null;
+    }
+
+    @Transactional(readOnly = true)
+    public NavState state() {
+        NavState current = cache;
+        if (current != null) return current;
+        boolean ready = meta.findById(META_ID).map(MediaNavMeta::isReady).orElse(false);
+        current = new NavState(ready, ready ? load() : List.copyOf(defaults()));
+        cache = current;
+        return current;
+    }
+
+    public boolean hasTab(String key) {
+        if (key == null || key.isBlank() || POOL.equals(key)) return false;
+        for (TabDef tab : state().tabs()) {
+            if (tab.key().equals(key)) return true;
+        }
+        return false;
+    }
+
+    /** 지운 탭으로 분류된 영상은 전체 목록에만 남긴다. 정의가 아직 없으면 분류를 그대로 둔다. */
+    public String place(String classified) {
+        NavState current = state();
+        if (!current.ready()) return classified == null || classified.isBlank() ? POOL : classified;
+        if (classified == null || classified.isBlank() || POOL.equals(classified)) return POOL;
+        return hasTab(classified) ? classified : POOL;
+    }
+
+    public boolean subsectionsClassified() {
+        return meta.findById(META_ID).map(MediaNavMeta::isSubsectionsClassified).orElse(false);
+    }
+
+    @Transactional
+    public void markSubsectionsClassified() {
+        MediaNavMeta row = meta.findById(META_ID).orElseGet(MediaNavMeta::new);
+        row.setId(META_ID);
+        row.setSubsectionsClassified(true);
+        meta.save(row);
+    }
+
+    /**
+     * 분류 기준의 속탭이 없으면 기본 이름으로 만든다.
+     * 탭이 없거나 기준에 없는 키면 null.
+     */
+    @Transactional
+    public String ensureClassificationSubsection(String tabKey, String subKey) {
+        if (tabKey == null || tabKey.isBlank() || subKey == null || subKey.isBlank() || !state().ready()) return null;
+        if (!hasTab(tabKey)) return null;
+        String existing = storedSubsection(tabKey, subKey);
+        if (existing != null) return existing;
+        String label = defaultSubLabel(tabKey, subKey);
+        if (label == null) return null;
+        MediaNavSubsection row = new MediaNavSubsection();
+        row.setId(new MediaNavSubsectionId(tabKey, subKey));
+        row.setLabel(label);
+        row.setSortOrder(nextSubOrder(tabKey));
+        subsections.save(row);
+        catalogCache.evict();
+        cache = null;
+        return subKey;
+    }
+
+    /** 저장할 속탭. 전체·자동·없는 키는 비운다. */
+    public String storedSubsection(String tab, String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String key = raw.trim();
+        if ("all".equalsIgnoreCase(key)) return null;
+        for (TabDef def : state().tabs()) {
+            if (!def.key().equals(tab)) continue;
+            for (SubDef sub : def.subsections()) {
+                if (sub.key().equals(key)) return sub.key();
+            }
+            return null;
+        }
+        return null;
+    }
+
+    @Transactional
+    public TabDef createTab(String label) {
+        String name = requireLabel(label);
+        ensureReady();
+        String key = nextKey(slug(name), usedTabKeys());
+        MediaNavTab row = new MediaNavTab();
+        row.setTabKey(key);
+        row.setLabel(name);
+        row.setSortOrder(nextTabOrder());
+        tabs.save(row);
+        cache = null;
+        return new TabDef(key, name, null, null, null, List.of());
+    }
+
+    @Transactional
+    public void renameTab(String key, String label) {
+        String name = requireLabel(label);
+        ensureReady();
+        MediaNavTab row = requireTab(key);
+        row.setLabel(name);
+        tabs.save(row);
+        cache = null;
+    }
+
+    @Transactional
+    public void deleteTab(String key) {
+        ensureReady();
+        requireTab(key);
+        mediaRepository.moveTabToPool(key, POOL);
+        subsections.deleteByIdTabKey(key);
+        tabs.deleteById(key);
+        catalogCache.evict();
+        cache = null;
+    }
+
+    @Transactional
+    public SubDef createSubsection(String tabKey, String label) {
+        String name = requireLabel(label);
+        ensureReady();
+        MediaNavTab tab = requireTab(tabKey);
+        if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
+            tab.setSubParam("sub");
+            tab.setSpanClass("media-subtabs");
+            tab.setGroupLabel(tab.getLabel());
+            tabs.save(tab);
+        }
+        String key = nextKey(slug(name), usedSubKeys(tabKey));
+        MediaNavSubsection row = new MediaNavSubsection();
+        row.setId(new MediaNavSubsectionId(tabKey, key));
+        row.setLabel(name);
+        row.setSortOrder(nextSubOrder(tabKey));
+        subsections.save(row);
+        cache = null;
+        return new SubDef(key, name);
+    }
+
+    @Transactional
+    public void renameSubsection(String tabKey, String subKey, String label) {
+        rejectWhole(subKey);
+        String name = requireLabel(label);
+        ensureReady();
+        MediaNavSubsection row = requireSub(tabKey, subKey);
+        row.setLabel(name);
+        subsections.save(row);
+        cache = null;
+    }
+
+    @Transactional
+    public void deleteSubsection(String tabKey, String subKey) {
+        rejectWhole(subKey);
+        ensureReady();
+        requireSub(tabKey, subKey);
+        mediaRepository.clearSubsection(tabKey, subKey);
+        subsections.deleteById(new MediaNavSubsectionId(tabKey, subKey));
+        catalogCache.evict();
+        cache = null;
+    }
+
+    public static List<TabDef> defaults() {
+        List<TabDef> rows = new ArrayList<>();
+        rows.add(tab("mv", "MV", null, null, null));
+        rows.add(tab("signal", "SIGNAL", "era", "media-era-tabs media-subtabs", "SIGNAL 시기",
+                sub("gapyeong", "가평 HAUS"),
+                sub("tokyo", "도쿄 HAUS"),
+                sub("seongsu", "성수/여의도/남산"),
+                sub("allHaus", "모두 HAUS"),
+                sub("debut24", "24명 데뷔 이후")));
+        rows.add(tab("behind", "비하인드", null, null, null));
+        rows.add(tab("secret", "시크릿베이스", "sub", "media-subtabs", "시크릿베이스 시즌",
+                sub("s1", "시즌1"), sub("s2", "시즌2")));
+        rows.add(tab("shorts", "Shorts & 릴스", "shortsCategory", "media-shorts-tabs media-subtabs", "Shorts 분류",
+                sub("collaboration", "챌린지 품앗이"),
+                sub("challenge", "챌린지"),
+                sub("signal-preview", "시그널 미리보기")));
+        rows.add(tab("music", "음방", "sub", "media-subtabs", "음방 방송",
+                sub("theshow", "더쇼"), sub("showchamp", "쇼챔"), sub("mcountdown", "엠카"),
+                sub("musicbank", "뮤뱅"), sub("musiccore", "음중"), sub("inkigayo", "인가"),
+                sub("other", "기타")));
+        rows.add(tab("fancam", "직캠", "sub", "media-subtabs", "직캠 분류",
+                sub("group", "단체"), sub("solo", "개인")));
+        rows.add(tab("contents", "기타 콘텐츠", "sub", "media-subtabs", "기타 콘텐츠 분류",
+                sub("teaser", "티저"), sub("clip", "클립"), sub("live", "라이브"),
+                sub("cover", "커버곡"), sub("other", "기타")));
+        rows.add(tab("external", "외부 콘텐츠", "sub", "media-subtabs", "외부 콘텐츠 분류",
+                sub("chaeyeon", "채연 유튜브"), sub("badge", "배지전쟁"),
+                sub("hayeon", "하연 유튜브"), sub("guest", "게스트")));
+        return List.copyOf(rows);
+    }
+
+    private List<TabDef> load() {
+        List<TabDef> rows = new ArrayList<>();
+        for (MediaNavTab tab : tabs.findAllByOrderBySortOrderAsc()) {
+            List<SubDef> subs = new ArrayList<>();
+            for (MediaNavSubsection sub : subsections.findByIdTabKeyOrderBySortOrderAsc(tab.getTabKey())) {
+                if (sub.getId() == null || "all".equals(sub.getId().getSubKey())) continue;
+                subs.add(new SubDef(sub.getId().getSubKey(), sub.getLabel()));
+            }
+            rows.add(new TabDef(tab.getTabKey(), tab.getLabel(), blankToNull(tab.getSubParam()),
+                    blankToNull(tab.getSpanClass()), blankToNull(tab.getGroupLabel()), List.copyOf(subs)));
+        }
+        return List.copyOf(rows);
+    }
+
+    /**
+     * 화면은 준비가 안 됐으면 기본 탭을 보여 준다. 그 상태에서 저장하면 탭 행이 없어 400이 된다.
+     * 처음 고칠 때 기본 탭과 속탭을 넣고 준비된 것으로 표시한다.
+     */
+    private void ensureReady() {
+        if (state().ready()) {
+            cache = null;
+            return;
+        }
+        Set<String> present = usedTabKeys();
+        int order = nextTabOrder();
+        for (TabDef def : defaults()) {
+            if (present.contains(def.key())) continue;
+            MediaNavTab row = new MediaNavTab();
+            row.setTabKey(def.key());
+            row.setLabel(def.label());
+            row.setSortOrder(order++);
+            row.setSubParam(def.subParam());
+            row.setSpanClass(def.spanClass());
+            row.setGroupLabel(def.groupLabel());
+            tabs.save(row);
+            int subOrder = 1;
+            for (SubDef sub : def.subsections()) {
+                MediaNavSubsection child = new MediaNavSubsection();
+                child.setId(new MediaNavSubsectionId(def.key(), sub.key()));
+                child.setLabel(sub.label());
+                child.setSortOrder(subOrder++);
+                subsections.save(child);
+            }
+        }
+        MediaNavMeta row = meta.findById(META_ID).orElseGet(MediaNavMeta::new);
+        row.setId(META_ID);
+        row.setReady(true);
+        meta.save(row);
+        cache = null;
+    }
+
+    private MediaNavTab requireTab(String key) {
+        if (key == null || key.isBlank() || POOL.equals(key) || "all".equals(key)) {
+            throw new IllegalArgumentException("탭을 찾을 수 없습니다.");
+        }
+        return tabs.findById(key).orElseThrow(() -> new IllegalArgumentException("탭을 찾을 수 없습니다."));
+    }
+
+    private MediaNavSubsection requireSub(String tabKey, String subKey) {
+        requireTab(tabKey);
+        return subsections.findById(new MediaNavSubsectionId(tabKey, subKey))
+                .orElseThrow(() -> new IllegalArgumentException("속탭을 찾을 수 없습니다."));
+    }
+
+    private static void rejectWhole(String subKey) {
+        if (subKey == null || subKey.isBlank() || "all".equalsIgnoreCase(subKey)) {
+            throw new IllegalArgumentException("전체는 탭과 같아서 수정하거나 지울 수 없습니다.");
+        }
+    }
+
+    private static String requireLabel(String label) {
+        String name = label == null ? "" : label.trim();
+        if (name.isEmpty() || name.length() > LABEL_MAX) {
+            throw new IllegalArgumentException("이름은 1자에서 40자까지 입력해 주세요.");
+        }
+        return name;
+    }
+
+    private Set<String> usedTabKeys() {
+        Set<String> used = new LinkedHashSet<>();
+        used.add(POOL);
+        used.add("all");
+        for (MediaNavTab tab : tabs.findAll()) used.add(tab.getTabKey());
+        return used;
+    }
+
+    private Set<String> usedSubKeys(String tabKey) {
+        Set<String> used = new LinkedHashSet<>();
+        used.add("all");
+        for (MediaNavSubsection sub : subsections.findByIdTabKeyOrderBySortOrderAsc(tabKey)) {
+            if (sub.getId() != null) used.add(sub.getId().getSubKey());
+        }
+        return used;
+    }
+
+    private int nextTabOrder() {
+        int order = 0;
+        for (MediaNavTab tab : tabs.findAll()) order = Math.max(order, tab.getSortOrder());
+        return order + 1;
+    }
+
+    private int nextSubOrder(String tabKey) {
+        int order = 0;
+        for (MediaNavSubsection sub : subsections.findByIdTabKeyOrderBySortOrderAsc(tabKey)) {
+            order = Math.max(order, sub.getSortOrder());
+        }
+        return order + 1;
+    }
+
+    private static String nextKey(String base, Set<String> used) {
+        String key = base;
+        int n = 2;
+        while (used.contains(key) || key.length() > 32) {
+            String suffix = Integer.toString(n++);
+            key = base.substring(0, Math.min(base.length(), 32 - suffix.length())) + suffix;
+        }
+        return key;
+    }
+
+    private static String slug(String label) {
+        String ascii = label.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "");
+        if (ascii.isEmpty()) return "tab";
+        return ascii.substring(0, Math.min(24, ascii.length()));
+    }
+
+    private static String defaultSubLabel(String tabKey, String subKey) {
+        for (TabDef def : defaults()) {
+            if (!def.key().equals(tabKey)) continue;
+            for (SubDef sub : def.subsections()) {
+                if (sub.key().equals(subKey)) return sub.label();
+            }
+        }
+        return null;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    private static SubDef sub(String key, String label) {
+        return new SubDef(key, label);
+    }
+
+    private static TabDef tab(String key, String label, String param, String span, String group, SubDef... subs) {
+        return new TabDef(key, label, param, span, group, List.of(subs));
+    }
+}

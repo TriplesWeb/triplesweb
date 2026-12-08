@@ -1,4 +1,5 @@
 {{>layout/head-open}}
+{{^resultsPartial}}
 {{>layout/date-calendar-assets}}
 
 <link rel="stylesheet" href="{{#asset}}/css/bootstrap-compat.css{{/asset}}">
@@ -17,6 +18,7 @@
 </head><body class="site-page media-page">
 
 {{>layout/header}}
+{{/resultsPartial}}
 
 <main class="media-shell">
     <header class="media-intro">
@@ -33,72 +35,37 @@
                     </svg>
                 </a>
                 <button type="button" class="ar-submit" id="mediaAddOpen" data-admin-only>미디어 추가</button>
+                <button type="button" class="ar-submit" id="mediaNavOpen" data-admin-only>탭 관리</button>
             </div>
         </div>
     </header>
 
     <section class="media-filters" aria-label="미디어 분류">
         <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
-            <a class="site-section-tab{{#isAll}} is-active{{/isAll}}" href="/media/official?tab=all" {{#isAll}}aria-current="page"{{/isAll}}>전체</a>
-            <a class="site-section-tab{{#isMV}} is-active{{/isMV}}" href="/media/official?tab=mv" {{#isMV}}aria-current="page"{{/isMV}}>MV</a>
-            <a class="site-section-tab{{#isSIGNAL}} is-active{{/isSIGNAL}}" href="/media/official?tab=signal" {{#isSIGNAL}}aria-current="page"{{/isSIGNAL}}>SIGNAL</a>
-            {{#isSIGNAL}}
-            <span class="media-era-tabs media-subtabs" role="group" aria-label="SIGNAL 시기">
-                {{#signalEras}}
+            {{#navItems}}
+            <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
+            {{#openSubs}}
+            <span class="{{spanClass}}" role="group" aria-label="{{groupLabel}}">
+                {{#subs}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/signalEras}}
+                {{/subs}}
             </span>
-            {{/isSIGNAL}}
-            <a class="site-section-tab{{#isBehind}} is-active{{/isBehind}}" href="/media/official?tab=behind" {{#isBehind}}aria-current="page"{{/isBehind}}>비하인드</a>
-            <a class="site-section-tab{{#isSecret}} is-active{{/isSecret}}" href="/media/official?tab=secret" {{#isSecret}}aria-current="page"{{/isSecret}}>시크릿베이스</a>
-            {{#isSecret}}
-            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
-                {{#subsections}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/subsections}}
-            </span>
-            {{/isSecret}}
-            <a class="site-section-tab{{#isShorts}} is-active{{/isShorts}}" href="/media/official?tab=shorts" {{#isShorts}}aria-current="page"{{/isShorts}}>Shorts &amp; 릴스</a>
-            {{#isShorts}}
-            <span class="media-shorts-tabs media-subtabs" role="group" aria-label="Shorts 분류">
-                {{#shortsCategories}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/shortsCategories}}
-            </span>
-            {{/isShorts}}
-            <a class="site-section-tab{{#isMusic}} is-active{{/isMusic}}" href="/media/official?tab=music" {{#isMusic}}aria-current="page"{{/isMusic}}>음방</a>
-            {{#isMusic}}
-            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
-                {{#subsections}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/subsections}}
-            </span>
-            {{/isMusic}}
-            <a class="site-section-tab{{#isFancam}} is-active{{/isFancam}}" href="/media/official?tab=fancam" {{#isFancam}}aria-current="page"{{/isFancam}}>직캠</a>
-            {{#isFancam}}
-            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
-                {{#subsections}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/subsections}}
-            </span>
-            {{/isFancam}}
-            <a class="site-section-tab{{#isContents}} is-active{{/isContents}}" href="/media/official?tab=contents" {{#isContents}}aria-current="page"{{/isContents}}>기타 콘텐츠</a>
-            {{#isContents}}
-            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
-                {{#subsections}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/subsections}}
-            </span>
-            {{/isContents}}
-            <a class="site-section-tab{{#isExternal}} is-active{{/isExternal}}" href="/media/official?tab=external" {{#isExternal}}aria-current="page"{{/isExternal}}>외부 콘텐츠</a>
-            {{#isExternal}}
-            <span class="media-subtabs" role="group" aria-label="{{subsectionLabel}}">
-                {{#subsections}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/subsections}}
-            </span>
-            {{/isExternal}}
+            {{/openSubs}}
+            {{/navItems}}
         </nav>
+        {{#subtabPicker}}
+        <div class="media-subtab-picker">
+            <button type="button" class="media-subtab-picker__toggle" aria-expanded="false" aria-haspopup="listbox" aria-controls="mediaSubtabMenu">
+                <span>{{currentLabel}}</span>
+                <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+            </button>
+            <div class="media-subtab-picker__menu" id="mediaSubtabMenu" role="listbox" hidden>
+                {{#subs}}
+                <a role="option" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
+                {{/subs}}
+            </div>
+        </div>
+        {{/subtabPicker}}
 
         <section class="ar-panel ar-toolbar media-toolbar">
             <form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">
@@ -239,6 +206,7 @@
                             data-ytid="{{youtubeId}}"
                             data-tab="{{tab}}"
                             data-kind="{{tabLabel}}"
+                            data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
                             data-title="{{title}}"
                             data-duration="{{duration}}"
                             data-views="{{viewCountFmt}}"
@@ -294,7 +262,7 @@
                             data-ytid="{{youtubeId}}"
                             data-tab="{{tab}}"
                             data-kind="{{tabLabel}}"
-                            data-subsection="{{subsection}}"
+                            data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
                             data-title="{{title}}"
                             data-duration="{{duration}}"
                             data-views="{{viewCountFmt}}"
@@ -319,6 +287,7 @@
     {{/hasShorts}}
 </main>
 
+{{^resultsPartial}}
 <div class="site-modal" id="mediaPickModal" tabindex="-1" aria-hidden="true">
     <div class="site-modal-dialog media-pick-dialog">
         <div class="site-modal-panel">
@@ -358,15 +327,9 @@
                             <span class="ar-sort-control">
                                 <select id="mediaPickTab" aria-label="분류">
                                     <option value="">전체</option>
-                                    <option value="mv">MV</option>
-                                    <option value="signal">SIGNAL</option>
-                                    <option value="behind">비하인드</option>
-                                    <option value="secret">시크릿베이스</option>
-                                    <option value="shorts">Shorts &amp; 릴스</option>
-                                    <option value="music">음방</option>
-                                    <option value="fancam">직캠</option>
-                                    <option value="contents">기타 콘텐츠</option>
-                                    <option value="external">외부 콘텐츠</option>
+                                    {{#formTabs}}
+                                    <option value="{{key}}">{{label}}</option>
+                                    {{/formTabs}}
                                 </select>
                                 <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
                             </span>
@@ -464,20 +427,14 @@
             <div class="ar-dialog-body">
                 <label class="ar-field">탭 분류
                     <select name="tab" id="mediaAddTab" aria-label="탭 분류">
-                        <option value="mv" {{#isMV}}selected{{/isMV}}{{^isMV}}{{#isAll}}selected{{/isAll}}{{/isMV}}>MV</option>
-                        <option value="signal" {{#isSIGNAL}}selected{{/isSIGNAL}}>SIGNAL</option>
-                        <option value="behind" {{#isBehind}}selected{{/isBehind}}>비하인드</option>
-                        <option value="secret" {{#isSecret}}selected{{/isSecret}}>시크릿베이스</option>
-                        <option value="shorts" {{#isShorts}}selected{{/isShorts}}>Shorts &amp; 릴스</option>
-                        <option value="music" {{#isMusic}}selected{{/isMusic}}>음방</option>
-                        <option value="fancam" {{#isFancam}}selected{{/isFancam}}>직캠</option>
-                        <option value="contents" {{#isContents}}selected{{/isContents}}>기타 컨텐츠</option>
-                        <option value="external" {{#isExternal}}selected{{/isExternal}}>외부 콘텐츠</option>
+                        {{#formTabs}}
+                        <option value="{{key}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                        {{/formTabs}}
                     </select>
                 </label>
                 <label class="ar-field" data-subsection-field hidden>하위 탭
                     <select name="subsection" id="mediaAddSub">
-                        <option value="">자동</option>
+                        <option value="">전체</option>
                     </select>
                 </label>
                 <label class="ar-field">유튜브 URL 또는 ID
@@ -551,20 +508,14 @@
                 <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">
                 <label class="ar-field">미디어 카테고리
                     <select name="tab" id="mediaEditTab">
-                        <option value="mv">MV</option>
-                        <option value="signal">SIGNAL</option>
-                        <option value="behind">비하인드</option>
-                        <option value="secret">시크릿베이스</option>
-                        <option value="shorts">Shorts &amp; 릴스</option>
-                        <option value="music">음방</option>
-                        <option value="fancam">직캠</option>
-                        <option value="contents">기타 컨텐츠</option>
-                        <option value="external">외부 콘텐츠</option>
+                        {{#formTabs}}
+                        <option value="{{key}}">{{label}}</option>
+                        {{/formTabs}}
                     </select>
                 </label>
                 <label class="ar-field" data-subsection-field hidden>하위 탭
                     <select name="subsection" id="mediaEditSub">
-                        <option value="">자동</option>
+                        <option value="">전체</option>
                     </select>
                 </label>
                 <label class="ar-field ar-date-field">영상이 올라온 날짜
@@ -609,7 +560,33 @@
 </div>
 
 {{#mediaEditVideoJson}}<script type="application/json" id="mediaEditVideo">{{{mediaEditVideoJson}}}</script>{{/mediaEditVideoJson}}
+<div class="ar-dialog" id="mediaNavModal" hidden>
+    <div class="ar-dialog-backdrop" aria-hidden="true"></div>
+        <div class="ar-dialog-panel media-nav-panel" role="dialog" aria-modal="true" aria-labelledby="mediaNavLabel">
+        <div class="ar-dialog-head">
+            <h2 id="mediaNavLabel">탭 관리</h2>
+            <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+        </div>
+        <div class="ar-dialog-body media-nav">
+            <p class="media-nav-hint">각 카드가 탭입니다. 속탭은 카드 안에 있고, 전체는 그 탭을 연 상태라 수정하거나 지우지 않습니다.</p>
+            <p id="mediaNavError" class="media-nav-error" role="alert" hidden></p>
+            <form id="mediaNavAdd" class="media-nav-create">
+                <label class="media-nav-create__label" for="mediaNavAddName">새 탭</label>
+                <div class="media-nav-create__row">
+                    <input id="mediaNavAddName" name="label" type="text" maxlength="40" required placeholder="탭 이름" autocomplete="off">
+                    <button type="submit" class="site-btn site-btn--primary">추가</button>
+                </div>
+            </form>
+            <div id="mediaNavList" class="media-nav-list"></div>
+        </div>
+    </div>
+</div>
+{{/resultsPartial}}
 <script type="application/json" id="mediaCatalog">{{{mediaCatalogJson}}}</script>
+{{#mediaNavChoicesJson}}
+<script type="application/json" id="mediaNavChoices">{{{mediaNavChoicesJson}}}</script>
+{{/mediaNavChoicesJson}}
+{{^resultsPartial}}
 <script type="application/json" id="mediaPickCatalog">{{{mediaPickCatalogJson}}}</script>
 {{#chemistryNamesJson}}
 <script type="application/json" id="memberChemistryNames">{{{chemistryNamesJson}}}</script>
@@ -623,8 +600,10 @@
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-selection-summary.js{{/asset}}"></script>
 <script src="{{#asset}}/js/unit-checkbox-group.js{{/asset}}"></script>
+<script src="{{#asset}}/js/media-nav-list.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-page.js{{/asset}}"></script>
 {{#openMediaAdd}}
 <script>window.__openMediaAdd = true;</script>
 {{/openMediaAdd}}
 {{>layout/page-end}}
+{{/resultsPartial}}

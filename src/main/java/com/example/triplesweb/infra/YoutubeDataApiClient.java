@@ -1,5 +1,6 @@
 package com.example.triplesweb.infra;
 
+import com.example.triplesweb.media.ShortsFrame;
 import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.Data;
@@ -13,6 +14,9 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -372,6 +376,19 @@ public class YoutubeDataApiClient {
         return false;
     }
 
+    /** 쇼츠 목록에 없어도, 썸네일 좌우가 흐리면 쇼츠 형식이다. 실패하면 쇼츠로 보지 않는다. */
+    public boolean shortsThumbnail(String videoId) {
+        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) return false;
+        try {
+            byte[] bytes = rest.getForObject("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg", byte[].class);
+            if (bytes == null || bytes.length == 0) return false;
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+            return ShortsFrame.blurredSides(image);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private PlaylistItemsResponse requestPlaylistItems(String playlistId, String pageToken) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(PLAYLIST_ITEMS)
                 .queryParam("part", "contentDetails")
@@ -482,31 +499,10 @@ public class YoutubeDataApiClient {
     }
 
     public VideosResponse fetchVideo(String urlOrId) {
-
-        System.out.println("==================================================");
-        System.out.println(">>> [DEBUG] 전달된 id의 글자 수: " + (urlOrId != null ? urlOrId.length() : "null"));
-
-        if (!hasApiKey()) {
-            return null;
-        }
-        if (urlOrId == null || urlOrId.isBlank()) {
-            return null;
-        }
-
+        if (!hasApiKey()) return null;
         String videoId = YoutubeIdExtractor.extract(urlOrId);
-        if (videoId == null || videoId.isBlank()) {
-            videoId = urlOrId.trim();
-        }
-
-        try {
-            String url = VIDEOS
-                    + "?part=snippet,contentDetails,statistics&id=" + videoId
-                    + "&key=" + apiKey();
-            return rest.getForObject(URI.create(url), VideosResponse.class);
-
-        } catch (Throwable t) {
-            return null;
-        }
+        if (videoId == null || !videoId.matches("^[a-zA-Z0-9_-]{11}$")) return null;
+        return requestVideos(List.of(videoId), rest);
     }
 
     private static <T> T get(RestTemplate template, URI uri, Class<T> type) {

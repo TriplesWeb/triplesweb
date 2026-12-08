@@ -93,6 +93,53 @@ class DotenvEnvironmentPostProcessorTest {
     }
 
     @Test
+    void workingDirectoryBelowTheProjectStillLoadsTheRootDotenv() throws Exception {
+        Path root = directory.resolve("repo");
+        Path out = root.resolve("out/production");
+        Files.createDirectories(out);
+        Files.writeString(root.resolve("settings.gradle"), "");
+        Files.writeString(root.resolve(".env"), """
+                MYSQL_HOST=10.1.2.3
+                MYSQL_PORT=3306
+                MYSQL_DATABASE=triples
+                MYSQL_USER=developer
+                MYSQL_PASSWORD=secret
+                """);
+        String previous = System.getProperty("user.dir");
+        System.setProperty("user.dir", out.toString());
+        try {
+            var env = new StandardEnvironment();
+            new DotenvEnvironmentPostProcessor().postProcessEnvironment(env, new SpringApplication());
+            assertThat(env.getProperty("spring.datasource.url"))
+                    .isEqualTo("jdbc:mariadb://10.1.2.3:3306/triples?useSSL=false");
+            assertThat(env.getDefaultProfiles()).contains("local");
+        } finally {
+            System.setProperty("user.dir", previous);
+        }
+    }
+
+    @Test
+    void ideaLaunchWithoutActiveProfileStillUsesLocalProfile() throws Exception {
+        Path file = directory.resolve(".env");
+        Files.writeString(file, """
+                MYSQL_HOST=127.0.0.1
+                MYSQL_PORT=13306
+                MYSQL_DATABASE=ide_probe
+                MYSQL_USER=developer
+                MYSQL_PASSWORD=secret
+                """);
+        SpringApplication application = new SpringApplication(Probe.class);
+        application.setWebApplicationType(WebApplicationType.NONE);
+        application.setDefaultProperties(Map.of("app.dotenv.path", file.toString(),
+                "spring.main.banner-mode", "off",
+                "spring.devtools.restart.enabled", "false"));
+        try (var context = application.run()) {
+            assertThat(context.getEnvironment().getProperty("spring.session.store-type")).isEqualTo("memory");
+            assertThat(context.getEnvironment().getProperty("warmup.enabled")).isEqualTo("false");
+        }
+    }
+
+    @Test
     void missingDotenvDoesNotChangeServerSettingsOrProfiles() {
         var env = new StandardEnvironment();
         env.getPropertySources().addFirst(new MapPropertySource("testOptions",

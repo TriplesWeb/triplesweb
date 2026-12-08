@@ -8,6 +8,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MediaHashtagsTest {
     @Test
+    void koreanMemberHashtagsCoverEveryNameAndStageName() {
+        String description = "출연 #트리플에스 #김유연 #유연 #니엔 #지연";
+        assertThat(MediaHashtags.hasKoreanMemberHashtag("브이로그", description)).isTrue();
+        assertThat(MediaHashtags.hasKoreanMemberHashtag("브이로그", "설명만 있는 영상")).isFalse();
+        java.util.List<String> queries = MediaHashtags.koreanMemberHashtagSearchQueries();
+        assertThat(queries).allSatisfy(query -> assertThat(query).doesNotContain("|"));
+        assertThat(queries).contains(
+                "#트리플에스",
+                "#윤서연", "#서연", "#정혜린", "#혜린", "#이지우", "#지우", "#김채연", "#채연",
+                "#김유연", "#유연", "#김수민", "#수민", "#김나경", "#나경", "#공유빈", "#유빈",
+                "#카에데", "#서다현", "#다현", "#코토네", "#곽연지", "#연지", "#니엔",
+                "#박소현", "#소현", "#신위", "#마유", "#린", "#주빈", "#정하연", "#하연",
+                "#박시온", "#시온", "#김채원", "#채원", "#설린", "#서아", "#지연");
+    }
+
+    @Test
     void findsHashtagsHandlesAndKoreanName() {
         assertThat(MediaHashtags.mentionsTripleS("GAP CRUSH #tripleS", "")).isTrue();
         assertThat(MediaHashtags.mentions("안녕 @triples 팬이에요")).isTrue();

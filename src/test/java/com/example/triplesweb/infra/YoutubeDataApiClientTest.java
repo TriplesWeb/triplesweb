@@ -183,4 +183,21 @@ class YoutubeDataApiClientTest {
         assertThat(client.fetchViewCounts(List.of("abcdefghijk", "not-an-id"))).isEmpty();
         server.verify();
     }
+
+    @Test
+    void fetchVideoRequestsTheExtractedIdFromALiveUrl() {
+        server.expect(requestTo(containsString("id=dQw4w9WgXcQ")))
+                .andExpect(requestTo(containsString("key=test-key")))
+                .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.fetchVideo("https://www.youtube.com/live/dQw4w9WgXcQ?si=abc")).isNotNull();
+        server.verify();
+    }
+
+    @Test
+    void fetchVideoDoesNotCallYoutubeForANonVideoLink() {
+        assertThat(client.fetchVideo("https://www.youtube.com/playlist?list=PL1234567890")).isNull();
+        assertThat(client.fetchVideo("https://youtu.be/short")).isNull();
+        server.verify();
+    }
 }

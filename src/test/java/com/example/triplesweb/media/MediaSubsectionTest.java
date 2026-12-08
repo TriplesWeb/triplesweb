@@ -2,6 +2,8 @@ package com.example.triplesweb.media;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class MediaSubsectionTest {
@@ -47,21 +49,23 @@ class MediaSubsectionTest {
         assertThat(MediaSubsection.keyFor("contents", "Andless Highlight Medley", null)).isEqualTo("teaser");
         assertThat(MediaSubsection.keyFor("contents", "Andless Teaser Clip", null)).isEqualTo("teaser");
         assertThat(MediaSubsection.keyFor("contents", "Dance Practice Clip", null)).isEqualTo("clip");
-        assertThat(MediaSubsection.keyFor("contents", "Dance Practice", null)).isEmpty();
+        assertThat(MediaSubsection.keyFor("contents", "Dance Practice", null)).isEqualTo("other");
+        assertThat(MediaSubsection.matches("contents", "other", "Dance Practice", null)).isTrue();
+        assertThat(MediaSubsection.matches("contents", "teaser", "Dance Practice", null)).isFalse();
         assertThat(MediaSubsection.matches("contents", null, "Dance Practice", null)).isTrue();
     }
 
     @Test
     void musicShowsFollowTheUploadingChannel() {
         assertThat(MediaSubsection.choices("music").stream().map(MediaSubsection.Choice::label).toList())
-                .containsExactly("더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가");
+                .containsExactly("더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가", "기타");
         assertThat(MediaSubsection.keyFor("music", "tripleS 직캠", MediaSubsection.THE_SHOW_CHANNEL)).isEqualTo("theshow");
         assertThat(MediaSubsection.keyFor("music", "뮤직뱅크", MediaSubsection.SHOW_CHAMP_CHANNEL)).isEqualTo("showchamp");
         assertThat(MediaSubsection.keyFor("music", "엠카운트다운", MediaSubsection.MCOUNTDOWN_CHANNEL)).isEqualTo("mcountdown");
         assertThat(MediaSubsection.keyFor("music", "무대", MediaSubsection.MUSIC_BANK_CHANNEL)).isEqualTo("musicbank");
         assertThat(MediaSubsection.keyFor("music", "무대", MediaSubsection.MUSIC_CORE_CHANNEL)).isEqualTo("musiccore");
         assertThat(MediaSubsection.keyFor("music", "인가", MediaSubsection.INKIGAYO_CHANNEL)).isEqualTo("inkigayo");
-        assertThat(MediaSubsection.keyFor("music", "무대", "UCother")).isEmpty();
+        assertThat(MediaSubsection.keyFor("music", "무대", "UCother")).isEqualTo("other");
         assertThat(MediaSubsection.keyFor("music", "뮤직뱅크 직캠", "UCother")).isEqualTo("musicbank");
         assertThat(MediaSubsection.keyFor("music", "tripleS - Bubble Gum Girl | Show! MusicCore | MBC251206방송", ""))
                 .isEqualTo("musiccore");
@@ -74,6 +78,18 @@ class MediaSubsectionTest {
                 .isEqualTo("mcountdown");
         assertThat(MediaSubsection.keyFor("music", "뮤직뱅크 무대", MediaSubsection.INKIGAYO_CHANNEL)).isEqualTo("inkigayo");
         assertThat(MediaSubsection.matches("music", "musicbank", "무대", MediaSubsection.INKIGAYO_CHANNEL)).isFalse();
+    }
+
+    @Test
+    void automaticKeyFillsAnEmptySubsectionFromTheSameRules() {
+        assertThat(MediaSubsection.automaticKey("music", "인가 무대", MediaSubsection.INKIGAYO_CHANNEL, null))
+                .isEqualTo("inkigayo");
+        assertThat(MediaSubsection.automaticKey("music", "무대 모음", "UCother", null)).isEqualTo("other");
+        assertThat(MediaSubsection.automaticKey("contents", "Dance Practice", null, null)).isEqualTo("other");
+        assertThat(MediaSubsection.automaticKey("external", "이름 없는 방송", "UCother", null)).isEqualTo("guest");
+        assertThat(MediaSubsection.automaticKey("signal", "SIGNAL", null, LocalDate.of(2022, 11, 1)))
+                .isEqualTo("gapyeong");
+        assertThat(MediaSubsection.automaticKey("mv", "Official MV", null, null)).isNull();
     }
 
     @Test

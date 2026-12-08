@@ -1,10 +1,12 @@
 package com.example.triplesweb.controller;
 
 import com.example.triplesweb.config.MustacheConfig;
+import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
+import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
@@ -14,6 +16,7 @@ import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
 import com.example.triplesweb.service.MediaChannelSyncService;
 import com.example.triplesweb.service.MediaGroupCast;
+import com.example.triplesweb.service.MediaNavService;
 import com.example.triplesweb.service.MediaService;
 import com.example.triplesweb.service.MediaViewCountService;
 import com.example.triplesweb.service.MediaYoutubeCastService;
@@ -37,6 +40,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -51,14 +55,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(MediaArchiveController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(MustacheConfig.class)
+@Import({MustacheConfig.class, MediaCatalogCache.class})
 class MediaArchiveControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
+    @Autowired MediaCatalogCache catalogCache;
     @MockitoBean MediaService media;
     @MockitoBean MediaViewCountService mediaViewCounts;
     @MockitoBean MediaYoutubeCastService youtubeCast;
     @MockitoBean MediaGroupCast groupCast;
+    @MockitoBean MediaNavService mediaNav;
     @MockitoBean MediaChannelSyncService youtubeSync;
     @MockitoBean ArtistRepository artistRepository;
     @MockitoBean ScheduleRepository scheduleRepository;
@@ -69,6 +75,8 @@ class MediaArchiveControllerTest {
 
     @BeforeEach
     void stubs() {
+        catalogCache.evict();
+        lenient().when(media.detach(any())).thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(artistRepository.findAll()).thenReturn(List.of());
         lenient().when(aboutAdminAuth.isAdmin(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(false);
@@ -144,6 +152,41 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void unclassifiedSecretSeasonTwoShowsItsSubsection() throws Exception {
+        MediaDto season = video(80, "secret", "S16 Mayu 마유 | SecretBase season2", "6:22", "2026-12-03");
+        when(media.listAll()).thenReturn(List.of(season));
+
+        String html = mvc.perform(get("/media/official"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select(".media-card__kind").eachText())
+                .containsExactly("시크릿베이스 · 시즌2");
+    }
+
+    @Test
+    void initialScreenKeepsShortLengthLongFormAndLimitsShortsToTheirSection() throws Exception {
+        MediaDto clip = video(70, "external", "안정 연하와 햇살 연상", "0:11", "2026-12-04");
+        clip.setChannelId(MediaSubsection.CHAEYEON_CHANNEL);
+        MediaDto full = video(71, "external", "긴 외부 영상", "4:12", "2026-12-03");
+        MediaDto reel = video(72, "shorts", "릴스 한 편", "0:20", "2026-12-02");
+        when(media.listAll()).thenReturn(List.of(clip, full, reel));
+        when(media.allByTab("external")).thenReturn(List.of(clip, full));
+
+        String home = mvc.perform(get("/media/official"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document homePage = Jsoup.parse(home);
+        assertThat(homePage.select(".media-archive .media-card__title").eachText())
+                .contains("안정 연하와 햇살 연상", "긴 외부 영상")
+                .doesNotContain("릴스 한 편");
+        assertThat(homePage.select(".media-shorts .media-short__caption strong").eachText())
+                .containsExactly("릴스 한 편");
+
+        String external = mvc.perform(get("/media/official").param("tab", "external"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(external).select(".media-archive .media-card__title").eachText())
+                .containsExactlyInAnyOrder("안정 연하와 햇살 연상", "긴 외부 영상");
+    }
+
+    @Test
     void pagesArchiveAndLimitsVisibleCards() throws Exception {
         String first = mvc.perform(get("/media/official"))
                 .andExpect(status().isOk())
@@ -202,6 +245,32 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void addAndEditModalsFollowSavedTabsAndSubsections() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("fancam", "직캠", "sub", "media-subtabs", "직캠",
+                        List.of(new MediaNavService.SubDef("group", "단체"), new MediaNavService.SubDef("solo", "개인"))),
+                new MediaNavService.TabDef("stage", "무대", "sub", "media-subtabs", "무대",
+                        List.of(new MediaNavService.SubDef("encore", "앵콜")))
+        )));
+
+        String html = mvc.perform(get("/media/official").param("tab", "stage"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document document = Jsoup.parse(html);
+        assertThat(document.select("#mediaAddTab option").eachText()).containsExactly("직캠", "무대");
+        assertThat(document.select("#mediaEditTab option").eachText()).containsExactly("직캠", "무대");
+        assertThat(document.select("#mediaPickTab option").eachText()).containsExactly("전체", "직캠", "무대");
+        assertThat(document.select("#mediaAddSub option").eachText()).containsExactly("전체");
+        assertThat(document.select("#mediaEditSub option").eachText()).containsExactly("전체");
+        assertThat(document.getElementById("mediaNavChoices").data())
+                .contains("\"stage\"")
+                .contains("앵콜")
+                .contains("encore")
+                .contains("단체");
+        assertThat(html).contains("유닛에 없는 멤버가 있으면 그 유닛 멤버로 바꿉니다.");
+    }
+
+    @Test
     void ajaxSavesReturnNoNavigationAndTraditionalAddReturnsToTheOriginalPage() throws Exception {
         String youtubeId = "HwTZTz9j2e0";
         String returnTo = "/media/official?tab=signal&page=2&sort=oldest&cols=5";
@@ -233,7 +302,7 @@ class MediaArchiveControllerTest {
     }
 
     @Test
-    void partialMemberFiltersExcludeTheFullLineupButKeepIndividualVideos() throws Exception {
+    void memberFilterKeepsEveryVideoThatStoresTheSelectedMember() throws Exception {
         List<String> lineup = MemberPortraitOptions.koreanOrder();
         MediaDto full = video(1, "contents", "단체 무대", "3:20", "2026-11-02");
         full.setArtistNames(String.join(",", lineup));
@@ -249,11 +318,29 @@ class MediaArchiveControllerTest {
             var html = mvc.perform(request).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             var page = Jsoup.parse(html);
-            assertThat(page.select(".media-card__title").eachText()).contains("두 명 영상");
+            assertThat(page.select(".media-card__title").eachText()).contains("두 명 영상", "단체 무대");
             assertThat(page.select(".media-card__members")).isEmpty();
-            assertThat(page.select(".media-card__title").eachText().contains("단체 무대"))
-                    .isEqualTo(memberCount == 0 || memberCount == 24);
         }
+    }
+
+    @Test
+    void memberFilterUsesOnlyStoredCast() throws Exception {
+        MediaDto seoyeon = video(1, "fancam", "윤서연 직캠", "3:10", "2026-11-02");
+        seoyeon.setArtistNames("윤서연");
+        seoyeon.setDescription("#김채연");
+        MediaDto empty = video(2, "fancam", "출연 없는 영상", "3:20", "2026-11-01");
+        empty.setArtistNames("");
+        when(media.allByTab("fancam")).thenReturn(List.of(seoyeon, empty));
+        when(groupCast.membersMentioned(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of("김채연"));
+
+        String hers = mvc.perform(get("/media/official").param("tab", "fancam").param("members", "윤서연"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(hers).select(".media-card__title").eachText()).containsExactly("윤서연 직캠");
+
+        String other = mvc.perform(get("/media/official").param("tab", "fancam").param("members", "김채연"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(other).select(".media-card__title")).isEmpty();
     }
 
     @Test
@@ -298,8 +385,39 @@ class MediaArchiveControllerTest {
                 .noneMatch(title -> title.contains("말아주는"));
         assertThat(musicPage.select(".media-card__kind").eachText()).contains("음방 · 인가");
         assertThat(musicPage.select("a[href=/media/official?tab=music] + .media-subtabs .site-section-tab").eachText())
-                .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가");
+                .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가", "기타");
         assertThat(musicPage.select(".media-shorts")).isEmpty();
+    }
+
+    @Test
+    void unclassifiedMediaUsesTheOtherSubtab() throws Exception {
+        MediaDto practice = video(30, "contents", "Dance Practice", "3:11", "2024-05-06");
+        MediaDto teaser = video(31, "contents", "Andless Teaser", "1:00", "2024-05-07");
+        MediaDto stage = video(32, "music", "무대 모음", "4:00", "2024-06-01");
+        stage.setChannelId("UCother");
+        when(media.allByTab("contents")).thenReturn(List.of(practice, teaser));
+        when(media.allByTab("music")).thenReturn(List.of(stage));
+
+        String contents = mvc.perform(get("/media/official").param("tab", "contents"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document contentsPage = Jsoup.parse(contents);
+        assertThat(contentsPage.select("a[href=/media/official?tab=contents] + .media-subtabs .site-section-tab").eachText())
+                .containsExactly("전체", "티저", "클립", "라이브", "커버곡", "기타");
+        assertThat(contentsPage.select(".media-card__kind").eachText()).contains("기타 컨텐츠 · 기타", "기타 컨텐츠 · 티저");
+
+        String other = mvc.perform(get("/media/official").param("tab", "contents").param("sub", "other"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(other).select(".media-archive .media-card__title").eachText())
+                .containsExactly("Dance Practice");
+
+        String music = mvc.perform(get("/media/official").param("tab", "music").param("sub", "other"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document musicPage = Jsoup.parse(music);
+        assertThat(musicPage.select(".media-archive .media-card__title").eachText()).containsExactly("무대 모음");
+        assertThat(musicPage.select(".media-card__kind").eachText()).containsExactly("음방 · 기타");
     }
 
     @Test
@@ -341,6 +459,162 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void deletedSubsectionReturnsItsVideosToTheWholeTabWithoutALabel() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "sub", "media-subtabs", "외부 콘텐츠 분류",
+                        List.of(new MediaNavService.SubDef("chaeyeon", "채연 유튜브"),
+                                new MediaNavService.SubDef("trip", "수학여행"),
+                                new MediaNavService.SubDef("guest", "게스트")))
+        )));
+        MediaDto hayeon = video(40, "external", "비하인드 EP.6", "9:19", "2024-05-06");
+        hayeon.setChannelId(MediaSubsection.HAYEON_CHANNEL);
+        MediaDto trip = video(41, "external", "강화도 수학여행", "27:14", "2024-05-07");
+        trip.setSubsection("trip");
+        MediaDto guest = video(42, "external", "게스트 영상", "4:00", "2024-05-08");
+        guest.setSubsection("guest");
+        when(media.allByTab("external")).thenReturn(List.of(hayeon, trip, guest));
+
+        String html = mvc.perform(get("/media/official").param("tab", "external").param("sub", "hayeon"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document page = Jsoup.parse(html);
+        assertThat(page.select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("외부 콘텐츠", "외부 콘텐츠 · 수학여행", "외부 콘텐츠 · 게스트");
+        assertThat(page.select(".media-archive .media-card__title").eachText())
+                .containsExactlyInAnyOrder("비하인드 EP.6", "강화도 수학여행", "게스트 영상");
+        assertThat(page.select(".media-subtabs .site-section-tab").eachText())
+                .containsExactly("전체", "채연 유튜브", "수학여행", "게스트");
+        assertThat(page.select(".media-subtabs a[aria-current=page]").text()).isEqualTo("전체");
+        assertThat(page.select("input[name=sub]")).isEmpty();
+
+        String guestPage = mvc.perform(get("/media/official").param("tab", "external").param("sub", "guest"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(guestPage).select(".media-archive .media-card__title").eachText())
+                .containsExactly("게스트 영상");
+        String tripPage = mvc.perform(get("/media/official").param("tab", "external").param("sub", "trip"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document tripDocument = Jsoup.parse(tripPage);
+        assertThat(tripDocument.select(".media-archive .media-card__title").eachText()).containsExactly("강화도 수학여행");
+        assertThat(tripDocument.select(".media-card__kind").eachText()).containsExactly("외부 콘텐츠 · 수학여행");
+    }
+
+    @Test
+    void unmatchedVideosJoinTheMiscSubsection() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "sub", "media-subtabs", "외부 콘텐츠 분류",
+                        List.of(new MediaNavService.SubDef("chaeyeon", "채연 유튜브"),
+                                new MediaNavService.SubDef("misc", "기타"))),
+                new MediaNavService.TabDef("music", "음방", "sub", "media-subtabs", "음방 방송",
+                        List.of(new MediaNavService.SubDef("inkigayo", "인가"),
+                                new MediaNavService.SubDef("other", "그 외")))
+        )));
+        MediaDto stray = video(50, "external", "이름 없는 방송", "3:00", "2024-05-06");
+        stray.setChannelId("UCother");
+        MediaDto kept = video(51, "external", "채연 일상", "4:00", "2024-05-07");
+        kept.setChannelId(MediaSubsection.CHAEYEON_CHANNEL);
+        MediaDto whole = video(52, "external", "전체로 둔 영상", "2:00", "2024-05-08");
+        whole.setSubsection("");
+        MediaDto stage = video(53, "music", "인가 무대", "3:30", "2024-06-01");
+        stage.setChannelId(MediaSubsection.INKIGAYO_CHANNEL);
+        MediaDto unknownStage = video(54, "music", "무대 모음", "4:00", "2024-06-02");
+        unknownStage.setChannelId("UCother");
+        when(media.allByTab("external")).thenReturn(List.of(stray, kept, whole));
+        when(media.allByTab("music")).thenReturn(List.of(stage, unknownStage));
+
+        String external = mvc.perform(get("/media/official").param("tab", "external"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document externalPage = Jsoup.parse(external);
+        assertThat(externalPage.select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("외부 콘텐츠 · 기타", "외부 콘텐츠 · 채연 유튜브", "외부 콘텐츠");
+
+        String misc = mvc.perform(get("/media/official").param("tab", "external").param("sub", "misc"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(misc).select(".media-archive .media-card__title").eachText())
+                .containsExactly("이름 없는 방송");
+
+        String music = mvc.perform(get("/media/official").param("tab", "music"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(music).select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("음방 · 인가", "음방 · 그 외");
+    }
+
+    @Test
+    void wholeSubsectionDropsTheKindLabelAndStaysOutOfASubtab() throws Exception {
+        MediaDto chosen = video(43, "external", "비하인드 EP.6", "9:19", "2024-05-06");
+        chosen.setChannelId(MediaSubsection.HAYEON_CHANNEL);
+        chosen.setSubsection("");
+        MediaDto automatic = video(44, "external", "하연 일상", "4:00", "2024-05-07");
+        automatic.setChannelId(MediaSubsection.HAYEON_CHANNEL);
+        when(media.allByTab("external")).thenReturn(List.of(chosen, automatic));
+
+        String html = mvc.perform(get("/media/official").param("tab", "external"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("외부 콘텐츠", "외부 콘텐츠 · 하연 유튜브");
+
+        String hayeon = mvc.perform(get("/media/official").param("tab", "external").param("sub", "hayeon"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(hayeon).select(".media-archive .media-card__title").eachText())
+                .containsExactly("하연 일상");
+    }
+
+    @Test
+    void unsetVideosFollowEveryTabRule() throws Exception {
+        MediaDto season = video(60, "secret", "Secret Base Season 2 #3", "12:00", "2024-05-01");
+        MediaDto solo = video(61, "fancam", "윤서연 직캠", "3:10", "2024-05-02");
+        MediaDto badge = video(62, "external", "배지전쟁 1화", "5:00", "2024-05-03");
+        badge.setChannelId("UCother");
+        MediaDto live = video(63, "contents", "시그널 라이브", "18:00", "2024-05-04");
+        MediaDto preview = video(64, "shorts", "Episode #SIGNAL", "0:20", "2024-05-05");
+        MediaDto era = video(65, "signal", "SIGNAL", "8:00", "2022-11-01");
+        MediaDto stage = video(66, "music", "무대", "3:30", "2024-05-06");
+        stage.setChannelId(MediaSubsection.INKIGAYO_CHANNEL);
+        when(media.allByTab("secret")).thenReturn(List.of(season));
+        when(media.allByTab("fancam")).thenReturn(List.of(solo));
+        when(media.allByTab("external")).thenReturn(List.of(badge));
+        when(media.allByTab("contents")).thenReturn(List.of(live));
+        when(media.allByTab("shorts")).thenReturn(List.of(preview));
+        when(media.allByTab("signal")).thenReturn(List.of(era));
+        when(media.allByTab("music")).thenReturn(List.of(stage));
+
+        assertThat(kinds("secret", null)).containsExactly("시크릿베이스 · 시즌2");
+        assertThat(titles("secret", "s2")).containsExactly("Secret Base Season 2 #3");
+        assertThat(kinds("fancam", null)).containsExactly("직캠 · 개인");
+        assertThat(titles("fancam", "solo")).containsExactly("윤서연 직캠");
+        assertThat(kinds("external", null)).containsExactly("외부 콘텐츠 · 배지전쟁");
+        assertThat(titles("external", "badge")).containsExactly("배지전쟁 1화");
+        assertThat(kinds("contents", null)).containsExactly("기타 컨텐츠 · 라이브");
+        assertThat(titles("contents", "live")).containsExactly("시그널 라이브");
+        String shorts = page("shorts", null);
+        assertThat(shorts).contains("\"subsection\":\"signal-preview\"", "\"subsectionLabel\":\"시그널 미리보기\"");
+        assertThat(titles("shorts", "signal-preview")).containsExactly("Episode #SIGNAL");
+        assertThat(kinds("signal", null)).containsExactly("SIGNAL · 가평 HAUS");
+        assertThat(titles("signal", "gapyeong")).containsExactly("SIGNAL");
+        assertThat(kinds("music", null)).containsExactly("음방 · 인가");
+        assertThat(titles("music", "inkigayo")).containsExactly("무대");
+    }
+
+    private List<String> kinds(String tab, String ignored) throws Exception {
+        return Jsoup.parse(page(tab, null)).select(".media-card__kind").eachText();
+    }
+
+    private List<String> titles(String tab, String sub) throws Exception {
+        String html = page(tab, sub);
+        org.jsoup.nodes.Document document = Jsoup.parse(html);
+        if ("shorts".equals(tab)) return document.select(".media-short__caption strong").eachText();
+        return document.select(".media-archive .media-card__title").eachText();
+    }
+
+    private String page(String tab, String sub) throws Exception {
+        var request = get("/media/official").param("tab", tab);
+        if (sub != null) {
+            if ("signal".equals(tab)) request.param("era", sub);
+            else if ("shorts".equals(tab)) request.param("shortsCategory", sub);
+            else request.param("sub", sub);
+        }
+        return mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
     void secretSubtabsSitBesideTheParentTab() throws Exception {
         String html = mvc.perform(get("/media/official").param("tab", "secret"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -365,8 +639,8 @@ class MediaArchiveControllerTest {
 
         String html = mvc.perform(get("/media/official").param("tab", "signal").param("members", "곽연지"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(html).select(".media-card__title").eachText()).contains("대구즈의 막창 먹방 | SIGNAL 261014");
-        assertThat(html).contains("\"name\":\"코토네\"", "\"name\":\"곽연지\"");
+        assertThat(Jsoup.parse(html).select(".media-card__title")).isEmpty();
+        assertThat(html).doesNotContain("\"name\":\"코토네\"", "\"name\":\"곽연지\"");
         assertThat(clip.getArtistNames()).isNull();
 
         mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", clip.getYoutubeId()).param("tab", "signal"))
@@ -398,8 +672,8 @@ class MediaArchiveControllerTest {
 
         String html = mvc.perform(get("/media/official").param("tab", "signal").param("members", "윤서연"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(html).select(".media-card__title").eachText()).containsExactly(clip.getTitle());
-        assertThat(html).contains("\"name\":\"윤서연\"");
+        assertThat(Jsoup.parse(html).select(".media-card__title")).isEmpty();
+        assertThat(html).doesNotContain("\"name\":\"윤서연\"");
         assertThat(clip.getArtistNames()).isNull();
         mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", clip.getYoutubeId())
                         .param("tab", "signal"))
@@ -581,6 +855,32 @@ class MediaArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(json).contains("영상 5");
         org.assertj.core.api.Assertions.assertThat(json).doesNotContain("영상 0");
         org.assertj.core.api.Assertions.assertThat(json).doesNotContain("\"description\"");
+        org.assertj.core.api.Assertions.assertThat(json).doesNotContain("hasPortrait");
+    }
+
+    @Test
+    void partialResultsSkipThePageChrome() throws Exception {
+        for (var request : List.of(
+                get("/media/official").param("partial", "1"),
+                get("/media/official").param("partial", "1")
+                        .header("Sec-Fetch-Dest", "empty")
+                        .header("Sec-Fetch-Mode", "cors"))) {
+            String html = mvc.perform(request)
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(html).contains("media-shell").contains("id=\"mediaCatalog\"");
+            assertThat(html).doesNotContain("id=\"top-header\"").doesNotContain("media-page.js");
+        }
+    }
+
+    @Test
+    void partialParameterStillRendersTheFullPageForADocumentVisit() throws Exception {
+        String html = mvc.perform(get("/media/official").param("partial", "1")
+                        .header("Sec-Fetch-Dest", "document")
+                        .header("Sec-Fetch-Mode", "navigate"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("id=\"top-header\"").contains("media-page.js").contains("id=\"mediaCatalog\"");
     }
 
     @Test

@@ -16,6 +16,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MediaCatalogCacheTest {
     @Test
+    void dropsTextSnapshotsWhenTheCatalogChanges() {
+        var cache = new MediaCatalogCache();
+        assertThat(cache.getOrLoadText("pick", () -> "one")).isEqualTo("one");
+        assertThat(cache.getOrLoadText("pick", () -> "two")).isEqualTo("one");
+        cache.evict();
+        assertThat(cache.getOrLoadText("pick", () -> "two")).isEqualTo("two");
+    }
+
+    @Test
     void dropsFullAndPerTabSnapshotsWhenTheCatalogChanges() {
         var cache = new MediaCatalogCache();
         var original = List.of(MediaDto.builder().youtubeId("original").build());

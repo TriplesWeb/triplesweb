@@ -102,9 +102,16 @@
       state.suppressed.clear();
       state.memberKey = key;
     }
+    const replaceOutsiders = el.dataset.unitReplaceOutsiders === "1";
     checkboxes(el).forEach((cb) => {
       const id = String(cb.value);
       const match = sameMemberSet(parseMembers(cb), selected) && formedByRegisteredOn(cb, options?.registeredOn);
+      if (replaceOutsiders) {
+        cb.checked = match && !state.suppressed.has(id);
+        if (cb.checked) state.manual.add(id);
+        else state.manual.delete(id);
+        return;
+      }
       cb.checked = state.manual.has(id) || (match && !state.suppressed.has(id));
     });
   }
@@ -114,7 +121,8 @@
    * @param {{
    *   getMembers: () => string[],
    *   applyMembers: (names: string[]) => void,
-   *   onChange?: () => void
+   *   onChange?: () => void,
+   *   replaceOutsiders?: boolean
    * }} hooks
    */
   function bindMemberHelper(unitRoot, hooks) {
@@ -124,6 +132,7 @@
     }
     if (el.dataset.unitHelperBound === "1") return;
     el.dataset.unitHelperBound = "1";
+    if (hooks.replaceOutsiders) el.dataset.unitReplaceOutsiders = "1";
 
     el.addEventListener("change", (event) => {
       const cb = event.target;
@@ -137,6 +146,38 @@
       } else {
         state.manual.delete(id);
         state.suppressed.add(id);
+      }
+      if (hooks.replaceOutsiders) {
+        const currentNames = hooks.getMembers().map((name) => String(name).trim()).filter(Boolean);
+        if (cb.checked) {
+          const unitMembers = parseMembers(cb);
+          const allowed = new Set(unitMembers);
+          if (currentNames.some((name) => !allowed.has(name))) {
+            checkboxes(el).forEach((option) => {
+              const optionId = String(option.value);
+              const on = option === cb;
+              option.checked = on;
+              if (on) {
+                state.manual.add(optionId);
+                state.suppressed.delete(optionId);
+              } else {
+                state.manual.delete(optionId);
+                state.suppressed.add(optionId);
+              }
+            });
+            const only = membersKey(unitMembers);
+            state.automaticKey = only;
+            state.memberKey = only;
+            hooks.applyMembers(unitMembers);
+            return;
+          }
+        }
+        const members = [...new Set(checkboxes(el).filter((option) => option.checked).flatMap(parseMembers))];
+        const nextKey = membersKey(members);
+        state.automaticKey = nextKey;
+        state.memberKey = nextKey;
+        hooks.applyMembers(members);
+        return;
       }
       if (!current || state.automaticKey === current) {
         const members = [...new Set(checkboxes(el).filter((option) => option.checked).flatMap(parseMembers))];

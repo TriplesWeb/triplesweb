@@ -2,6 +2,7 @@ package com.example.triplesweb.media;
 
 import com.example.triplesweb.util.MemberPortraitOptions;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -62,14 +63,16 @@ public final class MediaSubsection {
                     new Choice("teaser", "티저"),
                     new Choice("clip", "클립"),
                     new Choice("live", "라이브"),
-                    new Choice("cover", "커버곡"));
+                    new Choice("cover", "커버곡"),
+                    new Choice("other", "기타"));
             case "music" -> List.of(
                     new Choice("theshow", "더쇼"),
                     new Choice("showchamp", "쇼챔"),
                     new Choice("mcountdown", "엠카"),
                     new Choice("musicbank", "뮤뱅"),
                     new Choice("musiccore", "음중"),
-                    new Choice("inkigayo", "인가"));
+                    new Choice("inkigayo", "인가"),
+                    new Choice("other", "기타"));
             default -> List.of();
         };
     }
@@ -118,6 +121,21 @@ public final class MediaSubsection {
         return keyFor(tab, title, channelId);
     }
 
+    /** 저장된 속탭이 없는 영상을 제목·채널·날짜로 가른다. 기준이 없으면 null. */
+    public static String automaticKey(String tab, String title, String channelId, LocalDate publishedOn) {
+        if ("signal".equals(tab)) {
+            String day = publishedOn == null ? null : publishedOn.toString();
+            MediaSignalEra era = MediaSignalEra.from(day, title);
+            return era == null ? null : era.getKey();
+        }
+        if ("shorts".equals(tab)) {
+            MediaShortsCategory category = MediaShortsCategory.fromVideo(title, channelId);
+            return category == null ? null : category.getKey();
+        }
+        String key = keyFor(tab, title, channelId);
+        return key == null || key.isBlank() ? null : key;
+    }
+
     public static String keyFor(String tab, String title, String channelId) {
         return switch (tab) {
             case "secret" -> seasonTwo(title) ? "s2" : "s1";
@@ -141,7 +159,7 @@ public final class MediaSubsection {
 
     /** 채널 ID가 없을 때 제목의 방송명으로 속탭을 정한다. */
     private static String musicKeyFromTitle(String title) {
-        if (title == null || title.isBlank()) return "";
+        if (title == null || title.isBlank()) return "other";
         String compact = title.toUpperCase(Locale.ROOT).replaceAll("[^0-9A-Z가-힣]", "");
         if (title.contains("뮤직뱅크") || compact.contains("MUSICBANK")) return "musicbank";
         if (title.contains("인기가요") || compact.contains("INKIGAYO")) return "inkigayo";
@@ -149,7 +167,7 @@ public final class MediaSubsection {
         if (title.contains("엠카운트다운") || compact.contains("MCOUNTDOWN")) return "mcountdown";
         if (title.contains("쇼챔피언") || compact.contains("SHOWCHAMPION")) return "showchamp";
         if (title.contains("더쇼") || compact.contains("THESHOW")) return "theshow";
-        return "";
+        return "other";
     }
 
     public static boolean isMemberChannel(String channelId) {
@@ -203,7 +221,7 @@ public final class MediaSubsection {
     }
 
     private static String contentsKey(String title) {
-        if (title == null || title.isBlank()) return "";
+        if (title == null || title.isBlank()) return "other";
         String upper = title.toUpperCase(Locale.ROOT);
         String compact = upper.replace(" ", "").replace("-", "");
         if (compact.contains("SIGNALLIVE") || title.contains("시그널 라이브") || compact.contains("시그널라이브")) {
@@ -212,7 +230,7 @@ public final class MediaSubsection {
         if (upper.contains("[SONG]")) return "cover";
         if (upper.contains("TEASER") || compact.contains("HIGHLIGHTMEDLEY")) return "teaser";
         if (upper.contains("CLIP")) return "clip";
-        return "";
+        return "other";
     }
 
     private static boolean sameChannel(String channelId, String expected) {
