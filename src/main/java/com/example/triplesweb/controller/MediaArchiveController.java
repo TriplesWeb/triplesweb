@@ -889,11 +889,17 @@ public class MediaArchiveController {
                 .toList();
         if (ids.isEmpty()) return;
         Map<String, AlbumRepository.AlbumVideoRef> found = new HashMap<>();
-        for (AlbumRepository.AlbumVideoRef row : albumRepository.findAlbumLinksByTracks(ids)) {
-            if (row.getYoutubeId() != null) found.putIfAbsent(row.getYoutubeId(), row);
+        List<AlbumRepository.AlbumVideoRef> trackLinks = albumRepository.findAlbumLinksByTracks(ids);
+        if (trackLinks != null) {
+            for (AlbumRepository.AlbumVideoRef row : trackLinks) {
+                if (row.getYoutubeId() != null) found.putIfAbsent(row.getYoutubeId(), row);
+            }
         }
-        for (AlbumRepository.AlbumVideoRef row : albumRepository.findAlbumLinksByMusicVideos(ids)) {
-            if (row.getYoutubeId() != null) found.put(row.getYoutubeId(), row);
+        List<AlbumRepository.AlbumVideoRef> musicLinks = albumRepository.findAlbumLinksByMusicVideos(ids);
+        if (musicLinks != null) {
+            for (AlbumRepository.AlbumVideoRef row : musicLinks) {
+                if (row.getYoutubeId() != null) found.put(row.getYoutubeId(), row);
+            }
         }
         for (MediaDto item : videos) {
             AlbumRepository.AlbumVideoRef row = found.get(item.getYoutubeId());
