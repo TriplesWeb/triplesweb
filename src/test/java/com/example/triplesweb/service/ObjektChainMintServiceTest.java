@@ -472,6 +472,52 @@ class ObjektChainMintServiceTest {
     }
 
     @Test
+    void emptyDatabaseCallsInitializeEvenWhenStartBlockIsConfigured() throws Exception {
+        var mapper = new ObjectMapper();
+        var server = rpcServer(mapper, request -> switch (request.path("method").asText()) {
+            case "eth_chainId" -> "0x2105";
+            case "eth_blockNumber" -> hex(67366500L);
+            default -> throw new AssertionError("Unexpected RPC call: " + request);
+        });
+        try {
+            var source = database(false);
+            var jdbc = new JdbcTemplate(source);
+            var catalog = mock(ObjektService.class);
+            var market = mock(ObjektMarketDataService.class);
+            var external = new ObjektCatalog();
+            external.setSlug("atom01-member-101z");
+            external.setCollectionId("Atom01 Member 101Z");
+            when(catalog.fetchExternalCatalog()).thenReturn(List.of(external));
+            when(market.fetchExternalMintCounts()).thenReturn(Map.of("atom01-member-101z", 42L));
+            jdbc.update("INSERT INTO objekt_catalog (collection_id, slug) VALUES (?, ?)",
+                    "Atom01 Member 101Z", "atom01-member-101z");
+
+            String rpc = "http://127.0.0.1:" + server.getAddress().getPort();
+            var collector = new ObjektChainMintService(jdbc,
+                    new TransactionTemplate(new DataSourceTransactionManager(source)), catalog, market,
+                    rpc, "8453", CONTRACT, "0x" + SPIN, 150, 500, 67366200L,
+                    31619887L, rpc, "0x99bb83ae9bb0c0a6be865cacf67760947f91cb70", 250, 5, false);
+            try {
+                collector.collect();
+            } finally {
+                collector.stopMetadataWorkers();
+            }
+
+            verify(catalog).fetchExternalCatalog();
+            verify(market).fetchExternalMintCounts();
+            verify(market).installMintCounts(Map.of("atom01-member-101z", 42L));
+            assertThat(jdbc.queryForObject(
+                    "SELECT baseline_count FROM objekt_mint_total WHERE slug = 'atom01-member-101z'", Long.class))
+                    .isEqualTo(42L);
+            assertThat(jdbc.queryForObject(
+                    "SELECT next_block FROM objekt_mint_cursor WHERE chain_id = '8453'", Long.class))
+                    .isEqualTo(67366501L);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void twoStageMigrationFilterAndPreviewWindowAndRpcErrorRetry(CapturedOutput output) throws Exception {
         var mapper = new ObjectMapper();
         var head = new AtomicLong(67366500L);

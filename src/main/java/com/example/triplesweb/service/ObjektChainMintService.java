@@ -303,12 +303,13 @@ public class ObjektChainMintService {
     }
 
     private boolean shouldCutoverDirectly() {
+        Boolean hasTotals = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM objekt_mint_total)", Boolean.class);
+        if (!Boolean.TRUE.equals(hasTotals)) return false;
         if (startBlock > 0) return true;
-        Boolean hasOtherCursorAndTotals = jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM objekt_mint_cursor WHERE chain_id <> ? OR contract <> ?)
-                   AND EXISTS (SELECT 1 FROM objekt_mint_total)
-                """, Boolean.class, chainId, contract);
-        return Boolean.TRUE.equals(hasOtherCursorAndTotals);
+        Boolean hasOtherCursor = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM objekt_mint_cursor WHERE chain_id <> ? OR contract <> ?)",
+                Boolean.class, chainId, contract);
+        return Boolean.TRUE.equals(hasOtherCursor);
     }
 
     private void seedCutoverCursor() {
