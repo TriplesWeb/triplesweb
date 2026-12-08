@@ -554,7 +554,7 @@
     });
     let filterSeq = 0;
     let pendingFilter;
-    let usedTypeTabs = false;
+    let usedLiveTabs = false;
 
     function syncArchiveType(fragment) {
         if (!archivePage || !fragment) return;
@@ -698,23 +698,41 @@
         loadArchiveFilter(url);
     });
     document.addEventListener('click', event => {
-        const tab = event.target.closest('.ar-type-tabs a[data-archive-type]');
+        const typeTab = event.target.closest('.ar-type-tabs a[data-archive-type]');
+        const sourceTab = typeTab ? null : event.target.closest('.ar-source-tabs a[href]');
+        const tab = typeTab || sourceTab;
         if (!archivePage || !form || !tab || event.defaultPrevented || event.button !== 0
                 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const tabUrl = sourceTab ? new URL(sourceTab.href, location.href) : null;
+        if (tabUrl && tabUrl.origin !== location.origin) return;
         event.preventDefault();
-        if (tab.dataset.archiveType === archivePage.dataset.archiveKind) return;
+        if (typeTab) {
+            if (typeTab.dataset.archiveType === archivePage.dataset.archiveKind) return;
+            window.clearTimeout(filterTimer);
+            appliedDates = dateSnapshot();
+            submitWhenDateCloses = false;
+            const url = new URL(archiveFilterUrl(), location.href);
+            url.searchParams.set('type', typeTab.dataset.archiveType);
+            if (typeTab.dataset.archiveType === 'image' && url.searchParams.get('sort') === 'title') url.searchParams.delete('sort');
+            usedLiveTabs = true;
+            loadArchiveFilter(url.pathname + url.search);
+            return;
+        }
+        const nextSource = (tabUrl.searchParams.get('source') || '').trim();
+        const currentSource = (form.querySelector('[name=source]')?.value || '').trim();
+        if (nextSource === currentSource && sourceTab.getAttribute('aria-current') === 'page') return;
         window.clearTimeout(filterTimer);
         appliedDates = dateSnapshot();
         submitWhenDateCloses = false;
         const url = new URL(archiveFilterUrl(), location.href);
-        url.searchParams.set('type', tab.dataset.archiveType);
-        if (tab.dataset.archiveType === 'image' && url.searchParams.get('sort') === 'title') url.searchParams.delete('sort');
-        usedTypeTabs = true;
+        if (nextSource) url.searchParams.set('source', nextSource);
+        else url.searchParams.delete('source');
+        usedLiveTabs = true;
         loadArchiveFilter(url.pathname + url.search);
     });
     window.addEventListener('popstate', () => {
         if (!form) return;
-        if (!usedTypeTabs) {
+        if (!usedLiveTabs) {
             window.location.reload();
             return;
         }

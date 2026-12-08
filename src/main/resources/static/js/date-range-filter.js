@@ -517,7 +517,7 @@
     });
   });
   document.addEventListener("click", (event) => {
-    if (event.target.closest(".ar-type-tabs a[data-archive-type]")) return;
+    if (event.target.closest(".ar-type-tabs a[data-archive-type], .ar-source-tabs a[href]")) return;
     closeArchiveOverlays(event.target);
   });
   document.addEventListener("keydown", (event) => {
