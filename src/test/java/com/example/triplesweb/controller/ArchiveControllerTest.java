@@ -883,7 +883,7 @@ class ArchiveControllerTest {
         when(aboutAdminAuth.isAdmin(any(), any())).thenReturn(true);
         when(artistSnapshot.findAll()).thenReturn(List.of());
         Archive video = photo();
-        video.setTitle("무대영상");
+        video.setDescription(null);
         video.setThumbnailUrl("/uploads/poster.webp");
         video.setFile(SavedMeta.builder().url("/uploads/a.mp4").mediaType(MediaType.VIDEO).build());
         stubFolder(MediaType.VIDEO, video);
@@ -918,16 +918,15 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("목록에서 보이는 모습")));
     }
 
-    @Test void videoCardUsesDescriptionAndDoesNotExposeLegacyTitle() throws Exception {
+    @Test void videoCardUsesDescription() throws Exception {
         Archive video = photo();
-        video.setTitle("기존 제목");
         video.setDescription("영상 설명");
         video.setFile(SavedMeta.builder().url("/uploads/a.mp4").mediaType(MediaType.VIDEO).build());
         stubFolder(MediaType.VIDEO, video);
 
         mvc.perform(get("/media/archive").param("type", "video").param("folder", "s"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(not(containsString("기존 제목"))))
+                .andExpect(content().string(not(containsString("data-title="))))
                 .andExpect(content().string(containsString("data-description=\"영상 설명\"")))
                 .andExpect(content().string(containsString("data-headline=\"영상 설명\"")))
                 .andExpect(content().string(containsString("aria-label=\"영상 설명 자세히 보기\"")));
@@ -999,7 +998,7 @@ class ArchiveControllerTest {
         group.setArtistNames("윤서연, 윤서연, 정혜린, 이지우, <김채연>");
         Archive solo = photo();
         solo.setId(8L);
-        solo.setTitle("지서연");
+        solo.setDescription("지서연");
         solo.setArtistNames("서연 \"A\"");
         when(archiveService.pageByType(eq(MediaType.IMAGE), anyInt(), anyInt(), isNull(), any(), isNull(), isNull(),
                 isNull(), anyBoolean(), anyBoolean(), any()))
@@ -1257,7 +1256,7 @@ class ArchiveControllerTest {
     private static Archive photo() {
         Archive archive = new Archive();
         archive.setId(7L);
-        archive.setTitle("포토");
+        archive.setDescription("포토");
         archive.setSource("COSMO_ROOM");
         archive.setArtistNames("서연");
         archive.setFile(SavedMeta.builder().url("/uploads/a.jpg").mediaType(MediaType.IMAGE).build());

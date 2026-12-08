@@ -40,21 +40,19 @@ class SearchLatestRepositoryTest {
                 new com.fasterxml.jackson.databind.ObjectMapper(), entityManager);
 
         assertThat(service.searchLatestByType(MediaType.IMAGE, "WaV", 2))
-                .extracting(Archive::getTitle).containsExactly("WAV newest", "wav middle");
+                .extracting(Archive::getDescription).containsExactly("WAV newest", "wav middle");
         assertThat(service.searchLatestByType(MediaType.IMAGE, "wav", 8))
-                .extracting(Archive::getTitle).containsExactly("WAV newest", "wav middle", "wav oldest", "wav missing");
+                .extracting(Archive::getDescription).containsExactly("WAV newest", "wav middle", "wav oldest", "wav missing");
         assertThat(service.searchLatestByType(MediaType.IMAGE, "w%v", 8))
-                .extracting(Archive::getTitle).containsExactly("literal w%v");
+                .extracting(Archive::getDescription).containsExactly("literal w%v");
     }
 
     @Test
     void videoSearchMatchesOnlyDescription() {
-        Archive video = archive("", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
-        video.setDescription("WAV practice");
+        Archive video = archive("WAV practice", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
         archives.save(video);
-        archives.save(archive("WAV legacy", MediaType.VIDEO, LocalDate.of(2026, 10, 1)));
-        Archive photo = archive("", MediaType.IMAGE, LocalDate.of(2026, 10, 3));
-        photo.setDescription("WAV photo");
+        archives.save(archive(null, MediaType.VIDEO, LocalDate.of(2026, 10, 1)));
+        Archive photo = archive("WAV photo", MediaType.IMAGE, LocalDate.of(2026, 10, 3));
         archives.save(photo);
 
         ArchiveService service = new ArchiveService(archives, mock(FileStorageService.class),
@@ -65,14 +63,14 @@ class SearchLatestRepositoryTest {
                 null, false, false, ArchiveSort.NEWEST).getContent()).isEmpty();
         assertThat(service.pageByType(MediaType.VIDEO, 0, 8, "practice", List.of(), null, null,
                 null, false, false, ArchiveSort.NEWEST).getContent()).extracting(Archive::getId).containsExactly(video.getId());
-        assertThat(service.searchLatestByType(MediaType.IMAGE, "wav", 8)).isEmpty();
+        assertThat(service.searchLatestByType(MediaType.IMAGE, "wav", 8))
+                .extracting(Archive::getId).containsExactly(photo.getId());
     }
 
     @Test
     void videoSortUsesOnlyDescription() {
-        Archive newer = archive("", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
-        newer.setDescription("Zebra");
-        Archive older = archive("Zulu", MediaType.VIDEO, LocalDate.of(2026, 10, 1));
+        Archive newer = archive("Zebra", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
+        Archive older = archive(null, MediaType.VIDEO, LocalDate.of(2026, 10, 1));
         archives.saveAll(List.of(newer, older));
         ArchiveService service = new ArchiveService(archives, mock(FileStorageService.class),
                 new com.fasterxml.jackson.databind.ObjectMapper(), entityManager);

@@ -2267,7 +2267,7 @@ window.bindArchiveManageForms = function () {
         editForm._archiveSlotPreviewIndex = -1;
         const descriptionInput = editForm.querySelector("[name='description']");
         if (descriptionInput) {
-            descriptionInput.value = button.dataset.description || (kind === "video" ? "" : (button.dataset.title || ""));
+            descriptionInput.value = button.dataset.description || "";
         }
         const registered = editForm.querySelector("[name='registeredOn']");
         if (registered) {
@@ -2419,7 +2419,7 @@ window.bindArchiveManageForms = function () {
             return;
         }
         const remove = event.target.closest("[data-archive-delete]");
-        if (remove) removeArchive(remove.dataset.id, remove.dataset.description || remove.dataset.title);
+        if (remove) removeArchive(remove.dataset.id, remove.dataset.description);
     }, { signal });
 
     editForm?.addEventListener("submit", async event => {

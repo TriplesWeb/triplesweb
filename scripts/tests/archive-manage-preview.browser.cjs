@@ -37,7 +37,7 @@ ${site}${css}${siteUi}
 <body class="site-page">
 <main class="archive-page" data-archive-kind="image" data-date-label="사진 날짜">
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="1" data-title="" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="1" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
       <button type="button" class="ar-photo-link" data-archive-open aria-label="자세히 보기"><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>지서연</h3>
@@ -125,7 +125,7 @@ ${site}${css}${siteUi}
 <body class="site-page">
 <main class="archive-page" data-archive-kind="image" data-date-label="사진 날짜">
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="1" data-title="" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="1" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
       <button type="button" class="ar-photo-link" data-archive-open aria-label="자세히 보기"><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>지서연</h3>
@@ -238,7 +238,7 @@ ${site}${css}${siteUi}
 <body class="site-page site-admin-enabled">
 <main class="archive-page" data-archive-kind="${kind}" data-date-label="${noun} 날짜" data-default-artists="${postArtists ? '' : '지연'}">
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="1" data-title="${isVideo ? videoTitle : ''}" data-description="${isVideo ? videoDescription : '지서연'}" data-headline="${headline}" data-artists="지연" data-url="${isVideo ? videoUrl : '/portrait.svg'}" data-images='${isVideo ? '' : '["/portrait.svg","/poster.svg"]'}' data-registered="2026-10-25" data-thumbnail-url="${isVideo ? poster : ''}" data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="1" data-description="${isVideo ? videoDescription : '지서연'}" data-headline="${headline}" data-artists="지연" data-url="${isVideo ? videoUrl : '/portrait.svg'}" data-images='${isVideo ? '' : '["/portrait.svg","/poster.svg"]'}' data-registered="2026-10-25" data-thumbnail-url="${isVideo ? poster : ''}" data-source="COSMO_ROOM" data-source-label="코스모룸">
       ${isVideo
         ? videoTrigger
           .replace('{{file.url}}', videoUrl)

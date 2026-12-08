@@ -540,16 +540,12 @@ public class ArchiveController {
                 imageUrls = List.of(archive.getFile().getUrl());
             }
             Map<String, Object> card = new LinkedHashMap<>();
-            String title = archive.getType() == MediaType.VIDEO || archive.getTitle() == null
-                    ? "" : archive.getTitle().trim();
             String description = archive.getDescription() == null ? "" : archive.getDescription().trim();
-            String headline = !description.isEmpty() ? description : title;
             card.put("id", archive.getId());
-            card.put("title", title);
             card.put("description", description);
             card.put("hasDescription", !description.isEmpty());
-            card.put("headline", headline);
-            card.put("hasHeadline", !headline.isEmpty());
+            card.put("headline", description);
+            card.put("hasHeadline", !description.isEmpty());
             card.put("artistNames", archive.getArtistNames());
             card.put("memberOrder", MemberPortraitOptions.earliestMemberIndex(archive.getArtistNames()));
             card.put("file", archive.getFile());

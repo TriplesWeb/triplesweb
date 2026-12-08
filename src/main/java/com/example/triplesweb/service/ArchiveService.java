@@ -264,15 +264,11 @@ public class ArchiveService {
 
     private static List<Order> criteriaOrders(CriteriaBuilder cb, Root<Archive> root, ArchiveSort sort) {
         Expression<LocalDate> date = root.get("registeredOn");
-        Expression<String> title = cb.coalesce(root.get("title"), "");
         return switch (sort == null ? ArchiveSort.NEWEST : sort) {
             case OLDEST -> List.of(cb.asc(date), cb.asc(root.get("id")));
             case TITLE -> {
                 Expression<String> description = cb.coalesce(cb.trim(root.get("description")), "");
-                Expression<String> headline = cb.<String>selectCase()
-                        .when(cb.equal(root.get("file").get("mediaType"), MediaType.VIDEO), description)
-                        .otherwise(title);
-                yield List.of(cb.asc(headline), cb.desc(root.get("id")));
+                yield List.of(cb.asc(description), cb.desc(root.get("id")));
             }
             case FIRST_MEMBER -> List.of(cb.asc(root.get("castMemberRank")), cb.desc(root.get("id")));
             case LAST_MEMBER -> {
@@ -572,9 +568,7 @@ public class ArchiveService {
             predicates.add(cb.equal(root.get("file").get("mediaType"), type));
             if (!q.isEmpty()) {
                 String pattern = "%" + q.toLowerCase(Locale.ROOT) + "%";
-                Predicate descriptionMatches = cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern);
-                predicates.add(type == MediaType.VIDEO ? descriptionMatches
-                        : cb.or(cb.like(cb.lower(root.get("title")), pattern), descriptionMatches));
+                predicates.add(cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern));
             }
             if (from != null) predicates.add(cb.greaterThanOrEqualTo(root.get("registeredOn"), from));
             if (to != null) predicates.add(cb.lessThanOrEqualTo(root.get("registeredOn"), to));
@@ -693,8 +687,7 @@ public class ArchiveService {
         }
         SavedMeta meta = fileStorageService.saveWithMeta(file);   // SavedMeta 채워서 반환
         coerceType(requestedType, meta);
-        String safeTitle = meta.getMediaType() == MediaType.VIDEO || title == null ? "" : title.trim();
-        Archive archive = new Archive(safeTitle, meta);
+        Archive archive = new Archive(meta);
         archive.setDescription(normalizeDescription(description));
         archive.setArtistNames(artistNames == null ? "" : artistNames.trim());
         if (registeredOn != null) archive.setRegisteredOn(registeredOn);
@@ -727,7 +720,6 @@ public class ArchiveService {
         }
         validateCoverIndex(coverIndex, uploads.size());
         ensureUniqueImagePost(registeredOn, source, description, artistNames);
-        String safeTitle = title == null ? "" : title.trim();
         List<SavedMeta> metas = new ArrayList<>(uploads.size());
         List<String> urls = new ArrayList<>(uploads.size());
         for (MultipartFile file : uploads) {
@@ -736,7 +728,7 @@ public class ArchiveService {
             metas.add(meta);
             urls.add(meta.getUrl());
         }
-        Archive archive = new Archive(safeTitle, metas.get(coverIndex));
+        Archive archive = new Archive(metas.get(coverIndex));
         archive.setDescription(normalizeDescription(description));
         archive.setArtistNames(artistNames == null ? "" : artistNames.trim());
         if (registeredOn != null) archive.setRegisteredOn(registeredOn);
@@ -922,7 +914,6 @@ public class ArchiveService {
         if (thumbnail != null && !thumbnail.isEmpty() && archive.getType() != MediaType.VIDEO) {
             throw new IllegalArgumentException("영상 아카이브에만 썸네일을 설정할 수 있습니다.");
         }
-        archive.setTitle(archive.getType() == MediaType.VIDEO || title == null ? "" : title.trim());
         if (description != null || archive.getType() == MediaType.IMAGE) {
             archive.setDescription(normalizeDescription(description));
         }

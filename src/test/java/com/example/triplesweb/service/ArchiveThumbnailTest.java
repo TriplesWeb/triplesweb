@@ -26,7 +26,7 @@ class ArchiveThumbnailTest {
     Archive archive;
 
     @BeforeEach void setUp() throws Exception {
-        archive = new Archive("영상", SavedMeta.builder().url("/uploads/videos/v.mp4").mediaType(MediaType.VIDEO).build());
+        archive = new Archive(SavedMeta.builder().url("/uploads/videos/v.mp4").mediaType(MediaType.VIDEO).build());
         archive.setThumbnailUrl("/uploads/images/old.webp");
         when(repository.findById(7L)).thenReturn(Optional.of(archive));
         when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -44,23 +44,20 @@ class ArchiveThumbnailTest {
         assertThat(service.uploadVideoOnly(video, "영상", MediaType.VIDEO, "서연").getThumbnailUrl()).isNull();
     }
 
-    @Test void uploadStoresDescriptionWithoutTitle() throws Exception {
+    @Test void uploadStoresDescription() throws Exception {
         Archive saved = service.uploadVideoOnly(video, "구형 요청 제목", MediaType.VIDEO, "서연", image, null, null, " 새 설명 ");
-        assertThat(saved.getTitle()).isEmpty();
         assertThat(saved.getDescription()).isEqualTo("새 설명");
         assertThat(saved.getThumbnailUrl()).isEqualTo("/uploads/images/new.jfif");
     }
 
-    @Test void savingVideoDescriptionClearsLegacyTitleAndKeepsThumbnail() throws Exception {
+    @Test void savingVideoDescriptionUpdatesAndClearsWhileKeepingThumbnail() throws Exception {
         assertThat(archive.getDescription()).isNull();
         Archive updated = service.update(7L, "구형 요청 제목", List.of(), "서연", null, false, null, null, " 새 설명 ");
-        assertThat(updated.getTitle()).isEmpty();
         assertThat(updated.getDescription()).isEqualTo("새 설명");
         assertThat(updated.getThumbnailUrl()).isEqualTo("/uploads/images/old.webp");
 
         service.update(7L, null, List.of(), "서연", null, false, null, null, "");
         assertThat(updated.getDescription()).isNull();
-        assertThat(updated.getTitle()).isEmpty();
     }
 
     @Test void metadataEditKeepsThumbnail() throws Exception {

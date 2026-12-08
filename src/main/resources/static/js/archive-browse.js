@@ -86,7 +86,6 @@
      * (브라우저 픽스처는 name 없이 클라이언트 정렬만 검증한다.)
      */
     function apply() {
-        const sortKey = cards[0]?.querySelector('[data-archive-video]') ? 'headline' : 'title';
         const shown = [...cards].sort((a, b) => {
             if (!sort || sort.value === 'newest') return dateDelta(a, b, false);
             if (sort.value === 'oldest') return dateDelta(a, b, true);
@@ -95,7 +94,8 @@
                 const delta = memberRank(a, lastFirst) - memberRank(b, lastFirst);
                 return delta !== 0 ? delta : idDelta(a, b);
             }
-            return (a.dataset[sortKey] || '').localeCompare(b.dataset[sortKey] || '', 'ko') || idDelta(a, b);
+            return (a.dataset.headline || a.dataset.description || '')
+                .localeCompare(b.dataset.headline || b.dataset.description || '', 'ko') || idDelta(a, b);
         });
         cards.forEach(card => card.classList.add('ar-off'));
         shown.forEach((card, index) => {

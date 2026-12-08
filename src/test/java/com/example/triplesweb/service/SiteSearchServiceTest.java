@@ -168,7 +168,7 @@ class SiteSearchServiceTest {
     @Test
     void mediaInfoAndScheduleTabsMapCanonicalLinks() {
         Archive photo = new Archive();
-        photo.setTitle("서연 직캠");
+        photo.setDescription("서연 직캠");
         photo.setArtistNames("서연");
         when(archives.searchLatestByType(eq(MediaType.IMAGE), eq("서연"), eq(8)))
                 .thenReturn(List.of(photo));
@@ -202,7 +202,7 @@ class SiteSearchServiceTest {
 
     @Test
     void sortsMediaAcrossSourcesByDateBeforeLimit() {
-        Archive photo = new Archive(); photo.setTitle("지연 사진"); photo.setRegisteredOn(LocalDate.of(2025, 1, 1));
+        Archive photo = new Archive(); photo.setDescription("지연 사진"); photo.setRegisteredOn(LocalDate.of(2025, 1, 1));
         Archive video = new Archive(); video.setDescription("지연 영상"); video.setRegisteredOn(LocalDate.of(2026, 1, 1));
         when(archives.searchLatestByType(MediaType.IMAGE, "지연", 8)).thenReturn(List.of(photo));
         when(archives.searchLatestByType(MediaType.VIDEO, "지연", 8)).thenReturn(List.of(video));
@@ -217,7 +217,6 @@ class SiteSearchServiceTest {
     @Test
     void videoSearchResultUsesDescription() {
         Archive video = new Archive();
-        video.setTitle("");
         video.setDescription("연습 영상");
         when(archives.searchLatestByType(MediaType.VIDEO, "연습", 8)).thenReturn(List.of(video));
 
@@ -346,7 +345,7 @@ class SiteSearchServiceTest {
     @Test
     void initialSearchDefersInactiveTabsAndLazyTabsMatchTheFullSearch() {
         Archive photo = new Archive();
-        photo.setTitle("서연 직캠");
+        photo.setDescription("서연 직캠");
         when(archives.searchLatestByType(eq(MediaType.IMAGE), eq("서연"), eq(8))).thenReturn(List.of(photo));
         when(media.allByTab(anyString())).thenReturn(List.of());
         when(media.allByTab("mv")).thenReturn(List.of(MediaDto.builder()

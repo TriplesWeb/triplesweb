@@ -23,9 +23,6 @@ public class Archive {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
-    private String title;
-
     @Column(columnDefinition = "TEXT")
     private String description;
 
@@ -84,8 +81,12 @@ public class Archive {
     public MediaType getType() {
         return (file != null && file.getMediaType() != null) ? file.getMediaType() : MediaType.OTHER;
     }
-    public Archive(String title, SavedMeta file) {
-        this.title = title;
+    public Archive(SavedMeta file) {
+        this.file = file;
+    }
+
+    public Archive(String description, SavedMeta file) {
+        this.description = description;
         this.file = file;
     }
 }

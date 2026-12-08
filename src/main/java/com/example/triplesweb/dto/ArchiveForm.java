@@ -14,7 +14,7 @@ import lombok.*;
 @ToString
 public class ArchiveForm {
     private Long id;
-    private String title;
+    private String description;
     private MediaType mediaType;
     private String savedName;
     private String originalName;
@@ -27,7 +27,7 @@ public class ArchiveForm {
 
         return ArchiveForm.builder()
                 .id(archive.getId())
-                .title(archive.getTitle())
+                .description(archive.getDescription())
                 .mediaType(mt)
                 .savedName(saved)
                 .originalName(original)

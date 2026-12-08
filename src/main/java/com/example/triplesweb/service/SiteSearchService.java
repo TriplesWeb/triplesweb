@@ -365,7 +365,9 @@ public class SiteSearchService {
     private List<Hit> mediaHits(String query) {
         List<DatedHit> hits = new ArrayList<>();
         for (Archive archive : archiveHits(MediaType.IMAGE, query)) {
-            hits.add(new DatedHit(hit(archive.getTitle(), "/media/archive/all?type=image&q=" + encode(archive.getTitle()), "사진",
+            String headline = blankTo(archive.getDescription(), "");
+            String searchTerm = headline.length() <= 255 ? headline.trim() : query;
+            hits.add(new DatedHit(hit(headline, "/media/archive/all?type=image&q=" + encode(searchTerm), "사진",
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (Archive archive : archiveHits(MediaType.VIDEO, query)) {

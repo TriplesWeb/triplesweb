@@ -157,7 +157,7 @@ public class MemberSpotlightService {
                 : firstNonBlank(text(archive.getThumbnailUrl()), "");
         String href = url.isBlank() ? moreUrl : url;
         String meta = image ? "사진" : "영상";
-        Map<String, Object> item = card(archive.getTitle(), href, !url.isBlank(), thumb, meta, !thumb.isBlank());
+        Map<String, Object> item = card(text(archive.getDescription()), href, !url.isBlank(), thumb, meta, !thumb.isBlank());
         if (!image) {
             item.put("icon", "movie");
         }

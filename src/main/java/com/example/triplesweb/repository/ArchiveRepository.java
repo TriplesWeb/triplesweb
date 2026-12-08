@@ -17,10 +17,9 @@ import com.example.triplesweb.entity.MediaType;
 
 /**
  * 아카이브({@link Archive}) JPA 저장소.
- * {@link MediaType}별 페이징 및 제목 키워드(대소문자 무시) 검색을 지원한다.
+ * {@link MediaType}별 페이징 및 설명 키워드(대소문자 무시) 검색을 지원한다.
  */
 public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpecificationExecutor<Archive> {
-    Page<Archive> findByFile_MediaTypeAndTitleContainingIgnoreCase(MediaType type, String q, Pageable pageable);
     Page<Archive> findByFile_MediaType(MediaType type, Pageable pageable);
     long countByFile_MediaType(MediaType type);
 
@@ -69,9 +68,7 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
     @Query("""
             select a from Archive a
             where a.file.mediaType = :type
-              and locate(lower(:keyword), lower(case
-                    when a.file.mediaType = com.example.triplesweb.entity.MediaType.VIDEO then a.description
-                    else a.title end)) > 0
+              and locate(lower(:keyword), lower(coalesce(a.description, ''))) > 0
             order by a.registeredOn desc, a.id desc
             """)
     List<Archive> searchLatestByType(@Param("type") MediaType type, @Param("keyword") String keyword, Pageable pageable);
