@@ -336,6 +336,25 @@ ${tabManager}
     const lastMember = await page.evaluate(() => [...document.querySelectorAll('#archiveGrid .ar-card')].map((card) => card.dataset.title));
     assert.deepEqual(lastMember, ['지서연', '주빈', '심장마빈즈'], '마지막멤버순이 S24부터 S1로 가지 않는다: ' + lastMember.join(','));
 
+    const videoCards = page.locator("#archiveGrid .ar-card");
+    await videoCards.evaluateAll(cards => {
+      const headlines = { 1: "가 영상", 2: "나 영상", 3: "다 영상" };
+      for (const card of cards) {
+        card.dataset.headline = headlines[card.dataset.id];
+        card.querySelector("button").setAttribute("data-archive-video", "");
+      }
+    });
+    await page.locator("#archiveSort").evaluate(select => {
+      const title = new Option("제목순", "title", true, true);
+      select.add(title);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.deepEqual(await videoCards.evaluateAll(cards => cards.map(card => card.dataset.id)), ["1", "2", "3"]);
+    await page.locator("#archiveSort option[value=title]").evaluate(option => option.remove());
+    await videoCards.evaluateAll(cards => {
+      for (const card of cards) card.querySelector("button").removeAttribute("data-archive-video");
+    });
+
     await page.click('.ar-sort-trigger');
     await page.click('[data-date-toggle]');
     let overlays = await page.evaluate(() => ({

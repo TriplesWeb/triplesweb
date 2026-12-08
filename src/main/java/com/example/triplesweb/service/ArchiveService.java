@@ -267,7 +267,13 @@ public class ArchiveService {
         Expression<String> title = cb.coalesce(root.get("title"), "");
         return switch (sort == null ? ArchiveSort.NEWEST : sort) {
             case OLDEST -> List.of(cb.asc(date), cb.asc(root.get("id")));
-            case TITLE -> List.of(cb.asc(title), cb.desc(root.get("id")));
+            case TITLE -> {
+                Expression<String> description = cb.nullif(cb.trim(root.get("description")), "");
+                Expression<String> headline = cb.<String>selectCase()
+                        .when(cb.equal(root.get("file").get("mediaType"), MediaType.VIDEO), cb.coalesce(description, title))
+                        .otherwise(title);
+                yield List.of(cb.asc(headline), cb.desc(root.get("id")));
+            }
             case FIRST_MEMBER -> List.of(cb.asc(root.get("castMemberRank")), cb.desc(root.get("id")));
             case LAST_MEMBER -> {
                 Expression<Integer> rank = root.get("castMemberRank");

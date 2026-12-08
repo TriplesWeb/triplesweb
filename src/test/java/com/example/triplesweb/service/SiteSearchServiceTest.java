@@ -215,6 +215,19 @@ class SiteSearchServiceTest {
     }
 
     @Test
+    void videoSearchResultUsesDescription() {
+        Archive video = new Archive();
+        video.setTitle("");
+        video.setDescription("연습 영상");
+        when(archives.searchLatestByType(MediaType.VIDEO, "연습", 8)).thenReturn(List.of(video));
+
+        assertThat(tab(search.search("연습", null), "media").getHits()).singleElement().satisfies(hit -> {
+            assertThat(hit.getLabel()).isEqualTo("연습 영상");
+            assertThat(hit.getHref()).isEqualTo("/media/archive?type=video&q=%EC%97%B0%EC%8A%B5%20%EC%98%81%EC%83%81");
+        });
+    }
+
+    @Test
     void sortsInfoAndSchedulesAcrossSourcesBeforeTakingFive() {
         Event event = new Event(); event.setEventId(1L); event.setEventName("지연 행사");
         EventStop stop = new EventStop(); stop.setEventDate("2026.03.01~2026.12.31");

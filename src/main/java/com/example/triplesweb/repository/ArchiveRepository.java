@@ -68,7 +68,10 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
 
     @Query("""
             select a from Archive a
-            where a.file.mediaType = :type and locate(lower(:keyword), lower(a.title)) > 0
+            where a.file.mediaType = :type
+              and (locate(lower(:keyword), lower(a.title)) > 0
+                or (a.file.mediaType = com.example.triplesweb.entity.MediaType.VIDEO
+                    and locate(lower(:keyword), lower(a.description)) > 0))
             order by a.registeredOn desc, a.id desc
             """)
     List<Archive> searchLatestByType(@Param("type") MediaType type, @Param("keyword") String keyword, Pageable pageable);

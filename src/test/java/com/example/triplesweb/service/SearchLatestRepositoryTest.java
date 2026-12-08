@@ -6,6 +6,7 @@ import com.example.triplesweb.entity.MediaType;
 import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.repository.ArchiveRepository;
 import com.example.triplesweb.repository.ArticleRepository;
+import com.example.triplesweb.util.ArchiveSort;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -43,6 +45,37 @@ class SearchLatestRepositoryTest {
                 .extracting(Archive::getTitle).containsExactly("WAV newest", "wav middle", "wav oldest", "wav missing");
         assertThat(service.searchLatestByType(MediaType.IMAGE, "w%v", 8))
                 .extracting(Archive::getTitle).containsExactly("literal w%v");
+    }
+
+    @Test
+    void videoSearchMatchesDescriptionAndLegacyTitle() {
+        Archive video = archive("", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
+        video.setDescription("WAV practice");
+        archives.save(video);
+        Archive legacy = archives.save(archive("WAV legacy", MediaType.VIDEO, LocalDate.of(2026, 10, 1)));
+        Archive photo = archive("", MediaType.IMAGE, LocalDate.of(2026, 10, 3));
+        photo.setDescription("WAV photo");
+        archives.save(photo);
+
+        ArchiveService service = new ArchiveService(archives, mock(FileStorageService.class),
+                new com.fasterxml.jackson.databind.ObjectMapper(), entityManager);
+        assertThat(service.searchLatestByType(MediaType.VIDEO, "wav", 8))
+                .extracting(Archive::getId).containsExactly(video.getId(), legacy.getId());
+        assertThat(service.searchLatestByType(MediaType.IMAGE, "wav", 8)).isEmpty();
+    }
+
+    @Test
+    void videoTitleSortUsesDescriptionWithLegacyFallback() {
+        Archive newer = archive("", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
+        newer.setDescription("Zebra");
+        Archive older = archive("Apple", MediaType.VIDEO, LocalDate.of(2026, 10, 1));
+        archives.saveAll(List.of(newer, older));
+        ArchiveService service = new ArchiveService(archives, mock(FileStorageService.class),
+                new com.fasterxml.jackson.databind.ObjectMapper(), entityManager);
+
+        assertThat(service.pageByType(MediaType.VIDEO, 0, 8, null, List.of(), null, null,
+                null, false, false, ArchiveSort.TITLE).getContent())
+                .extracting(Archive::getId).containsExactly(older.getId(), newer.getId());
     }
 
     @Test

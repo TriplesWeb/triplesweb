@@ -369,7 +369,10 @@ public class SiteSearchService {
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (Archive archive : archiveHits(MediaType.VIDEO, query)) {
-            hits.add(new DatedHit(hit(archive.getTitle(), "/media/archive?type=video&q=" + encode(archive.getTitle()), "영상",
+            String headline = blankTo(archive.getDescription(), blankTo(archive.getTitle(), ""));
+            // 긴 설명 전체를 검색 URL에 넣지 않는다.
+            String searchTerm = headline.length() <= 255 ? headline.trim() : query;
+            hits.add(new DatedHit(hit(headline, "/media/archive?type=video&q=" + encode(searchTerm), "영상",
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (MediaTab tab : MediaTab.values()) {
