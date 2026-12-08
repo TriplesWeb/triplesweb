@@ -6,7 +6,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
@@ -55,7 +54,6 @@ public class BaseObjektTransfers {
         return enabled;
     }
 
-    @Scheduled(fixedDelayString = "${objekt.transfers.base-poll-ms:5000}", initialDelay = 1000)
     public void poll() {
         if (!enabled) return;
         try {

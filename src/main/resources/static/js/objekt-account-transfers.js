@@ -3,7 +3,8 @@
   if (!root) return;
   const $ = s => root.querySelector(s);
   const nickname = root.dataset.account || '';
-  const isBase = root.dataset.chain === 'base';
+  const chain = root.dataset.chain;
+  const isBase = chain === 'base';
   const timeline = $('[data-timeline]'), status = $('[data-status]');
   const more = $('[data-more]'), retry = $('[data-retry]'), empty = $('[data-empty]');
   let rows = [], next = null, loading = false, filter = 'all', failedAppend = false;
@@ -19,7 +20,11 @@
   }
   function accountLink(name) {
     const node = el(name ? 'a' : 'strong', '', name || '닉네임 미확인');
-    if (name) node.href = `/cosmo/objekts/transfers?${new URLSearchParams({nickname: name})}`;
+    if (name) {
+      const query = new URLSearchParams({nickname: name});
+      if (chain === 'base' || chain === 'legacy') query.set('chain', chain);
+      node.href = `/cosmo/objekts/transfers?${query}`;
+    }
     return node;
   }
   function cardRow(row) {
