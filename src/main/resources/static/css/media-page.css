@@ -1128,6 +1128,19 @@ body.media-page {
     min-width: 0;
 }
 
+.media-member-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.media-member-link:hover { color: #00f5d4; }
+
+.media-member-link:focus-visible {
+    outline: 2px solid #8decd9;
+    outline-offset: 2px;
+}
+
 .media-card__title {
     display: -webkit-box;
     min-height: 48px;
@@ -1718,13 +1731,16 @@ body.media-page {
 
 .is-short-player .media-player-kicker:empty { display: none; }
 
+.media-player-album,
 .media-player-source {
     align-self: flex-start;
     margin-top: 0.4rem;
     color: #69e1d3;
     font-size: 0.87rem;
     font-weight: 700;
+    text-decoration: none;
 }
+.media-player-album[hidden] { display: none; }
 .media-player-source[hidden] { display: none; }
 
 @media (max-width: 640px) {

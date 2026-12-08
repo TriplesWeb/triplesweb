@@ -13,6 +13,7 @@ import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
+import com.example.triplesweb.repository.AlbumRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
@@ -29,6 +30,7 @@ import com.example.triplesweb.service.UnitService;
 import com.example.triplesweb.util.ImageUrls;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.MediaSearch;
+import com.example.triplesweb.util.MemberTextLinks;
 import com.example.triplesweb.util.MemberPortraitOptions;
 import com.example.triplesweb.util.MemberSetCatalogJson;
 import com.example.triplesweb.util.YoutubeIdExtractor;
@@ -53,6 +55,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -73,6 +76,7 @@ public class MediaArchiveController {
     private final MediaYoutubeCastService youtubeCast;
     private final MediaChannelSyncService youtubeSync;
     private final ArtistRepository artistRepository;
+    private final AlbumRepository albumRepository;
     private final ObjectProvider<ArtistSnapshotService> artistSnapshot;
     private final ScheduleRepository scheduleRepository;
     private final AboutAdminAuth aboutAdminAuth;
@@ -109,6 +113,7 @@ public class MediaArchiveController {
                             @RequestParam(required = false) String sub,
                             @RequestParam(required = false) String partial,
                             @RequestParam(required = false) String cols,
+                            @RequestParam(name = "video", required = false) String openVideo,
                             @RequestParam(name = "page", defaultValue = "1") int page,
                             HttpServletRequest request,
                             Model model) {
@@ -232,14 +237,7 @@ public class MediaArchiveController {
         if (shortsOnly) {
             shorts = media.detach(pageItems);
         } else if (all) {
-            List<MediaDto> latestShorts;
-            if (!"latest".equals(sortKey)) {
-                latestShorts = new ArrayList<>(shortForm);
-                MediaOrdering.sort(latestShorts, "latest");
-            } else {
-                latestShorts = shortForm;
-            }
-            shorts = media.detach(latestShorts.subList(0, Math.min(SHORTS_PREVIEW, latestShorts.size())));
+            shorts = media.detach(shortForm.subList(0, Math.min(SHORTS_PREVIEW, shortForm.size())));
         }
         List<MediaDto> shown = new ArrayList<>(videos);
         shown.addAll(shorts);
@@ -261,7 +259,24 @@ public class MediaArchiveController {
             media.findOne(MediaTab.MV, edit).ifPresent(video ->
                     model.addAttribute("mediaEditVideoJson", catalogJson(List.of(video), true)));
         }
-        model.addAttribute("mediaCatalogJson", catalogJson(visibleCatalog(featured, recommendations, suggestions, shorts, videos), true));
+        List<MediaDto> catalog = new ArrayList<>(visibleCatalog(featured, recommendations, suggestions, shorts, videos));
+        String openVideoId = youtubeKey(openVideo);
+        if (openVideoId != null && catalog.stream().noneMatch(item -> openVideoId.equals(item.getYoutubeId()))) {
+            media.findOne(MediaTab.MV, openVideoId).ifPresent(found -> {
+                List<MediaDto> extra = List.of(found);
+                attachMemberBadges(extra, artists);
+                applyNavLabels(extra, navDefs);
+                mediaViewCounts.apply(extra);
+                catalog.add(found);
+            });
+        }
+        List<MemberTextLinks.Alias> nameAliases = MemberTextLinks.aliases(artists);
+        for (MediaDto item : catalog) MemberTextLinks.apply(item, nameAliases);
+        attachAlbumLinks(catalog);
+        if (openVideoId != null && catalog.stream().anyMatch(item -> openVideoId.equals(item.getYoutubeId()))) {
+            model.addAttribute("openMediaVideo", openVideoId);
+        }
+        model.addAttribute("mediaCatalogJson", catalogJson(catalog, true));
         model.addAttribute("mediaPickCatalogJson", "[]");
         model.addAttribute("pickDateFilter", Map.of("from", "", "to", "", "hasDateFilter", false));
         List<Map<String, Object>> unitOptions = resultsPartial ? List.of() : safeUnitOptions();
@@ -429,7 +444,12 @@ public class MediaArchiveController {
                 ? List.of()
                 : scheduleRepository.findDistinctByArtistNames(names);
         model.addAttribute("relatedSchedules", relatedSchedules);
-        model.addAttribute("taggedArtists", artistRepository.findAll().stream()
+        List<Artist> detailArtists = artistRepository.findAll();
+        List<MemberTextLinks.Alias> nameAliases = MemberTextLinks.aliases(detailArtists);
+        MemberTextLinks.apply(video, nameAliases);
+        for (MediaDto relatedVideo : relatedVideos) MemberTextLinks.apply(relatedVideo, nameAliases);
+        attachAlbumLinks(List.of(video));
+        model.addAttribute("taggedArtists", detailArtists.stream()
                 .filter(a -> names.contains(a.getName()))
                 .toList());
         return "archive/media_detail";
@@ -524,15 +544,18 @@ public class MediaArchiveController {
     }
 
     @PostMapping({"/media/official/{youtubeId}/delete", "/media_delete"})
-    public String deleteMedia(@RequestParam String tab,
+    public Object deleteMedia(@RequestParam String tab,
                               @PathVariable(required = false) String youtubeId,
                               @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,
+                              @RequestParam(required = false) String returnTo,
                               HttpServletRequest request,
                               HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         String t = MediaNavService.POOL.equalsIgnoreCase(tab) ? MediaNavService.POOL : normalizeTab(tab, visibleTabs());
         if ("all".equals(t)) t = MediaTab.MV.getKey();
         media.remove(t, writeYoutubeId(youtubeId, legacyYoutubeId));
+        if (wantsAjax(request)) return org.springframework.http.ResponseEntity.noContent().build();
+        if (isMediaListLocation(returnTo)) return "redirect:" + returnTo;
         return "redirect:/media/official?tab=" + t;
     }
 
@@ -603,6 +626,7 @@ public class MediaArchiveController {
         if (sort == null) return "latest";
         return switch (sort.toLowerCase()) {
             case "oldest", "views", "short", "long", "registered" -> sort.toLowerCase();
+            case "viewsasc" -> "viewsAsc";
             case "popular" -> "views";
             default -> "latest";
         };
@@ -614,7 +638,8 @@ public class MediaArchiveController {
                 {"latest", "최신순"},
                 {"registered", "등록순"},
                 {"oldest", "오래된순"},
-                {"views", "조회순"},
+                {"views", "조회 많은 순"},
+                {"viewsAsc", "조회 적은 순"},
                 {"short", "영상 짧은순"},
                 {"long", "긴 영상 순"}
         }) {
@@ -840,6 +865,12 @@ public class MediaArchiveController {
             row.put("viewCountFmt", video.getViewCountFmt() == null ? "" : video.getViewCountFmt());
             row.put("artistNames", video.getArtistNames() == null ? "" : video.getArtistNames());
             row.put("memberBadges", video.getMemberBadges() == null ? List.of() : video.getMemberBadges());
+            row.put("linkedHeading", video.getLinkedHeading() == null ? "" : video.getLinkedHeading());
+            row.put("linkedDescription", video.getLinkedDescription() == null ? "" : video.getLinkedDescription());
+            if (video.getAlbumId() != null) {
+                row.put("albumId", video.getAlbumId());
+                row.put("albumName", video.getAlbumName() == null ? "" : video.getAlbumName());
+            }
             rows.add(row);
         }
         try {
@@ -847,6 +878,35 @@ public class MediaArchiveController {
         } catch (JsonProcessingException ex) {
             return "[]";
         }
+    }
+
+    private void attachAlbumLinks(List<MediaDto> videos) {
+        if (videos == null || videos.isEmpty()) return;
+        List<String> ids = videos.stream()
+                .map(MediaDto::getYoutubeId)
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) return;
+        Map<String, AlbumRepository.AlbumVideoRef> found = new HashMap<>();
+        for (AlbumRepository.AlbumVideoRef row : albumRepository.findAlbumLinksByTracks(ids)) {
+            if (row.getYoutubeId() != null) found.putIfAbsent(row.getYoutubeId(), row);
+        }
+        for (AlbumRepository.AlbumVideoRef row : albumRepository.findAlbumLinksByMusicVideos(ids)) {
+            if (row.getYoutubeId() != null) found.put(row.getYoutubeId(), row);
+        }
+        for (MediaDto item : videos) {
+            AlbumRepository.AlbumVideoRef row = found.get(item.getYoutubeId());
+            if (row == null) continue;
+            item.setAlbumId(row.getAlbumId());
+            item.setAlbumName(row.getAlbumName());
+        }
+    }
+
+    private static String youtubeKey(String raw) {
+        if (raw == null) return null;
+        String value = raw.trim();
+        return value.matches("[A-Za-z0-9_-]{11}") ? value : null;
     }
 
     private static List<String> splitNames(String names) {

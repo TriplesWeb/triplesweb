@@ -38,6 +38,15 @@ public class MediaDto {
     private String displaySubsection;
     /** 화면에 적용한 속탭 키. 저장값이 없으면 분류 규칙으로 정한다. */
     private String appliedSubsection;
+    /** 목록 카드용 제목. 멤버 이름은 밑줄 없는 span 링크. */
+    private String linkedTitle;
+    /** 상세 제목. 멤버 이름은 a 링크. */
+    private String linkedHeading;
+    /** 상세 설명. 멤버 이름은 a 링크. */
+    private String linkedDescription;
+    /** 이 영상이 앨범 뮤직비디오나 트랙과 같을 때의 앨범. */
+    private Long albumId;
+    private String albumName;
     public boolean hasMembers() {
         return memberBadges != null && !memberBadges.isEmpty();
     }

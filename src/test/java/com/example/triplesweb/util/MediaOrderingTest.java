@@ -41,6 +41,9 @@ class MediaOrderingTest {
         MediaOrdering.sort(videos, "views");
         assertThat(videos).extracting(MediaDto::getId).containsExactly(3L, 2L, 1L, 4L);
 
+        MediaOrdering.sort(videos, "viewsAsc");
+        assertThat(videos).extracting(MediaDto::getId).containsExactly(4L, 1L, 2L, 3L);
+
         MediaOrdering.sort(videos, "short");
         assertThat(videos).extracting(MediaDto::getId).containsExactly(3L, 1L, 2L, 4L);
 

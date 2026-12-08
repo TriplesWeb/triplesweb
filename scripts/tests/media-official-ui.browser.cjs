@@ -20,6 +20,11 @@ const videos = Array.from({ length: 13 }, (_, index) => ({
   memberBadges: []
 }));
 videos[0].artistNames = '김유연,김나경';
+videos[0].description = '오늘은 김유연';
+videos[0].linkedHeading = '<a class="media-member-link" href="/about/members/5">김유연</a>';
+videos[0].linkedDescription = '오늘은 <a class="media-member-link" href="/about/members/5">김유연</a>';
+videos[0].albumId = 42;
+videos[0].albumName = 'ASSEMBLE';
 videos[0].memberBadges = [
   { name: '김유연', artistId: 5, color: '#ffde00', image: '/portrait-a.png', portrait: '/portrait-a.png' },
   { name: '김나경', artistId: 7, color: '#7bba8d', image: '/portrait-b.png', portrait: '/portrait-b.png' }
@@ -54,6 +59,8 @@ ${read('css/media-page.css')}
             <option value="latest">최신순</option>
             <option value="registered">등록순</option>
             <option value="oldest">오래된순</option>
+            <option value="views">조회 많은 순</option>
+            <option value="viewsAsc">조회 적은 순</option>
           </select>
         </span>
       </div>
@@ -118,7 +125,7 @@ ${read('css/media-page.css')}
           </span>
           <span class="media-card__body">
             <small class="media-card__kind">MV</small>
-            <span class="media-card__title">코토네 영상</span>
+            <span class="media-card__title"><span class="media-member-link" role="link" tabindex="0" data-member-href="/about/members/11">코토네</span> 영상</span>
           </span>
         </a>
         <div class="media-card__foot">
@@ -156,6 +163,8 @@ ${read('css/media-page.css')}
                 <select id="mediaPickSort" aria-label="정렬">
                   <option value="latest">최신순</option>
                   <option value="registered">등록순</option>
+                  <option value="views">조회 많은 순</option>
+                  <option value="viewsAsc">조회 적은 순</option>
                 </select>
               </span>
             </div>
@@ -214,11 +223,13 @@ ${read('css/media-page.css')}
             <div class="ar-detail-members" id="ytModalMembers"></div>
           </section>
           <div id="ytModalDesc"></div>
+          <a id="ytModalAlbum" hidden></a>
         </aside>
       </div>
       <div class="site-modal-footer ar-detail-actions media-player-actions">
         <form id="ytModalDelete" method="post" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
           <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
+          <input type="hidden" name="returnTo" value="">
           <button type="submit">삭제</button>
         </form>
       </div>
@@ -226,6 +237,7 @@ ${read('css/media-page.css')}
   </div>
 </div>
 <p id="ytModalTitle" hidden></p>
+<button type="button" id="mediaAddOpen">추가</button>
 <div class="ar-dialog" id="mediaAddModal" hidden><form id="mediaAddForm" method="post" action="/media/official/new">
   <input id="mediaAddTitle" name="title" value="외부 영상"><input type="hidden" name="returnTo"><button type="submit">저장</button>
 </form></div>
@@ -253,6 +265,7 @@ ${read('css/media-page.css')}
     let releaseMemberLookup;
     const memberLookupPending = new Promise((resolve) => { releaseMemberLookup = resolve; });
     const memberLookups = [];
+    const deletes = [];
     await page.route('https://media.test/**', async (route) => {
       const url = route.request().url();
       if (url.endsWith('/media/official/new') || new URL(url).pathname.endsWith('/edit')) {
@@ -260,7 +273,11 @@ ${read('css/media-page.css')}
         return route.fulfill({ status: 204 });
       }
       if (new URL(url).pathname.endsWith('/delete')) {
-        return route.fulfill({ status: 200, body: 'ok' });
+        deletes.push({
+          requested: route.request().headers()['x-requested-with'],
+          body: route.request().postData() || ''
+        });
+        return route.fulfill({ status: 204, body: '' });
       }
       if (url.split('?')[0].endsWith('/api/media/official/pick-catalog')) {
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify(videos) });
@@ -468,6 +485,11 @@ ${read('css/media-page.css')}
     assert.equal(await page.locator('#ytModalMembers img').first().getAttribute('src'), '/portrait-a.png');
     assert.equal(await page.locator('#ytModalUnit').textContent(), 'LOVElution');
     assert.equal(await page.locator('#ytModalUnit').evaluate((node) => node.hidden), false);
+    assert.equal(await page.locator('#ytModalHeading .media-member-link').count(), 1);
+    assert.equal(await page.locator('#ytModalHeading .media-member-link').getAttribute('href'), '/about/members/5');
+    assert.equal(await page.locator('#ytModalDesc .media-member-link').count(), 1);
+    assert.equal(await page.locator('#ytModalAlbum').getAttribute('href'), '/about/albums/42');
+    assert.equal(await page.locator('#ytModalAlbum').textContent(), '앨범 ASSEMBLE');
 
     await page.locator('#ytModalDelete button').click();
     const dialog = page.getByRole('alertdialog');
@@ -533,6 +555,81 @@ ${read('css/media-page.css')}
       assert.equal(page.url(), previousUrl);
       assert.equal(await page.evaluate(() => window.scrollY), y, id);
     }
+
+    async function pickSort(value) {
+        await page.evaluate((next) => {
+            const select = document.getElementById('mediaPickSort');
+            select.value = next;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }, value);
+    }
+    await pickSort('views');
+    assert.equal(await page.locator('#mediaPickGrid input.media-pick-check').first().inputValue(), 'vid012');
+    await pickSort('viewsAsc');
+    assert.equal(await page.locator('#mediaPickGrid input.media-pick-check').first().inputValue(), 'vid000');
+
+    const kept = page.url();
+    await page.evaluate(() => {
+      window.SiteFeedback.confirm = async () => true;
+      const trigger = document.createElement('a');
+      trigger.setAttribute('data-ytid', 'vid000');
+      trigger.setAttribute('data-site-target', '#ytModal');
+      document.body.append(trigger);
+      trigger.click();
+    });
+    const deleted = page.waitForResponse((response) => {
+      if (response.request().method() !== 'GET') return false;
+      return new URL(response.url()).searchParams.get('partial') === '1';
+    });
+    await page.locator('#ytModalDelete button').click();
+    await deleted;
+    assert.equal(page.url(), kept);
+    assert.equal(deletes.at(-1).requested, 'XMLHttpRequest');
+    assert.match(decodeURIComponent(deletes.at(-1).body), /tab=signal/);
+    assert.match(decodeURIComponent(deletes.at(-1).body), /sort=oldest/);
+
+    await page.evaluate(() => {
+      document.querySelectorAll('.site-modal.is-open').forEach((modal) => modal.classList.remove('is-open', 'show'));
+      document.body.classList.remove('site-modal-open');
+      document.body.style.minHeight = '2400px';
+      window.scrollTo(0, 800);
+    });
+    await page.evaluate(() => document.getElementById('mediaAddOpen').click());
+    const moved = await page.evaluate(() => {
+      document.body.style.overflow = '';
+      window.scrollTo(0, 40);
+      return window.scrollY;
+    });
+    assert.equal(moved, 40);
+    const restored = page.waitForResponse((response) => {
+      if (response.request().method() !== 'GET') return false;
+      const url = new URL(response.url());
+      url.searchParams.delete('partial');
+      return url.href === previousUrl;
+    });
+    await page.evaluate(() => document.getElementById('mediaAddForm').requestSubmit());
+    await restored;
+    await page.waitForFunction(() => !document.querySelector('#mediaAddForm button').disabled);
+    assert.equal(await page.evaluate(() => window.scrollY), 800);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#mediaFilterForm .ar-sort-trigger').click();
+    await page.getByRole('option', { name: '조회 적은 순' }).waitFor();
+    await page.locator('.ar-sort-menu:visible').screenshot({ path: '/opt/cursor/artifacts/media-sort-mobile.png' });
+    await page.keyboard.press('Escape');
+    await page.locator('.media-card').first().screenshot({ path: '/opt/cursor/artifacts/media-member-link-mobile.png' });
+    assert.equal(await page.locator('.media-member-link').first().evaluate((node) => getComputedStyle(node).textDecorationLine), 'none');
+    await Promise.all([
+      page.waitForURL(/\/about\/members\/11/),
+      page.locator('.media-card__title .media-member-link').click()
+    ]);
+
+    const scheduleSource = fs.readFileSync(path.resolve(__dirname, '../../src/main/resources/templates/schedule.mustache'), 'utf8');
+    const albumSource = fs.readFileSync(path.resolve(__dirname, '../../src/main/resources/templates/triples/album_detail.mustache'), 'utf8');
+    assert.match(scheduleSource, /-> 미디어 확인하기/);
+    assert.match(scheduleSource, /\/media\/official\?from=' \+ day \+ '&to=' \+ day/);
+    assert.match(albumSource, /\/media\/official\?tab=mv&amp;video=\{\{musicVideoYoutubeId\}\}/);
+    assert.match(albumSource, /\/media\/official\?tab=mv&amp;video=\{\{youtubeVideoId\}\}/);
 
     const subtabPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await subtabPage.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -658,6 +755,38 @@ ${read('css/media-page.css')}
       const nav = document.querySelector('nav.media-tabs');
       return document.querySelector('.media-subtabs')?.previousElementSibling === nav;
     });
+    const linkPreview = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await linkPreview.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<style>
+${read('css/schedule-categories.css')}
+${read('css/album-detail.css')}
+body { margin: 0; background: #0d0e12; color: #e3e2e8; }
+</style></head>
+<body>
+<div id="dayScheduleModal">
+  <div class="day-schedule-detail" style="--schedule-color:#00f5d4">
+    <span class="schedule-category-label">팬사인회</span>
+    <h3 class="day-detail-title">사운드웨이브</h3>
+    <p class="day-detail-desc">오후 다섯 시, 신촌.</p>
+    <a class="day-detail-media" href="/media/official?from=2026-12-08&amp;to=2026-12-08">-&gt; 미디어 확인하기</a>
+  </div>
+</div>
+<div class="album-mv" style="width:240px;padding:16px">
+  <div class="site-ratio-16x9" style="background:#111;border-radius:12px"></div>
+  <a class="album-mv-media" href="/media/official?tab=mv&amp;video=abcdefghijk">미디어에서 보기</a>
+  <div style="margin-top:12px"><a class="album-track-link album-track-link-yt" href="/media/official?tab=mv&amp;video=abcdefghijk">미디어</a></div>
+</div>
+</body></html>`, { waitUntil: 'load' });
+    const mediaLink = linkPreview.locator('.day-detail-media');
+    const desc = linkPreview.locator('.day-detail-desc');
+    const descBox = await desc.boundingBox();
+    const linkBox = await mediaLink.boundingBox();
+    assert.ok(linkBox.y >= descBox.y + descBox.height - 1);
+    assert.equal(await mediaLink.getAttribute('href'), '/media/official?from=2026-12-08&to=2026-12-08');
+    assert.equal(await mediaLink.evaluate((node) => getComputedStyle(node).textDecorationLine), 'none');
+    await linkPreview.locator('#dayScheduleModal').screenshot({ path: '/opt/cursor/artifacts/schedule-media-link-mobile.png' });
+    await linkPreview.locator('.album-mv').screenshot({ path: '/opt/cursor/artifacts/album-media-link-mobile.png' });
+    await linkPreview.close();
     await subtabPage.close();
   } finally {
     await browser.close();

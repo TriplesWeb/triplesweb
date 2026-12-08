@@ -849,6 +849,7 @@
                     empty.className = 'day-schedule-empty';
                     empty.textContent = '선택한 날짜에 등록된 일정이 없습니다.';
                     detail.appendChild(empty);
+                    appendMediaDayLink(detail);
                     return;
                 }
                 detail.style.setProperty('--schedule-color', event.extendedProps.color || '#00f5d4');
@@ -893,9 +894,20 @@
                     summary.textContent = description;
                     detail.appendChild(summary);
                 }
+                appendMediaDayLink(detail);
                 if (document.getElementById('deleteForm') && event.id) {
                     detail.appendChild(entryActions(event));
                 }
+            }
+
+            function appendMediaDayLink(detail) {
+                if (!selectedDay) return;
+                const day = calendarDate(selectedDay);
+                const link = document.createElement('a');
+                link.className = 'day-detail-media';
+                link.href = '/media/official?from=' + day + '&to=' + day;
+                link.textContent = '-> 미디어 확인하기';
+                detail.appendChild(link);
             }
 
             function scheduleRecordId(event) {

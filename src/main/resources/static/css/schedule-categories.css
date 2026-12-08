@@ -418,6 +418,20 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+#dayScheduleModal .day-detail-media {
+    display: inline-flex;
+    align-self: flex-start;
+    margin-top: 0;
+    color: #00f5d4;
+    font-size: .92rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+#dayScheduleModal .day-detail-media:hover { color: #d7fff6; }
+#dayScheduleModal .day-detail-media:focus-visible {
+    outline: 2px solid #8decd9;
+    outline-offset: 2px;
+}
 #dayScheduleModal .day-detail-dates {
     display: grid;
     grid-template-columns: 1fr 1fr;

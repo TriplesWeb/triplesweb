@@ -63,4 +63,24 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
               and a.albumType <> com.example.triplesweb.entity.AlbumType.FULL_24
             """)
     List<Album> findOstAlbumsWithArtists(@Param("sectionName") String sectionName);
+
+    @Query("""
+            select a.musicVideoYoutubeId as youtubeId, a.albumId as albumId, a.albumName as albumName
+            from Album a
+            where a.musicVideoYoutubeId in :ids
+            """)
+    List<AlbumVideoRef> findAlbumLinksByMusicVideos(@Param("ids") Collection<String> ids);
+
+    @Query("""
+            select t.youtubeVideoId as youtubeId, t.album.albumId as albumId, t.album.albumName as albumName
+            from Track t
+            where t.youtubeVideoId in :ids
+            """)
+    List<AlbumVideoRef> findAlbumLinksByTracks(@Param("ids") Collection<String> ids);
+
+    interface AlbumVideoRef {
+        String getYoutubeId();
+        Long getAlbumId();
+        String getAlbumName();
+    }
 }

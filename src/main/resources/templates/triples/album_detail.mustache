@@ -25,6 +25,7 @@
                              loading="lazy"
                              referrerpolicy="strict-origin-when-cross-origin"></iframe>
                      </div>
+                     <a class="album-mv-media" href="/media/official?tab=mv&amp;video={{musicVideoYoutubeId}}">미디어에서 보기</a>
                  </div>
                  {{/hasMusicVideo}}
              </div>
@@ -135,7 +136,7 @@
                     </div>
                     <div class="album-track-links">
                         {{#youtubeVideoId}}
-                        <a href="https://www.youtube.com/watch?v={{youtubeVideoId}}" target="_blank" rel="noopener noreferrer" aria-label="{{title}} 유튜브 시청" class="album-track-link album-track-link-yt">YouTube</a>
+                        <a href="/media/official?tab=mv&amp;video={{youtubeVideoId}}" aria-label="{{title}} 미디어에서 보기" class="album-track-link album-track-link-yt">미디어</a>
                         {{/youtubeVideoId}}
                         {{#melonSongId}}
                         <a href="https://www.melon.com/song/detail.htm?songId={{melonSongId}}" target="_blank" rel="noopener noreferrer" aria-label="{{title}} 멜론 듣기" class="album-track-link">Melon</a>
