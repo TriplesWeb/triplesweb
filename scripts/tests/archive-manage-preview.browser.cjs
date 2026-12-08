@@ -14,6 +14,9 @@ const filePickerJs = fs.readFileSync(path.join(staticRoot, 'js', 'file-picker.js
 const manageJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-manage.js'), 'utf8');
 const detailJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-detail.js'), 'utf8');
 const videoJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-video-player.js'), 'utf8');
+const videoTrigger = fs.readFileSync(path.join(root, 'src/main/resources/templates/partials/archive-results.mustache'), 'utf8')
+  .match(/<(a|button) [^>]*class="ar-photo-link ar-video-thumb"[\s\S]*?<\/\1>/)[0];
+const videoUrl = '/uploads/videos/clip.mp4';
 const videoDialog = fs.readFileSync(path.join(root, 'src/main/resources/templates/archive/archive.mustache'), 'utf8')
   .match(/<dialog [^>]*id="archiveVideoPlayer"[\s\S]*?<\/dialog>/)[0]
   .replace('{{mediaDateLabel}}', '영상 날짜');
@@ -198,7 +201,7 @@ ${site}${css}${siteUi}
 </body></html>`;
 }
 
-function pageHtml(kind, { postArtists = false } = {}) {
+function pageHtml(kind, { postArtists = false, poster = '/poster.svg', videoTitle = '지서연' } = {}) {
   const isVideo = kind === 'video';
   const noun = isVideo ? '영상' : '사진';
   const previewLabel = '목록에서 보이는 모습';
@@ -236,9 +239,13 @@ ${site}${css}${siteUi}
 <body class="site-page site-admin-enabled">
 <main class="archive-page" data-archive-kind="${kind}" data-date-label="${noun} 날짜" data-default-artists="${postArtists ? '' : '지연'}">
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="1" data-title="${isVideo ? '지서연' : ''}" data-description="${isVideo ? '' : '지서연'}" data-headline="지서연" data-artists="지연" data-url="${isVideo ? '/clip.mp4' : '/portrait.svg'}" data-images='${isVideo ? '' : '["/portrait.svg","/poster.svg"]'}' data-registered="2026-10-25" data-thumbnail-url="${isVideo ? '/poster.svg' : ''}" data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="1" data-title="${isVideo ? videoTitle : ''}" data-description="${isVideo ? '' : '지서연'}" data-headline="지서연" data-artists="지연" data-url="${isVideo ? videoUrl : '/portrait.svg'}" data-images='${isVideo ? '' : '["/portrait.svg","/poster.svg"]'}' data-registered="2026-10-25" data-thumbnail-url="${isVideo ? poster : ''}" data-source="COSMO_ROOM" data-source-label="코스모룸">
       ${isVideo
-        ? '<a class="ar-photo-link ar-video-thumb" href="/clip.mp4" data-archive-video data-poster="/poster.svg"><img src="/poster.svg" alt=""><span class="ar-video-play" aria-hidden="true">▶</span></a>'
+        ? videoTrigger
+          .replace('{{file.url}}', videoUrl)
+          .replace('{{#title}}{{title}}{{/title}}{{^title}}영상{{/title}}', videoTitle)
+          .replace(/{{#thumbnailUrl}}([\s\S]*?){{\/thumbnailUrl}}/, (_, image) => poster ? image : '')
+          .replaceAll('{{thumbnailUrl}}', poster)
         : '<button type="button" class="ar-photo-link"><img src="/portrait.svg" alt=""></button>'}
       <div class="ar-body">
         <h3>지서연</h3>
@@ -337,6 +344,9 @@ async function withPage(html, run, { filePicker = false } = {}) {
       const url = new URL(route.request().url());
       if (url.pathname === '/' || url.pathname.endsWith('.html')) {
         return route.fulfill({ contentType: 'text/html', body: html.replace('</head>', '<script defer src="/js/site-feedback.js"></script></head>') });
+      }
+      if (url.pathname === videoUrl) {
+        return route.fulfill({ contentType: 'video/mp4', path: path.join(__dirname, 'fixtures/tiny-motion.mp4') });
       }
       if (url.pathname.startsWith('/uploads/')) {
         const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
@@ -462,6 +472,7 @@ async function assertPostArtists(page) {
       path: path.join(artifactDir, 'archive-live-photo-card.png')
     });
     await page.evaluate(() => window.showAddModal());
+    await page.locator('#uploadModal .mpp-item.is-active').waitFor();
     const preselected = await page.evaluate(() => {
       const active = document.querySelectorAll('#uploadModal .mpp-item.is-active');
       return {
@@ -685,6 +696,27 @@ async function assertPostArtists(page) {
   await withPage(photoReorderHtml(), async (page) => {
     await page.click('[data-archive-open]');
     await page.click('#archiveDetailEdit');
+    const form = page.locator('#archiveEditForm');
+    await page.locator('#editPreview:not([hidden])').waitFor();
+    const description = form.locator('[name="description"]');
+    assert.equal(await description.inputValue(), '지서연');
+    await description.fill('');
+
+    await page.evaluate(() => {
+      // 설명으로 검색한 결과에서는 설명을 비운 카드가 빠진다.
+      window.refreshArchiveGrid = async () => document.getElementById('archiveGrid').replaceChildren();
+    });
+    await page.route('**/media/archive/1/edit', route => route.fulfill({ status: 200, body: 'ok' }));
+    const body = await archiveSave(page, form, '/media/archive/1/edit');
+
+    assert.equal(body.get('description'), '');
+    assert.equal(await page.locator('#archiveGrid .ar-card').count(), 0);
+    assert.equal(await description.inputValue(), '', '검색에서 빠진 사진의 예전 설명으로 폼을 되돌렸다');
+  });
+
+  await withPage(photoReorderHtml(), async (page) => {
+    await page.click('[data-archive-open]');
+    await page.click('#archiveDetailEdit');
     await page.locator('#editPreview:not([hidden])').waitFor();
 
     const tiles = page.locator('#archiveEditForm [data-file-name] .ar-file-tile');
@@ -733,6 +765,29 @@ async function assertPostArtists(page) {
     assert.equal(after.originalImages, JSON.stringify(['/poster.svg', '/portrait.svg']));
     assert.equal(after.detailImages, JSON.stringify(['/poster.svg', '/portrait.svg']), '상세 수정 버튼 이미지도 동기화되지 않았다');
   });
+
+  for (const [poster, videoTitle] of [['/poster.svg', '지서연'], ['', '2026-12-07 새 업로드']]) {
+    const html = pageHtml('video', { poster, videoTitle }).replace('<script>' + videoJs + '</script>', '');
+    await withPage(html, async (page) => {
+      if (!poster) await page.setViewportSize({ width: 390, height: 700 });
+      const archiveUrl = page.url();
+      const trigger = page.locator('[data-archive-video]');
+      await trigger.click();
+      assert.equal(page.url(), archiveUrl, '재생 스크립트가 준비되기 전에 원본 영상으로 이동했다');
+      await page.addScriptTag({ content: videoJs });
+      if (poster) await trigger.press('Enter');
+      else await trigger.click();
+      const dialog = page.locator('#archiveVideoPlayer');
+      await dialog.waitFor({ state: 'visible' });
+      assert.equal(await dialog.locator('#archiveVideoTitle').innerText(), videoTitle);
+      assert.equal(await dialog.locator('video').getAttribute('poster'), poster || null);
+      await page.waitForFunction(() => document.getElementById('archiveVideoElement').currentTime > 0);
+      assert.equal(page.url(), archiveUrl);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => document.activeElement.matches('[data-archive-video]'));
+    });
+  }
 
   await withPage(pageHtml('video'), async (page) => {
     const card = page.locator('#archiveGrid .ar-card');

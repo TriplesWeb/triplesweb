@@ -346,16 +346,15 @@ class UploadImageResizeServiceTest {
             assertThat(executor.submit(() -> service.getOrCreatePreview(third)).get(2, TimeUnit.SECONDS)).isNull();
             assertThat(deferred).hasSize(2);
 
-            var waitingCard = executor.submit(() -> service.requestJpegVariant(third, UploadImageResizeService.CARD_WIDTH));
-            var sharingDetail = executor.submit(() -> service.requestJpegVariant(first, UploadImageResizeService.DETAIL_WIDTH));
+            // 폴백을 확인한 뒤에는 짧은 요청 제한 시간과 무관하게 슬롯 대기와 생성 공유를 검증한다.
+            var waitingCard = executor.submit(() -> service.ensureJpegVariant(third, UploadImageResizeService.CARD_WIDTH));
+            var sharingDetail = executor.submit(() -> service.ensureJpegVariant(first, UploadImageResizeService.DETAIL_WIDTH));
             assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> waitingCard.get(40, TimeUnit.MILLISECONDS));
             assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> sharingDetail.get(40, TimeUnit.MILLISECONDS));
             release.countDown();
 
-            var cardResult = waitingCard.get(5, TimeUnit.SECONDS);
-            assertThat(cardResult.timedOut()).isFalse();
-            assertThat(cardResult.path()).isEqualTo(temp.resolve("thumbs/third.card2-480.jpg"));
-            assertThat(sharingDetail.get(5, TimeUnit.SECONDS).path()).isEqualTo(detail.get(5, TimeUnit.SECONDS));
+            assertThat(waitingCard.get(5, TimeUnit.SECONDS)).isEqualTo(temp.resolve("thumbs/third.card2-480.jpg"));
+            assertThat(sharingDetail.get(5, TimeUnit.SECONDS)).isEqualTo(detail.get(5, TimeUnit.SECONDS));
             assertThat(card.get(5, TimeUnit.SECONDS).path()).isEqualTo(temp.resolve("thumbs/second.card2-480.jpg"));
             assertThat(maxActive.get()).isLessThanOrEqualTo(2);
             verify(service, times(1)).createJpegVariant(eq(first), any(), eq(UploadImageResizeService.DETAIL_WIDTH));
