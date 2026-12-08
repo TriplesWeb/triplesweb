@@ -2256,8 +2256,7 @@
         editForm.dataset.legacyVideoTitle = kind === "video" ? (button.dataset.title || "") : "";
         const descriptionInput = editForm.querySelector("[name='description']");
         if (descriptionInput) {
-            descriptionInput.value = button.dataset.description
-                || (kind === "image" ? (button.dataset.title || "") : "");
+            descriptionInput.value = button.dataset.description || button.dataset.title || "";
         }
         const registered = editForm.querySelector("[name='registeredOn']");
         if (registered) {

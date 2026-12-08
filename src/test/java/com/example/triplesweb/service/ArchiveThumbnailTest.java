@@ -51,12 +51,15 @@ class ArchiveThumbnailTest {
         assertThat(saved.getThumbnailUrl()).isEqualTo("/uploads/images/new.jfif");
     }
 
-    @Test void descriptionEditPreservesLegacyTitleAndThumbnail() throws Exception {
+    @Test void savingPrefilledDescriptionCopiesLegacyTitleWithoutChangingTitleOrThumbnail() throws Exception {
         assertThat(archive.getDescription()).isNull();
-        Archive updated = service.update(7L, null, List.of(), "서연", null, false, null, null, " 새 설명 ");
+        Archive updated = service.update(7L, null, List.of(), "서연", null, false, null, null, archive.getTitle());
         assertThat(updated.getTitle()).isEqualTo("영상");
-        assertThat(updated.getDescription()).isEqualTo("새 설명");
+        assertThat(updated.getDescription()).isEqualTo("영상");
         assertThat(updated.getThumbnailUrl()).isEqualTo("/uploads/images/old.webp");
+
+        service.update(7L, null, List.of(), "서연", null, false, null, null, " 새 설명 ");
+        assertThat(updated.getDescription()).isEqualTo("새 설명");
 
         service.update(7L, null, List.of(), "서연", null, false, null, null, "");
         assertThat(updated.getDescription()).isNull();

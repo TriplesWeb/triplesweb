@@ -790,6 +790,10 @@ async function assertPostArtists(page) {
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.activeElement.matches('[data-archive-video]'));
+      await trigger.click();
+      await dialog.getByRole('button', { name: '수정하기' }).click();
+      await page.locator('#editPreview .ar-preview-video-card').waitFor();
+      assert.equal(await page.locator('#archiveEditForm [name="description"]').inputValue(), expected);
     });
   }
 
@@ -821,7 +825,7 @@ async function assertPostArtists(page) {
     await page.locator('#editPreview .ar-preview-video-card').waitFor();
     const form = page.locator('#archiveEditForm');
     assert.equal(await form.locator('[name="title"]').count(), 0);
-    assert.equal(await form.locator('[name="description"]').inputValue(), '');
+    assert.equal(await form.locator('[name="description"]').inputValue(), '지서연');
 
     const preview = await page.evaluate(() => {
       const card = document.querySelector('#editPreview .ar-preview-card');
@@ -866,10 +870,14 @@ async function assertPostArtists(page) {
       path: path.join(artifactDir, 'archive-edit-preview-video-card.png')
     });
 
-    await form.locator('[name="description"]').fill('수정한 영상 설명');
-    assert.equal(await form.locator('[data-preview-title]').innerText(), '수정한 영상 설명');
     await page.evaluate(() => { window.refreshArchiveGrid = async () => {}; });
     await page.route('**/media/archive/1/edit', route => route.fulfill({ status: 200, body: 'ok' }));
+    const initialBody = await archiveSave(page, form, '/media/archive/1/edit');
+    assert.equal(initialBody.get('description'), '지서연');
+    assert.equal(initialBody.has('title'), false);
+
+    await form.locator('[name="description"]').fill('수정한 영상 설명');
+    assert.equal(await form.locator('[data-preview-title]').innerText(), '수정한 영상 설명');
     const editBody = await archiveSave(page, form, '/media/archive/1/edit');
     assert.equal(editBody.get('description'), '수정한 영상 설명');
     assert.equal(editBody.has('title'), false);
