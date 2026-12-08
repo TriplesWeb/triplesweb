@@ -56,9 +56,9 @@ class ArchiveCastPagingTest {
                 "first", false, "combo-2", List.of(), units, ArchiveSort.NEWEST);
 
         assertThat(first.page().getTotalElements()).isEqualTo(2);
-        assertThat(first.page().getContent()).extracting(Archive::getTitle).containsExactly("둘째 쌍");
-        assertThat(second.page().getContent()).extracting(Archive::getTitle).containsExactly("첫 쌍");
-        assertThat(source.page().getContent()).extracting(Archive::getTitle).containsExactly("첫 쌍");
+        assertThat(first.page().getContent()).extracting(Archive::getDescription).containsExactly("둘째 쌍");
+        assertThat(second.page().getContent()).extracting(Archive::getDescription).containsExactly("첫 쌍");
+        assertThat(source.page().getContent()).extracting(Archive::getDescription).containsExactly("첫 쌍");
         assertThat(source.availableSources()).containsExactlyInAnyOrder("FIRST", "SECOND");
     }
 
@@ -133,7 +133,7 @@ class ArchiveCastPagingTest {
 
         assertThat(first.page().getContent()).extracting(Archive::getId).containsExactly(shared.getId());
         assertThat(first.page().getTotalElements()).isEqualTo(1);
-        assertThat(second.page().getContent()).extracting(Archive::getTitle).containsExactly("두 번째 유닛", "두 유닛");
+        assertThat(second.page().getContent()).extracting(Archive::getDescription).containsExactly("두 번째 유닛", "두 유닛");
         assertThat(second.page().getTotalElements()).isEqualTo(2);
         assertThat(Hibernate.isInitialized(first.page().getContent().get(0).getUnitIds())).isTrue();
         assertThat(first.page().getContent().get(0).getUnitIds()).containsExactlyInAnyOrder(7L, 8L);
@@ -182,7 +182,7 @@ class ArchiveCastPagingTest {
 
     private List<String> page(ArchiveSort sort, int page) {
         return service().pageByType(MediaType.IMAGE, page, 2, null, List.of(), null, null,
-                null, false, false, sort).getContent().stream().map(Archive::getTitle).toList();
+                null, false, false, sort).getContent().stream().map(Archive::getDescription).toList();
     }
 
     private ArchiveService service() {

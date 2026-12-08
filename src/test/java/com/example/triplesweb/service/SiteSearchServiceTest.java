@@ -168,7 +168,7 @@ class SiteSearchServiceTest {
     @Test
     void mediaInfoAndScheduleTabsMapCanonicalLinks() {
         Archive photo = new Archive();
-        photo.setTitle("서연 직캠");
+        photo.setDescription("서연 직캠");
         photo.setArtistNames("서연");
         when(archives.searchLatestByType(eq(MediaType.IMAGE), eq("서연"), eq(8)))
                 .thenReturn(List.of(photo));
@@ -185,7 +185,7 @@ class SiteSearchServiceTest {
 
         SiteSearchService.Page mediaPage = search.search("서연", "media");
         assertThat(tab(mediaPage, "media").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .contains("/media/archive?q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
+                .contains("/media/archive/all?type=image&q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
                         "/media/official/abcdefghijk");
         assertThat(tab(mediaPage, "info").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .containsExactly("/info/goods/5");
@@ -202,8 +202,8 @@ class SiteSearchServiceTest {
 
     @Test
     void sortsMediaAcrossSourcesByDateBeforeLimit() {
-        Archive photo = new Archive(); photo.setTitle("지연 사진"); photo.setRegisteredOn(LocalDate.of(2025, 1, 1));
-        Archive video = new Archive(); video.setTitle("지연 영상"); video.setRegisteredOn(LocalDate.of(2026, 1, 1));
+        Archive photo = new Archive(); photo.setDescription("지연 사진"); photo.setRegisteredOn(LocalDate.of(2025, 1, 1));
+        Archive video = new Archive(); video.setDescription("지연 영상"); video.setRegisteredOn(LocalDate.of(2026, 1, 1));
         when(archives.searchLatestByType(MediaType.IMAGE, "지연", 8)).thenReturn(List.of(photo));
         when(archives.searchLatestByType(MediaType.VIDEO, "지연", 8)).thenReturn(List.of(video));
         when(media.allByTab("mv")).thenReturn(List.of(
@@ -212,6 +212,18 @@ class SiteSearchServiceTest {
         assertThat(tab(search.search("지연", null), "media").getHits())
                 .extracting(SiteSearchService.Hit::getLabel)
                 .containsExactly("지연 미디어 최신", "지연 영상", "지연 사진", "지연 미디어 과거");
+    }
+
+    @Test
+    void videoSearchResultUsesDescription() {
+        Archive video = new Archive();
+        video.setDescription("연습 영상");
+        when(archives.searchLatestByType(MediaType.VIDEO, "연습", 8)).thenReturn(List.of(video));
+
+        assertThat(tab(search.search("연습", null), "media").getHits()).singleElement().satisfies(hit -> {
+            assertThat(hit.getLabel()).isEqualTo("연습 영상");
+            assertThat(hit.getHref()).isEqualTo("/media/archive/all?type=video&q=%EC%97%B0%EC%8A%B5%20%EC%98%81%EC%83%81");
+        });
     }
 
     @Test
@@ -333,7 +345,7 @@ class SiteSearchServiceTest {
     @Test
     void initialSearchDefersInactiveTabsAndLazyTabsMatchTheFullSearch() {
         Archive photo = new Archive();
-        photo.setTitle("서연 직캠");
+        photo.setDescription("서연 직캠");
         when(archives.searchLatestByType(eq(MediaType.IMAGE), eq("서연"), eq(8))).thenReturn(List.of(photo));
         when(media.allByTab(anyString())).thenReturn(List.of());
         when(media.allByTab("mv")).thenReturn(List.of(MediaDto.builder()

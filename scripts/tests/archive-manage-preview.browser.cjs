@@ -37,7 +37,7 @@ ${site}${css}${siteUi}
 <body class="site-page">
 <main class="archive-page" data-archive-kind="image" data-date-label="사진 날짜">
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="1" data-title="" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="1" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
       <button type="button" class="ar-photo-link" data-archive-open aria-label="자세히 보기"><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>지서연</h3>
@@ -125,7 +125,7 @@ ${site}${css}${siteUi}
 <body class="site-page">
 <main class="archive-page" data-archive-kind="image" data-date-label="사진 날짜">
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="1" data-title="" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="1" data-description="지서연" data-headline="지서연" data-artists="지연" data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg"]' data-registered="2026-10-25" data-source="COSMO_ROOM" data-source-label="코스모룸">
       <button type="button" class="ar-photo-link" data-archive-open aria-label="자세히 보기"><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>지서연</h3>
@@ -201,7 +201,7 @@ ${site}${css}${siteUi}
 </body></html>`;
 }
 
-function pageHtml(kind, { postArtists = false, poster = '/poster.svg', videoTitle = '지서연' } = {}) {
+function pageHtml(kind, { postArtists = false, poster = '/poster.svg', videoTitle = '옛 제목', videoDescription = '지서연' } = {}) {
   const isVideo = kind === 'video';
   const noun = isVideo ? '영상' : '사진';
   const previewLabel = '목록에서 보이는 모습';
@@ -221,9 +221,8 @@ function pageHtml(kind, { postArtists = false, poster = '/poster.svg', videoTitl
         <div><p>${previewLabel}</p><div class="ar-preview-card"></div></div>
         <p class="ar-preview-error" data-preview-error hidden></p>
       </div>`;
-  const titleField = isVideo
-    ? '<label class="ar-field">제목<input type="text" name="title"></label>'
-    : '<label class="ar-field">설명<textarea name="description" rows="3"></textarea></label>';
+  const descriptionField = '<label class="ar-field">설명<textarea name="description" rows="3"></textarea></label>';
+  const headline = isVideo ? videoDescription : '지서연';
   const additionalMembers = postArtists ? ['서연', '혜린'].map(name =>
     `<button type="button" class="mpp-item" data-value="${name}" aria-pressed="false">${name}</button>`).join('') : '';
   const unitPicker = postArtists
@@ -239,11 +238,11 @@ ${site}${css}${siteUi}
 <body class="site-page site-admin-enabled">
 <main class="archive-page" data-archive-kind="${kind}" data-date-label="${noun} 날짜" data-default-artists="${postArtists ? '' : '지연'}">
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="1" data-title="${isVideo ? videoTitle : ''}" data-description="${isVideo ? '' : '지서연'}" data-headline="지서연" data-artists="지연" data-url="${isVideo ? videoUrl : '/portrait.svg'}" data-images='${isVideo ? '' : '["/portrait.svg","/poster.svg"]'}' data-registered="2026-10-25" data-thumbnail-url="${isVideo ? poster : ''}" data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="1" data-description="${isVideo ? videoDescription : '지서연'}" data-headline="${headline}" data-artists="지연" data-url="${isVideo ? videoUrl : '/portrait.svg'}" data-images='${isVideo ? '' : '["/portrait.svg","/poster.svg"]'}' data-registered="2026-10-25" data-thumbnail-url="${isVideo ? poster : ''}" data-source="COSMO_ROOM" data-source-label="코스모룸">
       ${isVideo
         ? videoTrigger
           .replace('{{file.url}}', videoUrl)
-          .replace('{{#title}}{{title}}{{/title}}{{^title}}영상{{/title}}', videoTitle)
+          .replace('{{#hasHeadline}}{{headline}}{{/hasHeadline}}{{^hasHeadline}}영상{{/hasHeadline}}', headline || '영상')
           .replace(/{{#thumbnailUrl}}([\s\S]*?){{\/thumbnailUrl}}/, (_, image) => poster ? image : '')
           .replaceAll('{{thumbnailUrl}}', poster)
         : '<button type="button" class="ar-photo-link"><img src="/portrait.svg" alt=""></button>'}
@@ -262,9 +261,9 @@ ${site}${css}${siteUi}
 <div class="ar-dialog" id="uploadModal" hidden>
   <div class="ar-dialog-panel">
     <form id="archiveUploadForm" enctype="multipart/form-data" data-upload-url="/media/archive/upload/${kind}">
-      ${titleField}
+      ${descriptionField}
       <label class="ar-field">${noun} 날짜<input type="date" name="registeredOn"></label>
-      ${postArtists ? '<select name="source"><option value="COSMO_ROOM">코스모룸</option></select>' : ''}
+      ${postArtists || isVideo ? '<select name="source"><option value="COSMO_ROOM">코스모룸</option></select>' : ''}
       <div class="member-portrait-picker" id="archive-upload-picker">
         <button type="button" class="mpp-item" data-value="지연" data-name="지연" data-frame="24" style="--artist-color:#7bba8d" aria-pressed="false">
           <span class="artist-tab-avatar"><img class="artist-tab-photo" src="/portrait.svg" alt=""></span>
@@ -282,14 +281,14 @@ ${site}${css}${siteUi}
       </span>
       ${isVideo ? '<input type="file" name="thumbnail" accept="image/*"><div class="ar-thumbnail-preview" data-thumbnail-preview hidden><img alt=""><p data-thumbnail-info></p></div>' : ''}
       ${isVideo ? videoPreviewShell('uploadPreview', '원본') : imagePreviewShell('uploadPreview', '원본')}
-      ${postArtists ? '<button type="submit">저장</button>' : ''}
+      ${postArtists || isVideo ? '<button type="submit">저장</button>' : ''}
     </form>
   </div>
 </div>
 <div class="ar-dialog" id="editModal" hidden>
   <div class="ar-dialog-panel">
     <form id="archiveEditForm" enctype="multipart/form-data">
-      ${titleField}
+      ${descriptionField}
       <label class="ar-field">${noun} 날짜<input type="date" name="registeredOn"></label>
       <label class="ar-field">출처<select name="source"><option value="COSMO_ROOM">코스모룸</option></select></label>
       <div class="member-portrait-picker" id="archive-edit-picker">
@@ -309,7 +308,7 @@ ${site}${css}${siteUi}
       </span>
       ${isVideo ? '<input type="file" name="thumbnail" accept="image/*"><input type="hidden" name="clearThumbnail" value="false"><div class="ar-thumbnail-preview" data-thumbnail-preview hidden><img alt=""><p data-thumbnail-info></p></div>' : ''}
       ${isVideo ? videoPreviewShell('editPreview', '현재 ' + noun) : imagePreviewShell('editPreview', '현재 사진')}
-      ${postArtists ? '<button type="submit">저장</button>' : ''}
+      ${postArtists || isVideo ? '<button type="submit">저장</button>' : ''}
     </form>
   </div>
 </div>
@@ -766,8 +765,12 @@ async function assertPostArtists(page) {
     assert.equal(after.detailImages, JSON.stringify(['/poster.svg', '/portrait.svg']), '상세 수정 버튼 이미지도 동기화되지 않았다');
   });
 
-  for (const [poster, videoTitle] of [['/poster.svg', '지서연'], ['', '2026-12-07 새 업로드']]) {
-    const html = pageHtml('video', { poster, videoTitle }).replace('<script>' + videoJs + '</script>', '');
+  for (const { poster, videoTitle, videoDescription, expected } of [
+    { poster: '/poster.svg', videoTitle: '기존 제목', videoDescription: '', expected: '' },
+    { poster: '', videoTitle: '기존 제목', videoDescription: '영상 설명', expected: '영상 설명' },
+    { poster: '', videoTitle: '', videoDescription: '', expected: '' }
+  ]) {
+    const html = pageHtml('video', { poster, videoTitle, videoDescription }).replace('<script>' + videoJs + '</script>', '');
     await withPage(html, async (page) => {
       if (!poster) await page.setViewportSize({ width: 390, height: 700 });
       const archiveUrl = page.url();
@@ -779,13 +782,18 @@ async function assertPostArtists(page) {
       else await trigger.click();
       const dialog = page.locator('#archiveVideoPlayer');
       await dialog.waitFor({ state: 'visible' });
-      assert.equal(await dialog.locator('#archiveVideoTitle').innerText(), videoTitle);
+      assert.equal(await dialog.locator('#archiveVideoDescription').textContent(), expected);
+      assert.equal(await dialog.locator('#archiveVideoDescription').isVisible(), Boolean(expected));
       assert.equal(await dialog.locator('video').getAttribute('poster'), poster || null);
       await page.waitForFunction(() => document.getElementById('archiveVideoElement').currentTime > 0);
       assert.equal(page.url(), archiveUrl);
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.activeElement.matches('[data-archive-video]'));
+      await trigger.click();
+      await dialog.getByRole('button', { name: '수정하기' }).click();
+      await page.locator('#editPreview .ar-preview-video-card').waitFor();
+      assert.equal(await page.locator('#archiveEditForm [name="description"]').inputValue(), expected);
     });
   }
 
@@ -796,7 +804,7 @@ async function assertPostArtists(page) {
     await page.setViewportSize({ width: 390, height: 700 });
     await card.locator('[data-archive-video]').click();
     await dialog.waitFor({ state: 'visible' });
-    assert.equal(await dialog.locator('#archiveVideoTitle').innerText(), '지서연');
+    assert.equal(await dialog.locator('#archiveVideoDescription').innerText(), '지서연');
     assert.equal(await dialog.locator('#archiveVideoOriginal').count(), 0);
     assert.equal(await dialog.locator('a', { hasText: '원본 영상' }).count(), 0);
     assert.equal(await dialog.locator('time').getAttribute('datetime'), '2026-10-25');
@@ -815,7 +823,9 @@ async function assertPostArtists(page) {
     await dialog.getByRole('button', { name: '수정하기' }).click();
     await dialog.waitFor({ state: 'hidden' });
     await page.locator('#editPreview .ar-preview-video-card').waitFor();
-    assert.equal(await page.locator('#archiveEditForm [name=title]').inputValue(), '지서연');
+    const form = page.locator('#archiveEditForm');
+    assert.equal(await form.locator('[name="title"]').count(), 0);
+    assert.equal(await form.locator('[name="description"]').inputValue(), '지서연');
 
     const preview = await page.evaluate(() => {
       const card = document.querySelector('#editPreview .ar-preview-card');
@@ -859,6 +869,47 @@ async function assertPostArtists(page) {
     await page.locator('#editPreview .ar-preview-video-card').screenshot({
       path: path.join(artifactDir, 'archive-edit-preview-video-card.png')
     });
+
+    await page.evaluate(() => { window.refreshArchiveGrid = async () => {}; });
+    await page.route('**/media/archive/1/edit', route => route.fulfill({ status: 200, body: 'ok' }));
+    const initialBody = await archiveSave(page, form, '/media/archive/1/edit');
+    assert.equal(initialBody.get('description'), '지서연');
+    assert.equal(initialBody.has('title'), false);
+
+    await form.locator('[name="description"]').fill('수정한 영상 설명');
+    assert.equal(await form.locator('[data-preview-title]').innerText(), '수정한 영상 설명');
+    const editBody = await archiveSave(page, form, '/media/archive/1/edit');
+    assert.equal(editBody.get('description'), '수정한 영상 설명');
+    assert.equal(editBody.has('title'), false);
+
+    await form.locator('[name="description"]').fill('');
+    assert.equal(await form.locator('[data-preview-title]').innerText(), '영상');
+    await page.evaluate(() => {
+      window.refreshArchiveGrid = async () => {
+        const card = document.querySelector('#archiveGrid .ar-card');
+        card.dataset.description = '';
+        card.dataset.headline = '';
+      };
+    });
+    const cleared = await archiveSave(page, form, '/media/archive/1/edit');
+    assert.equal(cleared.get('description'), '');
+    assert.equal(cleared.has('title'), false);
+    assert.equal(await form.locator('[name="description"]').inputValue(), '');
+
+    await page.keyboard.press('Escape');
+    await page.locator('#editModal').waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.showAddModal());
+    const upload = page.locator('#archiveUploadForm');
+    assert.equal(await upload.locator('[name="title"]').count(), 0);
+    await upload.locator('[name="description"]').fill('새 영상 설명');
+    await upload.locator('[name="registeredOn"]').fill('2026-10-25');
+    await upload.locator('[name="file"]').setInputFiles(path.join(__dirname, 'fixtures/tiny-motion.mp4'));
+    await page.locator('#uploadPreview:not([hidden]):not([data-pending]):not([data-invalid])').waitFor();
+    assert.equal(await upload.locator('[data-preview-title]').innerText(), '새 영상 설명');
+    await page.route('**/media/archive/upload/video', route => route.fulfill({ status: 200, body: 'ok' }));
+    const uploadBody = await archiveSave(page, upload, '/media/archive/upload/video');
+    assert.equal(uploadBody.get('description'), '새 영상 설명');
+    assert.equal(uploadBody.has('title'), false);
 
     await page.keyboard.press('Escape');
     await card.locator('[data-archive-video]').click();

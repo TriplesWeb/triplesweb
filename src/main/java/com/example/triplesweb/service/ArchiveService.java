@@ -264,10 +264,12 @@ public class ArchiveService {
 
     private static List<Order> criteriaOrders(CriteriaBuilder cb, Root<Archive> root, ArchiveSort sort) {
         Expression<LocalDate> date = root.get("registeredOn");
-        Expression<String> title = cb.coalesce(root.get("title"), "");
         return switch (sort == null ? ArchiveSort.NEWEST : sort) {
             case OLDEST -> List.of(cb.asc(date), cb.asc(root.get("id")));
-            case TITLE -> List.of(cb.asc(title), cb.desc(root.get("id")));
+            case TITLE -> {
+                Expression<String> description = cb.coalesce(cb.trim(root.get("description")), "");
+                yield List.of(cb.asc(description), cb.desc(root.get("id")));
+            }
             case FIRST_MEMBER -> List.of(cb.asc(root.get("castMemberRank")), cb.desc(root.get("id")));
             case LAST_MEMBER -> {
                 Expression<Integer> rank = root.get("castMemberRank");
@@ -566,9 +568,7 @@ public class ArchiveService {
             predicates.add(cb.equal(root.get("file").get("mediaType"), type));
             if (!q.isEmpty()) {
                 String pattern = "%" + q.toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("title")), pattern),
-                        cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern)));
+                predicates.add(cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern));
             }
             if (from != null) predicates.add(cb.greaterThanOrEqualTo(root.get("registeredOn"), from));
             if (to != null) predicates.add(cb.lessThanOrEqualTo(root.get("registeredOn"), to));
@@ -682,16 +682,12 @@ public class ArchiveService {
             throw new IllegalArgumentException("업로드 할 파일이 없습니다.");
         }
         MediaType resolved = requestedType == null ? MediaType.OTHER : requestedType;
-        String safeTitle = (title == null) ? "" : title.trim();
-        if (safeTitle.isEmpty() && resolved == MediaType.VIDEO) {
-            throw new IllegalArgumentException("제목을 입력해주세요.");
-        }
         if (resolved == MediaType.IMAGE) {
             ensureUniqueImagePost(registeredOn, source, description, artistNames);
         }
         SavedMeta meta = fileStorageService.saveWithMeta(file);   // SavedMeta 채워서 반환
         coerceType(requestedType, meta);
-        Archive archive = new Archive(safeTitle, meta);
+        Archive archive = new Archive(meta);
         archive.setDescription(normalizeDescription(description));
         archive.setArtistNames(artistNames == null ? "" : artistNames.trim());
         if (registeredOn != null) archive.setRegisteredOn(registeredOn);
@@ -724,7 +720,6 @@ public class ArchiveService {
         }
         validateCoverIndex(coverIndex, uploads.size());
         ensureUniqueImagePost(registeredOn, source, description, artistNames);
-        String safeTitle = title == null ? "" : title.trim();
         List<SavedMeta> metas = new ArrayList<>(uploads.size());
         List<String> urls = new ArrayList<>(uploads.size());
         for (MultipartFile file : uploads) {
@@ -733,7 +728,7 @@ public class ArchiveService {
             metas.add(meta);
             urls.add(meta.getUrl());
         }
-        Archive archive = new Archive(safeTitle, metas.get(coverIndex));
+        Archive archive = new Archive(metas.get(coverIndex));
         archive.setDescription(normalizeDescription(description));
         archive.setArtistNames(artistNames == null ? "" : artistNames.trim());
         if (registeredOn != null) archive.setRegisteredOn(registeredOn);
@@ -806,11 +801,17 @@ public class ArchiveService {
     @Transactional
     public Archive uploadVideoOnly(MultipartFile file, String title, MediaType type, String artistNames, MultipartFile thumbnail,
                                    LocalDate registeredOn, String source) throws IOException {
+        return uploadVideoOnly(file, title, type, artistNames, thumbnail, registeredOn, source, null);
+    }
+
+    @Transactional
+    public Archive uploadVideoOnly(MultipartFile file, String title, MediaType type, String artistNames, MultipartFile thumbnail,
+                                   LocalDate registeredOn, String source, String description) throws IOException {
         if (type != null && type != MediaType.VIDEO) {
             throw new IllegalArgumentException("비디오 파일만 업로드 가능합니다.");
         }
         validateThumbnail(thumbnail);
-        Archive archive = save(file, title, MediaType.VIDEO, artistNames, registeredOn, source);
+        Archive archive = save(file, title, MediaType.VIDEO, artistNames, registeredOn, source, description);
         return finishVideo(archive, thumbnail);
     }
 
@@ -913,11 +914,6 @@ public class ArchiveService {
         if (thumbnail != null && !thumbnail.isEmpty() && archive.getType() != MediaType.VIDEO) {
             throw new IllegalArgumentException("영상 아카이브에만 썸네일을 설정할 수 있습니다.");
         }
-        String safeTitle = title == null ? "" : title.trim();
-        if (safeTitle.isEmpty() && archive.getType() == MediaType.VIDEO) {
-            throw new IllegalArgumentException("제목을 입력해주세요.");
-        }
-        archive.setTitle(safeTitle);
         if (description != null || archive.getType() == MediaType.IMAGE) {
             archive.setDescription(normalizeDescription(description));
         }

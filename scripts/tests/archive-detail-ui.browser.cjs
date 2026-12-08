@@ -66,7 +66,7 @@ ${site}${css}${siteUi}${chemCss}
     </div>
   </section>
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="7" data-title="지연" data-artists="지연" data-registered="2026-11-16" data-url="/portrait.svg" data-images='["/portrait.svg"]' data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" data-id="7" data-description="지연" data-headline="지연" data-artists="지연" data-registered="2026-11-16" data-url="/portrait.svg" data-images='["/portrait.svg"]' data-source="COSMO_ROOM" data-source-label="코스모룸">
       <button type="button" class="ar-photo-link" data-archive-open><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>지연</h3>
@@ -79,7 +79,7 @@ ${site}${css}${siteUi}${chemCss}
         </div>
       </div>
     </article>
-    <article class="ar-panel ar-card" id="pair-card" data-id="2" data-title="마유 주빈" data-artists="마유,주빈" data-registered="2026-11-05" data-url="/portrait.svg" data-images='["/portrait.svg"]' data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" id="pair-card" data-id="2" data-description="마유 주빈" data-headline="마유 주빈" data-artists="마유,주빈" data-registered="2026-11-05" data-url="/portrait.svg" data-images='["/portrait.svg"]' data-source="COSMO_ROOM" data-source-label="코스모룸">
       <button type="button" class="ar-photo-link" data-archive-open><img src="/portrait.svg" alt=""></button>
       <div class="ar-body"><h3>마유 주빈</h3>
         <div class="ar-card-members" hidden>
@@ -88,7 +88,7 @@ ${site}${css}${siteUi}${chemCss}
         </div>
       </div>
     </article>
-    <article class="ar-panel ar-card" id="album-card" data-id="9" data-title="묶음" data-headline="묶음" data-artists="지연" data-registered="2026-11-18" data-url="/one.svg" data-images='["/one.svg","/two.svg","/three.svg"]' data-source="COSMO_ROOM" data-source-label="코스모룸">
+    <article class="ar-panel ar-card" id="album-card" data-id="9" data-description="묶음" data-headline="묶음" data-artists="지연" data-registered="2026-11-18" data-url="/one.svg" data-images='["/one.svg","/two.svg","/three.svg"]' data-source="COSMO_ROOM" data-source-label="코스모룸">
       <button type="button" class="ar-photo-link" data-archive-open>
         <img src="/one.svg" alt="">
         <span class="ar-card-count" aria-label="3장">3</span>
@@ -536,7 +536,7 @@ ${chemistryModals}
       const card = document.createElement('article');
       card.className = 'ar-panel ar-card';
       card.dataset.id = '24';
-      card.dataset.title = '전원';
+      card.dataset.description = '전원';
       card.dataset.url = '/portrait.svg';
       card.innerHTML = '<button type="button" class="ar-photo-link" data-archive-open></button><div class="ar-card-members" hidden>'
         + names.map((name) => '<span class="unit-member-chip" title="' + name + '"><span>' + name + '</span></span>').join('')

@@ -144,8 +144,8 @@
                 <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
             </div>
             <div class="ar-dialog-body">
-                <label class="ar-field">제목
-                    <input type="text" name="title" placeholder="영상 제목을 입력하세요" required>
+                <label class="ar-field">설명
+                    <textarea name="description" rows="3" placeholder="영상 설명을 입력하세요"></textarea>
                 </label>
                 {{>partials/archive-date-field}}
                 <label class="ar-field">출처
@@ -197,8 +197,8 @@
                 <h2 id="editModalLabel">영상 수정</h2>
             </div>
             <div class="ar-dialog-body">
-                <label class="ar-field">제목
-                    <input type="text" name="title" required>
+                <label class="ar-field">설명
+                    <textarea name="description" rows="3" placeholder="영상 설명을 입력하세요"></textarea>
                 </label>
                 {{>partials/archive-date-field}}
                 {{>partials/archive-source-field}}

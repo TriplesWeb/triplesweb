@@ -1,4 +1,4 @@
-<div id="archiveFilterResponse">
+<div id="archiveFilterResponse" data-kind="{{#imageArchive}}image{{/imageArchive}}{{#videoArchive}}video{{/videoArchive}}" data-date-label="{{mediaDateLabel}}" data-home-path="{{archiveHomePath}}" data-source="{{#hasSourceFilter}}{{sourceKey}}{{/hasSourceFilter}}">
     <div class="ar-headline"{{#folderAccent}} style="--folder-color: {{folderAccent}}"{{/folderAccent}}>
                 {{>partials/archive-folder-title}}
     </div>

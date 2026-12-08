@@ -14,7 +14,7 @@
         {{^hasArchiveNext}}<a class="ar-pager-step is-disabled" aria-disabled="true">다음</a>{{/hasArchiveNext}}
     </div>
     <form class="ar-page-jump" method="get" action="{{archivePath}}" aria-label="페이지 이동">
-        {{#videoArchive}}<input type="hidden" name="type" value="video">{{/videoArchive}}
+        <input type="hidden" name="type" value="{{#imageArchive}}image{{/imageArchive}}{{#videoArchive}}video{{/videoArchive}}">
         {{#folderKey}}<input type="hidden" name="folder" value="{{folderKey}}">{{/folderKey}}
         {{#hasCombo}}<input type="hidden" name="combo" value="{{comboValue}}">{{/hasCombo}}
         {{#hasSourceFilter}}<input type="hidden" name="source" value="{{sourceKey}}">{{/hasSourceFilter}}

@@ -100,10 +100,9 @@ class ArchiveUpdateCoverMetaTest {
     }
 
     @Test
-    void updateClearsPhotoDescriptionAndLegacyTitle() throws Exception {
+    void updateClearsPhotoDescription() throws Exception {
         Archive existing = imagePost("/uploads/images/a.jpg", "[\"/uploads/images/a.jpg\"]");
         existing.setDescription("기존 설명");
-        existing.setTitle("예전 사진 제목");
         when(archiveRepository.findById(179L)).thenReturn(Optional.of(existing));
         when(archiveRepository.save(any(Archive.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -111,13 +110,11 @@ class ArchiveUpdateCoverMetaTest {
                 LocalDate.of(2023, 4, 24), "MAGAZINE", "", existing.getImagesJson(), null);
 
         assertThat(updated.getDescription()).isNull();
-        assertThat(updated.getTitle()).isEmpty();
     }
 
     private static Archive imagePost(String coverUrl, String imagesJson) {
         Archive archive = new Archive();
         archive.setId(179L);
-        archive.setTitle("");
         archive.setArtistNames("윤서연");
         archive.setImagesJson(imagesJson);
         archive.setFile(SavedMeta.builder()

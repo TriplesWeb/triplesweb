@@ -97,7 +97,7 @@
         slides.forEach((slide, index) => {
             slide.setAttribute('role', 'group');
             slide.setAttribute('aria-roledescription', '슬라이드');
-            slide.setAttribute('aria-label', `${index + 1} / ${slides.length}: ${slide.dataset.title || '사진'}`);
+            slide.setAttribute('aria-label', `${index + 1} / ${slides.length}: ${slide.dataset.description || slide.dataset.headline || '사진'}`);
         });
         const keep = slides.findIndex(slide => slide.dataset.id === previousActive);
         goTo(keep >= 0 ? keep : 0, false);

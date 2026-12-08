@@ -3,7 +3,7 @@
     const video = document.getElementById('archiveVideoElement');
     if (!dialog || !video || typeof dialog.showModal !== 'function') return;
     video.volume = 0.3; // HTMLMediaElement volume uses a 0–1 scale.
-    const title = document.getElementById('archiveVideoTitle');
+    const description = document.getElementById('archiveVideoDescription');
     const status = document.getElementById('archiveVideoStatus');
     const meta = document.getElementById('archiveVideoMeta');
     const date = document.getElementById('archiveVideoDate');
@@ -70,7 +70,11 @@
         const card = button?.closest('.ar-card');
         if (!card?.dataset.url) return;
         trigger = button;
-        if (title) title.textContent = card.dataset.title || '영상 재생';
+        const headline = card.dataset.headline || "";
+        if (description) {
+            description.hidden = !headline;
+            description.textContent = headline;
+        }
         const { id, url, thumbnailUrl, registered, sourceLabel, source: sourceValue } = card.dataset;
         video.src = url;
         if (thumbnailUrl) video.poster = thumbnailUrl;
@@ -97,7 +101,7 @@
         if (meta) meta.hidden = (!date || date.hidden) && (!source || source.hidden) && (!unit || unit.hidden);
 
         if (edit) Object.assign(edit.dataset, card.dataset);
-        if (remove) Object.assign(remove.dataset, { id, title: card.dataset.title });
+        if (remove) Object.assign(remove.dataset, { id, description: headline });
         message('');
         if (!dialog.open) {
             previousOverflow = document.body.style.overflow;
