@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ArchiveVideoDescriptionMigrationTest {
     @Test
-    void copiesOnlyMissingVideoDescriptionsAndCanBeRunAgain() throws Exception {
+    void movesMissingVideoDescriptionsAndClearsOnlyVideoTitles() throws Exception {
         var source = new DriverManagerDataSource(
                 "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         var jdbc = new JdbcTemplate(source);
@@ -21,7 +21,7 @@ class ArchiveVideoDescriptionMigrationTest {
                 CREATE TABLE archive (
                     id BIGINT PRIMARY KEY,
                     media_type VARCHAR(20),
-                    title VARCHAR(255),
+                    title VARCHAR(255) NOT NULL,
                     description TEXT
                 )
                 """);
@@ -33,12 +33,10 @@ class ArchiveVideoDescriptionMigrationTest {
                     (4, 'VIDEO', '다른 영상 제목', '직접 쓴 설명'),
                     (5, 'VIDEO', '', NULL),
                     (6, 'VIDEO', '   ', ''),
-                    (7, 'VIDEO', NULL, NULL),
                     (8, 'IMAGE', '사진 제목', NULL),
                     (9, 'IMAGE', '두 번째 사진 제목', ''),
                     (10, 'OTHER', '기타 자료 제목', NULL)
                 """);
-        var titles = jdbc.queryForList("SELECT title FROM archive ORDER BY id", String.class);
 
         Flyway.configure().dataSource(source).baselineOnMigrate(true).baselineVersion("202612081339")
                 .target("202612081340").locations("classpath:db/migration").load().migrate();
@@ -46,9 +44,9 @@ class ArchiveVideoDescriptionMigrationTest {
         var descriptions = jdbc.queryForList("SELECT description FROM archive ORDER BY id", String.class);
         assertThat(descriptions).containsExactly(
                 "기존 영상 제목", "빈 설명인 영상", "공백 설명인 영상", "직접 쓴 설명",
-                null, "", null, null, "", null);
-        assertThat(jdbc.queryForList("SELECT title FROM archive ORDER BY id", String.class))
-                .containsExactlyElementsOf(titles);
+                null, "", null, "", null);
+        var titles = jdbc.queryForList("SELECT title FROM archive ORDER BY id", String.class);
+        assertThat(titles).containsExactly("", "", "", "", "", "", "사진 제목", "두 번째 사진 제목", "기타 자료 제목");
 
         try (var connection = source.getConnection()) {
             ScriptUtils.executeSqlScript(connection,
@@ -56,5 +54,7 @@ class ArchiveVideoDescriptionMigrationTest {
         }
         assertThat(jdbc.queryForList("SELECT description FROM archive ORDER BY id", String.class))
                 .containsExactlyElementsOf(descriptions);
+        assertThat(jdbc.queryForList("SELECT title FROM archive ORDER BY id", String.class))
+                .containsExactlyElementsOf(titles);
     }
 }
