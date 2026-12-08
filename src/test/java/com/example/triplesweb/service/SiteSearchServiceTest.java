@@ -203,7 +203,7 @@ class SiteSearchServiceTest {
     @Test
     void sortsMediaAcrossSourcesByDateBeforeLimit() {
         Archive photo = new Archive(); photo.setTitle("지연 사진"); photo.setRegisteredOn(LocalDate.of(2025, 1, 1));
-        Archive video = new Archive(); video.setTitle("지연 영상"); video.setRegisteredOn(LocalDate.of(2026, 1, 1));
+        Archive video = new Archive(); video.setDescription("지연 영상"); video.setRegisteredOn(LocalDate.of(2026, 1, 1));
         when(archives.searchLatestByType(MediaType.IMAGE, "지연", 8)).thenReturn(List.of(photo));
         when(archives.searchLatestByType(MediaType.VIDEO, "지연", 8)).thenReturn(List.of(video));
         when(media.allByTab("mv")).thenReturn(List.of(

@@ -894,8 +894,8 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("<button type=\"button\" class=\"ar-photo-link ar-video-thumb\" data-archive-video aria-haspopup=\"dialog\"")))
                 .andExpect(content().string(containsString("id=\"archiveVideoPlayer\"")))
                 .andExpect(content().string(not(containsString("<video controls preload=\"metadata\""))))
-                .andExpect(content().string(containsString("data-headline=\"무대영상\"")))
-                .andExpect(content().string(containsString("aria-label=\"무대영상 자세히 보기\"")))
+                .andExpect(content().string(containsString("data-headline=\"\"")))
+                .andExpect(content().string(containsString("aria-label=\"영상 자세히 보기\"")))
                 .andExpect(content().string(containsString("<h1>아카이브</h1>")))
                 .andExpect(content().string(containsString("영상 날짜")))
                 .andExpect(content().string(containsString("data-admin-only")))
@@ -918,7 +918,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("목록에서 보이는 모습")));
     }
 
-    @Test void videoCardPrefersDescriptionOverLegacyTitle() throws Exception {
+    @Test void videoCardUsesDescriptionAndDoesNotExposeLegacyTitle() throws Exception {
         Archive video = photo();
         video.setTitle("기존 제목");
         video.setDescription("영상 설명");
@@ -927,6 +927,7 @@ class ArchiveControllerTest {
 
         mvc.perform(get("/media/archive").param("type", "video").param("folder", "s"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("기존 제목"))))
                 .andExpect(content().string(containsString("data-description=\"영상 설명\"")))
                 .andExpect(content().string(containsString("data-headline=\"영상 설명\"")))
                 .andExpect(content().string(containsString("aria-label=\"영상 설명 자세히 보기\"")));

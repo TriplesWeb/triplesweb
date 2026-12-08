@@ -48,11 +48,11 @@ class SearchLatestRepositoryTest {
     }
 
     @Test
-    void videoSearchMatchesDescriptionAndLegacyTitle() {
+    void videoSearchMatchesOnlyDescription() {
         Archive video = archive("", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
         video.setDescription("WAV practice");
         archives.save(video);
-        Archive legacy = archives.save(archive("WAV legacy", MediaType.VIDEO, LocalDate.of(2026, 10, 1)));
+        archives.save(archive("WAV legacy", MediaType.VIDEO, LocalDate.of(2026, 10, 1)));
         Archive photo = archive("", MediaType.IMAGE, LocalDate.of(2026, 10, 3));
         photo.setDescription("WAV photo");
         archives.save(photo);
@@ -60,15 +60,19 @@ class SearchLatestRepositoryTest {
         ArchiveService service = new ArchiveService(archives, mock(FileStorageService.class),
                 new com.fasterxml.jackson.databind.ObjectMapper(), entityManager);
         assertThat(service.searchLatestByType(MediaType.VIDEO, "wav", 8))
-                .extracting(Archive::getId).containsExactly(video.getId(), legacy.getId());
+                .extracting(Archive::getId).containsExactly(video.getId());
+        assertThat(service.pageByType(MediaType.VIDEO, 0, 8, "legacy", List.of(), null, null,
+                null, false, false, ArchiveSort.NEWEST).getContent()).isEmpty();
+        assertThat(service.pageByType(MediaType.VIDEO, 0, 8, "practice", List.of(), null, null,
+                null, false, false, ArchiveSort.NEWEST).getContent()).extracting(Archive::getId).containsExactly(video.getId());
         assertThat(service.searchLatestByType(MediaType.IMAGE, "wav", 8)).isEmpty();
     }
 
     @Test
-    void videoTitleSortUsesDescriptionWithLegacyFallback() {
+    void videoSortUsesOnlyDescription() {
         Archive newer = archive("", MediaType.VIDEO, LocalDate.of(2026, 10, 2));
         newer.setDescription("Zebra");
-        Archive older = archive("Apple", MediaType.VIDEO, LocalDate.of(2026, 10, 1));
+        Archive older = archive("Zulu", MediaType.VIDEO, LocalDate.of(2026, 10, 1));
         archives.saveAll(List.of(newer, older));
         ArchiveService service = new ArchiveService(archives, mock(FileStorageService.class),
                 new com.fasterxml.jackson.databind.ObjectMapper(), entityManager);

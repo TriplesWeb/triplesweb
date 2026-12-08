@@ -1138,7 +1138,7 @@ window.bindArchiveManageForms = function () {
         const title = preview.querySelector('[data-preview-title]');
         if (title) {
             const typedDescription = form.querySelector('[name="description"]')?.value.trim() || '';
-            title.textContent = typedDescription || form.dataset.legacyVideoTitle || noun;
+            title.textContent = typedDescription || noun;
         }
         const badgeRow = preview.querySelector('[data-preview-badges]');
         const sourceBadge = preview.querySelector('[data-preview-source]');
@@ -2265,10 +2265,9 @@ window.bindArchiveManageForms = function () {
         })), { syncInput: false });
         editForm._archiveCoverSlot = slotsOf(editForm).find(slot => slot.url === coverUrl) || slotsOf(editForm)[0];
         editForm._archiveSlotPreviewIndex = -1;
-        editForm.dataset.legacyVideoTitle = kind === "video" ? (button.dataset.title || "") : "";
         const descriptionInput = editForm.querySelector("[name='description']");
         if (descriptionInput) {
-            descriptionInput.value = button.dataset.description || button.dataset.title || "";
+            descriptionInput.value = button.dataset.description || (kind === "video" ? "" : (button.dataset.title || ""));
         }
         const registered = editForm.querySelector("[name='registeredOn']");
         if (registered) {

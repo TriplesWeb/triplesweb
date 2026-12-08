@@ -540,7 +540,8 @@ public class ArchiveController {
                 imageUrls = List.of(archive.getFile().getUrl());
             }
             Map<String, Object> card = new LinkedHashMap<>();
-            String title = archive.getTitle() == null ? "" : archive.getTitle().trim();
+            String title = archive.getType() == MediaType.VIDEO || archive.getTitle() == null
+                    ? "" : archive.getTitle().trim();
             String description = archive.getDescription() == null ? "" : archive.getDescription().trim();
             String headline = !description.isEmpty() ? description : title;
             card.put("id", archive.getId());
@@ -1316,7 +1317,8 @@ public class ArchiveController {
     }
 
     @PostMapping("/upload")
-    public String uploadArchive(@RequestParam("title") String title,
+    public String uploadArchive(@RequestParam(value = "title", required = false) String title,
+                                @RequestParam(value = "description", required = false) String description,
                                 @RequestParam("type") MediaType type,
                                 @RequestParam("file") MultipartFile file, @RequestParam(value="artistNames", required=false) List<String> artistNames,
                                 @RequestParam("registeredOn") LocalDate registeredOn,
@@ -1332,7 +1334,8 @@ public class ArchiveController {
         }
         try {
             String names = artistNames == null ? "" : String.join(",", artistNames);
-            Archive saved = archiveService.save(file, title, type, names, requireDate(registeredOn), requireSource(source));
+            Archive saved = archiveService.save(file, title, type, names, requireDate(registeredOn),
+                    requireSource(source), description);
             Set<Long> assignedUnitIds = parseUnitIds(unitIds, unitId);
             applyUploadedUnitIds(saved, assignedUnitIds);
             String location = folderRedirect(type, names, assignedUnitIds.stream().findFirst().orElse(null));
@@ -1387,7 +1390,6 @@ public class ArchiveController {
     @PostMapping("/upload/video")
     public String uploadVideo(@RequestParam("file") MultipartFile file,
                               @RequestParam(value = "thumbnail", required = false) MultipartFile thumbnail,
-                              @RequestParam(value = "title", required = false) String title,
                               @RequestParam(value = "description", required = false) String description,
                               @RequestParam(value = "artistNames", required = false) List<String> artistNames,
                               @RequestParam("registeredOn") LocalDate registeredOn,
@@ -1403,7 +1405,7 @@ public class ArchiveController {
         }
         try {
             String names = artistNames == null ? "" : String.join(",", artistNames);
-            Archive saved = archiveService.uploadVideoOnly(file, title, MediaType.VIDEO, names, thumbnail,
+            Archive saved = archiveService.uploadVideoOnly(file, null, MediaType.VIDEO, names, thumbnail,
                     requireDate(registeredOn), requireSource(source), description);
             Set<Long> assignedUnitIds = parseUnitIds(unitIds, unitId);
             applyUploadedUnitIds(saved, assignedUnitIds);

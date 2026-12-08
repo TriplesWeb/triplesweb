@@ -45,25 +45,22 @@ class ArchiveThumbnailTest {
     }
 
     @Test void uploadStoresDescriptionWithoutTitle() throws Exception {
-        Archive saved = service.uploadVideoOnly(video, null, MediaType.VIDEO, "서연", image, null, null, " 새 설명 ");
+        Archive saved = service.uploadVideoOnly(video, "구형 요청 제목", MediaType.VIDEO, "서연", image, null, null, " 새 설명 ");
         assertThat(saved.getTitle()).isEmpty();
         assertThat(saved.getDescription()).isEqualTo("새 설명");
         assertThat(saved.getThumbnailUrl()).isEqualTo("/uploads/images/new.jfif");
     }
 
-    @Test void savingPrefilledDescriptionCopiesLegacyTitleWithoutChangingTitleOrThumbnail() throws Exception {
+    @Test void savingVideoDescriptionClearsLegacyTitleAndKeepsThumbnail() throws Exception {
         assertThat(archive.getDescription()).isNull();
-        Archive updated = service.update(7L, null, List.of(), "서연", null, false, null, null, archive.getTitle());
-        assertThat(updated.getTitle()).isEqualTo("영상");
-        assertThat(updated.getDescription()).isEqualTo("영상");
-        assertThat(updated.getThumbnailUrl()).isEqualTo("/uploads/images/old.webp");
-
-        service.update(7L, null, List.of(), "서연", null, false, null, null, " 새 설명 ");
+        Archive updated = service.update(7L, "구형 요청 제목", List.of(), "서연", null, false, null, null, " 새 설명 ");
+        assertThat(updated.getTitle()).isEmpty();
         assertThat(updated.getDescription()).isEqualTo("새 설명");
+        assertThat(updated.getThumbnailUrl()).isEqualTo("/uploads/images/old.webp");
 
         service.update(7L, null, List.of(), "서연", null, false, null, null, "");
         assertThat(updated.getDescription()).isNull();
-        assertThat(updated.getTitle()).isEqualTo("영상");
+        assertThat(updated.getTitle()).isEmpty();
     }
 
     @Test void metadataEditKeepsThumbnail() throws Exception {

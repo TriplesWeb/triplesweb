@@ -369,7 +369,7 @@ public class SiteSearchService {
                     blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn())));
         }
         for (Archive archive : archiveHits(MediaType.VIDEO, query)) {
-            String headline = blankTo(archive.getDescription(), blankTo(archive.getTitle(), ""));
+            String headline = blankTo(archive.getDescription(), "");
             // 긴 설명 전체를 검색 URL에 넣지 않는다.
             String searchTerm = headline.length() <= 255 ? headline.trim() : query;
             hits.add(new DatedHit(hit(headline, "/media/archive/all?type=video&q=" + encode(searchTerm), "영상",

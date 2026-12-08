@@ -15,7 +15,7 @@
                     <select id="archiveSort" name="sort" aria-labelledby="archiveSortLabel">
                         <option value="newest"{{#sortNewest}} selected{{/sortNewest}}>최신순</option>
                         <option value="oldest"{{#sortOldest}} selected{{/sortOldest}}>오래된 순</option>
-                        <option value="title"{{#sortTitle}} selected{{/sortTitle}}{{^videoArchive}} hidden disabled{{/videoArchive}}>제목순</option>
+                        <option value="title"{{#sortTitle}} selected{{/sortTitle}}{{^videoArchive}} hidden disabled{{/videoArchive}}>설명순</option>
                         {{^folderIsSolo}}
                         <option value="first-member" data-member-sort{{#sortFirstMember}} selected{{/sortFirstMember}}>멤버번호 낮은순</option>
                         <option value="last-member" data-member-sort{{#sortLastMember}} selected{{/sortLastMember}}>멤버번호 높은순</option>

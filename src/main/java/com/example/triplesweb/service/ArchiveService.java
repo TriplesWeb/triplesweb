@@ -268,9 +268,9 @@ public class ArchiveService {
         return switch (sort == null ? ArchiveSort.NEWEST : sort) {
             case OLDEST -> List.of(cb.asc(date), cb.asc(root.get("id")));
             case TITLE -> {
-                Expression<String> description = cb.nullif(cb.trim(root.get("description")), "");
+                Expression<String> description = cb.coalesce(cb.trim(root.get("description")), "");
                 Expression<String> headline = cb.<String>selectCase()
-                        .when(cb.equal(root.get("file").get("mediaType"), MediaType.VIDEO), cb.coalesce(description, title))
+                        .when(cb.equal(root.get("file").get("mediaType"), MediaType.VIDEO), description)
                         .otherwise(title);
                 yield List.of(cb.asc(headline), cb.desc(root.get("id")));
             }
@@ -572,9 +572,9 @@ public class ArchiveService {
             predicates.add(cb.equal(root.get("file").get("mediaType"), type));
             if (!q.isEmpty()) {
                 String pattern = "%" + q.toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("title")), pattern),
-                        cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern)));
+                Predicate descriptionMatches = cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern);
+                predicates.add(type == MediaType.VIDEO ? descriptionMatches
+                        : cb.or(cb.like(cb.lower(root.get("title")), pattern), descriptionMatches));
             }
             if (from != null) predicates.add(cb.greaterThanOrEqualTo(root.get("registeredOn"), from));
             if (to != null) predicates.add(cb.lessThanOrEqualTo(root.get("registeredOn"), to));
@@ -688,12 +688,12 @@ public class ArchiveService {
             throw new IllegalArgumentException("업로드 할 파일이 없습니다.");
         }
         MediaType resolved = requestedType == null ? MediaType.OTHER : requestedType;
-        String safeTitle = (title == null) ? "" : title.trim();
         if (resolved == MediaType.IMAGE) {
             ensureUniqueImagePost(registeredOn, source, description, artistNames);
         }
         SavedMeta meta = fileStorageService.saveWithMeta(file);   // SavedMeta 채워서 반환
         coerceType(requestedType, meta);
+        String safeTitle = meta.getMediaType() == MediaType.VIDEO || title == null ? "" : title.trim();
         Archive archive = new Archive(safeTitle, meta);
         archive.setDescription(normalizeDescription(description));
         archive.setArtistNames(artistNames == null ? "" : artistNames.trim());
@@ -922,10 +922,7 @@ public class ArchiveService {
         if (thumbnail != null && !thumbnail.isEmpty() && archive.getType() != MediaType.VIDEO) {
             throw new IllegalArgumentException("영상 아카이브에만 썸네일을 설정할 수 있습니다.");
         }
-        String safeTitle = title == null ? "" : title.trim();
-        if (archive.getType() != MediaType.VIDEO || !safeTitle.isEmpty()) {
-            archive.setTitle(safeTitle);
-        }
+        archive.setTitle(archive.getType() == MediaType.VIDEO || title == null ? "" : title.trim());
         if (description != null || archive.getType() == MediaType.IMAGE) {
             archive.setDescription(normalizeDescription(description));
         }

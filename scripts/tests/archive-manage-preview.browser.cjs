@@ -201,7 +201,7 @@ ${site}${css}${siteUi}
 </body></html>`;
 }
 
-function pageHtml(kind, { postArtists = false, poster = '/poster.svg', videoTitle = '지서연', videoDescription = '' } = {}) {
+function pageHtml(kind, { postArtists = false, poster = '/poster.svg', videoTitle = '옛 제목', videoDescription = '지서연' } = {}) {
   const isVideo = kind === 'video';
   const noun = isVideo ? '영상' : '사진';
   const previewLabel = '목록에서 보이는 모습';
@@ -222,7 +222,7 @@ function pageHtml(kind, { postArtists = false, poster = '/poster.svg', videoTitl
         <p class="ar-preview-error" data-preview-error hidden></p>
       </div>`;
   const descriptionField = '<label class="ar-field">설명<textarea name="description" rows="3"></textarea></label>';
-  const headline = isVideo ? videoDescription || videoTitle : '지서연';
+  const headline = isVideo ? videoDescription : '지서연';
   const additionalMembers = postArtists ? ['서연', '혜린'].map(name =>
     `<button type="button" class="mpp-item" data-value="${name}" aria-pressed="false">${name}</button>`).join('') : '';
   const unitPicker = postArtists
@@ -766,9 +766,9 @@ async function assertPostArtists(page) {
   });
 
   for (const { poster, videoTitle, videoDescription, expected } of [
-    { poster: '/poster.svg', videoTitle: '지서연', expected: '지서연' },
+    { poster: '/poster.svg', videoTitle: '기존 제목', videoDescription: '', expected: '' },
     { poster: '', videoTitle: '기존 제목', videoDescription: '영상 설명', expected: '영상 설명' },
-    { poster: '', videoTitle: '', expected: '' }
+    { poster: '', videoTitle: '', videoDescription: '', expected: '' }
   ]) {
     const html = pageHtml('video', { poster, videoTitle, videoDescription }).replace('<script>' + videoJs + '</script>', '');
     await withPage(html, async (page) => {
@@ -881,6 +881,20 @@ async function assertPostArtists(page) {
     const editBody = await archiveSave(page, form, '/media/archive/1/edit');
     assert.equal(editBody.get('description'), '수정한 영상 설명');
     assert.equal(editBody.has('title'), false);
+
+    await form.locator('[name="description"]').fill('');
+    assert.equal(await form.locator('[data-preview-title]').innerText(), '영상');
+    await page.evaluate(() => {
+      window.refreshArchiveGrid = async () => {
+        const card = document.querySelector('#archiveGrid .ar-card');
+        card.dataset.description = '';
+        card.dataset.headline = '';
+      };
+    });
+    const cleared = await archiveSave(page, form, '/media/archive/1/edit');
+    assert.equal(cleared.get('description'), '');
+    assert.equal(cleared.has('title'), false);
+    assert.equal(await form.locator('[name="description"]').inputValue(), '');
 
     await page.keyboard.press('Escape');
     await page.locator('#editModal').waitFor({ state: 'hidden' });
