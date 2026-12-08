@@ -207,6 +207,9 @@ jobs:
             PI_DEPLOY_PATH="$PI_DEPLOY_PATH" \
             IMAGE="$IMAGE" \
             OBJEKT_MINT_CHAIN_ENABLED=true \
+            OBJEKT_TRANSFERS_BASE_ENABLED=true \
+            OBJEKT_TRANSFERS_BASE_RPC_URL=https://base-rpc.publicnode.com \
+            OBJEKT_TRANSFERS_BASE_START_BLOCK=67677476 \
             FLYWAY_ENABLED=true \
             GHCR_USER="$GHCR_USER" \
             GHCR_TOKEN="$GHCR_TOKEN" \
