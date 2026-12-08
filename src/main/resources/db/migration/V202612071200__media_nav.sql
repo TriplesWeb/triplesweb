@@ -5,6 +5,14 @@ CREATE TABLE IF NOT EXISTS media_nav_meta (
     ready BOOLEAN NOT NULL
 );
 
+-- 운영 표에는 기본값 없는 subsections_classified가 이미 있을 수 있다.
+-- 그 상태에서 (id, ready)만 넣으면 MariaDB 1364로 기동이 멈춘다.
+ALTER TABLE media_nav_meta
+    ADD COLUMN IF NOT EXISTS subsections_classified BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE media_nav_meta
+    MODIFY subsections_classified BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE TABLE IF NOT EXISTS media_nav_tab (
     tab_key VARCHAR(32) NOT NULL PRIMARY KEY,
     label VARCHAR(80) NOT NULL,
@@ -23,8 +31,8 @@ CREATE TABLE IF NOT EXISTS media_nav_subsection (
     CONSTRAINT fk_media_nav_sub_tab FOREIGN KEY (tab_key) REFERENCES media_nav_tab (tab_key) ON DELETE CASCADE
 );
 
-INSERT INTO media_nav_meta (id, ready)
-SELECT 1, TRUE
+INSERT INTO media_nav_meta (id, ready, subsections_classified)
+SELECT 1, TRUE, FALSE
 WHERE NOT EXISTS (SELECT 1 FROM media_nav_meta WHERE id = 1);
 
 INSERT INTO media_nav_tab (tab_key, label, sort_order, sub_param, span_class, group_label)

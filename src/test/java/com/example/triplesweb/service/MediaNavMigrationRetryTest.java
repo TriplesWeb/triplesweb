@@ -37,6 +37,43 @@ class MediaNavMigrationRetryTest {
             assertThat(count(connection, "media_nav_tab")).isEqualTo(9);
             assertThat(count(connection, "media_nav_subsection")).isEqualTo(28);
             assertThat(label(connection, "mv")).isEqualTo("MV");
+            assertThat(classified(connection, 1)).isFalse();
+        }
+    }
+
+    @Test
+    void metaColumnWithoutDefaultStillAcceptsTheSeedRow() throws Exception {
+        try (Connection connection = DriverManager.getConnection(
+                "jdbc:h2:mem:media_nav_no_default;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "")) {
+            execute(connection, """
+                    CREATE TABLE media_nav_meta (
+                        id INT NOT NULL PRIMARY KEY,
+                        ready BOOLEAN NOT NULL,
+                        subsections_classified BOOLEAN NOT NULL)
+                    """);
+            execute(connection, """
+                    CREATE TABLE media_nav_tab (
+                        tab_key VARCHAR(32) NOT NULL PRIMARY KEY,
+                        label VARCHAR(80) NOT NULL,
+                        sort_order INT NOT NULL,
+                        sub_param VARCHAR(32) NULL,
+                        span_class VARCHAR(80) NULL,
+                        group_label VARCHAR(80) NULL)
+                    """);
+            execute(connection, """
+                    CREATE TABLE media_nav_subsection (
+                        tab_key VARCHAR(32) NOT NULL,
+                        sub_key VARCHAR(32) NOT NULL,
+                        label VARCHAR(80) NOT NULL,
+                        sort_order INT NOT NULL,
+                        PRIMARY KEY (tab_key, sub_key))
+                    """);
+
+            run(connection, "db/migration/V202612071200__media_nav.sql");
+
+            assertThat(count(connection, "media_nav_meta")).isEqualTo(1);
+            assertThat(classified(connection, 1)).isFalse();
+            assertThat(count(connection, "media_nav_tab")).isEqualTo(9);
         }
     }
 
@@ -60,6 +97,15 @@ class MediaNavMigrationRetryTest {
              ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM " + table)) {
             rows.next();
             return rows.getInt(1);
+        }
+    }
+
+    private static boolean classified(Connection connection, int id) throws Exception {
+        try (Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery(
+                     "SELECT subsections_classified FROM media_nav_meta WHERE id = " + id)) {
+            rows.next();
+            return rows.getBoolean(1);
         }
     }
 
