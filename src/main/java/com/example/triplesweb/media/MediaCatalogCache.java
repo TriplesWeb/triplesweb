@@ -7,7 +7,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.text.NumberFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -98,6 +100,22 @@ public class MediaCatalogCache {
         }
         for (var item : textLoaders.entrySet()) {
             refreshText(next, item.getKey(), item.getValue());
+        }
+    }
+
+    /** 캐시에 올라와 있는 목록의 조회수만 바로 바꾼다. 다음 화면이 전체 재조회를 기다리지 않는다. */
+    public void applyViewCounts(Map<String, Long> counts) {
+        if (counts == null || counts.isEmpty()) return;
+        NumberFormat format = NumberFormat.getInstance();
+        Generation current = generation;
+        for (Entry entry : current.entries.values()) {
+            for (MediaDto video : entry.videos()) {
+                if (video.getYoutubeId() == null) continue;
+                Long views = counts.get(video.getYoutubeId());
+                if (views == null || views.equals(video.getViews())) continue;
+                video.setViews(views);
+                video.setViewCountFmt(format.format(views));
+            }
         }
     }
 

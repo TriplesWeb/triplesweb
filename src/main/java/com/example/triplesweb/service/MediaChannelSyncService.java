@@ -741,7 +741,7 @@ public class MediaChannelSyncService {
             media.setMediaDur(video.duration());
             changed = true;
         }
-        if ((media.getViewCount() == null || media.getViewCount() == 0L) && video.viewCount() != null) {
+        if (video.viewCount() != null && !video.viewCount().equals(media.getViewCount())) {
             media.setViewCount(video.viewCount());
             changed = true;
         }

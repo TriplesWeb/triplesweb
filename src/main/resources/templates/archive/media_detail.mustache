@@ -32,7 +32,7 @@
         </div>
 
         <div class="video-title">{{title}}</div>
-        <div class="video-meta">조회수 {{viewCountFmt}}{{#publishedLabel}} · {{publishedLabel}}{{/publishedLabel}}{{#duration}} · {{duration}}{{/duration}}</div>
+        <div class="video-meta"><span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{#publishedLabel}} · {{publishedLabel}}{{/publishedLabel}}{{#duration}} · {{duration}}{{/duration}}</div>
 
         {{#description}}<div class="desc">{{.}}</div>{{/description}}
         {{#taggedArtists}}
@@ -57,7 +57,7 @@
                     <img src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="{{title}}">
                 </div>
                 <div style="margin-top:.5rem;font-size:.95rem">{{title}}</div>
-                <div class="video-meta">조회수 {{viewCountFmt}}</div>
+                <div class="video-meta" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</div>
             </a>
         {{/related}}
         {{^related}}<div class="video-meta">관련 영상이 없습니다.</div>{{/related}}
@@ -65,4 +65,5 @@
 
 </div>
 <script src="{{#asset}}/js/bootstrap-compat.js{{/asset}}" defer></script>
+<script src="{{#asset}}/js/media-view-live.js{{/asset}}" defer></script>
 {{>layout/page-end}}

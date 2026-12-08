@@ -590,7 +590,11 @@
         const title = document.createElement('strong');
         title.textContent = item.title || '';
         const meta = document.createElement('em');
-        meta.textContent = '조회수 ' + (item.viewCountFmt || '0') + (item.publishedLabel ? ' · ' + item.publishedLabel : '');
+        const views = document.createElement('span');
+        views.dataset.viewFor = item.youtubeId;
+        views.textContent = '조회수 ' + (item.viewCountFmt || '0');
+        meta.append(views);
+        if (item.publishedLabel) meta.append(' · ' + item.publishedLabel);
         copy.append(kind, title, meta);
         link.append(thumb, copy);
         const remove = document.createElement('button');
@@ -1840,6 +1844,43 @@
             if (input) input.value = '';
             return tabs;
         });
+    });
+
+    document.addEventListener('media-views', (event) => {
+        const rows = Array.isArray(event.detail) ? event.detail : [];
+        rows.forEach((row) => {
+            if (!row || !row.youtubeId) return;
+            const item = byId.get(row.youtubeId);
+            if (item) {
+                item.views = row.views;
+                item.viewCountFmt = row.viewCountFmt || '';
+            }
+            document.querySelectorAll('[data-ytid]').forEach((node) => {
+                if (node.getAttribute('data-ytid') === row.youtubeId) node.dataset.views = row.viewCountFmt || '';
+            });
+        });
+        if (currentVideo?.youtubeId) {
+            const row = rows.find((item) => item.youtubeId === currentVideo.youtubeId);
+            if (row) {
+                currentVideo.viewCountFmt = row.viewCountFmt || '';
+                currentVideo.views = row.views;
+                const bits = [];
+                if (row.viewCountFmt) bits.push('조회수 ' + row.viewCountFmt);
+                if (currentVideo.publishedLabel) bits.push(currentVideo.publishedLabel);
+                if (currentVideo.duration) bits.push(currentVideo.duration);
+                text('ytModalMeta', bits.join(' · '));
+            }
+        }
+        const hero = document.querySelector('.media-feature__hero');
+        const featured = rows.find((item) => item.youtubeId === hero?.dataset.ytid);
+        if (featured) {
+            const source = byId.get(featured.youtubeId) || featuredVideo;
+            const bits = [];
+            if (featured.viewCountFmt) bits.push('조회수 ' + featured.viewCountFmt);
+            if (source?.publishedLabel) bits.push(source.publishedLabel);
+            const meta = document.getElementById('mediaFeatureMeta');
+            if (meta) meta.textContent = bits.join(' · ');
+        }
     });
 
     if (window.__openMediaAdd) openAddModal();
