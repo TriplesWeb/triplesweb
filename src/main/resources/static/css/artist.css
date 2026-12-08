@@ -810,7 +810,113 @@
         drop-shadow(0 0 9px color-mix(in srgb, var(--artist-color, #00f5d4) 22%, transparent));
 }
 
+/* 멤버 상세 정보 영역 — 반응형 dl/dt/dd, 한글 줄바꿈, 넘침 방지 */
+.artist-member-detail {
+    min-width: 0;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+}
+
+.artist-info-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    align-items: stretch;
+    margin: 0;
+}
+
+@media (min-width: 640px) {
+    .artist-info-grid {
+        gap: 1rem;
+    }
+}
+
+.artist-info-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.875rem;
+    border-radius: 0.75rem;
+    background: rgba(13, 14, 18, 0.4);
+    border: 1px solid rgba(58, 74, 70, 0.3);
+}
+
+.artist-info-label {
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    font-weight: 600;
+    color: #b9cac4;
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.artist-info-value {
+    margin: 0;
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    font-weight: 500;
+    color: #e3e2e8;
+    text-align: right;
+}
+
+.artist-info-value--stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.125rem;
+}
+
+.artist-info-sub {
+    color: #b9cac4;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+}
+
+.artist-info-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 639.98px) {
+    .artist-info-item--wide {
+        grid-column: 1 / -1;
+    }
+
+    .artist-info-item--compact {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 0.3rem;
+        padding: 0.75rem 0.85rem;
+    }
+
+    .artist-info-item--compact .artist-info-value {
+        text-align: left;
+    }
+}
+
+@media (max-width: 360px) {
+    .artist-info-item {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 0.3rem;
+        padding: 0.75rem 0.85rem;
+    }
+
+    .artist-info-value,
+    .artist-info-value--stack {
+        text-align: left;
+        align-items: flex-start;
+    }
+}
+
+/* Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 */
 .artist-color-card {
+    position: relative;
     background:
         linear-gradient(
             135deg,
@@ -819,23 +925,244 @@
         );
     border: 1px solid color-mix(in srgb, var(--artist-color) 55%, rgba(58, 74, 70, 0.3));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--artist-color) 12%, transparent);
+    transition: border-color 0.25s ease, box-shadow 0.35s ease, background-color 0.25s ease;
+}
+
+.artist-color-card:hover {
+    border-color: color-mix(in srgb, var(--artist-color) 80%, #fff 20%);
+    box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--artist-color) 24%, transparent),
+        0 0 18px color-mix(in srgb, var(--artist-color) 18%, transparent);
+}
+
+.artist-color-card:has(.artist-color-copy-btn:focus-visible) {
+    outline: 2px solid color-mix(in srgb, var(--artist-color) 85%, #fff 15%);
+    outline-offset: 2px;
+}
+
+.artist-color-card.is-copied {
+    border-color: #00f5d4;
+    box-shadow:
+        0 0 0 1px rgba(0, 245, 212, 0.45),
+        0 0 0 4px rgba(0, 245, 212, 0.14);
+}
+
+.artist-color-value {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.artist-color-copy-btn {
+    appearance: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    cursor: pointer;
+    min-height: 1.75rem;
+}
+
+.artist-color-copy-btn::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.artist-color-copy-btn:focus-visible {
+    outline: none;
 }
 
 .artist-color-swatch {
-    width: 1.35rem;
-    height: 1.35rem;
+    width: 1.3rem;
+    height: 1.3rem;
     border-radius: 999px;
-    border: 2px solid rgba(255, 255, 255, 0.35);
+    flex-shrink: 0;
+    border: 2px solid rgba(255, 255, 255, 0.38);
     box-shadow:
-        0 0 0 2px color-mix(in srgb, var(--artist-color) 35%, transparent),
-        0 0 14px color-mix(in srgb, var(--artist-color) 55%, transparent);
+        0 0 0 2px color-mix(in srgb, var(--artist-color) 32%, transparent),
+        0 0 10px color-mix(in srgb, var(--artist-color) 52%, transparent),
+        0 0 18px color-mix(in srgb, var(--artist-color) 28%, transparent);
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
 
-/* 싸인 | 바이츠 2열 */
+.artist-color-card:hover .artist-color-swatch {
+    transform: scale(1.06);
+    box-shadow:
+        0 0 0 2px color-mix(in srgb, var(--artist-color) 45%, transparent),
+        0 0 14px color-mix(in srgb, var(--artist-color) 65%, transparent),
+        0 0 22px color-mix(in srgb, var(--artist-color) 35%, transparent);
+}
+
+.artist-color-hex {
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+.artist-color-copy-icon {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 1.65rem;
+    height: 1.65rem;
+    border-radius: 0.45rem;
+    background: rgba(255, 255, 255, 0.06);
+    color: #b9cac4;
+    flex-shrink: 0;
+    transition: background-color 0.3s cubic-bezier(.22, 1, .36, 1), color 0.3s cubic-bezier(.22, 1, .36, 1), transform 0.4s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.artist-color-card:hover .artist-color-copy-icon {
+    background: rgba(255, 255, 255, 0.12);
+    color: #e3e2e8;
+}
+
+.artist-color-copy-btn:active .artist-color-copy-icon {
+    transform: scale(0.88);
+}
+
+.artist-color-copy-icon svg {
+    position: absolute;
+    width: 0.95rem;
+    height: 0.95rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: opacity 0.25s cubic-bezier(.22, 1, .36, 1), transform 0.45s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.artist-copy-ok {
+    opacity: 0;
+    transform: scale(0.4) rotate(-30deg);
+}
+
+.artist-copy-ok path {
+    stroke-width: 2.6;
+    stroke-dasharray: 22;
+    stroke-dashoffset: 22;
+    transition: stroke-dashoffset 0.38s cubic-bezier(.22, 1, .36, 1) 0.08s;
+}
+
+.artist-color-card.is-copied .artist-color-copy-icon {
+    background: #00f5d4;
+    color: #00382f;
+}
+
+.artist-color-card.is-copied .artist-copy-glyph {
+    opacity: 0;
+    transform: scale(0.4) rotate(30deg);
+}
+
+.artist-color-card.is-copied .artist-copy-ok {
+    opacity: 1;
+    transform: none;
+}
+
+.artist-color-card.is-copied .artist-copy-ok path {
+    stroke-dashoffset: 0;
+}
+
+.artist-color-copy-tip {
+    position: absolute;
+    right: 0.75rem;
+    top: -2.2rem;
+    z-index: 10;
+    padding: 0.3rem 0.65rem;
+    border-radius: 0.5rem;
+    background: #e3e2e8;
+    color: #0d0e12;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(6px) scale(0.86);
+    transform-origin: 85% 100%;
+    transition: opacity 0.22s cubic-bezier(.22, 1, .36, 1), transform 0.42s cubic-bezier(.34, 1.56, .64, 1);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.artist-color-copy-tip::after {
+    content: "";
+    position: absolute;
+    right: 0.9rem;
+    bottom: -0.22rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    background: inherit;
+    border-radius: 1px;
+    transform: rotate(45deg);
+}
+
+.artist-color-card.is-copied .artist-color-copy-tip {
+    opacity: 1;
+    transform: none;
+}
+
+/* 소속 유닛 / 참여 OST 섹션 */
+.artist-chip-section {
+    background: rgba(13, 14, 18, 0.4);
+    border: 1px solid rgba(58, 74, 70, 0.3);
+    border-radius: 0.75rem;
+    padding: 1rem;
+    min-width: 0;
+}
+
+.artist-section-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.7rem;
+}
+
+.artist-section-title {
+    margin: 0;
+    font-size: 1.15rem;
+    line-height: 1.3;
+    font-weight: 700;
+    color: #b9cac4;
+    white-space: nowrap;
+}
+
+.artist-section-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.35rem;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(58, 74, 70, 0.55);
+    color: #b9cac4;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.artist-section-count[hidden] {
+    display: none;
+}
+
+/* 사인 | 바이츠 2열 */
 .artist-sign-bytes-row {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
     align-items: stretch;
+    min-width: 0;
 }
 
 @media (min-width: 640px) {
@@ -848,66 +1175,76 @@
     }
 }
 
-/* 싸인 카드 — 흰 배경, 타이틀 + 중앙 싸인 */
+/* 사인 카드 — 오프화이트 배경, 여백, 중앙 object-contain */
 .artist-sign-card {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
-    min-height: 100%;
-    padding: 0.85rem 1rem 1rem;
+    aspect-ratio: 16 / 10;
+    padding: 0.95rem 1.1rem 1.1rem;
     border-radius: 0.85rem;
-    background: #fff;
-    color: #111;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    background: #f4f4f6;
+    color: #16181f;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+    box-sizing: border-box;
 }
 
 .artist-sign-card-title {
     display: block;
     margin-bottom: 0.55rem;
-    font-size: 1.15rem;
+    font-size: 1.05rem;
     font-weight: 800;
     letter-spacing: -0.02em;
     line-height: 1.2;
-    color: #111;
+    color: #16181f;
     white-space: nowrap;
 }
 
 .artist-sign-card-body {
     display: flex;
     flex: 1;
+    min-height: 0;
     align-items: center;
     justify-content: center;
-    min-height: 8.5rem;
+    padding: 0.5rem 0.75rem;
 }
 
 .artist-sign-card-image {
     max-width: 100%;
-    max-height: 9.5rem;
+    max-height: 100%;
     width: auto;
     height: auto;
     object-fit: contain;
     display: block;
 }
 
-/* bytes 캐릭터 카드 */
+/* bytes 캐릭터 카드 — 사인 카드와 높이/비율 일치, 마스코트 중앙 확대 */
 .artist-bytes-card {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
+    aspect-ratio: 16 / 10;
     /* 헤더 글자 글리프가 잘리지 않게 카드 전체 overflow는 열어둠.
        이미지는 body 쪽에서만 자름. */
     overflow: visible;
     border-radius: 0.85rem;
     border: 2px solid color-mix(in srgb, var(--artist-color, #22aeff) 85%, #fff);
-    /* brand/body의 rgba(13,14,18,.4)가 공개일 칸과 같게 보이도록 검정 바탕을 제거 */
+    /* brand/body의 rgba(13,14,18,.4)가 정보 칸과 같게 보이도록 검정 바탕을 제거 */
     background: transparent;
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--artist-color, #22aeff) 35%, transparent);
+    box-sizing: border-box;
 }
 
 .artist-bytes-card-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     min-height: 2.6rem;
+    flex-shrink: 0;
     border-bottom: 2px solid color-mix(in srgb, var(--artist-color, #22aeff) 85%, #fff);
     overflow: visible;
 }
@@ -988,8 +1325,8 @@
     align-items: center;
     justify-content: center;
     flex: 1;
-    min-height: 9.5rem;
-    padding: 0.85rem 0.75rem 1rem;
+    min-height: 0;
+    padding: 0.65rem 0.75rem 0.85rem;
     /* 정보 칸(bg-[#0d0e12]/40)과 동일 — 상징색 이름 칸은 유지 */
     background: rgba(13, 14, 18, 0.4);
     overflow: hidden;
@@ -997,11 +1334,12 @@
 }
 
 .artist-bytes-card-image {
-    max-width: 100%;
-    max-height: 10.5rem;
+    max-width: 92%;
+    max-height: 100%;
+    height: 92%;
     width: auto;
-    height: auto;
     object-fit: contain;
+    object-position: center;
     display: block;
 }
 
@@ -1017,25 +1355,35 @@
     gap: 0.55rem;
     width: 100%;
     min-width: 0;
-    padding: 0.28rem 0.85rem 0.28rem 0.28rem;
+    min-height: 2.85rem;
+    padding: 0.28rem 0.75rem 0.28rem 0.28rem;
     border-radius: 999px;
     background: rgba(22, 24, 31, 0.9);
     border: 1px solid rgba(58, 74, 70, 0.65);
     color: #e3e2e8;
     text-decoration: none;
-    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+
+.artist-unit-chip:only-child {
+    grid-column: 1 / -1;
 }
 
 .artist-unit-chip:hover {
-    background: rgba(0, 245, 212, 0.1);
-    border-color: rgba(0, 245, 212, 0.55);
-    color: #00f5d4;
+    background: color-mix(in srgb, var(--artist-color, #00f5d4) 11%, rgba(22, 24, 31, 0.95));
+    border-color: color-mix(in srgb, var(--artist-color, #00f5d4) 55%, rgba(58, 74, 70, 0.65));
+    color: #fff;
     transform: translateY(-1px);
 }
 
+.artist-unit-chip:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--artist-color, #00f5d4) 85%, #fff 15%);
+    outline-offset: 2px;
+}
+
 .artist-unit-chip-photo {
-    width: 2.35rem;
-    height: 2.35rem;
+    width: 2.3rem;
+    height: 2.3rem;
     border-radius: 999px;
     object-fit: cover;
     flex-shrink: 0;
@@ -1044,16 +1392,77 @@
 }
 
 .artist-unit-chip-name {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.95rem;
+    font-size: 0.92rem;
     font-weight: 700;
     letter-spacing: -0.01em;
 }
 
+.artist-unit-chip-chevron {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.55;
+    transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.artist-unit-chip:hover .artist-unit-chip-chevron,
+.artist-unit-chip:focus-visible .artist-unit-chip-chevron {
+    opacity: 1;
+    transform: translateX(2px);
+}
+
+@media (max-width: 420px) {
+    .artist-unit-chip {
+        gap: 0.4rem;
+        padding: 0.25rem 0.55rem 0.25rem 0.25rem;
+    }
+
+    .artist-unit-chip-photo {
+        width: 2.15rem;
+        height: 2.15rem;
+    }
+
+    .artist-unit-chip-name {
+        font-size: 0.85rem;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .artist-page .nav-tab-btn { transition: none; transform: none !important; }
-    .artist-page .nav-tab-btn.is-active .artist-tab-photo { animation: none; }
+    .artist-page .nav-tab-btn,
+    .artist-content-card,
+    .artist-content-link-card,
+    .artist-unit-chip,
+    .artist-unit-chip-chevron,
+    .artist-color-card,
+    .artist-color-swatch,
+    .artist-color-copy-icon,
+    .artist-color-copy-icon svg,
+    .artist-copy-ok path,
+    .artist-color-copy-tip {
+        transition: none !important;
+        animation: none !important;
+    }
+
+    .artist-page .nav-tab-btn,
+    .artist-unit-chip:hover,
+    .artist-unit-chip:hover .artist-unit-chip-chevron,
+    .artist-unit-chip:focus-visible .artist-unit-chip-chevron,
+    .artist-content-card:hover,
+    .artist-color-card:hover .artist-color-swatch {
+        transform: none !important;
+    }
+
+    .artist-page .nav-tab-btn.is-active .artist-tab-photo {
+        animation: none;
+    }
 }

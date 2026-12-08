@@ -533,8 +533,74 @@
     }
   }
 
+  function bindSectionChipCounts() {
+    document.querySelectorAll(".artist-chip-section").forEach((section) => {
+      const badge = section.querySelector("[data-artist-chip-count]");
+      if (!badge) return;
+      const count = section.querySelectorAll(".artist-unit-chips > .artist-unit-chip").length;
+      if (count > 0) {
+        badge.textContent = String(count);
+        badge.hidden = false;
+      } else {
+        badge.textContent = "";
+        badge.hidden = true;
+      }
+    });
+  }
+
+  /* Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 */
+  function writeClipboardText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text).catch(() => {});
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    } catch (_) {
+      /* ignore */
+    }
+    return Promise.resolve();
+  }
+
+  function bindColorCopy() {
+    document.querySelectorAll(".artist-color-copy-btn[data-copy-hex]").forEach((btn) => {
+      let timer = 0;
+      btn.addEventListener("click", () => {
+        const hex = (btn.dataset.copyHex || "").trim();
+        if (!hex) return;
+        const card = btn.closest(".artist-color-card");
+        const tip = card ? card.querySelector(".artist-color-copy-tip") : null;
+        writeClipboardText(hex);
+        clearTimeout(timer);
+        if (card) {
+          card.classList.remove("is-copied");
+          void card.offsetWidth;
+          card.classList.add("is-copied");
+        }
+        if (tip) tip.textContent = "복사됨";
+        timer = setTimeout(() => {
+          if (card && card.isConnected) card.classList.remove("is-copied");
+          if (tip && tip.isConnected) tip.textContent = "";
+        }, 1800);
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     bindTabs();
+    bindSectionChipCounts();
+    bindColorCopy();
     initAdmin();
   });
 })();
