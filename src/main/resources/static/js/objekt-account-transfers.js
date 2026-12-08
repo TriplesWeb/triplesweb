@@ -79,6 +79,7 @@
     return li;
   }
   function activity(row) {
+    if (row.action === 'spin-reward') return 'received';
     if (row.action && row.action !== 'transfer') return row.action;
     if (row.direction === '보냄') return 'sent';
     if (row.direction === '받음') return 'received';
@@ -91,9 +92,10 @@
     const direction = row.direction;
     const mint = row.action === 'mint';
     const badge = el('span', `tr-badge ${direction === '받음' ? 'in' : direction === '보냄' ? 'out' : ''}`,
-      mint ? (isBase ? '⊕ Base 발행' : '⊕ 민트') : row.action === 'burn' ? '소각' : row.action === 'exchange' ? '교환' : `${direction === '받음' ? '↙ ' : direction === '보냄' ? '↗ ' : '↔ '}${direction}`);
+      mint ? (isBase ? '⊕ Base 발행' : '⊕ 민트') : row.action === 'burn' ? '소각' : row.action === 'exchange' ? '교환' : row.action === 'spin-reward' ? '스핀 보상' : `${direction === '받음' ? '↙ ' : direction === '보냄' ? '↗ ' : '↔ '}${direction}`);
     const peer = el('div', 'tr-peer');
     peer.append(el('span', 'tr-peer-label', direction === '받음' ? '보낸 계정' : direction === '보냄' ? '받는 계정' : '동일 계정'),
+      row.action === 'spin-reward' ? el('strong', '', '코스모 스핀') :
       mint || row.action === 'burn' ? el('strong', '', isBase ? '제로 주소' : '코스모 · 신규 발행') : accountLink(direction === '받음' ? row.fromNickname : direction === '보냄' ? row.toNickname : nickname));
     const time = timeCell(row);
     time.append(el('small', '', '전송 시각'));
@@ -103,14 +105,17 @@
     const search = $('[data-search]').value.trim().toLocaleLowerCase();
     const isMemberNumber = memberNumberQueries.has(search);
     const selectedAction = $('[data-action]').value;
-    const visible = rows.filter(row => row.action !== 'spin-reward' &&
-      (filter === 'all' || row.direction === filter) &&
+    const matching = rows.filter(row => (filter === 'all' || row.direction === filter) &&
       (!$('[data-season]').value || row.season === $('[data-season]').value) &&
       (!$('[data-class]').value || row.class === $('[data-class]').value) &&
       (!selectedAction || activity(row) === selectedAction) &&
       (isMemberNumber ? row.memberNumbers?.includes(search) :
         [row.member, ...(row.memberSearch || []), row.collectionNo, row.collectionId, row.season, row.class, row.fromNickname, row.toNickname, row.reportedSerial, row.tokenId, row.rewardTokenId]
           .some(value => String(value || '').toLocaleLowerCase().includes(search))));
+    const pairedRewards = new Set(matching.filter(row => row.action === 'spin' && row.rewardTokenId)
+      .map(row => `${row.rewardTransactionUrl}:${row.rewardTokenId}`));
+    const visible = matching.filter(row => row.action !== 'spin-reward' ||
+      !pairedRewards.has(`${row.transactionUrl}:${row.tokenId}`));
     const groups = new Map();
     visible.forEach(row => { const key = dayFormat.format(row.date); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); });
     const fragment = document.createDocumentFragment();
