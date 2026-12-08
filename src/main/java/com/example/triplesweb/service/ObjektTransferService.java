@@ -23,10 +23,12 @@ public class ObjektTransferService {
     private final ObjektIndexClient index;
     private final RestClient cosmo;
     private final ArtistSnapshotService artistSnapshot;
+    private final BaseObjektTransfers base;
 
-    public ObjektTransferService(ObjektIndexClient index, ArtistSnapshotService artistSnapshot,
+    public ObjektTransferService(ObjektIndexClient index, ArtistSnapshotService artistSnapshot, BaseObjektTransfers base,
             @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl) {
         this.index = index;
+        this.base = base;
         this.artistSnapshot = artistSnapshot;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3)).build());
@@ -34,7 +36,15 @@ public class ObjektTransferService {
         cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(factory).build();
     }
 
+    public boolean baseEnabled() {
+        return base.enabled();
+    }
+
     public Map<String, Object> account(String nickname, String timestamp, String id) {
+        return account(nickname, timestamp, id, false);
+    }
+
+    public Map<String, Object> account(String nickname, String timestamp, String id, boolean useBase) {
         if (nickname == null || nickname.isBlank() || nickname.length() > 40
                 || nickname.chars().anyMatch(Character::isWhitespace) || nickname.contains("/"))
             throw new IllegalArgumentException("닉네임을 올바르게 입력해 주세요.");
@@ -46,6 +56,11 @@ public class ObjektTransferService {
         }
         String address = addressFor(nickname);
         if (address == null) return Map.of("status", "not_found");
+        if (useBase) {
+            // Preserve the account visibility rule before exposing Base results on the site.
+            if (index.accountHistory(address, "", "").path("hide").asBoolean()) return Map.of("status", "hidden");
+            return base.account(address.toLowerCase(Locale.ROOT), id);
+        }
         JsonNode response = index.accountHistory(address, timestamp, id);
         if (response.path("hide").asBoolean()) return Map.of("status", "hidden");
         List<Map<String, Object>> rows = new ArrayList<>();
