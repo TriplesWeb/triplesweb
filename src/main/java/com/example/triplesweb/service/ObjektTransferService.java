@@ -76,7 +76,9 @@ public class ObjektTransferService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("timestamp", parseTime(transfer.path("timestamp").asText("")));
             row.put("direction", direction);
-            row.put("action", from.equalsIgnoreCase("0x" + "0".repeat(40)) ? "mint" : "transfer");
+            boolean spin = direction.equals("보냄") && to.equalsIgnoreCase(BaseObjektTransfers.SPIN);
+            row.put("action", spin ? "spin" : from.equalsIgnoreCase("0x" + "0".repeat(40)) ? "mint" : "transfer");
+            if (spin) row.put("spinOutcome", "unknown");
             row.put("collectionId", safeText(card.path("collectionId")));
             row.put("fromNickname", safeText(item.path("nickname").path("from")));
             row.put("toNickname", safeText(item.path("nickname").path("to")));
