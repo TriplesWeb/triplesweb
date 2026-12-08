@@ -554,7 +554,16 @@
     });
     let filterSeq = 0;
     let pendingFilter;
-    let usedTypeTabs = false;
+    let pendingFilterKind = null;
+    let usedLiveTabs = false;
+
+    function cancelPendingTabSwitch(kind) {
+        if (!pendingFilter || pendingFilterKind !== kind) return;
+        filterSeq += 1;
+        pendingFilter.abort();
+        pendingFilter = undefined;
+        pendingFilterKind = null;
+    }
 
     function syncArchiveType(fragment) {
         if (!archivePage || !fragment) return;
@@ -598,11 +607,12 @@
         }
     }
 
-    async function loadArchiveFilter(url, push, navigateOnFailure = true) {
+    async function loadArchiveFilter(url, push, navigateOnFailure = true, kind = null) {
         const seq = ++filterSeq;
         pendingFilter?.abort();
         const controller = new AbortController();
         pendingFilter = controller;
+        pendingFilterKind = kind;
         try {
             const response = await fetch(url, { credentials: 'same-origin', signal: controller.signal, headers: { 'X-Archive-Filter': '1' } });
             if (seq !== filterSeq) return;
@@ -684,7 +694,10 @@
                 else throw error;
             }
         } finally {
-            if (pendingFilter === controller) pendingFilter = undefined;
+            if (pendingFilter === controller) {
+                pendingFilter = undefined;
+                pendingFilterKind = null;
+            }
         }
     }
     form?.addEventListener('submit', (event) => {
@@ -698,23 +711,47 @@
         loadArchiveFilter(url);
     });
     document.addEventListener('click', event => {
-        const tab = event.target.closest('.ar-type-tabs a[data-archive-type]');
+        const typeTab = event.target.closest('.ar-type-tabs a[data-archive-type]');
+        const sourceTab = typeTab ? null : event.target.closest('.ar-source-tabs a[href]');
+        const tab = typeTab || sourceTab;
         if (!archivePage || !form || !tab || event.defaultPrevented || event.button !== 0
                 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const tabUrl = sourceTab ? new URL(sourceTab.href, location.href) : null;
+        if (tabUrl && tabUrl.origin !== location.origin) return;
         event.preventDefault();
-        if (tab.dataset.archiveType === archivePage.dataset.archiveKind) return;
+        if (typeTab) {
+            if (typeTab.dataset.archiveType === archivePage.dataset.archiveKind) {
+                cancelPendingTabSwitch('type');
+                return;
+            }
+            window.clearTimeout(filterTimer);
+            appliedDates = dateSnapshot();
+            submitWhenDateCloses = false;
+            const url = new URL(archiveFilterUrl(), location.href);
+            url.searchParams.set('type', typeTab.dataset.archiveType);
+            if (typeTab.dataset.archiveType === 'image' && url.searchParams.get('sort') === 'title') url.searchParams.delete('sort');
+            usedLiveTabs = true;
+            loadArchiveFilter(url.pathname + url.search, undefined, true, 'type');
+            return;
+        }
+        const nextSource = (tabUrl.searchParams.get('source') || '').trim();
+        const currentSource = (form.querySelector('[name=source]')?.value || '').trim();
+        if (nextSource === currentSource && sourceTab.getAttribute('aria-current') === 'page') {
+            cancelPendingTabSwitch('source');
+            return;
+        }
         window.clearTimeout(filterTimer);
         appliedDates = dateSnapshot();
         submitWhenDateCloses = false;
         const url = new URL(archiveFilterUrl(), location.href);
-        url.searchParams.set('type', tab.dataset.archiveType);
-        if (tab.dataset.archiveType === 'image' && url.searchParams.get('sort') === 'title') url.searchParams.delete('sort');
-        usedTypeTabs = true;
-        loadArchiveFilter(url.pathname + url.search);
+        if (nextSource) url.searchParams.set('source', nextSource);
+        else url.searchParams.delete('source');
+        usedLiveTabs = true;
+        loadArchiveFilter(url.pathname + url.search, undefined, true, 'source');
     });
     window.addEventListener('popstate', () => {
         if (!form) return;
-        if (!usedTypeTabs) {
+        if (!usedLiveTabs) {
             window.location.reload();
             return;
         }
