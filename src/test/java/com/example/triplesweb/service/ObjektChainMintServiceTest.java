@@ -428,6 +428,168 @@ class ObjektChainMintServiceTest {
         }
     }
 
+    @Test
+    void baseCutoverSeedsCursorWithoutCallingExternalApiAndSkipsDisabledAudit() throws Exception {
+        var mapper = new ObjectMapper();
+        var server = rpcServer(mapper, request -> switch (request.path("method").asText()) {
+            case "eth_chainId" -> "0x2105";
+            default -> throw new AssertionError("Unexpected RPC call: " + request);
+        });
+        try {
+            var source = database(false);
+            var jdbc = new JdbcTemplate(source);
+            jdbc.update("INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES (?, ?, ?)",
+                    "2741", "0x99bb83ae9bb0c0a6be865cacf67760947f91cb70", 90224623L);
+            jdbc.update("INSERT INTO objekt_mint_total (slug, baseline_count, new_mints) VALUES (?, ?, ?)",
+                    "atom01-member-101z", 11L, 0L);
+
+            var catalog = mock(ObjektService.class);
+            var market = mock(ObjektMarketDataService.class);
+            String rpc = "http://127.0.0.1:" + server.getAddress().getPort();
+            var collector = new ObjektChainMintService(jdbc,
+                    new TransactionTemplate(new DataSourceTransactionManager(source)), catalog, market,
+                    rpc, "8453", CONTRACT, "0x" + SPIN, 150, 500, 67366200L,
+                    31619887L, rpc, "0x99bb83ae9bb0c0a6be865cacf67760947f91cb70", 250, 5, false);
+            try {
+                collector.collect();
+                collector.audit();
+            } finally {
+                collector.stopMetadataWorkers();
+            }
+
+            verify(catalog, never()).fetchExternalCatalog();
+            verify(market, never()).fetchExternalMintCounts();
+            verify(market).installMintCounts(Map.of("atom01-member-101z", 11L));
+            assertThat(jdbc.queryForObject(
+                    "SELECT next_block FROM objekt_mint_cursor WHERE chain_id = '8453' AND contract = ?",
+                    Long.class, CONTRACT)).isEqualTo(67366200L);
+            assertThat(jdbc.queryForObject(
+                    "SELECT next_block FROM objekt_mint_cursor WHERE chain_id = '2741'",
+                    Long.class)).isEqualTo(90224623L);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void twoStageMigrationFilterAndPreviewWindowAndRpcErrorRetry(CapturedOutput output) throws Exception {
+        var mapper = new ObjectMapper();
+        var head = new AtomicLong(67366500L);
+        var legacyRpcCalls = new AtomicInteger();
+        var failLegacyToken500 = new AtomicInteger(1);
+        var previewStartBlocks = new java.util.ArrayList<Long>();
+
+        var baseServer = rpcServer(mapper, request -> {
+            var filter = request.path("params").path(0);
+            return switch (request.path("method").asText()) {
+                case "eth_chainId" -> "0x2105";
+                case "eth_blockNumber" -> hex(head.get());
+                case "eth_getBlockByNumber" -> Map.of("timestamp", "0x67550000", "hash", blockHash(1));
+                case "eth_getLogs" -> {
+                    boolean mintFilter = filter.path("topics").path(1).isTextual();
+                    long start = Long.decode(filter.path("fromBlock").asText());
+                    long end = Long.decode(filter.path("toBlock").asText());
+                    if (mintFilter && end == head.get()) {
+                        previewStartBlocks.add(start);
+                        yield List.of(
+                                log(head.get(), 0, 200, ZERO, OWNER, 1),
+                                log(head.get(), 1, 300, ZERO, OWNER, 1));
+                    }
+                    if (!mintFilter && start <= 67366200L && end >= 67366200L) {
+                        yield List.of(
+                                log(67366200L, 0, 100, ZERO, OWNER, 1),
+                                log(67366200L, 1, 200, ZERO, OWNER, 1),
+                                log(67366200L, 2, 300, ZERO, OWNER, 1),
+                                log(67366200L, 3, 400, ZERO, OWNER, 1),
+                                log(67366200L, 4, 31619888, ZERO, OWNER, 1));
+                    }
+                    if (!mintFilter && start <= 67366300L && end >= 67366300L) {
+                        yield List.of(log(67366300L, 0, 500, ZERO, OWNER, 1));
+                    }
+                    yield List.of();
+                }
+                default -> throw new AssertionError("Unexpected Base RPC: " + request);
+            };
+        });
+
+        var legacyServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        legacyServer.createContext("/", exchange -> {
+            legacyRpcCalls.incrementAndGet();
+            JsonNode req = mapper.readTree(exchange.getRequestBody());
+            String data = req.path("params").path(0).path("data").asText();
+            long tokenId = Long.parseLong(data.substring(10), 16);
+            Map<String, Object> payload;
+            if (tokenId == 200L) {
+                payload = Map.of("id", 1, "jsonrpc", "2.0", "result", "0x" + "0".repeat(24) + OWNER);
+            } else if (tokenId == 300L || tokenId == 400L) {
+                payload = Map.of("id", 1, "jsonrpc", "2.0",
+                        "error", Map.of("code", 3, "message", "execution reverted", "data", "0x7e273289"));
+            } else if (tokenId == 500L && failLegacyToken500.get() > 0) {
+                payload = Map.of("id", 1, "jsonrpc", "2.0",
+                        "error", Map.of("code", -32000, "message", "upstream timeout"));
+            } else {
+                throw new AssertionError("Unexpected legacy ownerOf token: " + tokenId);
+            }
+            byte[] body = mapper.writeValueAsBytes(payload);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        legacyServer.start();
+
+        try {
+            var source = database(false);
+            var jdbc = new JdbcTemplate(source);
+            jdbc.update("INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES (?, ?, ?)",
+                    "2741", "0x99bb83ae9bb0c0a6be865cacf67760947f91cb70", 90224623L);
+            jdbc.update("INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES (?, ?, ?)",
+                    "8453", CONTRACT, 67366200L);
+            jdbc.update("""
+                    INSERT INTO objekt_mint_event
+                        (chain_id, contract, token_id, event_kind, slug, block_number, log_index, tx_hash)
+                    VALUES ('2741', '0x99bb83ae9bb0c0a6be865cacf67760947f91cb70', '100', 'mint', 'atom01-member-101z', 90000000, 0, ?)
+                    """, "0x" + "f".repeat(64));
+
+            var catalog = mock(ObjektService.class);
+            var market = mock(ObjektMarketDataService.class);
+            when(market.fetchTokenMetadata("300")).thenReturn(mapper.readTree(metadata("301A", "300")));
+            when(market.fetchTokenMetadata("400")).thenReturn(mapper.readTree(metadata("101Z", "400")));
+            when(market.fetchTokenMetadata("31619888")).thenReturn(mapper.readTree(metadata("102Z", "31619888")));
+
+            String baseRpc = "http://127.0.0.1:" + baseServer.getAddress().getPort();
+            String legacyRpc = "http://127.0.0.1:" + legacyServer.getAddress().getPort();
+            var collector = new ObjektChainMintService(jdbc,
+                    new TransactionTemplate(new DataSourceTransactionManager(source)), catalog, market,
+                    baseRpc, "8453", CONTRACT, "0x" + SPIN, 150, 50, 67366200L,
+                    31619887L, legacyRpc, "0x99bb83ae9bb0c0a6be865cacf67760947f91cb70", 120, 5, false);
+            try {
+                collector.collect();
+            } finally {
+                collector.stopMetadataWorkers();
+            }
+
+            // Preview scan window was capped at previewMaxBlocks (120): 67366500 - 120 + 1 = 67366381
+            assertThat(previewStartBlocks).contains(67366381L);
+            // Batch 67366200..67366249 succeeded, batch 67366300..67366349 failed on token 500 -> cursor stops at 67366300
+            assertThat(jdbc.queryForObject(
+                    "SELECT next_block FROM objekt_mint_cursor WHERE chain_id = '8453'", Long.class))
+                    .isEqualTo(67366300L);
+            assertThat(jdbc.queryForList(
+                    "SELECT token_id FROM objekt_mint_event WHERE chain_id = '8453' ORDER BY token_id", String.class))
+                    .containsExactly("300", "31619888");
+            verify(market, never()).fetchTokenMetadata("100");
+            verify(market, never()).fetchTokenMetadata("200");
+            assertThat(output).contains("A 클래스가 아니므로 집계에서 제외합니다");
+            // 200 and 300 were cached in legacyExistedOnAbstract during preview, 400 and 500 queried once each
+            assertThat(legacyRpcCalls.get()).isEqualTo(4);
+        } finally {
+            baseServer.stop(0);
+            legacyServer.stop(0);
+        }
+    }
+
     private static DriverManagerDataSource database(boolean accentInsensitive) {
         var source = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID()
                 + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
