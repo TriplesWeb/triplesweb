@@ -108,21 +108,21 @@ ${tabManager}
     <label class="ar-field">사진 날짜<input type="date" name="registeredOn" required><span class="ar-field-hint">실제로 올라온 날짜를 선택하세요.</span></label>
   </div>
   <section class="ar-grid" id="archiveGrid">
-    <article class="ar-panel ar-card" data-id="3" data-title="심장마빈즈" data-artists="윤서연,정혜린" data-member-order="0">
+    <article class="ar-panel ar-card" data-id="3" data-description="심장마빈즈" data-headline="심장마빈즈" data-artists="윤서연,정혜린" data-member-order="0">
       <button type="button" class="ar-photo-link"><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>심장마빈즈</h3>
         <div class="ar-meta" style="--member-count: ${members.length}">${members.map(chip).join('')}</div>
       </div>
     </article>
-    <article class="ar-panel ar-card" id="single-card" data-id="1" data-title="지서연" data-artists="지연" data-member-order="23">
+    <article class="ar-panel ar-card" id="single-card" data-id="1" data-description="지서연" data-headline="지서연" data-artists="지연" data-member-order="23">
       <button type="button" class="ar-photo-link"><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>지서연</h3>
         <div class="ar-meta" style="--member-count: 1">${chip('지연')}</div>
       </div>
     </article>
-    <article class="ar-panel ar-card" id="joobin-card" data-id="2" data-title="주빈" data-artists="주빈" data-member-order="17">
+    <article class="ar-panel ar-card" id="joobin-card" data-id="2" data-description="주빈" data-headline="주빈" data-artists="주빈" data-member-order="17">
       <button type="button" class="ar-photo-link"><img src="/portrait.svg" alt=""></button>
       <div class="ar-body">
         <h3>주빈</h3>
@@ -329,12 +329,31 @@ ${tabManager}
 
     await page.click('.ar-sort-trigger');
     await page.click('.ar-sort-option[data-value="first-member"]');
-    const firstMember = await page.evaluate(() => [...document.querySelectorAll('#archiveGrid .ar-card')].map((card) => card.dataset.title));
+    const firstMember = await page.evaluate(() => [...document.querySelectorAll('#archiveGrid .ar-card')].map((card) => card.dataset.description));
     assert.deepEqual(firstMember, ['심장마빈즈', '주빈', '지서연'], '첫멤버순이 S1부터 S24로 가지 않는다: ' + firstMember.join(','));
     await page.click('.ar-sort-trigger');
     await page.click('.ar-sort-option[data-value="last-member"]');
-    const lastMember = await page.evaluate(() => [...document.querySelectorAll('#archiveGrid .ar-card')].map((card) => card.dataset.title));
+    const lastMember = await page.evaluate(() => [...document.querySelectorAll('#archiveGrid .ar-card')].map((card) => card.dataset.description));
     assert.deepEqual(lastMember, ['지서연', '주빈', '심장마빈즈'], '마지막멤버순이 S24부터 S1로 가지 않는다: ' + lastMember.join(','));
+
+    const videoCards = page.locator("#archiveGrid .ar-card");
+    await videoCards.evaluateAll(cards => {
+      const headlines = { 1: "가 영상", 2: "나 영상", 3: "다 영상" };
+      for (const card of cards) {
+        card.dataset.headline = headlines[card.dataset.id];
+        card.querySelector("button").setAttribute("data-archive-video", "");
+      }
+    });
+    await page.locator("#archiveSort").evaluate(select => {
+      const title = new Option("제목순", "title", true, true);
+      select.add(title);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.deepEqual(await videoCards.evaluateAll(cards => cards.map(card => card.dataset.id)), ["1", "2", "3"]);
+    await page.locator("#archiveSort option[value=title]").evaluate(option => option.remove());
+    await videoCards.evaluateAll(cards => {
+      for (const card of cards) card.querySelector("button").removeAttribute("data-archive-video");
+    });
 
     await page.click('.ar-sort-trigger');
     await page.click('[data-date-toggle]');

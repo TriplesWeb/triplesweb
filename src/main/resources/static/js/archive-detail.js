@@ -54,7 +54,7 @@
 
     function descriptionText(card) {
         if (!card) return '';
-        return String(card.dataset.description || card.dataset.title || '').trim();
+        return String(card.dataset.description || '').trim();
     }
 
     function fillMeta(card) {
@@ -97,7 +97,6 @@
         [edit, remove].forEach(button => {
             if (!button) return;
             button.dataset.id = card.dataset.id || '';
-            button.dataset.title = card.dataset.title || '';
             button.dataset.description = card.dataset.description || '';
             button.dataset.artists = card.dataset.artists || '';
             button.dataset.url = cover;

@@ -16,7 +16,7 @@ const cards = Array.from({ length: 6 }, (_, index) => {
   const many = index === 0;
   const list = many ? names : ['지연'];
   return `
-<article class="ar-panel ar-card" data-id="${index + 1}" data-title="사진 ${index + 1}" data-url="/portrait.svg" data-artists="${list.join(',')}">
+<article class="ar-panel ar-card" data-id="${index + 1}" data-description="사진 ${index + 1}" data-headline="사진 ${index + 1}" data-url="/portrait.svg" data-artists="${list.join(',')}">
   <button type="button" class="ar-photo-link" data-archive-open>
     <img src="/portrait.svg" alt="사진 ${index + 1}" width="320" height="${180 + index * 24}">
   </button>

@@ -4,8 +4,8 @@
     {{>partials/archive-photo-card}}
     {{/imageArchive}}
     {{#videoArchive}}
-    <article class="ar-panel ar-card" data-id="{{id}}" data-title="{{title}}" data-artists="{{artistNames}}" data-member-order="{{memberOrder}}" data-registered="{{registeredOn}}" data-url="{{file.url}}" data-source="{{sourceValue}}" data-source-label="{{sourceLabel}}" data-source-color="{{sourceColor}}" data-unit-ids="{{unitIds}}" data-thumbnail-url="{{thumbnailUrl}}">
-        <button type="button" class="ar-photo-link ar-video-thumb" data-archive-video aria-haspopup="dialog" aria-label="{{#title}}{{title}}{{/title}}{{^title}}영상{{/title}} 자세히 보기">
+    <article class="ar-panel ar-card" data-id="{{id}}" data-description="{{description}}" data-headline="{{headline}}" data-artists="{{artistNames}}" data-member-order="{{memberOrder}}" data-registered="{{registeredOn}}" data-url="{{file.url}}" data-source="{{sourceValue}}" data-source-label="{{sourceLabel}}" data-source-color="{{sourceColor}}" data-unit-ids="{{unitIds}}" data-thumbnail-url="{{thumbnailUrl}}">
+        <button type="button" class="ar-photo-link ar-video-thumb" data-archive-video aria-haspopup="dialog" aria-label="{{#hasHeadline}}{{headline}}{{/hasHeadline}}{{^hasHeadline}}영상{{/hasHeadline}} 자세히 보기">
             <span class="ar-video-placeholder" aria-hidden="true"></span>
             {{#thumbnailUrl}}<img src="{{thumbnailUrl}}" alt="" loading="lazy" decoding="async">{{/thumbnailUrl}}
             <span class="ar-video-play" aria-hidden="true">▶</span>

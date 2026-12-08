@@ -1,4 +1,8 @@
-(function () {
+window.bindArchiveManageForms = function () {
+    window.unbindArchiveManageForms?.();
+    const bindings = new AbortController();
+    const { signal } = bindings;
+    window.unbindArchiveManageForms = () => bindings.abort();
     const kind = document.querySelector("[data-archive-kind]")?.dataset.archiveKind || "image";
     const noun = kind === "video" ? "영상" : "사진";
     const dateLabel = document.querySelector("[data-date-label]")?.dataset.dateLabel || (noun + " 날짜");
@@ -68,7 +72,7 @@
         dialogTriggers.set(dialog, document.activeElement);
         dialog.hidden = false;
         document.body.style.overflow = "hidden";
-        dialog.querySelector("[name='title'], [name='registeredOn'], [name='description']")?.focus();
+        dialog.querySelector("[name='registeredOn'], [name='description']")?.focus();
     }
 
     function closeDialog(dialog) {
@@ -935,9 +939,9 @@
                 if (!Number.isInteger(from) || !Number.isInteger(to) || from === to) return;
                 moveSlot(form, from, to);
             };
-            window.addEventListener('pointermove', onMove, true);
-            window.addEventListener('pointerup', onUp, true);
-            window.addEventListener('pointercancel', onUp, true);
+            window.addEventListener('pointermove', onMove, { capture: true, signal });
+            window.addEventListener('pointerup', onUp, { capture: true, signal });
+            window.addEventListener('pointercancel', onUp, { capture: true, signal });
         });
     }
 
@@ -1133,9 +1137,8 @@
         if (!preview) return;
         const title = preview.querySelector('[data-preview-title]');
         if (title) {
-            const typedTitle = form.querySelector('[name="title"]')?.value.trim() || '';
             const typedDescription = form.querySelector('[name="description"]')?.value.trim() || '';
-            title.textContent = typedTitle || typedDescription || (kind === 'video' ? '영상 제목' : '사진');
+            title.textContent = typedDescription || noun;
         }
         const badgeRow = preview.querySelector('[data-preview-badges]');
         const sourceBadge = preview.querySelector('[data-preview-source]');
@@ -1876,13 +1879,13 @@
                     dragging = true;
                     slider.value = String(valueFromClientX(event.clientX));
                     onScrub();
-                    window.addEventListener('pointermove', move);
-                    window.addEventListener('pointerup', end);
+                    window.addEventListener('pointermove', move, { signal });
+                    window.addEventListener('pointerup', end, { signal });
                 });
             }
             window.addEventListener('resize', () => {
                 if (form._archiveCover?.ready) updateCoverWindow(form, slider.value);
-            });
+            }, { signal });
         }
         input.addEventListener('change', () => {
             releaseUrl(input._archiveLastFile);
@@ -1944,7 +1947,7 @@
         if (chemistry && !chemistry.classList.contains("hidden")) return;
         const open = [...document.querySelectorAll(".ar-dialog:not([hidden])")].pop();
         if (open) closeDialog(open);
-    });
+    }, { signal });
 
     const uploadDialog = document.getElementById("uploadModal");
     const uploadForm = document.getElementById("archiveUploadForm");
@@ -1964,18 +1967,18 @@
     // 첫 화면 대역폭을 보호하려고 load 이후 첫 조작 또는 6초 뒤에 한 번만 데운다.
     let archiveWarmed = false;
     function warmArchiveMemberPickersOnce() {
-        if (archiveWarmed) return;
+        if (archiveWarmed || signal.aborted) return;
         archiveWarmed = true;
         ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.removeEventListener(name, warmArchiveMemberPickersOnce, true));
         warmArchiveMemberPickers();
     }
-    ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.addEventListener(name, warmArchiveMemberPickersOnce, { capture: true, passive: true, once: true }));
+    ['pointerdown', 'keydown', 'touchstart'].forEach((name) => window.addEventListener(name, warmArchiveMemberPickersOnce, { capture: true, passive: true, once: true, signal }));
     const scheduleWarmAfterLoad = () => setTimeout(() => {
         if (window.requestIdleCallback) window.requestIdleCallback(warmArchiveMemberPickersOnce, { timeout: 2000 });
         else warmArchiveMemberPickersOnce();
     }, 6000);
     if (document.readyState === 'complete') scheduleWarmAfterLoad();
-    else window.addEventListener('load', scheduleWarmAfterLoad, { once: true });
+    else window.addEventListener('load', scheduleWarmAfterLoad, { once: true, signal });
 
     function defaultUploadArtists() {
         const fromPage = document.querySelector("[data-archive-kind]")?.dataset.defaultArtists;
@@ -2015,8 +2018,6 @@
         }
         releaseCoverFrames(uploadForm);
         resetThumbnail(uploadForm);
-        const titleInput = uploadForm.querySelector("[name='title']");
-        if (titleInput) titleInput.value = "";
         const descriptionInput = uploadForm.querySelector("[name='description']");
         if (descriptionInput) descriptionInput.value = "";
         showPreview(uploadPreview, "");
@@ -2125,12 +2126,7 @@
 
     uploadForm?.addEventListener("submit", async event => {
         event.preventDefault();
-        const title = uploadForm.querySelector("[name='title']")?.value.trim();
         const files = Array.from(uploadFile?.files || []);
-        if (kind === "video" && !title) {
-            window.SiteFeedback.alert("제목을 입력해 주세요.");
-            return;
-        }
         if (!files.length) {
             window.SiteFeedback.alert(noun + " 파일을 선택해 주세요.");
             return;
@@ -2205,6 +2201,14 @@
     const editForm = document.getElementById("archiveEditForm");
     const editPreview = document.getElementById("editPreview");
     const editFile = editForm?.querySelector('input[name="file"]');
+    signal.addEventListener('abort', () => {
+        afterUploadLocation = null;
+        for (const dialog of [uploadDialog, editDialog]) {
+            if (dialog && !dialog.hidden) closeDialog(dialog);
+        }
+        releaseCoverFrames(uploadForm);
+        releaseCoverFrames(editForm);
+    }, { once: true });
     bindPicker(editDialog);
     bindThumbnail(editForm);
     bindFileNames(editForm);
@@ -2224,7 +2228,7 @@
         if (!files.length) return;
         event.preventDefault();
         assignFilesToInput(input, files, { append: Boolean(input.multiple) });
-    });
+    }, { signal });
 
     function setEditStatus(message) {
         if (!editForm) return;
@@ -2261,12 +2265,9 @@
         })), { syncInput: false });
         editForm._archiveCoverSlot = slotsOf(editForm).find(slot => slot.url === coverUrl) || slotsOf(editForm)[0];
         editForm._archiveSlotPreviewIndex = -1;
-        const titleInput = editForm.querySelector("[name='title']");
-        if (titleInput) titleInput.value = button.dataset.title || "";
         const descriptionInput = editForm.querySelector("[name='description']");
         if (descriptionInput) {
-            descriptionInput.value = button.dataset.description
-                || (kind === "image" ? (button.dataset.title || "") : "");
+            descriptionInput.value = button.dataset.description || "";
         }
         const registered = editForm.querySelector("[name='registeredOn']");
         if (registered) {
@@ -2418,17 +2419,12 @@
             return;
         }
         const remove = event.target.closest("[data-archive-delete]");
-        if (remove) removeArchive(remove.dataset.id, remove.dataset.description || remove.dataset.title);
-    });
+        if (remove) removeArchive(remove.dataset.id, remove.dataset.description);
+    }, { signal });
 
     editForm?.addEventListener("submit", async event => {
         event.preventDefault();
-        const title = editForm.querySelector("[name='title']")?.value.trim() || "";
         const description = editForm.querySelector("[name='description']")?.value.trim() || "";
-        if (kind === "video" && !title) {
-            window.SiteFeedback.alert("제목을 입력해 주세요.");
-            return;
-        }
         const registeredOn = editForm.querySelector("[name='registeredOn']")?.value || "";
         if (!registeredOn) {
             window.SiteFeedback.alert(dateLabel + "를 선택해 주세요.");
@@ -2474,8 +2470,7 @@
         if (kind === 'video') await ensureAutoCover(editForm);
         if (!validThumbnail(editForm)) return;
         const body = new FormData();
-        if (kind === "video") body.set("title", title);
-        else body.set("description", description);
+        body.set("description", description);
         body.set("registeredOn", registeredOn);
         body.set("artistNames", selectedArtists(editDialog).join(","));
         appendSelectedUnit(body, editDialog);
@@ -2528,4 +2523,5 @@
             if (button) button.disabled = false;
         }
     });
-})();
+};
+window.bindArchiveManageForms();

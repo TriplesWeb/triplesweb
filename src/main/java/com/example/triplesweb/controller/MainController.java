@@ -50,7 +50,7 @@ public class MainController {
     private final ObjectMapper objectMapper;
     private volatile Map<String, Object> homeSnapshot;
 
-    private record RecentPhoto(String title, String previewUrl) {}
+    private record RecentPhoto(String description, String previewUrl) {}
 
     @EventListener(ApplicationReadyEvent.class)
     @Scheduled(fixedDelayString = "${home.cache.refresh-ms:30000}", initialDelay = 30000)
@@ -99,7 +99,8 @@ public class MainController {
         model.addAttribute("recentPhotos", archiveService.pageByType(MediaType.IMAGE, 0, HOME_ARCHIVE_LIMIT, null)
                 .getContent().stream()
                 .filter(photo -> photo.getFile() != null && photo.getFile().getUrl() != null)
-                .map(photo -> new RecentPhoto(photo.getTitle(), ArchiveCardImages.previewUrl(photo.getFile().getUrl())))
+                .map(photo -> new RecentPhoto(photo.getDescription() == null ? "" : photo.getDescription(),
+                        ArchiveCardImages.previewUrl(photo.getFile().getUrl())))
                 .toList());
         model.addAttribute("recentVideos", archiveService.pageByType(MediaType.VIDEO, 0, HOME_ARCHIVE_LIMIT, null)
                 .getContent());
