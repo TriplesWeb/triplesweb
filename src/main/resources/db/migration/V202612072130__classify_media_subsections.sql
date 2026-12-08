@@ -1,2 +1,2 @@
 ALTER TABLE media_nav_meta
-    ADD COLUMN subsections_classified BOOLEAN NOT NULL DEFAULT FALSE;
+    ADD COLUMN IF NOT EXISTS subsections_classified BOOLEAN NOT NULL DEFAULT FALSE;
