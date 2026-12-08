@@ -34,7 +34,8 @@ class ObjektTransferServiceTest {
         });
         server.start();
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
-        service = new ObjektTransferService(new ObjektIndexClient(base), org.mockito.Mockito.mock(ArtistSnapshotService.class), base);
+        service = new ObjektTransferService(new ObjektIndexClient(base), org.mockito.Mockito.mock(ArtistSnapshotService.class),
+                org.mockito.Mockito.mock(BaseObjektTransfers.class), base);
     }
     @AfterEach void close() { server.stop(0); }
 

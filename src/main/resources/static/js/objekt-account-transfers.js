@@ -3,10 +3,12 @@
   if (!root) return;
   const $ = s => root.querySelector(s);
   const nickname = root.dataset.account || '';
+  const chain = root.dataset.chain;
+  const isBase = chain === 'base';
   const timeline = $('[data-timeline]'), status = $('[data-status]');
   const more = $('[data-more]'), retry = $('[data-retry]'), empty = $('[data-empty]');
   let rows = [], next = null, loading = false, filter = 'all', failedAppend = false;
-  let state = 'idle';
+  let state = 'idle', partial = false;
   let memberNumberQueries = new Set();
   const dayFormat = new Intl.DateTimeFormat('ko-KR', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
   const timeFormat = new Intl.DateTimeFormat('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false});
@@ -18,7 +20,11 @@
   }
   function accountLink(name) {
     const node = el(name ? 'a' : 'strong', '', name || '닉네임 미확인');
-    if (name) node.href = `/cosmo/objekts/transfers?${new URLSearchParams({nickname: name})}`;
+    if (name) {
+      const query = new URLSearchParams({nickname: name});
+      if (chain === 'base' || chain === 'legacy') query.set('chain', chain);
+      node.href = `/cosmo/objekts/transfers?${query}`;
+    }
     return node;
   }
   function cardRow(row) {
@@ -33,7 +39,15 @@
       }
     } catch { /* Keep the card placeholder when no valid image is available. */ }
     const card = el('div', 'tr-card');
-    card.append(el('strong', 'tr-card-name', [row.memberDisplay || row.member, row.collectionNo].filter(Boolean).join(' · ') || row.collectionId || '오브젝트'));
+    const title = [row.memberDisplay || row.member, row.collectionNo].filter(Boolean).join(' · ') ||
+      row.collectionId || (row.tokenId ? `오브젝트 #${row.tokenId}` : '오브젝트');
+    if (typeof row.transactionUrl === 'string' && /^https:\/\/basescan\.org\/tx\/0x[0-9a-f]{64}$/.test(row.transactionUrl)) {
+      const link = el('a', 'tr-card-name', title);
+      link.href = row.transactionUrl;
+      card.append(link);
+    } else {
+      card.append(el('strong', 'tr-card-name', title));
+    }
     const meta = el('div', 'tr-card-meta', [row.season, row.class].filter(Boolean).join(' / ') || row.collectionId || '카드 정보 미확인');
     if (Number.isSafeInteger(row.reportedSerial) && row.reportedSerial > 0) {
       const serial = el('span', 'tr-serial', `#${row.reportedSerial.toLocaleString('ko-KR')}`);
@@ -43,10 +57,10 @@
     const direction = row.direction;
     const mint = row.action === 'mint';
     const badge = el('span', `tr-badge ${direction === '받음' ? 'in' : direction === '보냄' ? 'out' : ''}`,
-      mint ? '⊕ 민트' : `${direction === '받음' ? '↙ ' : direction === '보냄' ? '↗ ' : '↔ '}${direction}`);
+      mint ? (isBase ? '⊕ Base 발행' : '⊕ 민트') : row.action === 'burn' ? '소각' : `${direction === '받음' ? '↙ ' : direction === '보냄' ? '↗ ' : '↔ '}${direction}`);
     const peer = el('div', 'tr-peer');
     peer.append(el('span', 'tr-peer-label', direction === '받음' ? '보낸 계정' : direction === '보냄' ? '받는 계정' : '동일 계정'),
-      mint ? el('strong', '', '코스모 · 신규 발행') : accountLink(direction === '받음' ? row.fromNickname : direction === '보냄' ? row.toNickname : nickname));
+      mint || row.action === 'burn' ? el('strong', '', isBase ? '제로 주소' : '코스모 · 신규 발행') : accountLink(direction === '받음' ? row.fromNickname : direction === '보냄' ? row.toNickname : nickname));
     const time = el('time', 'tr-time', timeFormat.format(row.date)); time.dateTime = row.timestamp;
     time.title = row.date.toLocaleString('ko-KR'); time.append(el('small', '', '전송 시각'));
     li.append(thumb, card, badge, peer, time); return li;
@@ -59,7 +73,7 @@
       (!$('[data-class]').value || row.class === $('[data-class]').value) &&
       (!$('[data-action]').value || (row.action || 'transfer') === $('[data-action]').value) &&
       (isMemberNumber ? row.memberNumbers?.includes(search) :
-        [row.member, ...(row.memberSearch || []), row.collectionNo, row.collectionId, row.season, row.class, row.fromNickname, row.toNickname, row.reportedSerial]
+        [row.member, ...(row.memberSearch || []), row.collectionNo, row.collectionId, row.season, row.class, row.fromNickname, row.toNickname, row.reportedSerial, row.tokenId]
           .some(value => String(value || '').toLocaleLowerCase().includes(search))));
     const groups = new Map();
     visible.forEach(row => { const key = dayFormat.format(row.date); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); });
@@ -71,10 +85,10 @@
     });
     timeline.replaceChildren(fragment);
 
-    empty.hidden = loading || state !== 'available' || visible.length > 0;
+    empty.hidden = loading || state !== 'available' || visible.length > 0 || (partial && !rows.length);
     $('[data-empty-title]').textContent = rows.length ? '조건에 맞는 내역이 없습니다' : '아직 전송 내역이 없습니다';
     $('[data-empty-text]').textContent = rows.length ? '검색어나 필터를 바꾸거나, 이전 내역을 더 불러와 보세요.' : '공개 인덱스에 기록된 전송이 생기면 이곳에 표시됩니다.';
-    if (state === 'available' && !loading) status.textContent = '최신 전송 내역부터 표시합니다.';
+    if (state === 'available' && !loading) status.textContent = partial ? 'Base 수집이 진행 중입니다. 수집된 전송만 표시합니다.' : '최신 전송 내역부터 표시합니다.';
   }
   async function load(append = false) {
     if (loading || !nickname) return;
@@ -83,6 +97,7 @@
     empty.hidden = true; status.textContent = append ? '이전 전송 내역을 불러오는 중…' : '전송 내역을 불러오는 중…';
     try {
       const query = new URLSearchParams({nickname});
+      if (isBase) query.set('chain', 'base');
       if (append && next) { query.set('cursorTimestamp', next.timestamp); query.set('cursorId', next.id); }
       const response = await fetch(`${root.dataset.url}?${query}`, {headers: {Accept: 'application/json'}, credentials: 'same-origin', cache: 'no-store'});
       const data = await response.json(); if (!response.ok) throw new Error();
@@ -112,6 +127,11 @@
           const option = el('option', '', value); option.value = value; select.append(option);
         });
         select.value = selected;
+      }
+      partial = data.partial === true;
+      const coverage = $('[data-base-coverage]');
+      if (coverage && Number.isSafeInteger(data.startBlock)) {
+        coverage.textContent = `수집 시작 블록 ${data.startBlock.toLocaleString('ko-KR')}.`;
       }
       next = following; state = 'available';
     } catch {
