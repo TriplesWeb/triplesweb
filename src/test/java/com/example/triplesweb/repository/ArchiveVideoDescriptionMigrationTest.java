@@ -56,5 +56,11 @@ class ArchiveVideoDescriptionMigrationTest {
                 .containsExactlyElementsOf(descriptions);
         assertThat(jdbc.queryForList("SELECT title FROM archive ORDER BY id", String.class))
                 .containsExactlyElementsOf(titles);
+
+        // 새 앱이 title 열을 생략하고 INSERT 하거나 NULL 을 넣어도 실패하지 않아야 한다.
+        jdbc.update("INSERT INTO archive (id, media_type, description) VALUES (11, 'VIDEO', '제목 없는 새 영상')");
+        jdbc.update("INSERT INTO archive (id, media_type, title, description) VALUES (12, 'IMAGE', NULL, '새 사진')");
+        assertThat(jdbc.queryForObject("SELECT title FROM archive WHERE id = 11", String.class)).isEqualTo("");
+        assertThat(jdbc.queryForObject("SELECT title FROM archive WHERE id = 12", String.class)).isNull();
     }
 }
