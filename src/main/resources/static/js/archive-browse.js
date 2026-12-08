@@ -556,6 +556,12 @@
     let pendingFilter;
     let usedLiveTabs = false;
 
+    function cancelPendingFilter() {
+        filterSeq += 1;
+        pendingFilter?.abort();
+        pendingFilter = undefined;
+    }
+
     function syncArchiveType(fragment) {
         if (!archivePage || !fragment) return;
         const { kind, dateLabel, homePath, source } = fragment.dataset;
@@ -707,7 +713,10 @@
         if (tabUrl && tabUrl.origin !== location.origin) return;
         event.preventDefault();
         if (typeTab) {
-            if (typeTab.dataset.archiveType === archivePage.dataset.archiveKind) return;
+            if (typeTab.dataset.archiveType === archivePage.dataset.archiveKind) {
+                cancelPendingFilter();
+                return;
+            }
             window.clearTimeout(filterTimer);
             appliedDates = dateSnapshot();
             submitWhenDateCloses = false;
@@ -720,7 +729,10 @@
         }
         const nextSource = (tabUrl.searchParams.get('source') || '').trim();
         const currentSource = (form.querySelector('[name=source]')?.value || '').trim();
-        if (nextSource === currentSource && sourceTab.getAttribute('aria-current') === 'page') return;
+        if (nextSource === currentSource && sourceTab.getAttribute('aria-current') === 'page') {
+            cancelPendingFilter();
+            return;
+        }
         window.clearTimeout(filterTimer);
         appliedDates = dateSnapshot();
         submitWhenDateCloses = false;
