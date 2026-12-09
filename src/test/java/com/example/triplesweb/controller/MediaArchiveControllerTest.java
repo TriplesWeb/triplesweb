@@ -8,6 +8,7 @@ import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
+import com.example.triplesweb.repository.AlbumRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
 import com.example.triplesweb.repository.UnitRepository;
@@ -45,10 +46,12 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -67,6 +70,7 @@ class MediaArchiveControllerTest {
     @MockitoBean MediaNavService mediaNav;
     @MockitoBean MediaChannelSyncService youtubeSync;
     @MockitoBean ArtistRepository artistRepository;
+    @MockitoBean AlbumRepository albumRepository;
     @MockitoBean ScheduleRepository scheduleRepository;
     @MockitoBean AboutAdminAuth aboutAdminAuth;
     @MockitoBean UnitService unitService;
@@ -78,6 +82,8 @@ class MediaArchiveControllerTest {
         catalogCache.evict();
         lenient().when(media.detach(any())).thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(artistRepository.findAll()).thenReturn(List.of());
+        lenient().when(albumRepository.findAlbumLinksByMusicVideos(any())).thenReturn(List.of());
+        lenient().when(albumRepository.findAlbumLinksByTracks(any())).thenReturn(List.of());
         lenient().when(aboutAdminAuth.isAdmin(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(false);
         List<MediaDto> videos = new ArrayList<>();
@@ -85,6 +91,24 @@ class MediaArchiveControllerTest {
             videos.add(video(i, i < 5 ? "shorts" : "contents", "영상 " + i, i < 5 ? "0:40" : "3:11", "2024-05-06"));
         }
         when(media.listAll()).thenReturn(videos);
+    }
+
+    @Test
+    void catalogRevisionChangesWithTheListingAndDoesNotReadYoutubeOrTheCatalog() throws Exception {
+        String initial = catalogCache.revision();
+        mvc.perform(get("/api/media/official/catalog-revision"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.revision").value(initial));
+        catalogCache.evictAndWarm();
+        assertThat(catalogCache.revision()).isNotEqualTo(initial);
+        mvc.perform(get("/media/official").param("partial", "1").param("page", "100"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("data-catalog-revision=\"" + catalogCache.revision() + "\"")))
+                .andExpect(content().string(containsString("data-current-page=\"2\"")));
+        verify(youtubeSync, never()).ensureExternalSearch();
+        verifyNoInteractions(youtubeCast);
     }
 
     @Test

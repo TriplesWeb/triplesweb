@@ -12,6 +12,8 @@ import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -49,19 +51,50 @@ public class MediaNavService {
     private final MediaNavMetaRepository meta;
     private final MediaRepository mediaRepository;
     private final MediaCatalogCache catalogCache;
-    private volatile NavState cache;
+    private static final class CachedNav {
+        private volatile NavState state;
+    }
+    private volatile CachedNav cache = new CachedNav();
 
     void forgetCache() {
-        cache = null;
+        cache = new CachedNav();
+    }
+
+    private void navigationChanged() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            forgetCache();
+            catalogCache.evictAndWarm();
+            return;
+        }
+        CachedNav local = (CachedNav) TransactionSynchronizationManager.getResource(this);
+        if (local != null) {
+            local.state = null;
+            return;
+        }
+        TransactionSynchronizationManager.bindResource(this, new CachedNav());
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                forgetCache();
+                catalogCache.evictAndWarm();
+            }
+
+            @Override
+            public void afterCompletion(int status) {
+                TransactionSynchronizationManager.unbindResourceIfPossible(MediaNavService.this);
+            }
+        });
     }
 
     @Transactional(readOnly = true)
     public NavState state() {
-        NavState current = cache;
+        CachedNav local = (CachedNav) TransactionSynchronizationManager.getResource(this);
+        CachedNav snapshot = local == null ? cache : local;
+        NavState current = snapshot.state;
         if (current != null) return current;
         boolean ready = meta.findById(META_ID).map(MediaNavMeta::isReady).orElse(false);
         current = new NavState(ready, ready ? load() : List.copyOf(defaults()));
-        cache = current;
+        snapshot.state = current;
         return current;
     }
 
@@ -103,15 +136,16 @@ public class MediaNavService {
         if (!hasTab(tabKey)) return null;
         String existing = storedSubsection(tabKey, subKey);
         if (existing != null) return existing;
+        var id = new MediaNavSubsectionId(tabKey, subKey);
+        if (subsections.existsById(id)) return subKey;
         String label = defaultSubLabel(tabKey, subKey);
         if (label == null) return null;
         MediaNavSubsection row = new MediaNavSubsection();
-        row.setId(new MediaNavSubsectionId(tabKey, subKey));
+        row.setId(id);
         row.setLabel(label);
         row.setSortOrder(nextSubOrder(tabKey));
         subsections.save(row);
-        catalogCache.evict();
-        cache = null;
+        navigationChanged();
         return subKey;
     }
 
@@ -140,7 +174,7 @@ public class MediaNavService {
         row.setLabel(name);
         row.setSortOrder(nextTabOrder());
         tabs.save(row);
-        cache = null;
+        navigationChanged();
         return new TabDef(key, name, null, null, null, List.of());
     }
 
@@ -151,7 +185,7 @@ public class MediaNavService {
         MediaNavTab row = requireTab(key);
         row.setLabel(name);
         tabs.save(row);
-        cache = null;
+        navigationChanged();
     }
 
     @Transactional
@@ -161,8 +195,7 @@ public class MediaNavService {
         mediaRepository.moveTabToPool(key, POOL);
         subsections.deleteByIdTabKey(key);
         tabs.deleteById(key);
-        catalogCache.evict();
-        cache = null;
+        navigationChanged();
     }
 
     @Transactional
@@ -182,7 +215,7 @@ public class MediaNavService {
         row.setLabel(name);
         row.setSortOrder(nextSubOrder(tabKey));
         subsections.save(row);
-        cache = null;
+        navigationChanged();
         return new SubDef(key, name);
     }
 
@@ -194,7 +227,7 @@ public class MediaNavService {
         MediaNavSubsection row = requireSub(tabKey, subKey);
         row.setLabel(name);
         subsections.save(row);
-        cache = null;
+        navigationChanged();
     }
 
     @Transactional
@@ -204,8 +237,7 @@ public class MediaNavService {
         requireSub(tabKey, subKey);
         mediaRepository.clearSubsection(tabKey, subKey);
         subsections.deleteById(new MediaNavSubsectionId(tabKey, subKey));
-        catalogCache.evict();
-        cache = null;
+        navigationChanged();
     }
 
     public static List<TabDef> defaults() {
@@ -258,10 +290,7 @@ public class MediaNavService {
      * 처음 고칠 때 기본 탭과 속탭을 넣고 준비된 것으로 표시한다.
      */
     private void ensureReady() {
-        if (state().ready()) {
-            cache = null;
-            return;
-        }
+        if (state().ready()) return;
         Set<String> present = usedTabKeys();
         int order = nextTabOrder();
         for (TabDef def : defaults()) {
@@ -287,7 +316,6 @@ public class MediaNavService {
         row.setId(META_ID);
         row.setReady(true);
         meta.save(row);
-        cache = null;
     }
 
     private MediaNavTab requireTab(String key) {

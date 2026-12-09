@@ -1,5 +1,6 @@
 package com.example.triplesweb.media;
 
+import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.util.MemberPortraitOptions;
 
 import java.util.ArrayList;
@@ -280,6 +281,39 @@ public final class MediaHashtags {
     public static boolean hasDiscoveryHashtag(String title, String description) {
         Set<String> hashtags = exactHashtags(title, description);
         return hashtags.contains("triples") || hashtags.contains("트리플에스") || !taggedTripleSMembers(title, description).isEmpty();
+    }
+
+    public static Set<String> externalMemberTags(Collection<Artist> artists) {
+        Set<String> stages = MemberPortraitOptions.stageNames();
+        Set<String> tags = new LinkedHashSet<>(stages);
+        for (Artist artist : artists) {
+            if (artist == null) continue;
+            if (!stages.contains(safe(artist.getName()).strip().toLowerCase(Locale.ROOT))
+                    && !stages.contains(safe(artist.getEngName()).strip().toLowerCase(Locale.ROOT))) continue;
+            addNameTags(tags, artist.getName());
+            addNameTags(tags, artist.getEngName());
+            addNameTags(tags, artist.getRealName());
+        }
+        return Set.copyOf(tags);
+    }
+
+    private static void addNameTags(Set<String> tags, String names) {
+        for (String name : safe(names).split("[(),/（）]+")) {
+            String tag = name.replaceAll("(?U)\\s+", "").toLowerCase(Locale.ROOT);
+            if (tag.matches("[\\p{L}\\p{M}]+")) tags.add(tag);
+        }
+    }
+
+    /** 외부 콘텐츠의 제목은 그룹명, 설명은 그룹 또는 멤버 이름 해시태그를 확인한다. */
+    public static boolean qualifiesExternal(String title, String description, Set<String> memberTags) {
+        String normalizedTitle = safe(title).toLowerCase(Locale.ROOT);
+        if (normalizedTitle.contains("트리플에스") || normalizedTitle.contains("triples")) return true;
+        Matcher tags = HASHTAG.matcher(safe(description));
+        while (tags.find()) {
+            String tag = tags.group(1).toLowerCase(Locale.ROOT);
+            if ("triples".equals(tag) || "트리플에스".equals(tag) || memberTags.contains(tag)) return true;
+        }
+        return false;
     }
 
     public static boolean reviewedFanChannel(String channelId) {

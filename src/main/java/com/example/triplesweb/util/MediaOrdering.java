@@ -24,6 +24,9 @@ public final class MediaOrdering {
             case "views" -> videos.sort(Comparator
                     .comparingLong(MediaOrdering::views).reversed()
                     .thenComparing(newestId));
+            case "viewsAsc" -> videos.sort(Comparator
+                    .comparingLong(MediaOrdering::views)
+                    .thenComparing(oldestId));
             case "short" -> sortBy(videos, MediaOrdering::seconds, Comparator.naturalOrder(), oldestId);
             case "long" -> sortBy(videos, MediaOrdering::seconds, Comparator.reverseOrder(), newestId);
             case "registered" -> videos.sort(newestId);

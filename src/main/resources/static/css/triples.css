@@ -1751,6 +1751,15 @@ textarea.form-control {
     border-radius: 0.75rem;
 }
 
+.album-mv-media {
+    display: inline-flex;
+    margin-top: 0.55rem;
+    color: #00f5d4;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
 .album-track-scroll {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;

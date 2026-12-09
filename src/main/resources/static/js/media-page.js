@@ -9,6 +9,14 @@
     const search = form?.querySelector('[name=q]');
     let refreshSavedMedia;
     let refreshAfterNav = async () => {};
+    let placeScroll = null;
+    let holdPlace = false;
+
+    function rememberPlace() {
+        if (document.body.classList.contains('site-modal-open')) return;
+        if (document.querySelector('.ar-dialog:not([hidden])')) return;
+        placeScroll = window.scrollY;
+    }
 
     function revealActiveMediaTab() {
         document.querySelectorAll('.media-tabbar [aria-current="page"]').forEach((tab) => {
@@ -21,6 +29,40 @@
     }
 
     revealActiveMediaTab();
+
+    const mobileSubtabQuery = window.matchMedia('(max-width: 760px)');
+
+    function revealSubtab(subs) {
+        const current = subs.querySelector('[aria-current="page"]');
+        if (!current) return;
+        const row = subs.getBoundingClientRect();
+        const item = current.getBoundingClientRect();
+        if (item.left >= row.left - 1 && item.right <= row.right + 1) return;
+        subs.scrollLeft += item.left - row.left - (row.width - item.width) / 2;
+    }
+
+    // 속탭 모양은 데스크톱과 같고, 좁은 화면에서만 탭 다음 줄로 내린다.
+    function placeMobileSubtabs() {
+        const filters = document.querySelector('section.media-filters');
+        const nav = filters?.querySelector('nav.media-tabs');
+        if (!filters || !nav) return;
+        const subs = nav.querySelector(':scope > .media-subtabs')
+            || filters.querySelector(':scope > .media-subtabs');
+        filters.querySelectorAll(':scope > .media-subtabs').forEach((node) => {
+            if (node !== subs) node.remove();
+        });
+        if (!subs) return;
+        if (mobileSubtabQuery.matches) {
+            nav.after(subs);
+            revealSubtab(subs);
+            return;
+        }
+        const active = nav.querySelector(':scope > a.site-section-tab[aria-current="page"]');
+        if (active && subs.parentElement !== nav) active.after(subs);
+    }
+
+    placeMobileSubtabs();
+    mobileSubtabQuery.addEventListener('change', placeMobileSubtabs);
 
     function selectedMembers() {
         if (!window.MemberPortraitPicker || !panel) return [];
@@ -192,7 +234,10 @@
         let appliedMembers = memberKey();
         let composing = false;
         let filterTimer = 0;
-        let filterSeq = 0;
+        let resultsRequest = null;
+        let revisionRequest = false;
+        let revision = form.closest('.media-shell')?.dataset.catalogRevision || '';
+        history.scrollRestoration = 'manual';
         enhanceSort(sort, '정렬');
         sort.addEventListener('change', scheduleResults);
 
@@ -229,27 +274,72 @@
             else if (className === 'media-shorts') (archive || feature || filters)?.after(imported);
         }
 
-        async function applyResults(nextHref, fromPager, replaceHistory, keepPosition = false) {
+        function syncFilters(nextForm, syncValues) {
+            if (!nextForm) return;
+            for (const name of ['tab', 'sub', 'era', 'shortsCategory', 'kind', 'cols']) {
+                const current = form.elements.namedItem(name);
+                const next = nextForm.elements.namedItem(name);
+                if (current && next) current.value = next.value;
+                else if (current) current.remove();
+                else if (next) form.prepend(document.importNode(next, true));
+            }
+            const reset = form.querySelector('.ar-reset');
+            const nextReset = nextForm.querySelector('.ar-reset');
+            if (reset && nextReset) {
+                reset.setAttribute('href', nextReset.getAttribute('href'));
+                reset.hidden = nextReset.hidden;
+            }
+            if (!syncValues) return;
+            if (search) search.value = nextForm.elements.namedItem('q')?.value || '';
+            sort.value = nextForm.elements.namedItem('sort')?.value || 'latest';
+            sort.dispatchEvent(new Event('media-options'));
+            const dates = ['from', 'to'].map((name) => form.elements.namedItem(name)).filter(Boolean);
+            dates.forEach((input) => { input.value = nextForm.elements.namedItem(input.name)?.value || ''; });
+            appliedDates = dateSnapshot();
+            dates.forEach((input) => input.dispatchEvent(new Event('input', { bubbles: true })));
+            const names = [...nextForm.querySelectorAll('[name=members]')].map((input) => input.value);
+            if (panel) window.MemberPortraitPicker?.setValues(panel, names);
+            appliedMembers = memberKey();
+            paintMembers();
+        }
+
+        async function applyResults(nextHref, { pager = false, replace = false, preserve = false,
+                fromHistory = false, scrollY = null, background = false, focusTabs = false } = {}) {
+            window.clearTimeout(filterTimer);
+            filterTimer = 0;
+            resultsRequest?.abort();
+            const request = new AbortController();
+            resultsRequest = request;
             const nextUrl = new URL(nextHref || filterUrl(), location.href);
-            if (!keepPosition) {
-                if (document.querySelector('.media-archive') && selectedCols === '5') nextUrl.searchParams.set('cols', '5');
+            if (!preserve && !fromHistory) {
+                if (nextUrl.searchParams.get('tab') !== 'shorts' && selectedCols === '5') nextUrl.searchParams.set('cols', '5');
                 else nextUrl.searchParams.delete('cols');
             }
-            const url = nextUrl.pathname + nextUrl.search;
-            const seq = ++filterSeq;
-            const y = window.scrollY;
+            const shell = form.closest('.media-shell');
+            const y = scrollY ?? (preserve && !background && placeScroll != null ? placeScroll : window.scrollY);
+            if (!background) shell?.setAttribute('aria-busy', 'true');
             try {
-                const fetchUrl = new URL(url, location.href);
-            fetchUrl.searchParams.set('partial', '1');
-            const response = await fetch(fetchUrl.pathname + fetchUrl.search, { credentials: 'same-origin' });
-                if (seq !== filterSeq) return;
+                const fetchUrl = new URL(nextUrl);
+                fetchUrl.searchParams.set('partial', '1');
+                const response = await fetch(fetchUrl.pathname + fetchUrl.search, {
+                    credentials: 'same-origin', cache: 'no-store', signal: request.signal
+                });
                 if (!response.ok) throw new Error(String(response.status));
                 const html = await response.text();
-                if (seq !== filterSeq) return;
+                if (request.signal.aborted || (background && !canRefreshInBackground())) return;
                 const doc = new DOMParser().parseFromString(html, 'text/html');
-                const shell = document.querySelector('main.media-shell');
                 const nextShell = doc.querySelector('main.media-shell');
                 if (!shell || !nextShell) throw new Error('shell');
+                const nextForm = nextShell.querySelector('#mediaFilterForm');
+                if (nextForm) {
+                    for (const name of ['tab', 'sub', 'era', 'shortsCategory', 'kind', 'cols']) {
+                        const nextValue = nextForm.elements.namedItem(name)?.value;
+                        if (nextValue && (name !== 'tab' || nextUrl.searchParams.has('tab'))) nextUrl.searchParams.set(name, nextValue);
+                        else nextUrl.searchParams.delete(name);
+                    }
+                }
+                if (nextShell.dataset.currentPage === '1') nextUrl.searchParams.delete('page');
+                else if (nextShell.dataset.currentPage) nextUrl.searchParams.set('page', nextShell.dataset.currentPage);
                 const hasFeature = !!shell.querySelector('.media-feature');
                 const needsFeature = !!nextShell.querySelector('.media-feature');
                 if (hasFeature !== needsFeature) {
@@ -262,11 +352,14 @@
                 const tabsNav = shell.querySelector('nav.media-tabs');
                 const nextTabs = nextShell.querySelector('nav.media-tabs');
                 if (tabsNav && nextTabs) tabsNav.replaceWith(document.importNode(nextTabs, true));
+                shell.querySelector('.media-filters > .media-subtabs')?.remove();
                 const picker = shell.querySelector('.media-subtab-picker');
                 const nextPicker = nextShell.querySelector('.media-subtab-picker');
                 if (picker && nextPicker) picker.replaceWith(document.importNode(nextPicker, true));
                 else if (picker) picker.remove();
                 else if (nextPicker) shell.querySelector('.media-tabs')?.after(document.importNode(nextPicker, true));
+                placeMobileSubtabs();
+                revealActiveMediaTab();
                 const catalog = document.getElementById('mediaCatalog');
                 const nextCatalog = doc.getElementById('mediaCatalog');
                 if (catalog && nextCatalog) {
@@ -277,26 +370,50 @@
                 const nextChoices = doc.getElementById('mediaNavChoices');
                 if (choices && nextChoices) choices.textContent = nextChoices.textContent;
                 syncFormTabs();
-                const reset = form.querySelector('.ar-reset');
-                const nextReset = nextShell.querySelector('.ar-reset');
-                if (reset && nextReset) reset.hidden = nextReset.hidden;
+                syncFilters(nextForm, !!nextHref && !preserve && (focusTabs || fromHistory));
+                const nextRevision = nextShell.dataset.catalogRevision;
+                if (nextRevision && nextRevision !== revision) {
+                    revision = nextRevision;
+                    shell.dataset.catalogRevision = revision;
+                    pickRows = null;
+                    pickRowsPending = null;
+                }
                 upgradeStills();
-                const same = nextUrl.pathname === location.pathname && nextUrl.search === location.search;
-                if (!same) {
-                    if (replaceHistory) history.replaceState({ mediaLive: true }, '', url);
-                    else history.pushState({ mediaLive: true }, '', url);
+                const url = nextUrl.pathname + nextUrl.search;
+                if (url !== location.pathname + location.search) {
+                    if (replace || preserve || fromHistory) history.replaceState(history.state, '', url);
+                    else {
+                        history.replaceState({ ...history.state, mediaScroll: window.scrollY }, '');
+                        history.pushState({}, '', url);
+                    }
+                }
+                if (fromHistory && nextUrl.searchParams.get('tab') !== 'shorts') {
+                    selectedCols = nextUrl.searchParams.get('cols') === '5' ? '5' : (storedCols === '4' ? '4' : '3');
                 }
                 paintMediaCols();
-                if (fromPager) shell.querySelector('.media-archive, .media-shorts')?.scrollIntoView({ block: 'start' });
+                if (focusTabs) {
+                    const active = shell.querySelector('.media-subtabs [aria-current="page"]') ||
+                        shell.querySelector('nav.media-tabs > [aria-current="page"]');
+                    active?.focus({ preventScroll: true });
+                }
+                if (pager) shell.querySelector('.media-archive, .media-shorts')?.scrollIntoView({ block: 'start' });
                 else window.scrollTo(0, y);
+                if (preserve && !background) placeScroll = null;
             } catch (error) {
-                if (keepPosition) throw error;
-                if (seq === filterSeq) window.location.assign(url);
+                if (request.signal.aborted || background) return;
+                if (preserve) throw error;
+                if (fromHistory) window.location.reload();
+                else window.location.assign(nextUrl.pathname + nextUrl.search);
+            } finally {
+                if (resultsRequest === request) {
+                    resultsRequest = null;
+                    shell?.removeAttribute('aria-busy');
+                }
             }
         }
 
-        refreshSavedMedia = () => applyResults(location.href, false, true, true);
-        refreshAfterNav = (tabs) => applyResults(navQuery(tabs), false, true, true);
+        refreshSavedMedia = () => applyResults(location.href, { preserve: true });
+        refreshAfterNav = (tabs) => applyResults(navQuery(tabs), { preserve: true });
 
         function navQuery(tabs) {
             const url = new URL(location.href);
@@ -313,15 +430,6 @@
                     if (value && def && !keys.has(value)) url.searchParams.delete(name);
                 });
             }
-            const tabInput = form.elements.namedItem('tab');
-            if (tabInput) tabInput.value = url.searchParams.get('tab') || 'all';
-            ['sub', 'era', 'shortsCategory'].forEach((name) => {
-                const input = form.querySelector('input[name="' + name + '"]');
-                const value = url.searchParams.get(name);
-                if (!input) return;
-                if (value) input.value = value;
-                else input.remove();
-            });
             return url.pathname + url.search;
         }
 
@@ -361,14 +469,18 @@
             applyResults();
         });
         if (archiveGrid && (selectedCols === '5') !== serverHasFiveColumns) {
-            applyResults(location.href, false, true);
+            applyResults(location.href, { replace: true });
         }
 
         document.addEventListener('click', (event) => {
-            const link = event.target.closest('main.media-shell .ar-pager a[href]:not(.is-disabled)');
-            if (!link) return;
+            const link = event.target.closest('nav.media-tabs a, .media-subtabs a, .media-subtab-picker a, ' +
+                'main.media-shell .ar-pager a[href]:not(.is-disabled), .media-filters .ar-reset, .media-shorts__more a');
+            if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+                event.shiftKey || event.altKey || link.target || link.origin !== location.origin) return;
+            const pager = !!link.closest('.ar-pager');
+            const focusTabs = !!link.closest('nav.media-tabs, .media-subtabs, .media-subtab-picker');
             event.preventDefault();
-            applyResults(link.href, true);
+            applyResults(link.href, { pager, focusTabs: focusTabs || link.matches('.ar-reset') });
         });
         document.addEventListener('submit', (event) => {
             const jump = event.target.closest('form.ar-page-jump');
@@ -383,13 +495,14 @@
             const requested = Number(formData.get('go'));
             const page = Number.isFinite(requested) ? Math.max(1, Math.trunc(requested)) : 1;
             if (page > 1) params.set('page', String(page));
-            applyResults('/media/official?' + params.toString(), true);
+            applyResults('/media/official?' + params.toString(), { pager: true });
         });
 
         function scheduleResults() {
             window.clearTimeout(filterTimer);
-            ++filterSeq;
+            resultsRequest?.abort();
             filterTimer = window.setTimeout(() => {
+                filterTimer = 0;
                 if (composing) return;
                 applyResults();
             }, 180);
@@ -441,6 +554,8 @@
         search?.addEventListener('compositionstart', () => {
             composing = true;
             window.clearTimeout(filterTimer);
+            filterTimer = 0;
+            resultsRequest?.abort();
         });
         search?.addEventListener('compositionend', () => {
             composing = false;
@@ -454,34 +569,37 @@
             event.preventDefault();
             scheduleResults();
         });
-        window.addEventListener('popstate', () => window.location.reload());
+        window.addEventListener('popstate', (event) => {
+            applyResults(location.href, { fromHistory: true, scrollY: event.state?.mediaScroll ?? 0 });
+        });
 
-        (function waitForYoutubeSearch() {
-            let tries = 0;
-            let sawPending = false;
-            const max = 24;
-            const tick = async () => {
-                try {
-                    const response = await fetch('/api/media/official/youtube/search-status', { credentials: 'same-origin' });
-                    const type = response.headers.get('content-type') || '';
-                    if (!response.ok || !type.includes('application/json')) return;
-                    const status = await response.json();
-                    if (status.ready) {
-                        if (sawPending && filterSeq === 0 && !composing &&
-                            !document.querySelector('#mediaPickModal.is-open, #ytModal.is-open, #mediaPickMemberModal.is-open')) {
-                            await applyResults(location.href);
-                        }
-                        return;
-                    }
-                    sawPending = true;
-                } catch (error) {
-                    return;
+        function canRefreshInBackground() {
+            return !document.hidden && !composing && !filterTimer && !holdPlace &&
+                !document.body.classList.contains('site-modal-open') &&
+                !document.querySelector('.ar-dialog:not([hidden]), .site-modal.is-open, .media-filters [aria-expanded="true"]');
+        }
+
+        async function checkRevision() {
+            if (!revision || revisionRequest || resultsRequest || !canRefreshInBackground()) return;
+            revisionRequest = true;
+            try {
+                const response = await fetch('/api/media/official/catalog-revision', {
+                    credentials: 'same-origin', cache: 'no-store'
+                });
+                if (!response.ok) return;
+                const state = await response.json();
+                if (state.revision && state.revision !== revision && !resultsRequest && canRefreshInBackground()) {
+                    await applyResults(location.href, { preserve: true, background: true });
                 }
-                tries += 1;
-                if (tries < max) window.setTimeout(tick, 2500);
-            };
-            tick();
-        })();
+            } catch (_) {
+                // Keep the rendered list and retry on the next poll.
+            } finally {
+                revisionRequest = false;
+            }
+        }
+
+        window.setInterval(checkRevision, 15000);
+        document.addEventListener('visibilitychange', checkRevision);
     }
 
     const PLAYLIST_KEY = 'triples-media-playlist';
@@ -812,9 +930,17 @@
         if (node) node.textContent = value || '';
     }
 
+    function paintRich(id, htmlValue, plain) {
+        const node = document.getElementById(id);
+        if (!node) return;
+        if (htmlValue) node.innerHTML = htmlValue;
+        else node.textContent = plain || '';
+    }
+
     function openVideo(trigger) {
         const id = trigger.getAttribute('data-ytid');
         if (!ytModal || !ytPlayer || !id) return;
+        rememberPlace();
         const row = videoFrom(trigger);
         currentVideo = row;
         const shortClip = row.tab === 'shorts';
@@ -829,7 +955,7 @@
             if (shortClip) source.href = 'https://www.youtube.com/shorts/' + encodeURIComponent(id);
             else source.removeAttribute('href');
         }
-        text('ytModalHeading', row.title || '');
+        paintRich('ytModalHeading', row.linkedHeading, row.title || '');
         const bits = [];
         if (row.viewCountFmt) bits.push('조회수 ' + row.viewCountFmt);
         if (row.publishedLabel) bits.push(row.publishedLabel);
@@ -839,13 +965,28 @@
         const description = String(row.description || '').trim();
         const descriptionNode = document.getElementById('ytModalDesc');
         if (descriptionNode) descriptionNode.hidden = shortClip && !description;
-        text('ytModalDesc', description || (shortClip ? '' : '등록된 상세 설명이 없습니다.'));
+        if (description && row.linkedDescription) paintRich('ytModalDesc', row.linkedDescription, description);
+        else text('ytModalDesc', description || (shortClip ? '' : '등록된 상세 설명이 없습니다.'));
+        const album = document.getElementById('ytModalAlbum');
+        if (album) {
+            if (row.albumId) {
+                album.hidden = false;
+                album.href = '/about/albums/' + encodeURIComponent(row.albumId);
+                album.textContent = row.albumName ? '앨범 ' + row.albumName : '앨범 보기';
+            } else {
+                album.hidden = true;
+                album.removeAttribute('href');
+                album.textContent = '';
+            }
+        }
         const deleteTab = document.getElementById('ytDeleteTab');
         const deleteId = document.getElementById('ytDeleteId');
         if (deleteTab) deleteTab.value = row.tab || '';
         if (deleteId) {
             deleteId.value = id;
             deleteId.form.action = '/media/official/' + encodeURIComponent(id) + '/delete';
+            const returnTo = deleteId.form.elements.namedItem('returnTo');
+            if (returnTo) returnTo.value = location.pathname + location.search;
         }
         showModal(ytModal);
         loadModalMembers(row);
@@ -1024,6 +1165,7 @@
         editKindSaved = false;
         dialog.hidden = true;
         if (!document.querySelector('.ar-dialog:not([hidden])')) document.body.style.overflow = '';
+        if (!holdPlace) placeScroll = null;
     }
 
     function closeArDialogButton(event) {
@@ -1090,6 +1232,7 @@
     function openEdit(video) {
         video = latestVideo(video);
         if (!editModal || !video || !video.youtubeId) return;
+        rememberPlace();
         currentVideo = video;
         const tab = document.getElementById('mediaEditTab');
         const id = document.getElementById('mediaEditId');
@@ -1197,20 +1340,23 @@
     function loadPickCatalog() {
         if (Array.isArray(pickRows)) return Promise.resolve(pickRows);
         if (pickRowsPending) return pickRowsPending;
-        pickRowsPending = fetch('/api/media/official/pick-catalog?includeShorts=true', {
+        const pending = fetch('/api/media/official/pick-catalog?includeShorts=true', {
             credentials: 'same-origin',
+            cache: 'no-store',
             headers: { Accept: 'application/json' }
         }).then((response) => {
             if (!response.ok) throw new Error('pick catalog');
             return response.json();
         }).then((rows) => {
+            if (pickRowsPending !== pending) return pickCatalog();
             pickRows = Array.isArray(rows) ? rows.filter((row) => row?.youtubeId) : [];
             return pickRows;
         }).catch(() => {
-            pickRowsPending = null;
+            if (pickRowsPending === pending) pickRowsPending = null;
             return pickCatalog();
         });
-        return pickRowsPending;
+        pickRowsPending = pending;
+        return pending;
     }
 
     function pickSelectedMembers() {
@@ -1251,6 +1397,7 @@
             if (sort === 'registered') return id(right) - id(left);
             if (sort === 'oldest') return compare(published(left), published(right)) || id(left) - id(right);
             if (sort === 'views') return views(right) - views(left) || id(right) - id(left);
+            if (sort === 'viewsAsc') return views(left) - views(right) || id(left) - id(right);
             if (sort === 'short') return compare(durationSeconds(left.duration), durationSeconds(right.duration)) || id(left) - id(right);
             if (sort === 'long') {
                 return compare(durationSeconds(left.duration), durationSeconds(right.duration), true) || id(right) - id(left);
@@ -1679,6 +1826,7 @@
     function openAddModal() {
         const dialog = document.getElementById('mediaAddModal');
         if (!dialog) return;
+        rememberPlace();
         resetAddForm();
         openArDialog(dialog);
     }
@@ -1725,6 +1873,7 @@
             if (response.ok) {
                 rememberCast(form);
                 if (form.id === 'mediaEditForm') editKindSaved = true;
+                holdPlace = true;
                 closeArDialog(form.closest('.ar-dialog'));
                 try {
                     await refreshSavedMedia?.();
@@ -1738,6 +1887,7 @@
         } catch (error) {
             window.SiteFeedback?.alert('요청에 실패했습니다. 네트워크 연결을 확인해 주세요.');
         } finally {
+            holdPlace = false;
             if (typeof doneBusy === 'function') doneBusy();
             if (submit) submit.disabled = false;
         }
@@ -1828,6 +1978,7 @@
     document.getElementById('mediaNavOpen')?.addEventListener('click', async () => {
         const dialog = document.getElementById('mediaNavModal');
         navError('');
+        rememberPlace();
         openArDialog(dialog);
         try {
             renderNav(await navRequest('/api/media/official/nav'));
@@ -1882,6 +2033,86 @@
             if (meta) meta.textContent = bits.join(' · ');
         }
     });
+
+    ytModal?.addEventListener('site-modal:hidden', () => {
+        if (!holdPlace) placeScroll = null;
+    });
+
+    document.getElementById('ytModalDelete')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const form = event.currentTarget;
+        const message = form.getAttribute('data-confirm');
+        if (message && window.SiteFeedback?.confirm && !await window.SiteFeedback.confirm(message, {
+            accept: form.getAttribute('data-confirm-accept') || undefined,
+            title: form.getAttribute('data-confirm-title') || undefined,
+            compact: form.hasAttribute('data-confirm-compact')
+        })) return;
+        const returnTo = form.elements.namedItem('returnTo');
+        if (returnTo) returnTo.value = location.pathname + location.search;
+        const submit = form.querySelector('button[type="submit"]');
+        if (submit) submit.disabled = true;
+        const doneBusy = window.SiteFeedback?.beginBusy?.();
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                body: new FormData(form),
+                credentials: 'same-origin',
+                headers: authHeaders({ 'X-Requested-With': 'XMLHttpRequest' })
+            });
+            if (!response.ok) {
+                window.SiteFeedback?.alert('영상을 삭제하지 못했습니다.');
+                return;
+            }
+            holdPlace = true;
+            window.SiteUi?.modal(ytModal)?.hide();
+            try {
+                await refreshSavedMedia?.();
+            } catch (_) {
+                window.SiteFeedback?.alert('삭제했습니다. 목록을 새로 고치지 못했습니다.');
+            }
+        } catch (_) {
+            window.SiteFeedback?.alert('요청에 실패했습니다. 네트워크 연결을 확인해 주세요.');
+        } finally {
+            holdPlace = false;
+            if (typeof doneBusy === 'function') doneBusy();
+            if (submit) submit.disabled = false;
+        }
+    });
+
+    function followMemberLink(link) {
+        const href = link.getAttribute('href') || link.dataset.memberHref;
+        if (!href) return;
+        location.assign(href);
+    }
+
+    document.addEventListener('click', (event) => {
+        const link = event.target.closest?.('.media-member-link');
+        if (!link) return;
+        event.preventDefault();
+        event.stopPropagation();
+        followMemberLink(link);
+    }, true);
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const link = event.target.closest?.('.media-member-link');
+        if (!link || link.tagName === 'A') return;
+        event.preventDefault();
+        event.stopPropagation();
+        followMemberLink(link);
+    }, true);
+
+    if (window.__openMediaVideo) {
+        const opener = document.createElement('a');
+        opener.setAttribute('data-ytid', window.__openMediaVideo);
+        openVideo(opener);
+        const url = new URL(location.href);
+        if (url.searchParams.has('video')) {
+            url.searchParams.delete('video');
+            history.replaceState(history.state, '', url.pathname + url.search);
+        }
+    }
 
     if (window.__openMediaAdd) openAddModal();
     const initialEdit = document.getElementById('mediaEditVideo');

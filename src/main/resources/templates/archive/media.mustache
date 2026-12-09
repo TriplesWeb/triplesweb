@@ -20,7 +20,7 @@
 {{>layout/header}}
 {{/resultsPartial}}
 
-<main class="media-shell">
+<main class="media-shell" data-catalog-revision="{{mediaCatalogRevision}}" data-current-page="{{mediaCurrentPage}}">
     <header class="media-intro">
         <p class="media-crumb">미디어  /  공식 미디어</p>
         <div class="media-intro__row">
@@ -194,7 +194,7 @@
                     </span>
                     <span class="media-card__body">
                         <small class="media-card__kind">{{tabLabel}}{{#labeledSubsection}} <span>· {{subsectionLabel}}</span>{{/labeledSubsection}}</small>
-                        <span class="media-card__title">{{title}}</span>
+                        <span class="media-card__title">{{{linkedTitle}}}</span>
                     </span>
                 </a>
                 <div class="media-card__foot">
@@ -250,7 +250,7 @@
                         {{#duration}}<span class="media-card__time" aria-label="재생시간 {{duration}}">{{duration}}</span>{{/duration}}
                     </span>
                     <span class="media-short__caption">
-                        <strong>{{title}}</strong>
+                        <strong>{{{linkedTitle}}}</strong>
                         <span class="media-short__meta">
                             <span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
                             {{#publishedLabel}}<time datetime="{{publishedOn}}" aria-label="유튜브 등록일 {{publishedLabel}}">{{publishedLabel}}</time>{{/publishedLabel}}
@@ -399,6 +399,7 @@
                         <div class="ar-detail-members" id="ytModalMembers"></div>
                     </section>
                     <div class="media-player-copy" id="ytModalDesc"></div>
+                    <a class="media-player-album" id="ytModalAlbum" hidden></a>
                     <a class="media-player-source" id="ytModalSource" target="_blank" rel="noopener noreferrer" hidden>YouTube에서 보기</a>
                 </aside>
             </div>
@@ -407,6 +408,7 @@
                 <form id="ytModalDelete" method="post" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
                     <input type="hidden" name="tab" id="ytDeleteTab" value="">
                     <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
+                    <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">
                     <button type="submit">삭제</button>
                 </form>
             </div>
@@ -606,5 +608,8 @@
 {{#openMediaAdd}}
 <script>window.__openMediaAdd = true;</script>
 {{/openMediaAdd}}
+{{#openMediaVideo}}
+<script>window.__openMediaVideo = "{{openMediaVideo}}";</script>
+{{/openMediaVideo}}
 {{>layout/page-end}}
 {{/resultsPartial}}

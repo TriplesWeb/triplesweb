@@ -81,7 +81,7 @@ class MediaNavServiceTest {
         verify(media).moveTabToPool("fancam", MediaNavService.POOL);
         verify(subsections).deleteByIdTabKey("fancam");
         verify(tabs).deleteById("fancam");
-        verify(cache).evict();
+        verify(cache).evictAndWarm();
     }
 
     @Test
