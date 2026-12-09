@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Public collection index supplies serial -> token mapping; Abstract verifies current ownership. */
+/** Public collection index supplies serial -> token mapping; Base verifies current ownership. */
 @Service
 public class ObjektMarketDataService {
     @Value("${objekt.mints.chain-enabled:false}")
@@ -42,8 +42,8 @@ public class ObjektMarketDataService {
     public ObjektMarketDataService(
             @Value("${objekt.api.base-url:https://objekt.top/api/v1}") String indexUrl,
             @Value("${cosmo.api.base-url:https://api.cosmo.fans}") String cosmoUrl,
-            @Value("${abstract.indexer.rpc-url:https://api.mainnet.abs.xyz}") String rpcUrl,
-            @Value("${abstract.indexer.contract:0x99Bb83AE9bb0C0A6be865CaCF67760947f91Cb70}") String contract,
+            @Value("${objekt.mints.rpc-url:https://base-rpc.publicnode.com}") String rpcUrl,
+            @Value("${objekt.mints.contract:0xfff1b07ea8439d571c35dd36e942c66e3f63f56c}") String contract,
             ObjektIndexClient historyIndex, ObjektSerialSupplyService serialSupply, ObjektLiveSettings live) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2)).build());
@@ -208,7 +208,7 @@ public class ObjektMarketDataService {
                 .retrieve().body(JsonNode.class);
         String result = chain == null ? "" : chain.path("result").asText();
         if (chain.has("error") || !result.matches("0x0{24}[0-9a-fA-F]{40}"))
-            throw new IllegalStateException("Abstract 소유자 검증에 실패했습니다.");
+            throw new IllegalStateException("Base 소유자 검증에 실패했습니다.");
         String address = "0x" + result.substring(26).toLowerCase(java.util.Locale.ROOT);
         if (address.equals("0x" + "0".repeat(40))) return Map.of("status", "burned");
 
@@ -221,7 +221,7 @@ public class ObjektMarketDataService {
         String nickname = resolveNickname(address, candidates);
         return Map.of("status", "found", "serial", serial, "tokenId", token, "address", address,
                 "nickname", nickname, "verifiedAt", Instant.now().toString(),
-                "explorerUrl", "https://abscan.org/token/" + contract + "?a=" + token);
+                "explorerUrl", "https://basescan.org/token/" + contract + "?a=" + token);
     }
 
     /** Indexed history is independent of live RPC health and is labelled as historical. */

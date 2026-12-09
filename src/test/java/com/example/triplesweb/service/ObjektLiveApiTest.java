@@ -55,7 +55,7 @@ class ObjektLiveApiTest {
         String publicKey = com.example.triplesweb.util.ObjektLinks.key(java.util.Map.of("slug",target.path("slug").asText(),"season",target.path("season").asText(),"collectionNo",target.path("collectionNo").asText()));
         assertThat(publicKey).isEqualTo("hayeoncc367z");
         System.out.println("Requested public detail key="+publicKey+", unique detail URLs="+publicKeys.size());
-        var market = new ObjektMarketDataService("https://objekt.top/api/v1", "https://api.cosmo.fans", "https://api.mainnet.abs.xyz", "unused");
+        var market = new ObjektMarketDataService("https://objekt.top/api/v1", "https://api.cosmo.fans", "https://base-rpc.publicnode.com", "0xfff1b07ea8439d571c35dd36e942c66e3f63f56c");
         var lookup = market.serialLookup(java.util.Map.of("slug", target.path("slug").asText()), 1, 0);
         assertThat(lookup).containsEntry("status", "available");
         System.out.println("Live combined serial lookup: status=" + lookup.get("status") + ", owner=" + ((java.util.Map<?,?>)lookup.get("owner")).get("status"));

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.text.Normalizer;
@@ -52,6 +54,9 @@ public class ObjektChainMintService {
     private static final int PREVIEW_CACHE_LIMIT = 2_000;
     private static final int METADATA_ATTEMPTS = 3;
     private static final int CONFIRMED_METADATA_LIMIT = 5_000;
+    private static final int LEGACY_CACHE_LIMIT = 10_000;
+    private static final String OWNER_OF_SELECTOR = "0x6352211e";
+    private static final String ERC721_NONEXISTENT_TOKEN_ERROR = "0x7e273289";
 
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
@@ -59,16 +64,29 @@ public class ObjektChainMintService {
     private final ObjektService catalog;
     private final ObjektMarketDataService market;
     private final RestClient rpc;
+    private final RestClient legacyRpc;
     private final String contract;
     private final String spin;
     private final String chainId;
+    private final String legacyContract;
+    private final long legacyMaxTokenId;
+    private final long startBlock;
     private final int confirmations;
     private final int blockBatch;
+    private final int previewMaxBlocks;
+    private final int maxBatchesPerTick;
+    private final boolean auditEnabled;
 
     private final ExecutorService metadataWorkers = Executors.newFixedThreadPool(8);
     private final Map<AbstractTransferLog, TokenMetadata> previewMetadata = new LinkedHashMap<>();
     private final Map<String, CachedMetadata> confirmedMetadata = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<AbstractTransferLog, Long> metadataRetryAt = new LinkedHashMap<>();
+    private final Map<Long, Boolean> legacyExistedOnAbstract = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, Boolean> eldest) {
+            return size() > LEGACY_CACHE_LIMIT;
+        }
+    };
     private Batch pending = EMPTY_BATCH;
     private long nextConfirmedBlock = -1;
     private Map<String, Long> confirmedCounts = Map.of();
@@ -79,25 +97,49 @@ public class ObjektChainMintService {
     private long failedEnd = -1;
     private long consecutiveFailures;
 
+    @Autowired
     public ObjektChainMintService(JdbcTemplate jdbc, TransactionTemplate transactions, ObjektService catalog,
                                   ObjektMarketDataService market,
-                                  @Value("${objekt.mints.rpc-url}") String rpcUrl,
-                                  @Value("${objekt.mints.chain-id}") String chainId,
-                                  @Value("${objekt.mints.contract}") String contract,
-                                  @Value("${objekt.mints.spin-address}") String spin,
-                                  @Value("${objekt.mints.confirmations:60}") int confirmations,
-                                  @Value("${objekt.mints.block-batch:200}") int blockBatch) {
+                                  @Value("${objekt.mints.rpc-url:https://base-rpc.publicnode.com}") String rpcUrl,
+                                  @Value("${objekt.mints.chain-id:8453}") String chainId,
+                                  @Value("${objekt.mints.contract:0xfff1b07ea8439d571c35dd36e942c66e3f63f56c}") String contract,
+                                  @Value("${objekt.mints.spin-address:0xd3d5f29881ad87bb10c1100e2c709c9596de345f}") String spin,
+                                  @Value("${objekt.mints.confirmations:150}") int confirmations,
+                                  @Value("${objekt.mints.block-batch:500}") int blockBatch,
+                                  @Value("${objekt.mints.start-block:67366200}") long startBlock,
+                                  @Value("${objekt.mints.legacy-max-token-id:31619887}") long legacyMaxTokenId,
+                                  @Value("${objekt.mints.legacy-rpc-url:https://api.mainnet.abs.xyz}") String legacyRpcUrl,
+                                  @Value("${objekt.mints.legacy-contract:0x99Bb83AE9bb0C0A6be865CaCF67760947f91Cb70}") String legacyContract,
+                                  @Value("${objekt.mints.preview-max-blocks:250}") int previewMaxBlocks,
+                                  @Value("${objekt.mints.max-batches-per-tick:5}") int maxBatchesPerTick,
+                                  @Value("${objekt.mints.audit-enabled:false}") boolean auditEnabled) {
         this.jdbc = jdbc;
         this.namedJdbc = new NamedParameterJdbcTemplate(jdbc);
         this.transactions = transactions;
         this.catalog = catalog;
         this.market = market;
         this.rpc = GzipRestClients.create(rpcUrl, Duration.ofSeconds(3), Duration.ofSeconds(10));
+        this.legacyRpc = legacyRpcUrl == null || legacyRpcUrl.isBlank()
+                ? null
+                : GzipRestClients.create(legacyRpcUrl, Duration.ofSeconds(3), Duration.ofSeconds(10));
         this.chainId = chainId;
         this.contract = contract.toLowerCase(Locale.ROOT);
         this.spin = spin.toLowerCase(Locale.ROOT);
+        this.legacyContract = legacyContract == null ? "" : legacyContract.toLowerCase(Locale.ROOT);
+        this.legacyMaxTokenId = Math.max(0L, legacyMaxTokenId);
+        this.startBlock = Math.max(0L, startBlock);
         this.confirmations = Math.max(1, confirmations);
         this.blockBatch = Math.max(1, blockBatch);
+        this.previewMaxBlocks = Math.max(1, previewMaxBlocks);
+        this.maxBatchesPerTick = Math.max(1, maxBatchesPerTick);
+        this.auditEnabled = auditEnabled;
+    }
+
+    ObjektChainMintService(JdbcTemplate jdbc, TransactionTemplate transactions, ObjektService catalog,
+                           ObjektMarketDataService market, String rpcUrl, String chainId, String contract,
+                           String spin, int confirmations, int blockBatch) {
+        this(jdbc, transactions, catalog, market, rpcUrl, chainId, contract, spin, confirmations, blockBatch,
+                0L, 0L, "", "", 250, 5, true);
     }
 
     @Scheduled(fixedDelayString = "${objekt.mints.chain-poll-ms:5000}", initialDelay = 1000,
@@ -113,7 +155,11 @@ public class ObjektChainMintService {
             }
             long next = cursor(false);
             if (next < 0) {
-                initialize();
+                if (shouldCutoverDirectly()) {
+                    seedCutoverCursor();
+                } else {
+                    initialize();
+                }
                 reloadView(cursor(false));
                 return;
             }
@@ -133,23 +179,26 @@ public class ObjektChainMintService {
     }
 
     private void collectConfirmed(long confirmed) {
-        long next = nextConfirmedBlock;
-        if (next > confirmed) return;
-        long end = Math.min(next + blockBatch - 1, confirmed);
-        Batch batch;
-        Commit result;
-        try {
-            batch = prepare(readEvents(next, end, false), false);
-            result = transactions.execute(status -> store(next, end, batch));
-        } catch (RuntimeException error) {
-            warnConfirmedFailure(next, end, error);
-            return;
-        }
-        consecutiveFailures = 0;
-        try {
-            applyConfirmed(end, batch, result);
-        } catch (RuntimeException error) {
-            log.warn("오브젝트 확정 민팅 조회 캐시 갱신 실패: {}", error.getMessage());
+        for (int batchIndex = 0; batchIndex < maxBatchesPerTick; batchIndex++) {
+            long next = nextConfirmedBlock;
+            if (next > confirmed) return;
+            long end = Math.min(next + blockBatch - 1, confirmed);
+            Batch batch;
+            Commit result;
+            try {
+                batch = prepare(readEvents(next, end, false), false);
+                result = transactions.execute(status -> store(next, end, batch));
+            } catch (RuntimeException error) {
+                warnConfirmedFailure(next, end, error);
+                return;
+            }
+            consecutiveFailures = 0;
+            try {
+                applyConfirmed(end, batch, result);
+            } catch (RuntimeException error) {
+                log.warn("오브젝트 확정 민팅 조회 캐시 갱신 실패: {}", error.getMessage());
+                return;
+            }
         }
     }
 
@@ -195,7 +244,8 @@ public class ObjektChainMintService {
 
     private void collectPreview(long head) {
         // Bound the live scan even if the persistent cursor is catching up after downtime.
-        long start = Math.max(nextConfirmedBlock, head - Math.max(blockBatch, confirmations) + 1);
+        long scanWindow = Math.min(previewMaxBlocks, Math.max(blockBatch, confirmations));
+        long start = Math.max(nextConfirmedBlock, head - scanWindow + 1);
         try {
             if (start > head) {
                 pending = EMPTY_BATCH;
@@ -225,7 +275,7 @@ public class ObjektChainMintService {
     @Scheduled(cron = "${objekt.mints.audit-cron:0 40 4 * * *}", zone = "Asia/Seoul",
             scheduler = "objektMintScheduler")
     void audit() {
-        if (!loaded) return;
+        if (!auditEnabled || !loaded) return;
         try {
             List<ObjektCatalog> externalCatalog = catalog.fetchExternalCatalog();
             catalog.enrichChainBackImages(externalCatalog);
@@ -250,6 +300,28 @@ public class ObjektChainMintService {
         } catch (RuntimeException error) {
             log.warn("오브젝트 일일 대조 실패: {}", error.getMessage());
         }
+    }
+
+    private boolean shouldCutoverDirectly() {
+        Boolean hasTotals = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM objekt_mint_total)", Boolean.class);
+        if (!Boolean.TRUE.equals(hasTotals)) return false;
+        if (startBlock > 0) return true;
+        Boolean hasOtherCursor = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM objekt_mint_cursor WHERE chain_id <> ? OR contract <> ?)",
+                Boolean.class, chainId, contract);
+        return Boolean.TRUE.equals(hasOtherCursor);
+    }
+
+    private void seedCutoverCursor() {
+        long initialNextBlock = startBlock > 0
+                ? startBlock
+                : quantity(call("eth_blockNumber", List.of())) + 1;
+        transactions.executeWithoutResult(status -> jdbc.update("""
+                INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE next_block = next_block
+                """, chainId, contract, initialNextBlock));
+        log.info("오브젝트 체인 전환 커서 시드 완료: chainId={}, contract={}, nextBlock={}",
+                chainId, contract, initialNextBlock);
     }
 
     private void initialize() {
@@ -361,29 +433,119 @@ public class ObjektChainMintService {
         List<AbstractTransferLog> ordered = logs.stream()
                 .sorted(Comparator.comparingLong(AbstractTransferLog::blockNumber)
                         .thenComparingInt(AbstractTransferLog::logIndex)).toList();
-        if (preview) prefetchPreviewMetadata(ordered, seen);
-        Map<String, TokenMetadata> batchMetadata = preview
-                ? Map.of() : prefetchConfirmedMetadata(ordered, tokenCollections.keySet());
-
-        Map<Long, Instant> blockDates = new HashMap<>();
+        List<AbstractTransferLog> eligibleLogs = new ArrayList<>(ordered.size());
         for (AbstractTransferLog row : ordered) {
-            String token = Long.toUnsignedString(row.tokenId());
             String kind = eventKind(row.fromAddress(), row.toAddress(), spin);
             if (kind == null || (preview && !"mint".equals(kind))) {
                 throw new IllegalStateException("RPC가 필터 범위 밖의 이벤트를 반환했습니다.");
             }
+            String token = Long.toUnsignedString(row.tokenId());
+            if ("mint".equals(kind) && !seen.contains(new TokenEvent(token, kind))
+                    && isLegacyMigration(row.tokenId(), token)) {
+                continue;
+            }
+            eligibleLogs.add(row);
+        }
+        if (preview) prefetchPreviewMetadata(eligibleLogs, seen);
+        Map<String, TokenMetadata> batchMetadata = preview
+                ? Map.of() : prefetchConfirmedMetadata(eligibleLogs, tokenCollections.keySet());
+
+        Map<Long, Instant> blockDates = new HashMap<>();
+        for (AbstractTransferLog row : eligibleLogs) {
+            String token = Long.toUnsignedString(row.tokenId());
+            String kind = eventKind(row.fromAddress(), row.toAddress(), spin);
             if (!seen.add(new TokenEvent(token, kind))) continue;
             CollectionRef ref = tokenCollections.get(token);
             if (ref == null) {
                 TokenMetadata metadata = preview ? previewMetadata.get(row)
                         : Objects.requireNonNull(batchMetadata.get(token), "토큰 " + token + "의 확정 메타데이터가 없습니다.");
                 if (metadata == null) continue;
+                if ("mint".equals(kind) && isLegacyRange(row.tokenId()) && !isOfflineAClass(metadata, token)) {
+                    continue;
+                }
                 ref = resolveCollection(metadata, row, newCollections, candidateSlugs, blockDates);
                 tokenCollections.put(token, ref);
             }
             if (!ref.slug().isEmpty()) events.add(new Event(row, token, kind, ref));
         }
         return new Batch(events, List.copyOf(newCollections.values()));
+    }
+
+    private boolean isLegacyRange(long tokenId) {
+        return legacyMaxTokenId > 0 && Long.compareUnsigned(tokenId, legacyMaxTokenId) <= 0;
+    }
+
+    private boolean isLegacyMigration(long tokenId, String token) {
+        if (!isLegacyRange(tokenId)) return false;
+        synchronized (legacyExistedOnAbstract) {
+            Boolean cached = legacyExistedOnAbstract.get(tokenId);
+            if (cached != null) return cached;
+        }
+        Boolean inLegacyDb = legacyContract.isBlank()
+                ? jdbc.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM objekt_mint_event
+                            WHERE chain_id = '2741' AND token_id = ? AND event_kind = 'mint'
+                        )
+                        """, Boolean.class, token)
+                : jdbc.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM objekt_mint_event
+                            WHERE chain_id = '2741' AND contract = ? AND token_id = ? AND event_kind = 'mint'
+                        )
+                        """, Boolean.class, legacyContract, token);
+        if (Boolean.TRUE.equals(inLegacyDb)) {
+            cacheLegacyExistence(tokenId, true);
+            return true;
+        }
+        boolean existedOnAbstract = queryAbstractOwnerExists(token);
+        cacheLegacyExistence(tokenId, existedOnAbstract);
+        return existedOnAbstract;
+    }
+
+    private void cacheLegacyExistence(long tokenId, boolean existed) {
+        synchronized (legacyExistedOnAbstract) {
+            legacyExistedOnAbstract.put(tokenId, existed);
+        }
+    }
+
+    private boolean queryAbstractOwnerExists(String token) {
+        if (legacyRpc == null || legacyContract.isBlank()) {
+            throw new IllegalStateException("레거시 Abstract RPC 설정이 비어 있어 토큰 " + token + "을 검증할 수 없습니다.");
+        }
+        String hexToken = new BigInteger(token).toString(16);
+        if (hexToken.length() > 64) throw new IllegalStateException("잘못된 토큰 번호입니다: " + token);
+        String callData = OWNER_OF_SELECTOR + "0".repeat(64 - hexToken.length()) + hexToken;
+        JsonNode response = legacyRpc.post()
+                .body(Map.of("jsonrpc", "2.0", "id", 1, "method", "eth_call",
+                        "params", List.of(Map.of("to", legacyContract, "data", callData), "latest")))
+                .retrieve().body(JsonNode.class);
+        if (response == null) {
+            throw new IllegalStateException("Abstract ownerOf 응답이 비어 있습니다: " + token);
+        }
+        if (response.has("error")) {
+            String errorData = response.path("error").path("data").asText("");
+            if (errorData.toLowerCase(Locale.ROOT).startsWith(ERC721_NONEXISTENT_TOKEN_ERROR)) {
+                return false;
+            }
+            throw new IllegalStateException("Abstract ownerOf 조회 오류(" + token + "): " + response.path("error"));
+        }
+        String result = response.path("result").asText("");
+        if (!result.matches("0x0{24}[0-9a-fA-F]{40}")) {
+            throw new IllegalStateException("Abstract ownerOf 반환값이 올바르지 않습니다(" + token + "): " + result);
+        }
+        return !result.equalsIgnoreCase("0x" + "0".repeat(64));
+    }
+
+    private static boolean isOfflineAClass(TokenMetadata metadata, String token) {
+        if (metadata.collectionId().isEmpty()) return true;
+        String collectionNo = metadata.traits().getOrDefault("Collection", "").strip();
+        if (!collectionNo.endsWith("A")) {
+            log.warn("Abstract 미존재 레거시 범위 토큰 {}의 컬렉션({})이 A 클래스가 아니므로 집계에서 제외합니다.",
+                    token, collectionNo);
+            return false;
+        }
+        return true;
     }
 
     private CollectionRef resolveCollection(TokenMetadata metadata, AbstractTransferLog row,

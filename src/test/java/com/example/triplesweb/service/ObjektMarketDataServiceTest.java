@@ -64,7 +64,8 @@ class ObjektMarketDataServiceTest {
     @Test void verifiesLiveOwnerInsteadOfTrustingIndexedOwner() {
         assertThat(service.owner(collection, 1)).containsEntry("status", "found")
                 .containsEntry("address", "0xaadab543abd013eeaf34eb50219b9316aa5bbcbe")
-                .containsEntry("tokenId", "30570441").containsEntry("nickname", "FlexS5");
+                .containsEntry("tokenId", "30570441").containsEntry("nickname", "FlexS5")
+                .containsEntry("explorerUrl", "https://basescan.org/token/0xcontract?a=30570441");
     }
 
     @Test void rejectsWrongCollection() {
@@ -74,7 +75,8 @@ class ObjektMarketDataServiceTest {
 
     @Test void unavailableChainNeverReportsIndexedOwner() {
         chain.set("{\"error\":{\"message\":\"unavailable\"}}");
-        assertThatThrownBy(() -> service.owner(collection, 1)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.owner(collection, 1)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Base 소유자 검증에 실패했습니다.");
     }
 
     @Test void handlesHiddenMissingAndInvalidSerials() {
