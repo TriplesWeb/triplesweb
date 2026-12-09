@@ -107,6 +107,10 @@ public class ObjektMarketDataService {
     }
 
     Map<String, Long> fetchExternalMintCounts() {
+        // 운영 검증 후 삭제 예정: objekt.legacy-index.enabled=false 기본값에서는 레거시 objekt.top 호출을 차단한다.
+        if (!legacyIndexEnabled) {
+            return Map.of();
+        }
         JsonNode rows = index.get().uri("/collections/rarity").retrieve().body(JsonNode.class);
         if (rows == null || !rows.isArray() || rows.isEmpty()) {
             throw new IllegalStateException("발행량 응답이 비어 있습니다.");
@@ -186,6 +190,10 @@ public class ObjektMarketDataService {
             Long count = mintCount(item);
             return count == null ? Map.of("status", "unavailable")
                     : Map.of("status", "available", "count", count);
+        }
+        if (!legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top serialSupply.view 호출 격리
+            return Map.of("status", "unavailable");
         }
         return serialSupply.view(String.valueOf(item.getOrDefault("slug","")),offset,limit);
     }

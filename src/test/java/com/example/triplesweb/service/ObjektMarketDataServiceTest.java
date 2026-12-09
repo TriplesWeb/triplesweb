@@ -22,6 +22,7 @@ class ObjektMarketDataServiceTest {
     private final AtomicReference<String> account = new AtomicReference<>("{\"address\":\"0xaadab543abd013eeaf34eb50219b9316aa5bbcbe\",\"nickname\":\"FlexS5\"}");
     private final java.util.concurrent.atomic.AtomicInteger profileCalls = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicInteger transferCalls = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger rarityCalls = new java.util.concurrent.atomic.AtomicInteger();
     private final Map<String, Object> collection = Map.of("slug", "sample", "member", "HaYeon", "season", "Cream02", "collectionNo", "367Z");
 
     @BeforeEach void setup() throws Exception {
@@ -33,6 +34,7 @@ class ObjektMarketDataServiceTest {
                     : path.contains("/profiles/") ? profile.get() : path.contains("by-nickname") ? account.get() : chain.get();
             if (path.contains("/profiles/")) profileCalls.incrementAndGet();
             if (path.endsWith("/transfers")) transferCalls.incrementAndGet();
+            if (path.endsWith("/rarity")) rarityCalls.incrementAndGet();
             if (exchange.getRequestMethod().equals("POST")) {
                 String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 assertThat(request).contains("eth_call", "6352211e" + "0".repeat(57) + new java.math.BigInteger("30570441").toString(16));
@@ -157,10 +159,13 @@ class ObjektMarketDataServiceTest {
                 return super.serialHistory(slug, serial);
             }
         };
+        var serialSupplyMock = org.mockito.Mockito.mock(ObjektSerialSupplyService.class);
         var isolated = new ObjektMarketDataService(base, base, base, "0xcontract",
-                mockIndex, new ObjektSerialSupplyService(base), null, false);
+                mockIndex, serialSupplyMock, null, false);
 
         isolated.refreshMintCounts();
+        assertThat(isolated.fetchExternalMintCounts()).isEmpty();
+        assertThat(isolated.issuedSupply(collection, 0, 40)).containsEntry("status", "unavailable");
         assertThat(isolated.owner(collection, 1)).containsEntry("status", "not_found");
         assertThat(isolated.serialLookup(collection, 1, 0)).containsEntry("status", "not_found");
         assertThat(isolated.transfers(collection, 1, 0)).containsEntry("status", "not_found");
@@ -168,6 +173,8 @@ class ObjektMarketDataServiceTest {
         assertThat(indexCalls.get()).isZero();
         assertThat(transferCalls.get()).isZero();
         assertThat(profileCalls.get()).isZero();
+        assertThat(rarityCalls.get()).isZero();
+        org.mockito.Mockito.verifyNoInteractions(serialSupplyMock);
     }
 }
 
