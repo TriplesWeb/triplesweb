@@ -37,10 +37,13 @@ import com.example.triplesweb.util.YoutubeIdExtractor;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -116,9 +119,12 @@ public class MediaArchiveController {
                             @RequestParam(name = "video", required = false) String openVideo,
                             @RequestParam(name = "page", defaultValue = "1") int page,
                             HttpServletRequest request,
+                            HttpServletResponse response,
                             Model model) {
         if (go != null) return mediaPageJump(go, request);
         boolean resultsPartial = fragmentRequest(partial, request);
+        response.setHeader("Cache-Control", "no-store");
+        model.addAttribute("mediaCatalogRevision", catalogCache.revision());
         model.addAttribute("resultsPartial", resultsPartial);
         if (!resultsPartial) youtubeSync.ensureExternalSearch();
         List<MediaNavService.TabDef> navDefs = visibleTabs();
@@ -165,7 +171,6 @@ public class MediaArchiveController {
         boolean dateFiltered = rangeStart != null || rangeEnd != null;
         List<Artist> artists = loadArtists();
         List<MediaDto> source = all ? media.listAll() : media.allByTab(tab);
-        if (!shortsOnly) media.liftMarginShorts(source);
         MediaSignalEra eraFilter = "signal".equals(tab) ? MediaSignalEra.fromKey(era) : null;
         if (eraFilter != null && knownSub(navDefs, "signal", eraFilter.getKey()) == null) eraFilter = null;
         final MediaSignalEra selectedEra = eraFilter;
@@ -229,6 +234,7 @@ public class MediaArchiveController {
         int total = archive.size();
         int totalPages = Math.max(1, (int) Math.ceil(total / (double) pageSize));
         int current = Math.min(totalPages, Math.max(1, page));
+        model.addAttribute("mediaCurrentPage", current);
         int fromIdx = (current - 1) * pageSize;
         int toIdx = Math.min(fromIdx + pageSize, total);
         List<MediaDto> pageItems = total == 0 ? List.of() : archive.subList(fromIdx, toIdx);
@@ -339,9 +345,18 @@ public class MediaArchiveController {
         return mediaViewCounts.published(ids);
     }
 
+    @GetMapping(value = "/api/media/official/catalog-revision", produces = "application/json")
+    @ResponseBody
+    public ResponseEntity<Map<String, String>> catalogRevision() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(Map.of("revision", catalogCache.revision()));
+    }
+
     @GetMapping(value = {"/api/media/official/pick-catalog", "/media/pick-catalog.json"}, produces = "application/json")
     @ResponseBody
-    public String pickCatalogJson(@RequestParam(defaultValue = "false") boolean includeShorts) {
+    public String pickCatalogJson(@RequestParam(defaultValue = "false") boolean includeShorts,
+                                  HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
         return catalogCache.getOrLoadText(includeShorts ? "pick-shorts" : "pick-long",
                 () -> pickJson(includeShorts));
     }
@@ -544,7 +559,7 @@ public class MediaArchiveController {
     }
 
     @PostMapping({"/media/official/{youtubeId}/delete", "/media_delete"})
-    public Object deleteMedia(@RequestParam String tab,
+    public Object deleteMedia(@RequestParam(defaultValue = "all") String tab,
                               @PathVariable(required = false) String youtubeId,
                               @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,
                               @RequestParam(required = false) String returnTo,
@@ -553,7 +568,7 @@ public class MediaArchiveController {
         aboutAdminAuth.requireAdmin(request, session);
         String t = MediaNavService.POOL.equalsIgnoreCase(tab) ? MediaNavService.POOL : normalizeTab(tab, visibleTabs());
         if ("all".equals(t)) t = MediaTab.MV.getKey();
-        media.remove(t, writeYoutubeId(youtubeId, legacyYoutubeId));
+        media.remove(writeYoutubeId(youtubeId, legacyYoutubeId));
         if (wantsAjax(request)) return org.springframework.http.ResponseEntity.noContent().build();
         if (isMediaListLocation(returnTo)) return "redirect:" + returnTo;
         return "redirect:/media/official?tab=" + t;
@@ -951,7 +966,7 @@ public class MediaArchiveController {
         for (MediaNavService.TabDef def : defs) {
             if (def.key().equalsIgnoreCase(key)) return def.key();
         }
-        return "mv";
+        return "all";
     }
 
     private static String knownSub(List<MediaNavService.TabDef> defs, String tab, String raw) {
@@ -1194,7 +1209,7 @@ public class MediaArchiveController {
 
     private static boolean belongsToTab(MediaDto video, String tab) {
         if (!tab.equals(video.getTab())) return false;
-        return !MediaTab.SIGNAL.getKey().equals(tab)
+        return video.isAdminClassified() || !MediaTab.SIGNAL.getKey().equals(tab)
                 || tab.equals(MediaTabClassifier.tabFor(video.getTitle(), video.getDuration()));
     }
 

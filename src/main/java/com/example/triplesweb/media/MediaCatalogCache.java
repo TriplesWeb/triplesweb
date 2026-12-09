@@ -11,6 +11,7 @@ import java.text.NumberFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -42,6 +43,10 @@ public class MediaCatalogCache {
 
     public MediaCatalogCache() {
         this(System::currentTimeMillis, backgroundExecutor());
+    }
+
+    public String revision() {
+        return generation.revision;
     }
 
     MediaCatalogCache(LongSupplier clock, Executor refresher) {
@@ -243,6 +248,7 @@ public class MediaCatalogCache {
     }
 
     private static final class Generation {
+        final String revision = UUID.randomUUID().toString();
         final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
         final ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<MediaDto>>> inFlight = new ConcurrentHashMap<>();
         final ConcurrentHashMap<String, TextEntry> texts = new ConcurrentHashMap<>();

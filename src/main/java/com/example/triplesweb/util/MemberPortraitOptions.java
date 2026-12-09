@@ -46,6 +46,13 @@ public final class MemberPortraitOptions {
             "서연", "혜린", "지우", "채연", "유연", "수민", "나경", "유빈",
             "카에데", "다현", "코토네", "연지", "니엔", "소현", "신위", "마유",
             "린", "주빈", "하연", "시온", "채원", "설린", "서아", "지연");
+
+    public static Set<String> stageNames() {
+        Set<String> names = new LinkedHashSet<>(KOREAN_ORDER);
+        names.addAll(SHORT_KOREAN_ORDER);
+        names.addAll(ENGLISH_ORDER);
+        return names;
+    }
     private static final int MEMBER_COUNT = KOREAN_ORDER.size();
     private static final String OBJEKT_MEMBER_MARK_MASK = "/images/objekt-member-logos/clef.png";
     private static final Pattern NON_MEMBER_CHARS = Pattern.compile("[^a-z0-9가-힣]");

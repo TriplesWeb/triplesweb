@@ -21,6 +21,7 @@ public class MediaDto {
     private String channelId;
     /** 관리자가 지정한 속탭 키. 비어 있으면 자동 분류. */
     private String subsection;
+    private boolean adminClassified;
     /** 저장 시 비어 있으면 유튜브 메타데이터로 채운다. */
     @Size(max = 200) private String title;
     private Long views;

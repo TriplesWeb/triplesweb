@@ -46,10 +46,12 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -89,6 +91,24 @@ class MediaArchiveControllerTest {
             videos.add(video(i, i < 5 ? "shorts" : "contents", "영상 " + i, i < 5 ? "0:40" : "3:11", "2024-05-06"));
         }
         when(media.listAll()).thenReturn(videos);
+    }
+
+    @Test
+    void catalogRevisionChangesWithTheListingAndDoesNotReadYoutubeOrTheCatalog() throws Exception {
+        String initial = catalogCache.revision();
+        mvc.perform(get("/api/media/official/catalog-revision"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.revision").value(initial));
+        catalogCache.evictAndWarm();
+        assertThat(catalogCache.revision()).isNotEqualTo(initial);
+        mvc.perform(get("/media/official").param("partial", "1").param("page", "100"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(containsString("data-catalog-revision=\"" + catalogCache.revision() + "\"")))
+                .andExpect(content().string(containsString("data-current-page=\"2\"")));
+        verify(youtubeSync, never()).ensureExternalSearch();
+        verifyNoInteractions(youtubeCast);
     }
 
     @Test

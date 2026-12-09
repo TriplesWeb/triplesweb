@@ -1,10 +1,12 @@
 package com.example.triplesweb.repository;
 
 import com.example.triplesweb.entity.Media;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -32,7 +34,7 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
      */
     @Query("""
             select m.id, m.youtubeId, m.tab, m.mediaTitle, m.mediaDur, m.viewCount,
-                   m.publishedOn, m.channelId, m.subsection, a.name
+                   m.publishedOn, m.channelId, m.subsection, a.name, m.adminClassified
             from Media m left join m.artists a
             order by m.sortOrder asc, m.id asc
             """)
@@ -61,6 +63,10 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
 
     Optional<Media> findByYoutubeIdIgnoreCase(String youtubeId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Media m where m.id = :id")
+    Optional<Media> findReviewRowForUpdate(@Param("id") long id);
+
     void deleteByTabAndYoutubeIdIgnoreCase(String tab, String youtubeId);
 
     @Query("select coalesce(min(m.sortOrder), 0) from Media m where m.tab = :tab")
@@ -71,11 +77,11 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
 
     /** 탭을 지울 때 그 영상을 전체 목록에만 남긴다. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update Media m set m.tab = :pool, m.subsection = null where m.tab = :tab")
+    @Query("update Media m set m.tab = :pool, m.subsection = null, m.version = m.version + 1 where m.tab = :tab")
     int moveTabToPool(@Param("tab") String tab, @Param("pool") String pool);
 
     /** 속탭을 지울 때 영상은 상위 탭에 두고 속탭만 비운다. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update Media m set m.subsection = null where m.tab = :tab and m.subsection = :sub")
+    @Query("update Media m set m.subsection = '', m.version = m.version + 1 where m.tab = :tab and m.subsection = :sub")
     int clearSubsection(@Param("tab") String tab, @Param("sub") String sub);
 }

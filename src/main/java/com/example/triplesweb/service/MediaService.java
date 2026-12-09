@@ -2,17 +2,18 @@ package com.example.triplesweb.service;
 
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Media;
+import com.example.triplesweb.entity.MediaRemoval;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeOembedClient;
 import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.example.triplesweb.repository.MediaRepository;
+import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.MediaOrdering;
@@ -28,11 +29,6 @@ import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service @RequiredArgsConstructor @Transactional
@@ -46,10 +42,8 @@ public class MediaService {
 
     @Autowired(required = false)
     private MediaNavService mediaNav;
-
-    private final Set<String> judgedThumbnails = ConcurrentHashMap.newKeySet();
-    private final Set<String> inflightThumbnails = ConcurrentHashMap.newKeySet();
-    private volatile ExecutorService thumbnailPool;
+    @Autowired
+    private MediaRemovalRepository removals;
 
     @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
     private String officialChannelId;
@@ -70,7 +64,8 @@ public class MediaService {
         Optional<MediaDto> found = mediaRepository.findByTabAndYoutubeIdIgnoreCase(tab.getKey(),youtubeId).map(this::toDto);
         if (found.isPresent()) return found;
         return mediaRepository.findByYoutubeIdIgnoreCase(youtubeId).map(this::toDto)
-                .or(() -> localCatalog.findOne(youtubeId));
+                .or(() -> localCatalog.findOne(youtubeId)
+                        .filter(video -> !removals.existsById(removalKey(youtubeId))));
     }
     @Transactional(readOnly = true)
     public List<MediaDto> related(MediaTab tab, String excludeId, int limit) {
@@ -155,7 +150,7 @@ public class MediaService {
                 dto = listingRow(id, string(row[1]), string(row[2]), string(row[3]), string(row[4]),
                         row[5] instanceof Number number ? number.longValue() : 0L,
                         MediaOrdering.localDate(row[6]),
-                        string(row[7]), catalogSubsection(row[8]));
+                        string(row[7]), catalogSubsection(row[8]), Boolean.TRUE.equals(row[10]));
                 byId.put(id, dto);
                 names.put(id, new LinkedHashSet<>());
             }
@@ -165,11 +160,13 @@ public class MediaService {
         for (Map.Entry<Long, MediaDto> entry : byId.entrySet()) {
             MediaDto video = entry.getValue();
             video.setArtistNames(joinNames(names.get(entry.getKey())));
-            localCatalog.applyTabOverride(video);
-            video.setTab(visibleTab(video.getTab(), video.getTitle()));
+            if (!video.isAdminClassified()) localCatalog.applyTabOverride(video);
+            video.setTab(visibleTab(video.getTab(), video.getTitle(), video.isAdminClassified()));
         }
         applyAdminDescriptions(byId.values());
-        return new ArrayList<>(localCatalog.appendMissing(List.copyOf(byId.values())));
+        List<MediaDto> merged = localCatalog.appendMissing(List.copyOf(byId.values()));
+        Set<String> removed = removals.findRemovedYoutubeIds();
+        return merged.stream().filter(video -> !removed.contains(removalKey(video.getYoutubeId()))).toList();
     }
 
     private void applyAdminDescriptions(Collection<MediaDto> videos) {
@@ -187,13 +184,15 @@ public class MediaService {
     }
 
     private static MediaDto listingRow(long id, String youtubeId, String tab, String title, String duration,
-                                       long views, LocalDate publishedOn, String channelId, String subsection) {
+                                       long views, LocalDate publishedOn, String channelId, String subsection,
+                                       boolean adminClassified) {
         return MediaDto.builder()
                 .id(id)
                 .tab(tab)
                 .youtubeId(youtubeId)
                 .channelId(channelId)
                 .subsection(subsection)
+                .adminClassified(adminClassified)
                 .title(title)
                 .duration(duration)
                 .views(views)
@@ -236,6 +235,7 @@ public class MediaService {
                 .youtubeId(source.getYoutubeId())
                 .channelId(source.getChannelId())
                 .subsection(source.getSubsection())
+                .adminClassified(source.isAdminClassified())
                 .title(source.getTitle())
                 .views(source.getViews())
                 .viewCountFmt(source.getViewCountFmt())
@@ -248,14 +248,7 @@ public class MediaService {
     }
 
     private void evictCatalog() {
-        catalogCache.evict();
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                catalogCache.evictAndWarm();
-            }
-        });
+        catalogCache.evictAfterCommit();
     }
 
     public void addMedia(String tab, MediaDto dto, boolean addFirst) {
@@ -266,27 +259,38 @@ public class MediaService {
         String ytId=dto.getYoutubeId().trim();
         String storedTab = mediaTab(tab);
         if (storedTab == null) storedTab = MediaTabClassifier.tabFor(dto.getTitle());
-        storedTab = visibleTab(storedTab, dto.getTitle());
-        mediaRepository.findByYoutubeIdIgnoreCase(ytId).ifPresent(mediaRepository::delete);
-        long sortOrder=addFirst ? mediaRepository.minSortOrder(storedTab)-1 : mediaRepository.maxSortOrder(storedTab)+1;
-        Media entity=Media.builder().youtubeId(ytId).tab(storedTab)
-                .mediaTitle(dto.getTitle()!=null?dto.getTitle():"")
-                .mediaDur(dto.getDuration()!=null?dto.getDuration():"")
-                .viewCount(dto.getViews()!=null?dto.getViews():0L)
-                .description(storeAdminDescription(dto.getDescription()))
-                .publishedOn(parseDate(dto.getPublishedOn()))
-                .subsection(storedSubsection(storedTab, dto.getSubsection()))
-                .sortOrder(sortOrder).build();
-        entity.setArtists(resolveArtists(artistNames));
+        storedTab = visibleTab(storedTab, dto.getTitle(), true);
+        Media entity = mediaRepository.findByYoutubeIdIgnoreCase(ytId)
+                .orElseGet(() -> Media.builder().youtubeId(ytId).build());
+        entity.setTab(storedTab);
+        entity.setAdminClassified(true);
+        entity.setMediaTitle(dto.getTitle() == null ? "" : dto.getTitle());
+        entity.setMediaDur(dto.getDuration() == null ? "" : dto.getDuration());
+        entity.setViewCount(dto.getViews() == null ? 0L : dto.getViews());
+        entity.setDescription(storeAdminDescription(dto.getDescription()));
+        entity.setPublishedOn(parseDate(dto.getPublishedOn()));
+        entity.setSubsection(adminSubsection(storedTab, dto.getSubsection()));
+        entity.setSortOrder(addFirst ? mediaRepository.minSortOrder(storedTab) - 1
+                : mediaRepository.maxSortOrder(storedTab) + 1);
+        replaceArtists(entity, artistNames);
+        removals.deleteById(removalKey(ytId));
         mediaRepository.save(entity);
         evictCatalog();
     }
-    public boolean remove(String tab,String youtubeId) {
-        Optional<Media> existing=mediaRepository.findByTabAndYoutubeIdIgnoreCase(tab,youtubeId);
-        if(existing.isEmpty()) return false;
-        mediaRepository.delete(existing.get());
+
+    public boolean remove(String youtubeId) {
+        if (youtubeId == null || youtubeId.isBlank()) return false;
+        String id = youtubeId.trim();
+        Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(id);
+        if (existing.isEmpty() && localCatalog.findOne(id).isEmpty()) return false;
+        removals.save(new MediaRemoval(removalKey(id)));
+        existing.ifPresent(mediaRepository::delete);
         evictCatalog();
         return true;
+    }
+
+    private static String removalKey(String youtubeId) {
+        return youtubeId.toLowerCase(Locale.ROOT);
     }
     public Map<String,Object> makeYoutubeInfo(String urlOrId) {
         String id = YoutubeIdExtractor.extract(urlOrId);
@@ -465,23 +469,29 @@ public class MediaService {
 
     private MediaDto toDto(Media m) {
         long views=m.getViewCount()!=null?m.getViewCount():0L;
-        MediaDto dto = localCatalog.applyTabOverride(MediaDto.builder().id(m.getId()).tab(m.getTab()).youtubeId(m.getYoutubeId()).channelId(m.getChannelId())
+        MediaDto dto = MediaDto.builder().id(m.getId()).tab(m.getTab()).youtubeId(m.getYoutubeId()).channelId(m.getChannelId())
                 .subsection(m.getSubsection())
+                .adminClassified(m.isAdminClassified())
                 .title(m.getMediaTitle()).duration(m.getMediaDur()).views(views)
                 .viewCountFmt(NumberFormat.getInstance().format(views)).description(visibleDescription(m.getDescription()))
-                .artistNames(m.getArtistNames()).publishedOn(m.getPublishedOn()==null?"":m.getPublishedOn().toString()).build());
-        dto.setTab(visibleTab(dto.getTab(), dto.getTitle()));
+                .artistNames(m.getArtistNames()).publishedOn(m.getPublishedOn()==null?"":m.getPublishedOn().toString()).build();
+        if (!m.isAdminClassified()) localCatalog.applyTabOverride(dto);
+        dto.setTab(visibleTab(dto.getTab(), dto.getTitle(), m.isAdminClassified()));
         return dto;
     }
 
-    private String visibleTab(String tab, String title) {
-        String corrected = MediaTabClassifier.correctMvTab(tab, title);
+    private String visibleTab(String tab, String title, boolean adminClassified) {
+        String corrected = adminClassified ? tab : MediaTabClassifier.correctMvTab(tab, title);
         return mediaNav == null ? corrected : mediaNav.place(corrected);
     }
 
     private String storedSubsection(String tab, String raw) {
         if (mediaNav != null) return mediaNav.storedSubsection(tab, raw);
         return MediaSubsection.storedKey(tab, raw);
+    }
+
+    private String adminSubsection(String tab, String raw) {
+        return raw != null && raw.isBlank() ? "" : storedSubsection(tab, raw);
     }
 
     public int reclassifyStoredTabs() {
@@ -497,9 +507,11 @@ public class MediaService {
             }
         }
         Set<String> shortsIds = shortsFormatIds();
+        Set<String> externalMemberTags = MediaHashtags.externalMemberTags(artistRepository.findAll());
+        String external = MediaTab.EXTERNAL.getKey();
         int changed = 0;
         for (Media media : mediaRepository.findAll()) {
-            if (MediaNavService.POOL.equals(media.getTab())) continue;
+            if (media.isAdminClassified() || MediaNavService.POOL.equals(media.getTab())) continue;
             if (inShortsFormat(shortsIds, media.getYoutubeId())) {
                 if (preferShorts(media)) changed++;
                 continue;
@@ -507,6 +519,8 @@ public class MediaService {
             String member = MediaSubsection.memberKey(media.getChannelId());
             if (member != null) {
                 if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
+                if (!external.equals(media.getTab())
+                        && !MediaHashtags.qualifiesExternal(media.getMediaTitle(), media.getDescription(), externalMemberTags)) continue;
                 if ("".equals(media.getSubsection())) {
                     if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
                         media.setTab(MediaTab.EXTERNAL.getKey());
@@ -548,6 +562,8 @@ public class MediaService {
                     inMv, namuExternal, false);
             String placed = mediaNav == null ? next : mediaNav.place(next);
             if (placed.equals(media.getTab())) continue;
+            if (external.equals(placed)
+                    && !MediaHashtags.qualifiesExternal(media.getMediaTitle(), media.getDescription(), externalMemberTags)) continue;
             media.setTab(placed);
             if (MediaNavService.POOL.equals(placed)) media.setSubsection(null);
             changed++;
@@ -597,88 +613,6 @@ public class MediaService {
     }
 
     /**
-     * 지금 목록 앞에 있는 세로 여백 영상을 Shorts 탭으로 바꾼다.
-     * 한 번에 48개만 보고, 이미 본 영상은 다시 받지 않는다.
-     */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public int liftMarginShorts(List<MediaDto> videos) {
-        if (yt == null || videos == null || videos.isEmpty()) return 0;
-        List<MediaDto> pending = new ArrayList<>();
-        List<MediaDto> newest = new ArrayList<>(videos);
-        newest.sort(Comparator.comparing((MediaDto video) -> video.getPublishedOn() == null ? "" : video.getPublishedOn()).reversed());
-        for (MediaDto video : newest) {
-            if (pending.size() >= 48) break;
-            if (!marginCandidate(video) || !inflightThumbnails.add(video.getYoutubeId())) continue;
-            pending.add(video);
-        }
-        if (pending.isEmpty()) return 0;
-        List<MediaDto> moved = new ArrayList<>();
-        ExecutorService pool = thumbnailPool();
-        List<Future<MediaDto>> waits = new ArrayList<>();
-        for (MediaDto video : pending) {
-            waits.add(pool.submit(() -> judgeMargin(video)));
-        }
-        for (Future<MediaDto> wait : waits) {
-            try {
-                MediaDto video = wait.get(4, TimeUnit.SECONDS);
-                if (video != null) moved.add(video);
-            } catch (Exception ignored) {
-                // 다음 목록에서 다시 본다.
-            }
-        }
-        if (moved.isEmpty()) return 0;
-        for (MediaDto video : moved) {
-            video.setTab(MediaTab.SHORTS.getKey());
-            video.setSubsection(null);
-            mediaRepository.findByYoutubeIdIgnoreCase(video.getYoutubeId()).ifPresent(row -> {
-                row.setTab(MediaTab.SHORTS.getKey());
-                if (row.getSubsection() != null) row.setSubsection(null);
-                mediaRepository.save(row);
-            });
-        }
-        evictCatalog();
-        return moved.size();
-    }
-
-    private MediaDto judgeMargin(MediaDto video) {
-        String id = video.getYoutubeId();
-        try {
-            if (!yt.shortsThumbnail(id)) {
-                judgedThumbnails.add(id);
-                return null;
-            }
-            return video;
-        } catch (RuntimeException ex) {
-            return null;
-        } finally {
-            inflightThumbnails.remove(id);
-        }
-    }
-
-    private boolean marginCandidate(MediaDto video) {
-        if (video == null || video.getYoutubeId() == null || video.getYoutubeId().isBlank()) return false;
-        if (MediaTab.SHORTS.getKey().equals(video.getTab()) || MediaNavService.POOL.equals(video.getTab())) return false;
-        if (judgedThumbnails.contains(video.getYoutubeId())) return false;
-        Integer seconds = MediaOrdering.durationSeconds(video.getDuration());
-        return seconds == null || (seconds > 0 && seconds < 180);
-    }
-
-    private ExecutorService thumbnailPool() {
-        ExecutorService existing = thumbnailPool;
-        if (existing != null) return existing;
-        synchronized (this) {
-            if (thumbnailPool == null) {
-                thumbnailPool = Executors.newFixedThreadPool(8, runnable -> {
-                    Thread thread = new Thread(runnable, "media-shorts-thumb");
-                    thread.setDaemon(true);
-                    return thread;
-                });
-            }
-            return thumbnailPool;
-        }
-    }
-
-    /**
      * 쇼츠 목록에 없는 기존 영상도 썸네일이 쇼츠 형식이면 Shorts 탭으로 보낸다.
      * 이미지 조회는 요청 처리와 분리하고, 바뀐 행만 저장한다.
      */
@@ -698,6 +632,7 @@ public class MediaService {
 
     private static boolean thumbnailCandidate(Media media) {
         if (media == null || media.getYoutubeId() == null || media.getYoutubeId().isBlank()) return false;
+        if (media.isAdminClassified()) return false;
         if (MediaNavService.POOL.equals(media.getTab()) || MediaTab.SHORTS.getKey().equals(media.getTab())) return false;
         Integer seconds = MediaOrdering.durationSeconds(media.getMediaDur());
         return seconds == null || (seconds > 0 && seconds < 180);
@@ -711,7 +646,7 @@ public class MediaService {
         if (mediaNav == null || !mediaNav.state().ready() || mediaNav.subsectionsClassified()) return 0;
         int changed = 0;
         for (Media media : mediaRepository.findAll()) {
-            if (media.getSubsection() != null || MediaNavService.POOL.equals(media.getTab())) continue;
+            if (media.isAdminClassified() || media.getSubsection() != null || MediaNavService.POOL.equals(media.getTab())) continue;
             String key = MediaSubsection.automaticKey(
                     media.getTab(), media.getMediaTitle(), media.getChannelId(), media.getPublishedOn());
             if (key == null) continue;
@@ -740,10 +675,11 @@ public class MediaService {
         media.setPublishedOn(parseDate(publishedOn));
         replaceArtists(media, artistNames);
         String nextTab = mediaTab(tab);
-        if (nextTab != null) media.setTab(visibleTab(nextTab, media.getMediaTitle()));
-        media.setSubsection(subsection != null && subsection.isBlank()
-                ? ""
-                : storedSubsection(nextTab != null ? nextTab : media.getTab(), subsection));
+        if (nextTab != null) {
+            media.setTab(visibleTab(nextTab, media.getMediaTitle(), true));
+            media.setAdminClassified(true);
+        }
+        media.setSubsection(adminSubsection(media.getTab(), subsection));
         evictCatalog();
         return true;
     }

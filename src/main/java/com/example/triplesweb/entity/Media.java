@@ -2,6 +2,7 @@ package com.example.triplesweb.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import java.time.LocalDate;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -11,6 +12,7 @@ import java.util.stream.Collectors;
  * 유튜브 미디어 카탈로그. 멤버 연결은 main의 media_artist 관계 테이블을 사용한다.
  */
 @Entity
+@DynamicUpdate
 @Table(
         name = "media",
         uniqueConstraints = @UniqueConstraint(name = "uk_media_youtube", columnNames = {"youtube_id"}),
@@ -62,6 +64,13 @@ public class Media {
 
     @Column(name = "curated_external", nullable = false)
     private boolean curatedTab;
+
+    @Column(nullable = false)
+    private boolean adminClassified;
+
+    @Version
+    @Column(nullable = false)
+    private long version;
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(

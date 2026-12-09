@@ -12,6 +12,14 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 @EnableScheduling
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 public class SchedulingConfig {
+    @Bean("mediaReviewScheduler")
+    @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "true")
+    ThreadPoolTaskScheduler mediaReviewScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setThreadNamePrefix("media-external-review-");
+        return scheduler;
+    }
+
     @Bean("taskScheduler")
     ThreadPoolTaskScheduler taskScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();

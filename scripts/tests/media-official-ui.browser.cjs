@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
@@ -258,9 +259,84 @@ ${read('css/media-page.css')}
 <script>${read('js/media-page.js')}</script>
 </body></html>`;
 
+async function verifyLiveListing(browser) {
+  const admin = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const visitor = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  let revision = '1';
+  let title = '기존 시그널';
+  let releaseSlow;
+  const slowResponse = new Promise((resolve) => { releaseSlow = resolve; });
+  let documents = 0;
+  try {
+    for (const page of [admin, visitor]) {
+      await page.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.host !== 'live-media.test') return route.fulfill({ status: 204 });
+        if (url.pathname.endsWith('/catalog-revision')) return route.fulfill({ json: { revision } });
+        if (url.pathname.startsWith('/api/')) return route.fulfill({ json: {} });
+        if (url.pathname.endsWith('/new') && request.method() === 'POST') {
+          revision = '2';
+          title = '새 시그널';
+          return route.fulfill({ status: 204 });
+        }
+        if (url.pathname !== '/media/official') return route.fulfill({ status: 204 });
+        if (request.isNavigationRequest()) documents++;
+        const tab = url.searchParams.get('tab') || 'all';
+        const era = url.searchParams.get('era');
+        const scope = tab === 'mv' ? 'MV 목록' : era ? '도쿄 HAUS 목록' : tab === 'signal' ? 'SIGNAL 전체' : '미디어 전체';
+        const link = (key, label, sub = '') => `<a class="site-section-tab" href="/media/official?tab=${key}${sub ? '&amp;era=' + sub : ''}" ${key === tab && (sub === (era || '') || sub === '' && key === 'signal') ? 'aria-current="page"' : ''}>${label}</a>`;
+        const tabs = `<nav class="media-tabs">${link('all', '전체')}${link('mv', 'MV')}${link('signal', 'SIGNAL')}` +
+          (tab === 'signal' ? `<span class="media-subtabs">${link('signal', '전체')}${link('signal', '도쿄 HAUS', 'allHaus')}</span>` : '') + '</nav>';
+        const body = html.replace('<main class="media-shell">', `<main class="media-shell" data-catalog-revision="${revision}" data-current-page="1">`)
+          .replace('<section class="media-filters">', '<section class="media-filters">' + tabs)
+          .replace('<input type="hidden" name="tab" value="all">',
+            `<input type="hidden" name="tab" value="${tab}">${era ? `<input type="hidden" name="era" value="${era}">` : ''}`)
+          .replace('<h2>유튜브 아카이브</h2>', `<h2>${scope}</h2><p class="live-listing-title">${title}</p>`);
+        if (tab === 'mv' && url.searchParams.has('partial')) await slowResponse;
+        return route.fulfill({ contentType: 'text/html', body }).catch(() => {});
+      });
+    }
+    await visitor.clock.install();
+    await visitor.goto('https://live-media.test/media/official?tab=signal&era=allHaus');
+    await admin.goto('https://live-media.test/media/official');
+    const pendingMv = admin.waitForRequest((request) => request.url().includes('tab=mv'));
+    await admin.getByRole('link', { name: 'MV', exact: true }).click();
+    await pendingMv;
+    await admin.getByRole('link', { name: 'SIGNAL', exact: true }).click();
+    await admin.getByRole('heading', { name: 'SIGNAL 전체' }).waitFor();
+    releaseSlow();
+    await admin.getByRole('link', { name: '도쿄 HAUS' }).click();
+    await admin.getByRole('heading', { name: '도쿄 HAUS 목록' }).waitFor();
+    assert.equal(await admin.locator('.media-filters > .media-subtabs').count(), 1);
+    await admin.goBack();
+    await admin.getByRole('heading', { name: 'SIGNAL 전체' }).waitFor();
+    await admin.goForward();
+    await admin.getByRole('heading', { name: '도쿄 HAUS 목록' }).waitFor();
+    assert.equal(documents, 2);
+
+    await admin.evaluate(() => {
+      window.SiteFeedback.confirm = async () => true;
+      const form = document.getElementById('mediaAddForm');
+      form.closest('.ar-dialog').hidden = false;
+      form.requestSubmit();
+    });
+    await admin.getByText('새 시그널', { exact: true }).waitFor();
+    assert.equal(await visitor.locator('.live-listing-title').textContent(), '기존 시그널');
+    await visitor.clock.runFor(15_000);
+    await visitor.getByText('새 시그널', { exact: true }).waitFor();
+    assert.equal(new URL(visitor.url()).searchParams.get('era'), 'allHaus');
+    assert.equal(documents, 2);
+  } finally {
+    releaseSlow();
+    await Promise.all([admin.close(), visitor.close()]);
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   try {
+    await verifyLiveListing(browser);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let releaseMemberLookup;
     const memberLookupPending = new Promise((resolve) => { releaseMemberLookup = resolve; });
@@ -312,7 +388,9 @@ ${read('css/media-page.css')}
         : html;
       if (params.get('cols') === '5') {
         const cards = '<article class="media-card"></article>'.repeat(29);
-        body = body.replace('data-cols="3">', 'data-cols="5">' + cards);
+        body = body.replace('data-cols="3">', 'data-cols="5">' + cards)
+          .replace('<form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">',
+            '<form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official"><input type="hidden" name="cols" value="5">');
       }
       return route.fulfill({ contentType: 'text/html', body });
     });
@@ -332,7 +410,8 @@ ${read('css/media-page.css')}
       localStorage.removeItem('triples-media-archive-cols');
       localStorage.removeItem('triples-media-playlist-collapsed');
     }, [videos[1], { ...videos[2], signalEra: 'gapyeong' }, { ...videos[0], signalEra: 'allHaus' }]);
-    const artifactDir = fs.existsSync('/opt/cursor/artifacts') ? '/opt/cursor/artifacts' : '/tmp/objekt-ui';
+    const artifactDir = process.platform !== 'win32' && fs.existsSync('/opt/cursor/artifacts')
+      ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui');
     fs.mkdirSync(artifactDir, { recursive: true });
     await page.goto('https://media.test/media/official');
 
@@ -615,9 +694,9 @@ ${read('css/media-page.css')}
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#mediaFilterForm .ar-sort-trigger').click();
     await page.getByRole('option', { name: '조회 적은 순' }).waitFor();
-    await page.locator('.ar-sort-menu:visible').screenshot({ path: '/opt/cursor/artifacts/media-sort-mobile.png' });
+    await page.locator('.ar-sort-menu:visible').screenshot({ path: path.join(artifactDir, 'media-sort-mobile.png') });
     await page.keyboard.press('Escape');
-    await page.locator('.media-card').first().screenshot({ path: '/opt/cursor/artifacts/media-member-link-mobile.png' });
+    await page.locator('.media-card').first().screenshot({ path: path.join(artifactDir, 'media-member-link-mobile.png') });
     assert.equal(await page.locator('.media-member-link').first().evaluate((node) => getComputedStyle(node).textDecorationLine), 'none');
     await Promise.all([
       page.waitForURL(/\/about\/members\/11/),
@@ -719,7 +798,7 @@ ${read('css/media-page.css')}
     assert.equal(mobileLayout.subColor, 'rgb(0, 245, 212)');
     assert.equal(mobileLayout.subBorder, 'rgb(0, 245, 212)');
     assert.equal(mobileLayout.subPad, '8.8px');
-    await subtabPage.screenshot({ path: '/tmp/media-subtabs-mobile.png' });
+    await subtabPage.screenshot({ path: path.join(artifactDir, 'media-subtabs-mobile.png') });
 
     await subtabPage.setViewportSize({ width: 1280, height: 800 });
     await subtabPage.waitForFunction(() => {
@@ -748,7 +827,7 @@ ${read('css/media-page.css')}
     assert.equal(desktopLayout.pad, mobileLayout.subPad);
     assert.equal(desktopLayout.border, mobileLayout.subBorder);
     assert.equal(desktopLayout.groupBorder, mobileLayout.groupBorder);
-    await subtabPage.screenshot({ path: '/tmp/media-subtabs-desktop.png' });
+    await subtabPage.screenshot({ path: path.join(artifactDir, 'media-subtabs-desktop.png') });
 
     await subtabPage.setViewportSize({ width: 390, height: 844 });
     await subtabPage.waitForFunction(() => {
@@ -784,8 +863,8 @@ body { margin: 0; background: #0d0e12; color: #e3e2e8; }
     assert.ok(linkBox.y >= descBox.y + descBox.height - 1);
     assert.equal(await mediaLink.getAttribute('href'), '/media/official?from=2026-12-08&to=2026-12-08');
     assert.equal(await mediaLink.evaluate((node) => getComputedStyle(node).textDecorationLine), 'none');
-    await linkPreview.locator('#dayScheduleModal').screenshot({ path: '/opt/cursor/artifacts/schedule-media-link-mobile.png' });
-    await linkPreview.locator('.album-mv').screenshot({ path: '/opt/cursor/artifacts/album-media-link-mobile.png' });
+    await linkPreview.locator('#dayScheduleModal').screenshot({ path: path.join(artifactDir, 'schedule-media-link-mobile.png') });
+    await linkPreview.locator('.album-mv').screenshot({ path: path.join(artifactDir, 'album-media-link-mobile.png') });
     await linkPreview.close();
     await subtabPage.close();
   } finally {
