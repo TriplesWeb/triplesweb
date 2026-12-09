@@ -371,7 +371,7 @@ public class BaseWalletHoldingsService {
             CatalogMeta cat = slug.isBlank() ? fallbackByToken.get(token.tokenId()) : catalogBySlug.get(slug);
             String artist = cat != null && !cat.artist().isBlank() ? cat.artist()
                     : (obs == null ? "" : obs.artist());
-            if (!artist.isBlank() && !"triples".equalsIgnoreCase(artist)) {
+            if (!"triples".equalsIgnoreCase(artist)) {
                 continue;
             }
             String collectionId = cat != null && !cat.collectionId().isBlank() ? cat.collectionId()
@@ -431,10 +431,11 @@ public class BaseWalletHoldingsService {
                 String slug = safeText(rs.getString("slug"));
                 if (!slug.isBlank()) {
                     ObservedMeta prev = observed.get(tokenId);
+                    String artist = prev != null && !prev.artist().isBlank() ? prev.artist() : "tripleS";
                     observed.put(tokenId, new ObservedMeta(
                             slug,
                             prev == null ? "" : prev.collectionId(),
-                            prev == null ? "" : prev.artist(),
+                            artist,
                             prev == null ? 0 : prev.serial()));
                 }
             }, params);
@@ -457,6 +458,10 @@ public class BaseWalletHoldingsService {
                 String slug = safeText(rs.getString("slug"));
                 String image = safeText(rs.getString("front_image"));
                 if (image.isBlank()) image = safeText(rs.getString("thumbnail_image"));
+                String artist = safeText(rs.getString("artist"));
+                if (artist.isBlank()) {
+                    artist = "tripleS";
+                }
                 map.putIfAbsent(slug, new CatalogMeta(
                         slug,
                         safeText(rs.getString("collection_id")),
@@ -464,7 +469,7 @@ public class BaseWalletHoldingsService {
                         safeText(rs.getString("season")),
                         safeText(rs.getString("objekt_class")),
                         safeText(rs.getString("collection_no")),
-                        safeText(rs.getString("artist")),
+                        artist,
                         image));
             }, batch.toArray());
         }

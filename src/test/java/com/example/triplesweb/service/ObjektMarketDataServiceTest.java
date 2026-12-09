@@ -146,5 +146,28 @@ class ObjektMarketDataServiceTest {
         service.refreshMintCounts();
         assertThat(service.withMintCounts(List.of(collection)).get(0)).containsEntry("mintCount", 524L);
     }
+
+    @Test void legacyIndexDisabledMakesZeroObjektTopCalls() {
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        var indexCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var mockIndex = new ObjektIndexClient(base) {
+            @Override
+            public com.fasterxml.jackson.databind.JsonNode serialHistory(String slug, long serial) {
+                indexCalls.incrementAndGet();
+                return super.serialHistory(slug, serial);
+            }
+        };
+        var isolated = new ObjektMarketDataService(base, base, base, "0xcontract",
+                mockIndex, new ObjektSerialSupplyService(base), null, false);
+
+        isolated.refreshMintCounts();
+        assertThat(isolated.owner(collection, 1)).containsEntry("status", "not_found");
+        assertThat(isolated.serialLookup(collection, 1, 0)).containsEntry("status", "not_found");
+        assertThat(isolated.transfers(collection, 1, 0)).containsEntry("status", "not_found");
+        assertThat(isolated.mintsRefreshedAt()).isZero();
+        assertThat(indexCalls.get()).isZero();
+        assertThat(transferCalls.get()).isZero();
+        assertThat(profileCalls.get()).isZero();
+    }
 }
 

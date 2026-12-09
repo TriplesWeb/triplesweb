@@ -32,6 +32,7 @@ public class ObjektMarketDataService {
     private final String contract;
     private final ObjektSerialSupplyService serialSupply;
     private final ObjektLiveSettings live;
+    private final boolean legacyIndexEnabled;
     private ObjektTokenHistoryService tokenHistory;
     private volatile Map<String, Long> mintCounts = Map.of();
     private volatile String mintsSignature = "0:0";
@@ -45,7 +46,8 @@ public class ObjektMarketDataService {
             @Value("${cosmo.api.base-url:https://api.cosmo.fans}") String cosmoUrl,
             @Value("${objekt.mints.rpc-url:https://base-rpc.publicnode.com}") String rpcUrl,
             @Value("${objekt.mints.contract:0xfff1b07ea8439d571c35dd36e942c66e3f63f56c}") String contract,
-            ObjektIndexClient historyIndex, ObjektSerialSupplyService serialSupply, ObjektLiveSettings live) {
+            ObjektIndexClient historyIndex, ObjektSerialSupplyService serialSupply, ObjektLiveSettings live,
+            @Value("${objekt.legacy-index.enabled:false}") boolean legacyIndexEnabled) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
@@ -56,10 +58,17 @@ public class ObjektMarketDataService {
         this.historyIndex = historyIndex;
         this.serialSupply = serialSupply;
         this.live = live;
+        this.legacyIndexEnabled = legacyIndexEnabled;
     }
 
     ObjektMarketDataService(String indexUrl, String cosmoUrl, String rpcUrl, String contract) {
-        this(indexUrl, cosmoUrl, rpcUrl, contract, new ObjektIndexClient(indexUrl), new ObjektSerialSupplyService(indexUrl), null);
+        this(indexUrl, cosmoUrl, rpcUrl, contract, true);
+    }
+
+    ObjektMarketDataService(String indexUrl, String cosmoUrl, String rpcUrl, String contract,
+            boolean legacyIndexEnabled) {
+        this(indexUrl, cosmoUrl, rpcUrl, contract, new ObjektIndexClient(indexUrl),
+                new ObjektSerialSupplyService(indexUrl), null, legacyIndexEnabled);
     }
 
     @Autowired(required = false)
@@ -88,7 +97,8 @@ public class ObjektMarketDataService {
     }
 
     public void refreshMintCounts() {
-        if (chainMints) return;
+        // 운영 검증 후 삭제 예정: objekt.legacy-index.enabled=false 기본값에서는 레거시 objekt.top 호출을 차단한다.
+        if (chainMints || !legacyIndexEnabled) return;
         try {
             installMintCounts(fetchExternalMintCounts());
         } catch (RuntimeException ignored) {
@@ -196,6 +206,9 @@ public class ObjektMarketDataService {
             var resolved = tokenHistory.resolveSerial(slug, serial);
             if (resolved.isEmpty()) return Map.of("status", "not_found");
             token = Long.toString(resolved.get().tokenId());
+        } else if (!legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top historyIndex 폴백 격리
+            return Map.of("status", "not_found");
         } else {
             indexed = historyIndex.serialHistory(slug, serial);
             if (indexed == null) return Map.of("status", "not_found");
@@ -253,6 +266,10 @@ public class ObjektMarketDataService {
             long ttlMs = live != null ? live.historyTtlMs()
                     : (ObjektLiveSettings.dropWindow(null) ? 60_000L : 120_000L);
             return tokenHistory.lookupSerialHistory(slug, serial, page, ttlMs);
+        }
+        if (!legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top historyIndex 폴백 격리
+            return Map.of("status", "not_found");
         }
         String cacheKey = slug + ":" + serial;
         long now = System.nanoTime();
@@ -327,7 +344,8 @@ public class ObjektMarketDataService {
         if (cached != null) return cached.nickname;
         if (tokenHistory != null) {
             tokenHistory.findCachedNickname(address).ifPresent(name -> candidates.add(0, name));
-        } else {
+        } else if (legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top 프로필 조회 격리
             try {
                 JsonNode profile = index.get().uri("/profiles/{address}", address).retrieve().body(JsonNode.class);
                 if (profile != null && address.equalsIgnoreCase(profile.path("address").asText()))
