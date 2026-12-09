@@ -32,6 +32,7 @@ public class ObjektMarketDataService {
     private final String contract;
     private final ObjektSerialSupplyService serialSupply;
     private final ObjektLiveSettings live;
+    private ObjektTokenHistoryService tokenHistory;
     private volatile Map<String, Long> mintCounts = Map.of();
     private volatile String mintsSignature = "0:0";
     private volatile long mintsRefreshedAt;
@@ -59,6 +60,11 @@ public class ObjektMarketDataService {
 
     ObjektMarketDataService(String indexUrl, String cosmoUrl, String rpcUrl, String contract) {
         this(indexUrl, cosmoUrl, rpcUrl, contract, new ObjektIndexClient(indexUrl), new ObjektSerialSupplyService(indexUrl), null);
+    }
+
+    @Autowired(required = false)
+    void setTokenHistory(ObjektTokenHistoryService tokenHistory) {
+        this.tokenHistory = tokenHistory;
     }
 
     public boolean usesChainMints() {
@@ -184,11 +190,19 @@ public class ObjektMarketDataService {
     public Map<String, Object> owner(Map<String, Object> collection, long serial) {
         if (serial < 1) throw new IllegalArgumentException("시리얼은 1 이상의 정수로 입력해 주세요.");
         String slug = String.valueOf(collection.get("slug"));
-        JsonNode indexed = historyIndex.serialHistory(slug, serial);
-        if (indexed == null) return Map.of("status", "not_found");
-        if (indexed.path("hide").asBoolean()) return Map.of("status", "hidden");
-        String token = indexed.path("tokenId").asText();
-        if (token.isBlank()) return Map.of("status", "not_found");
+        String token;
+        JsonNode indexed = null;
+        if (tokenHistory != null) {
+            var resolved = tokenHistory.resolveSerial(slug, serial);
+            if (resolved.isEmpty()) return Map.of("status", "not_found");
+            token = Long.toString(resolved.get().tokenId());
+        } else {
+            indexed = historyIndex.serialHistory(slug, serial);
+            if (indexed == null) return Map.of("status", "not_found");
+            if (indexed.path("hide").asBoolean()) return Map.of("status", "hidden");
+            token = indexed.path("tokenId").asText();
+            if (token.isBlank()) return Map.of("status", "not_found");
+        }
         if (!token.matches("[0-9]{1,78}")) throw new IllegalStateException("잘못된 토큰 응답입니다.");
 
         // COSMO metadata names now contain token ID, not collection serial. Never infer one from the other.
@@ -213,9 +227,11 @@ public class ObjektMarketDataService {
         if (address.equals("0x" + "0".repeat(40))) return Map.of("status", "burned");
 
         List<String> candidates = new ArrayList<>();
-        for (JsonNode transfer : indexed.path("transfers")) {
-            if (address.equalsIgnoreCase(transfer.path("to").asText()) && !transfer.path("nickname").isNull()) {
-                candidates.add(transfer.path("nickname").asText(""));
+        if (indexed != null) {
+            for (JsonNode transfer : indexed.path("transfers")) {
+                if (address.equalsIgnoreCase(transfer.path("to").asText()) && !transfer.path("nickname").isNull()) {
+                    candidates.add(transfer.path("nickname").asText(""));
+                }
             }
         }
         String nickname = resolveNickname(address, candidates);
@@ -233,6 +249,11 @@ public class ObjektMarketDataService {
     public Map<String, Object> serialLookup(Map<String, Object> collection, long serial, int page) {
         if (serial < 1 || page < 0) throw new IllegalArgumentException("시리얼과 페이지를 확인해 주세요.");
         String slug = String.valueOf(collection.get("slug"));
+        if (tokenHistory != null) {
+            long ttlMs = live != null ? live.historyTtlMs()
+                    : (ObjektLiveSettings.dropWindow(null) ? 60_000L : 120_000L);
+            return tokenHistory.lookupSerialHistory(slug, serial, page, ttlMs);
+        }
         String cacheKey = slug + ":" + serial;
         long now = System.nanoTime();
         parsedSerials.entrySet().removeIf(entry -> now - entry.getValue().expiresAtNanos() >= 0);
@@ -304,12 +325,16 @@ public class ObjektMarketDataService {
         nicknames.entrySet().removeIf(entry -> entry.getValue().expiresAt <= now);
         NicknameCache cached = nicknames.get(address);
         if (cached != null) return cached.nickname;
-        try {
-            JsonNode profile = index.get().uri("/profiles/{address}", address).retrieve().body(JsonNode.class);
-            if (profile != null && address.equalsIgnoreCase(profile.path("address").asText()))
-                candidates.add(0, profile.path("nickname").asText(""));
-        } catch (RuntimeException ignored) {
-            // A public history candidate may still resolve when the profile service is unavailable.
+        if (tokenHistory != null) {
+            tokenHistory.findCachedNickname(address).ifPresent(name -> candidates.add(0, name));
+        } else {
+            try {
+                JsonNode profile = index.get().uri("/profiles/{address}", address).retrieve().body(JsonNode.class);
+                if (profile != null && address.equalsIgnoreCase(profile.path("address").asText()))
+                    candidates.add(0, profile.path("nickname").asText(""));
+            } catch (RuntimeException ignored) {
+                // A public history candidate may still resolve when the profile service is unavailable.
+            }
         }
         for (String candidate : candidates.stream().filter(s -> !s.isBlank()).distinct().limit(3).toList()) {
             try {
@@ -318,6 +343,7 @@ public class ObjektMarketDataService {
                 if (account != null && address.equalsIgnoreCase(account.path("address").asText())) {
                     String nickname = account.path("nickname").asText(candidate);
                     nicknames.put(address, new NicknameCache(nickname, now + 300));
+                    if (tokenHistory != null) tokenHistory.rememberUser(address, nickname);
                     return nickname;
                 }
             } catch (RuntimeException ignored) {
