@@ -1195,9 +1195,12 @@ body.media-page {
 .media-short__actions {
     display: none;
     justify-content: flex-end;
+    gap: 6px;
     padding: 0 16px 14px;
     background: #10161c;
 }
+
+.media-short__actions form { margin: 0; }
 
 .media-short__thumb {
     position: relative;

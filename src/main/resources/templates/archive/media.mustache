@@ -268,6 +268,16 @@
                             data-views="{{viewCountFmt}}"
                             data-published="{{publishedLabel}}"
                             aria-label="영상 정보 수정">수정</button>
+                    {{#isShorts}}
+                    <form action="/media/official/{{youtubeId}}/delete" method="post" data-media-delete
+                          data-confirm="이 쇼츠를 삭제하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
+                        <input type="hidden" name="tab" value="{{tab}}">
+                        <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">
+                        {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+                        <button type="submit" class="site-btn site-btn--danger site-btn--sm"
+                                aria-label="{{title}} 삭제">삭제</button>
+                    </form>
+                    {{/isShorts}}
                 </div>
             </article>
             {{/shorts}}
@@ -405,7 +415,7 @@
             </div>
             <div class="site-modal-footer ar-detail-actions media-player-actions" data-admin-only>
                 <button type="button" class="media-player-edit" id="ytModalEdit">수정</button>
-                <form id="ytModalDelete" method="post" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
+                <form id="ytModalDelete" method="post" data-media-delete data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
                     <input type="hidden" name="tab" id="ytDeleteTab" value="">
                     <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
                     <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">

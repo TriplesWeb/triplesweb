@@ -2038,22 +2038,34 @@
         if (!holdPlace) placeScroll = null;
     });
 
-    document.getElementById('ytModalDelete')?.addEventListener('submit', async (event) => {
+    let deletionPending = false;
+    // Handle both forms before the site's general confirmation handler.
+    document.addEventListener('submit', async (event) => {
+        const form = event.target;
+        if (event.defaultPrevented || !form.matches?.('form[data-media-delete]')) return;
         event.preventDefault();
-        event.stopPropagation();
-        const form = event.currentTarget;
-        const message = form.getAttribute('data-confirm');
-        if (message && window.SiteFeedback?.confirm && !await window.SiteFeedback.confirm(message, {
-            accept: form.getAttribute('data-confirm-accept') || undefined,
-            title: form.getAttribute('data-confirm-title') || undefined,
-            compact: form.hasAttribute('data-confirm-compact')
-        })) return;
-        const returnTo = form.elements.namedItem('returnTo');
-        if (returnTo) returnTo.value = location.pathname + location.search;
+        if (deletionPending) return;
+        deletionPending = true;
+        const fromPlayer = form.id === 'ytModalDelete';
+        const scroll = window.scrollY;
         const submit = form.querySelector('button[type="submit"]');
-        if (submit) submit.disabled = true;
-        const doneBusy = window.SiteFeedback?.beginBusy?.();
+        let doneBusy;
         try {
+            const message = form.getAttribute('data-confirm');
+            if (message) {
+                const confirmed = window.SiteFeedback?.confirm ? await window.SiteFeedback.confirm(message, {
+                    accept: form.getAttribute('data-confirm-accept') || undefined,
+                    title: form.getAttribute('data-confirm-title') || undefined,
+                    compact: form.hasAttribute('data-confirm-compact')
+                }) : window.confirm(message);
+                if (!confirmed) return;
+            }
+            if (submit) submit.disabled = true;
+            if (!fromPlayer) placeScroll = scroll;
+            holdPlace = true;
+            const returnTo = form.elements.namedItem('returnTo');
+            if (returnTo) returnTo.value = location.pathname + location.search;
+            doneBusy = window.SiteFeedback?.beginBusy?.();
             const response = await fetch(form.action, {
                 method: 'POST',
                 body: new FormData(form),
@@ -2064,8 +2076,7 @@
                 window.SiteFeedback?.alert('영상을 삭제하지 못했습니다.');
                 return;
             }
-            holdPlace = true;
-            window.SiteUi?.modal(ytModal)?.hide();
+            if (fromPlayer) window.SiteUi?.modal(ytModal)?.hide();
             try {
                 await refreshSavedMedia?.();
             } catch (_) {
@@ -2075,10 +2086,12 @@
             window.SiteFeedback?.alert('요청에 실패했습니다. 네트워크 연결을 확인해 주세요.');
         } finally {
             holdPlace = false;
+            deletionPending = false;
+            if (!fromPlayer) placeScroll = null;
             if (typeof doneBusy === 'function') doneBusy();
             if (submit) submit.disabled = false;
         }
-    });
+    }, true);
 
     function followMemberLink(link) {
         const href = link.getAttribute('href') || link.dataset.memberHref;

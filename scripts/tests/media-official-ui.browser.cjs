@@ -228,7 +228,7 @@ ${read('css/media-page.css')}
         </aside>
       </div>
       <div class="site-modal-footer ar-detail-actions media-player-actions">
-        <form id="ytModalDelete" method="post" data-admin-fetch data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
+        <form id="ytModalDelete" method="post" data-media-delete data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
           <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
           <input type="hidden" name="returnTo" value="">
           <button type="submit">삭제</button>
@@ -333,10 +333,70 @@ async function verifyLiveListing(browser) {
   }
 }
 
+async function verifyShortsDelete(browser, artifactDir) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const id = 'qdQ6RN_aOO4';
+  const listPath = '/media/official?tab=shorts&shortsCategory=challenge&sort=oldest';
+  const template = fs.readFileSync(path.resolve(staticRoot, '../templates/archive/media.mustache'), 'utf8');
+  const form = template.match(/<form action="\/media\/official\/\{\{youtubeId\}\}\/delete"[\s\S]+?<\/form>/)[0]
+    .replace(/\{\{#_csrf\}\}[\s\S]+?\{\{\/_csrf\}\}/, '')
+    .replaceAll('{{youtubeId}}', id).replaceAll('{{tab}}', 'shorts')
+    .replaceAll('{{title}}', '테스트 쇼츠').replaceAll('{{mediaEditReturnTo}}', listPath.replaceAll('&', '&amp;'));
+  const card = /(<section class="media-shorts is-preview">[\s\S]*?)(    <\/article>)/;
+  const listing = html.replace(card, '$1<div class="media-short__actions" data-admin-only>' +
+    '<button class="site-btn site-btn--primary site-btn--sm" type="button">수정</button>' + form + '</div>$2')
+    .replace('<input type="hidden" name="tab" value="all">',
+      '<input type="hidden" name="tab" value="shorts"><input type="hidden" name="shortsCategory" value="challenge">');
+  let deleted = false;
+  let documents = 0;
+  const posts = [];
+  try {
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.host !== 'shorts-delete.test') return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
+      if (url.pathname === '/media/official/' + id + '/delete') {
+        assert.equal(request.method(), 'POST');
+        assert.equal(request.headers()['x-requested-with'], 'XMLHttpRequest');
+        posts.push(decodeURIComponent(request.postData() || ''));
+        deleted = true;
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname !== '/media/official') return route.fulfill({ status: 204 });
+      if (request.isNavigationRequest()) documents++;
+      return route.fulfill({ contentType: 'text/html', body: deleted
+        ? listing.replace(/<article class="media-short">[\s\S]+?<\/article>/, '<p>등록된 영상이 없습니다.</p>')
+        : listing });
+    });
+    await page.goto('https://shorts-delete.test' + listPath);
+    const deleteButton = page.getByRole('button', { name: '테스트 쇼츠 삭제' });
+    await deleteButton.waitFor();
+    await page.locator('.media-shorts').screenshot({ path: path.join(artifactDir, 'shorts-delete-mobile.png') });
+    await deleteButton.click();
+    await page.getByRole('button', { name: '취소', exact: true }).click();
+    assert.equal(posts.length, 0);
+    await deleteButton.click();
+    await page.getByRole('button', { name: '삭제', exact: true }).click();
+    await deleteButton.waitFor({ state: 'detached' });
+    assert.equal(posts.length, 1);
+    assert.ok(posts[0].includes(listPath));
+    assert.equal(documents, 1);
+    assert.equal(page.url(), 'https://shorts-delete.test' + listPath);
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   try {
+    const artifactDir = process.env.MEDIA_TEST_ARTIFACT_DIR ||
+      (process.platform !== 'win32' && fs.existsSync('/opt/cursor/artifacts')
+        ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui'));
+    fs.mkdirSync(artifactDir, { recursive: true });
     await verifyLiveListing(browser);
+    await verifyShortsDelete(browser, artifactDir);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let releaseMemberLookup;
     const memberLookupPending = new Promise((resolve) => { releaseMemberLookup = resolve; });
@@ -410,9 +470,6 @@ async function verifyLiveListing(browser) {
       localStorage.removeItem('triples-media-archive-cols');
       localStorage.removeItem('triples-media-playlist-collapsed');
     }, [videos[1], { ...videos[2], signalEra: 'gapyeong' }, { ...videos[0], signalEra: 'allHaus' }]);
-    const artifactDir = process.platform !== 'win32' && fs.existsSync('/opt/cursor/artifacts')
-      ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui');
-    fs.mkdirSync(artifactDir, { recursive: true });
     await page.goto('https://media.test/media/official');
 
     assert.equal(await page.locator('text=채널 동기화').count(), 0);

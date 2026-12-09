@@ -387,6 +387,15 @@ class MediaArchiveControllerTest {
         assertThat(shortsPage.select(".media-short__actions [data-media-edit]")).hasSize(1);
         assertThat(shortsPage.select(".media-short__actions [data-media-edit]").attr("data-ytid"))
                 .isEqualTo(shortClip.getYoutubeId());
+        assertThat(shortsPage.select(".media-short__actions[data-admin-only] form[data-media-delete]"))
+                .singleElement()
+                .satisfies(form -> {
+                    assertThat(form.attr("action")).isEqualTo("/media/official/" + shortClip.getYoutubeId() + "/delete");
+                    assertThat(form.select("input[name=tab]").val()).isEqualTo("shorts");
+                });
+        String preview = mvc.perform(get("/media/official"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(preview).select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
         assertThat(shortsPage.select(".media-short__thumb .media-card__time").text()).isEqualTo("1:39");
         assertThat(shortsPage.select(".media-short__meta").text()).contains("조회수 10", "2026.10.24").doesNotContain("1:39");
         assertThat(shortsPage.select(".media-short__meta time").attr("datetime")).isEqualTo("2026-10-24");
