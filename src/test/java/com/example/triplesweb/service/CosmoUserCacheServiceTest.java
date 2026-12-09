@@ -95,4 +95,18 @@ class CosmoUserCacheServiceTest {
         assertThat(users).extracting(CosmoUserCacheService.CachedUser::nickname).containsExactly("hayeonfan");
         assertThat(searchCalls.get()).isZero();
     }
+
+    @Test
+    void escapesLikeWildcardsAndBangInCachePrefixSearch() {
+        service.remember("0x1111111111111111111111111111111111111111", "a%b_c!d", "");
+        service.remember("0x2222222222222222222222222222222222222222", "axbyczd", "");
+        service.remember("0x3333333333333333333333333333333333333333", "a%b!c", "");
+
+        var exact = service.searchPrefixFromCache("a%b_c!d", 8);
+        assertThat(exact).extracting(CosmoUserCacheService.CachedUser::nickname).containsExactly("a%b_c!d");
+
+        var percent = service.searchPrefixFromCache("a%b", 8);
+        assertThat(percent).extracting(CosmoUserCacheService.CachedUser::nickname)
+                .containsExactlyInAnyOrder("a%b_c!d", "a%b!c");
+    }
 }

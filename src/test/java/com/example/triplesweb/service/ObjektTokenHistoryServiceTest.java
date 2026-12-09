@@ -9,20 +9,27 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ObjektTokenHistoryServiceTest {
 
     private static final String OWNER = "0xaadab543abd013eeaf34eb50219b9316aa5bbcbe";
+    private static final String ADDR_B = "0x2222222222222222222222222222222222222222";
+    private static final String ADDR_C = "0x3333333333333333333333333333333333333333";
 
     private HttpServer server;
     private JdbcTemplate jdbc;
     private ObjektMarketDataService marketData;
     private final AtomicInteger legacyIndexCalls = new AtomicInteger();
+    private final AtomicInteger gapGetLogsCalls = new AtomicInteger();
+    private final AtomicReference<String> getLogsResponse = new AtomicReference<>("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}");
+    private final AtomicReference<String> getBlockResponse = new AtomicReference<>("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"timestamp\":\"0x67500000\"}}");
 
     @BeforeEach
     void setup() throws Exception {
@@ -54,7 +61,15 @@ class ObjektTokenHistoryServiceTest {
             } else if (path.contains("by-nickname")) {
                 body = "{\"address\":\"" + OWNER + "\",\"nickname\":\"FlexS5\"}";
             } else {
-                body = "{\"result\":\"0x000000000000000000000000" + OWNER.substring(2) + "\"}";
+                String req = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                if (req.contains("eth_getLogs")) {
+                    gapGetLogsCalls.incrementAndGet();
+                    body = getLogsResponse.get();
+                } else if (req.contains("eth_getBlockByNumber")) {
+                    body = getBlockResponse.get();
+                } else {
+                    body = "{\"result\":\"0x000000000000000000000000" + OWNER.substring(2) + "\"}";
+                }
             }
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -66,7 +81,8 @@ class ObjektTokenHistoryServiceTest {
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
         var resolver = new ObjektSerialResolver(jdbc);
         var userCache = new CosmoUserCacheService(jdbc, null, url);
-        var tokenHistory = new ObjektTokenHistoryService(jdbc, resolver, userCache, url, "0xfff", 67121578L, 67677476L);
+        // Use a single 50k gap chunk (67670000..67677475) in tests
+        var tokenHistory = new ObjektTokenHistoryService(jdbc, resolver, userCache, url, "0xfff", 67670000L, 67677476L);
         marketData = new ObjektMarketDataService(url, url, url, "0xfff");
         marketData.setTokenHistory(tokenHistory);
     }
@@ -92,5 +108,62 @@ class ObjektTokenHistoryServiceTest {
         var transfers = marketData.transfers(collection, 1, 0);
         assertThat(transfers).containsEntry("total", 2);
         assertThat(legacyIndexCalls.get()).isZero();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mergesBaseGapLogsWhenObservedHistoryExistsAndCachesImmutableGap() {
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000001', 'gap-slug', 'Divine02', 'triples', 7, NULL)");
+        jdbc.execute("INSERT INTO objekt_observed_transfer VALUES ('obs1', '40000001', '0x0000000000000000000000000000000000000000', '0x1111111111111111111111111111111111111111', '0xoldtx', 1730000000000, 1730000000000)");
+        jdbc.execute("INSERT INTO cosmo_user_cache VALUES ('" + ADDR_B + "', 'GapOwner', '', 1731000000000)");
+
+        String paddedFrom = "0x0000000000000000000000001111111111111111111111111111111111111111";
+        String paddedTo = "0x000000000000000000000000" + ADDR_B.substring(2);
+        getLogsResponse.set("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[{\"blockNumber\":\"0x408a000\",\"logIndex\":\"0x1\",\"transactionHash\":\"0xgaptx\",\"blockTimestamp\":\"0x67400000\",\"topics\":[\"0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef\",\"" + paddedFrom + "\",\"" + paddedTo + "\",\"0x0000000000000000000000000000000000000000000000000000000002625a01\"]}]}");
+
+        var collection = Map.<String, Object>of("slug", "gap-slug");
+        var first = marketData.serialLookup(collection, 7, 0);
+        assertThat(first).containsEntry("total", 2);
+        assertThat((Map<String, Object>) first.get("owner")).containsEntry("nickname", "GapOwner");
+        assertThat(gapGetLogsCalls.get()).isEqualTo(1);
+
+        // Second lookup reuses cached immutable gap logs without hitting RPC again
+        var second = marketData.serialLookup(collection, 7, 0);
+        assertThat(second).containsEntry("total", 2);
+        assertThat(gapGetLogsCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recoversMissingBlockTimestampViaEthGetBlockByNumber() {
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000002', 'no-ts-slug', 'Divine02', 'triples', 8, NULL)");
+        jdbc.execute("INSERT INTO cosmo_user_cache VALUES ('" + ADDR_B + "', 'FallbackOwner', '', 1731000000000)");
+
+        String paddedFrom = "0x0000000000000000000000001111111111111111111111111111111111111111";
+        String paddedTo = "0x000000000000000000000000" + ADDR_B.substring(2);
+        getLogsResponse.set("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[{\"blockNumber\":\"0x408a001\",\"logIndex\":\"0x2\",\"transactionHash\":\"0xnots\",\"topics\":[\"0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef\",\"" + paddedFrom + "\",\"" + paddedTo + "\",\"0x0000000000000000000000000000000000000000000000000000000002625a02\"]}]}");
+        getBlockResponse.set("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"timestamp\":\"0x67500000\"}}");
+
+        var lookup = marketData.serialLookup(Map.of("slug", "no-ts-slug"), 8, 0);
+        assertThat(lookup).containsEntry("total", 1);
+        assertThat((Map<String, Object>) lookup.get("owner"))
+                .containsEntry("nickname", "FallbackOwner")
+                .containsEntry("timestamp", Instant.ofEpochSecond(0x67500000L).toString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void preservesMultipleTransfersInSameTxHashAndSortsByLogIndex() {
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000003', 'multihop-slug', 'Divine02', 'triples', 9, NULL)");
+        jdbc.execute("INSERT INTO cosmo_user_cache VALUES ('" + ADDR_B + "', 'UserB', '', 1731000000000)");
+        jdbc.execute("INSERT INTO cosmo_user_cache VALUES ('" + ADDR_C + "', 'UserC', '', 1731000000000)");
+        jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700100, 1, '0xsametx', 40000003, '0x1111111111111111111111111111111111111111', '" + ADDR_B + "', 1732000000)");
+        jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700100, 2, '0xsametx', 40000003, '" + ADDR_B + "', '" + ADDR_C + "', 1732000000)");
+
+        var lookup = marketData.serialLookup(Map.of("slug", "multihop-slug"), 9, 0);
+        assertThat(lookup).containsEntry("total", 2);
+        assertThat((Map<String, Object>) lookup.get("owner")).containsEntry("nickname", "UserC");
+        var rows = (List<Map<String, Object>>) lookup.get("transfers");
+        assertThat(rows).extracting(r -> r.get("nickname")).containsExactly("UserC", "UserB");
     }
 }

@@ -99,8 +99,9 @@ public class BaseWalletHoldingsService {
         }
         String address = rawAddress.toLowerCase(Locale.ROOT);
         Map<Long, HeldToken> held = loadOrBuildSnapshot(address);
-        applyDbDelta(address, held);
-        applyTailRpcDelta(address, held);
+        Long capturedNextBlock = readTransferCursor();
+        applyDbDelta(address, held, capturedNextBlock);
+        applyTailRpcDelta(address, held, capturedNextBlock);
         if (held.isEmpty()) {
             return List.of();
         }
@@ -178,31 +179,58 @@ public class BaseWalletHoldingsService {
         return held;
     }
 
-    private void applyDbDelta(String address, Map<Long, HeldToken> held) {
-        List<AbstractTransferLog> delta = jdbc.query("""
-                SELECT block_number, log_index, tx_hash, token_id, from_address, to_address, block_timestamp
-                FROM base_objekt_transfer
-                WHERE block_number > ? AND (from_address = ? OR to_address = ?)
-                ORDER BY block_number ASC, log_index ASC
-                """, (rs, rowNum) -> new AbstractTransferLog(
-                rs.getLong("block_number"),
-                rs.getInt("log_index"),
-                rs.getString("tx_hash"),
-                rs.getLong("token_id"),
-                rs.getString("from_address").toLowerCase(Locale.ROOT),
-                rs.getString("to_address").toLowerCase(Locale.ROOT),
-                rs.getLong("block_timestamp")), snapshotThroughBlock, address, address);
+    private Long readTransferCursor() {
+        try {
+            return jdbc.query("""
+                    SELECT next_block FROM base_objekt_transfer_cursor WHERE id = 1
+                    """, rs -> rs.next() ? rs.getLong("next_block") : null);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private void applyDbDelta(String address, Map<Long, HeldToken> held, Long capturedNextBlock) {
+        if (capturedNextBlock != null && capturedNextBlock <= snapshotThroughBlock) {
+            return;
+        }
+        List<AbstractTransferLog> delta;
+        if (capturedNextBlock != null) {
+            delta = jdbc.query("""
+                    SELECT block_number, log_index, tx_hash, token_id, from_address, to_address, block_timestamp
+                    FROM base_objekt_transfer
+                    WHERE block_number > ? AND block_number < ? AND (from_address = ? OR to_address = ?)
+                    ORDER BY block_number ASC, log_index ASC
+                    """, (rs, rowNum) -> new AbstractTransferLog(
+                    rs.getLong("block_number"),
+                    rs.getInt("log_index"),
+                    rs.getString("tx_hash"),
+                    rs.getLong("token_id"),
+                    rs.getString("from_address").toLowerCase(Locale.ROOT),
+                    rs.getString("to_address").toLowerCase(Locale.ROOT),
+                    rs.getLong("block_timestamp")), snapshotThroughBlock, capturedNextBlock, address, address);
+        } else {
+            delta = jdbc.query("""
+                    SELECT block_number, log_index, tx_hash, token_id, from_address, to_address, block_timestamp
+                    FROM base_objekt_transfer
+                    WHERE block_number > ? AND (from_address = ? OR to_address = ?)
+                    ORDER BY block_number ASC, log_index ASC
+                    """, (rs, rowNum) -> new AbstractTransferLog(
+                    rs.getLong("block_number"),
+                    rs.getInt("log_index"),
+                    rs.getString("tx_hash"),
+                    rs.getLong("token_id"),
+                    rs.getString("from_address").toLowerCase(Locale.ROOT),
+                    rs.getString("to_address").toLowerCase(Locale.ROOT),
+                    rs.getLong("block_timestamp")), snapshotThroughBlock, address, address);
+        }
         applyLogs(address, delta, held);
     }
 
-    private void applyTailRpcDelta(String address, Map<Long, HeldToken> held) {
+    private void applyTailRpcDelta(String address, Map<Long, HeldToken> held, Long capturedNextBlock) {
         if (tailMaxBlocks <= 0) return;
         try {
-            Long nextBlock = jdbc.query("""
-                    SELECT next_block FROM base_objekt_transfer_cursor WHERE id = 1
-                    """, rs -> rs.next() ? rs.getLong("next_block") : null);
-            long start = nextBlock != null && nextBlock > snapshotThroughBlock
-                    ? nextBlock
+            long start = capturedNextBlock != null && capturedNextBlock > snapshotThroughBlock
+                    ? capturedNextBlock
                     : snapshotThroughBlock + 1;
             long head = hexQuantity(rpcCall("eth_blockNumber", List.of()));
             if (head < start || (head - start) > tailMaxBlocks) return;

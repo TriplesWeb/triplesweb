@@ -112,4 +112,41 @@ class BaseWalletHoldingsServiceTest {
                 .containsEntry("serial", "2")
                 .containsEntry("hasSerial", true);
     }
+
+    @Test
+    void combinesDbDeltaBeforeCursorAndTailRpcFromCursorWithoutGap() {
+        // Seed snapshot so fixed scan is already cached
+        jdbc.update("INSERT INTO base_wallet_snapshot VALUES (?, 100, 600, 1730000000000)", WALLET);
+        // Cursor is at 800; DB has block 799 (< 800) and tail RPC has block 802 (>= 800..805)
+        jdbc.update("UPDATE base_objekt_transfer_cursor SET next_block = 800 WHERE id = 1");
+        jdbc.update("INSERT INTO base_objekt_transfer VALUES (799, 1, '0xdb799', 200, ?, ?, 1730000000)", OTHER, WALLET);
+        jdbc.update("INSERT INTO base_objekt_transfer VALUES (801, 1, '0xdb801', 999, ?, ?, 1730000005)", OTHER, WALLET); // >= cursor, handled by tail
+
+        // Override server to return head=805 (0x325) and token 201 at block 802 (0x322)
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            String req = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String body;
+            if (req.contains("eth_blockNumber")) {
+                body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x325\"}";
+            } else if (req.contains("eth_getLogs") && req.contains("\"topics\":[\"0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef\",null,")) {
+                String paddedWallet = "0x000000000000000000000000" + WALLET.substring(2);
+                String paddedOther = "0x000000000000000000000000" + OTHER.substring(2);
+                // token 201 = 0xc9
+                body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[{\"blockNumber\":\"0x322\",\"logIndex\":\"0x1\",\"transactionHash\":\"0xtail802\",\"blockTimestamp\":\"0x67100000\",\"topics\":[\"0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef\",\"" + paddedOther + "\",\"" + paddedWallet + "\",\"0x00000000000000000000000000000000000000000000000000000000000000c9\"]}]}";
+            } else {
+                body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}";
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+
+        var holdings = service.loadHoldings(WALLET);
+        // Should contain token 201 (tail block 802, serial #2) and token 200 (DB block 799, serial #1), NOT 999
+        assertThat(holdings).hasSize(2);
+        assertThat(holdings).extracting(c -> c.get("serial")).containsExactly("2", "1");
+    }
 }

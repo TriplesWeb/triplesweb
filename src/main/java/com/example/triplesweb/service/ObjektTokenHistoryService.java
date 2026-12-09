@@ -15,23 +15,30 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Resolves serial -> tokenId and token transfer history from local DB
  * ({@code objekt_observed_token}, {@code objekt_observed_transfer}, {@code base_objekt_transfer})
- * plus optional Base RPC gap fill, completely independent of {@code objekt.top}.
+ * plus immutable Base RPC gap fill, completely independent of {@code objekt.top}.
  */
 @Service
 public class ObjektTokenHistoryService {
 
-    public record TransferEntry(String txHash, String toAddress, Instant timestamp, long orderKey, String nickname) {}
+    public record TransferEntry(
+            String txHash,
+            String fromAddress,
+            String toAddress,
+            Instant timestamp,
+            long blockNumber,
+            int logIndex,
+            long orderKey,
+            String nickname) {}
 
     private static final String TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
     private static final String ZERO_ADDRESS = "0x" + "0".repeat(40);
     private static final long MAX_LOG_BLOCK_RANGE = 50_000L;
-    private static final long GAP_CACHE_TTL_NANOS = Duration.ofMinutes(5).toNanos();
-    private static final int MAX_GAP_CACHE = 256;
+    private static final int MAX_GAP_CACHE = 2_000;
+    private static final int MAX_BLOCK_TS_CACHE = 4_096;
 
     private final JdbcTemplate jdbc;
     private final ObjektSerialResolver serialResolver;
@@ -40,9 +47,20 @@ public class ObjektTokenHistoryService {
     private final String contract;
     private final long baseCutoverBlock;
     private final long baseTransferStartBlock;
-    private final ConcurrentHashMap<Long, CachedGapLogs> gapCache = new ConcurrentHashMap<>();
-
-    private record CachedGapLogs(List<AbstractTransferLog> logs, long expiresAtNanos) {}
+    private final Map<Long, List<AbstractTransferLog>> gapCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Long, List<AbstractTransferLog>> eldest) {
+                    return size() > MAX_GAP_CACHE;
+                }
+            });
+    private final Map<Long, Long> blockTimestamps = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Long, Long> eldest) {
+                    return size() > MAX_BLOCK_TS_CACHE;
+                }
+            });
 
     @Autowired
     public ObjektTokenHistoryService(
@@ -127,65 +145,113 @@ public class ObjektTokenHistoryService {
     }
 
     List<TransferEntry> loadTransfers(long tokenId) {
-        Map<String, TransferEntry> byTx = new LinkedHashMap<>();
+        Map<String, TransferEntry> entries = new LinkedHashMap<>();
+        Set<String> baseTxFromTo = new HashSet<>();
         String tokenStr = Long.toString(tokenId);
 
         jdbc.query("""
-                SELECT tx_hash, to_address, transferred_at_ms
-                FROM objekt_observed_transfer
-                WHERE token_id = ?
-                ORDER BY transferred_at_ms DESC
-                """, rs -> {
-            String tx = safeTx(rs.getString("tx_hash"));
-            String to = safeAddress(rs.getString("to_address"));
-            long ms = rs.getLong("transferred_at_ms");
-            Instant ts = Instant.ofEpochMilli(ms);
-            String nickname = to.isBlank() ? "" : userCache.findNicknameByAddress(to).orElse("");
-            byTx.putIfAbsent(dedupKey(tx, ms, to), new TransferEntry(tx, to, ts, ms, nickname));
-        }, tokenStr);
-
-        jdbc.query("""
-                SELECT block_number, log_index, tx_hash, to_address, block_timestamp
+                SELECT block_number, log_index, tx_hash, from_address, to_address, block_timestamp
                 FROM base_objekt_transfer
                 WHERE token_id = ?
                 ORDER BY block_number DESC, log_index DESC
                 """, rs -> {
             String tx = safeTx(rs.getString("tx_hash"));
+            String from = safeAddress(rs.getString("from_address"));
             String to = safeAddress(rs.getString("to_address"));
             long sec = rs.getLong("block_timestamp");
             long block = rs.getLong("block_number");
             int logIdx = rs.getInt("log_index");
             Instant ts = Instant.ofEpochSecond(sec);
             String nickname = to.isBlank() ? "" : userCache.findNicknameByAddress(to).orElse("");
-            byTx.put(dedupKey(tx, sec * 1000L, to),
-                    new TransferEntry(tx, to, ts, sec * 1000L + (block % 1000L) + logIdx, nickname));
+            entries.put(baseKey(tx, block, logIdx),
+                    new TransferEntry(tx, from, to, ts, block, logIdx, sec * 1000L, nickname));
+            if (!tx.isBlank()) {
+                baseTxFromTo.add(txFromToKey(tx, from, to));
+            }
         }, tokenId);
 
-        if (baseTransferStartBlock > baseCutoverBlock && byTx.isEmpty()) {
+        if (baseTransferStartBlock > baseCutoverBlock) {
             for (AbstractTransferLog log : fetchGapLogsSafely(tokenId)) {
                 String tx = safeTx(log.txHash());
+                String from = safeAddress(log.fromAddress());
                 String to = safeAddress(log.toAddress());
-                long sec = log.blockTimestamp() != null ? log.blockTimestamp() : 0L;
+                long sec = resolveLogTimestampSeconds(log);
                 if (sec <= 0) continue;
                 Instant ts = Instant.ofEpochSecond(sec);
                 String nickname = to.isBlank() ? "" : userCache.findNicknameByAddress(to).orElse("");
-                byTx.putIfAbsent(dedupKey(tx, sec * 1000L, to),
-                        new TransferEntry(tx, to, ts, sec * 1000L + log.logIndex(), nickname));
+                entries.putIfAbsent(baseKey(tx, log.blockNumber(), log.logIndex()),
+                        new TransferEntry(tx, from, to, ts, log.blockNumber(), log.logIndex(), sec * 1000L, nickname));
+                if (!tx.isBlank()) {
+                    baseTxFromTo.add(txFromToKey(tx, from, to));
+                }
             }
         }
 
-        List<TransferEntry> sorted = new ArrayList<>(byTx.values());
+        jdbc.query("""
+                SELECT source_id, from_address, to_address, tx_hash, transferred_at_ms
+                FROM objekt_observed_transfer
+                WHERE token_id = ?
+                ORDER BY transferred_at_ms DESC
+                """, rs -> {
+            String sourceId = rs.getString("source_id");
+            String tx = safeTx(rs.getString("tx_hash"));
+            String from = safeAddress(rs.getString("from_address"));
+            String to = safeAddress(rs.getString("to_address"));
+            if (!tx.isBlank() && baseTxFromTo.contains(txFromToKey(tx, from, to))) {
+                return;
+            }
+            long ms = rs.getLong("transferred_at_ms");
+            Instant ts = Instant.ofEpochMilli(ms);
+            String nickname = to.isBlank() ? "" : userCache.findNicknameByAddress(to).orElse("");
+            String key = sourceId != null && !sourceId.isBlank()
+                    ? "obs:" + sourceId
+                    : "obs:" + tx + ":" + ms + ":" + from + ":" + to;
+            entries.putIfAbsent(key, new TransferEntry(tx, from, to, ts, 0L, 0, ms, nickname));
+        }, tokenStr);
+
+        List<TransferEntry> sorted = new ArrayList<>(entries.values());
         sorted.sort(Comparator.comparing(TransferEntry::timestamp).reversed()
+                .thenComparing(Comparator.comparingLong(TransferEntry::blockNumber).reversed())
+                .thenComparing(Comparator.comparingInt(TransferEntry::logIndex).reversed())
                 .thenComparing(Comparator.comparingLong(TransferEntry::orderKey).reversed()));
         return sorted;
     }
 
+    private long resolveLogTimestampSeconds(AbstractTransferLog log) {
+        if (log.blockTimestamp() != null && log.blockTimestamp() > 0) {
+            return log.blockTimestamp();
+        }
+        Long cached = blockTimestamps.get(log.blockNumber());
+        if (cached != null && cached > 0) {
+            return cached;
+        }
+        try {
+            JsonNode response = rpc.post().body(Map.of(
+                            "jsonrpc", "2.0",
+                            "id", 1,
+                            "method", "eth_getBlockByNumber",
+                            "params", List.of("0x" + Long.toHexString(log.blockNumber()), false)))
+                    .retrieve().body(JsonNode.class);
+            if (response != null && response.hasNonNull("result")) {
+                String hexTs = response.get("result").path("timestamp").asText("");
+                if (hexTs.matches("0x[0-9a-fA-F]+")) {
+                    long sec = Long.parseLong(hexTs.substring(2), 16);
+                    if (sec > 0) {
+                        blockTimestamps.put(log.blockNumber(), sec);
+                        return sec;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Skip log if block timestamp cannot be resolved.
+        }
+        return 0L;
+    }
+
     private List<AbstractTransferLog> fetchGapLogsSafely(long tokenId) {
         if (contract.isBlank()) return List.of();
-        long now = System.nanoTime();
-        gapCache.entrySet().removeIf(e -> now - e.getValue().expiresAtNanos() >= 0);
-        CachedGapLogs cached = gapCache.get(tokenId);
-        if (cached != null) return cached.logs();
+        List<AbstractTransferLog> cached = gapCache.get(tokenId);
+        if (cached != null) return cached;
         try {
             String hexId = BigInteger.valueOf(tokenId).toString(16);
             if (hexId.length() > 64) return List.of();
@@ -201,22 +267,25 @@ public class ObjektTokenHistoryService {
                         "toBlock", "0x" + Long.toHexString(end));
                 JsonNode response = rpc.post().body(Map.of("jsonrpc", "2.0", "id", 1, "method", "eth_getLogs", "params", List.of(filter)))
                         .retrieve().body(JsonNode.class);
-                if (response != null && response.hasNonNull("result")) {
-                    found.addAll(AbstractTransferLog.parse(response.get("result")));
+                if (response == null || response.has("error") || !response.hasNonNull("result")) {
+                    return List.of();
                 }
+                found.addAll(AbstractTransferLog.parse(response.get("result")));
             }
-            if (gapCache.size() >= MAX_GAP_CACHE) {
-                gapCache.keySet().stream().findFirst().ifPresent(gapCache::remove);
-            }
-            gapCache.put(tokenId, new CachedGapLogs(List.copyOf(found), now + GAP_CACHE_TTL_NANOS));
-            return found;
+            List<AbstractTransferLog> immutable = List.copyOf(found);
+            gapCache.put(tokenId, immutable);
+            return immutable;
         } catch (RuntimeException ignored) {
             return List.of();
         }
     }
 
-    private static String dedupKey(String txHash, long ms, String to) {
-        return !txHash.isBlank() ? txHash : (ms + ":" + to);
+    private static String baseKey(String txHash, long blockNumber, int logIndex) {
+        return !txHash.isBlank() ? (txHash + ":" + logIndex) : (blockNumber + ":" + logIndex);
+    }
+
+    private static String txFromToKey(String txHash, String from, String to) {
+        return txHash + "|" + from + "|" + to;
     }
 
     private static String safeTx(String tx) {

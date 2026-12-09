@@ -84,7 +84,7 @@ public class CosmoUserCacheService {
         return jdbc.query("""
                 SELECT address, nickname, profile_image_url
                 FROM cosmo_user_cache
-                WHERE LOWER(nickname) LIKE ? ESCAPE '\\'
+                WHERE LOWER(nickname) LIKE ? ESCAPE '!'
                 ORDER BY updated_at_ms DESC
                 LIMIT ?
                 """, (rs, rowNum) -> new CachedUser(
@@ -177,6 +177,6 @@ public class CosmoUserCacheService {
     }
 
     private static String escapeLike(String value) {
-        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 }
