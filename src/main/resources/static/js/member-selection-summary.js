@@ -74,8 +74,7 @@
   }
 
   function matchingUnits(names) {
-    const selected = new Set(names.map(memberKey).filter(Boolean));
-    const matches = unitEntries().filter((unit) => unit.members.every((member) => selected.has(memberKey(member))));
+    const matches = unitEntries().filter((unit) => sameMemberSet(unit.members, names));
     return [...new Set(matches.map((unit) => unit.name))];
   }
 

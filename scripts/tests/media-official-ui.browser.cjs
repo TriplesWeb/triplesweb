@@ -20,15 +20,17 @@ const videos = Array.from({ length: 13 }, (_, index) => ({
   artistNames: '',
   memberBadges: []
 }));
-videos[0].artistNames = '김유연,김나경';
+videos[0].artistNames = '정혜린,김유연,김나경,공유빈';
 videos[0].description = '오늘은 김유연';
 videos[0].linkedHeading = '<a class="media-member-link" href="/about/members/5">김유연</a>';
 videos[0].linkedDescription = '오늘은 <a class="media-member-link" href="/about/members/5">김유연</a>';
 videos[0].albumId = 42;
 videos[0].albumName = 'ASSEMBLE';
 videos[0].memberBadges = [
+  { name: '정혜린', artistId: 2 },
   { name: '김유연', artistId: 5, color: '#ffde00', image: '/portrait-a.png', portrait: '/portrait-a.png' },
-  { name: '김나경', artistId: 7, color: '#7bba8d', image: '/portrait-b.png', portrait: '/portrait-b.png' }
+  { name: '김나경', artistId: 7, color: '#7bba8d', image: '/portrait-b.png', portrait: '/portrait-b.png' },
+  { name: '공유빈', artistId: 8 }
 ];
 
 const roster = [
@@ -258,7 +260,9 @@ ${read('css/media-page.css')}
 </form></div>
 <script type="application/json" id="mediaCatalog">${JSON.stringify(videos)}</script>
 <script type="application/json" id="mediaPickCatalog">${JSON.stringify(videos)}</script>
-<script type="application/json" id="memberUnitRoster">${JSON.stringify([{ name: 'LOVElution', unitId: 7, members: ['김유연', '김나경'] }])}</script>
+<script type="application/json" id="memberUnitRoster">${JSON.stringify([
+  { name: 'Acid Angel from Asia', unitId: 7, members: ['공유빈', '김나경', '김유연', '정혜린'] }
+])}</script>
 <script>${read('js/about-admin-auth.js')}</script>
 <script>${read('js/date-range-filter.js')}</script>
 <script>${read('js/site-ui.js')}</script>
@@ -358,9 +362,13 @@ function cardDeleteForm(id, tab, title, listPath, message) {
 
 async function verifyMediaSearchDisclosure(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  const listing = html.replace('<input type="hidden" name="tab" value="all">', '<input type="hidden" name="tab" value="all">' +
-    '<details class="media-search-disclosure"><summary class="site-btn">영상 검색</summary>' +
-    '<div class="search-control"><input type="search" name="q" aria-label="영상 제목 검색"></div></details>');
+  const listing = html.replace('</style>', () => read('css/search-control.css') + '</style>')
+    .replace('class="ar-filters" id="mediaFilterForm"', 'class="ar-filters ar-toolbar" id="mediaFilterForm"')
+    .replace('<input type="hidden" name="tab" value="all">', '<input type="hidden" name="tab" value="all">' +
+      '<div class="ar-search-row media-filter-search">' +
+      '<details class="media-search-disclosure"><summary class="site-btn">영상 검색</summary>' +
+      '<div class="search-control"><input class="search-control__input" type="search" name="q" aria-label="영상 제목 검색"></div></details>' +
+      '<a class="site-btn ar-reset" href="/media/official" hidden>초기화</a></div>');
   try {
     await page.route('**/*', async (route) => {
       if (new URL(route.request().url()).pathname === '/media/official') {
@@ -381,11 +389,23 @@ async function verifyMediaSearchDisclosure(browser) {
     await summary.click();
     assert.equal(await search.inputValue(), 'tripleS');
     await page.setViewportSize({ width: 1195, height: 678 });
+    const searchRow = page.locator('.media-filter-search');
+    const searchControl = searchRow.locator('.search-control');
+    await page.waitForFunction(() => {
+      const row = document.querySelector('.media-filter-search').getBoundingClientRect();
+      const control = document.querySelector('.media-filter-search .search-control').getBoundingClientRect();
+      return Math.abs(row.right - control.right) <= 6;
+    });
     const button = await summary.boundingBox();
     const field = await search.boundingBox();
     const centerY = (box) => box.y + box.height / 2;
     assert.ok(field.x >= button.x + button.width && Math.abs(centerY(field) - centerY(button)) < 5,
       `desktop search input should open alongside its button (${JSON.stringify({ button, field })})`);
+    const reset = searchRow.locator('.ar-reset');
+    await reset.evaluate(node => { node.hidden = false; });
+    const [rowBox, controlBox, resetBox] = await Promise.all([searchRow, searchControl, reset].map(node => node.boundingBox()));
+    assert.ok(Math.abs(rowBox.x + rowBox.width - resetBox.x - resetBox.width) < 1);
+    assert.ok(controlBox.x + controlBox.width <= resetBox.x && resetBox.x - controlBox.x - controlBox.width < 16);
     await search.press('Escape');
     await search.waitFor({ state: 'hidden' });
     assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
@@ -773,8 +793,9 @@ async function verifyMediaManagement(browser, artifactDir) {
         if (id !== videos[0].youtubeId) return route.fulfill({ json: [] });
         await memberLookupPending;
         return route.fulfill({ json: [
+          videos[0].memberBadges[0],
           { name: '김채연', artistId: 4, portrait: '/portrait-c.png' },
-          ...videos[0].memberBadges
+          ...videos[0].memberBadges.slice(1)
         ] });
       }
       if (url.includes('/api/media/official/youtube/search-status')) {
@@ -971,8 +992,9 @@ async function verifyMediaManagement(browser, artifactDir) {
     await page.locator('#ytModalMembers .unit-member-chip img').first().waitFor();
     assert.equal(await page.locator('#ytModalMembers .unit-member-chip img').count(), 2);
     assert.equal(await page.locator('#ytModalMembers img').first().getAttribute('src'), '/portrait-a.png');
-    assert.equal(await page.locator('#ytModalUnit').textContent(), 'LOVElution');
+    assert.equal(await page.locator('#ytModalUnit').textContent(), 'Acid Angel from Asia');
     assert.equal(await page.locator('#ytModalUnit').evaluate((node) => node.hidden), false);
+    assert.deepEqual(await page.evaluate(() => window.MemberSelectionSummary.matchingUnits(['정혜린', '김유연', '김나경'])), []);
     assert.equal(await page.locator('#ytModalHeading .media-member-link').count(), 1);
     assert.equal(await page.locator('#ytModal').evaluate(modal => modal.classList.contains('is-shorts-tab-player')), false);
     assert.equal(await page.locator('#ytModalHeading .media-member-link').getAttribute('href'), '/about/members/5');
@@ -986,9 +1008,9 @@ async function verifyMediaManagement(browser, artifactDir) {
     const fromHashtag = page.locator('#ytModalMembers a[href="/about/members/4"]');
     await fromHashtag.waitFor();
     assert.equal(await fromHashtag.textContent(), '김채연');
-    assert.equal(await page.locator('#ytModalMembers .unit-member-chip').count(), 3);
-    assert.equal(await page.locator('#ytModalUnit').textContent(), 'LOVElution',
-      'a guest does not hide a complete unit');
+    assert.equal(await page.locator('#ytModalMembers .unit-member-chip').count(), 5);
+    await page.locator('#ytModalUnit').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#ytModalUnit .ar-unit-badge').count(), 0);
 
     await page.locator('#ytModalDelete button').click();
     const dialog = page.getByRole('alertdialog');
@@ -1010,6 +1032,8 @@ async function verifyMediaManagement(browser, artifactDir) {
     const lineup = page.locator('#ytModalMembers .unit-member-chip');
     await lineup.first().waitFor();
     assert.deepEqual(await lineup.allTextContents(), roster);
+    await page.locator('#ytModalUnit').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#ytModalUnit .ar-unit-badge').count(), 0);
     assert.ok((await lineup.first().boundingBox()).width < smallCastWidth, 'larger casts should use smaller chips');
     assert.deepEqual(memberLookups, [videos[0].youtubeId, videos[3].youtubeId]);
 
@@ -1208,6 +1232,7 @@ ${read('css/media-page.css')}
     await subtabPage.goto('https://media-subtabs.test/media/official?tab=music&sub=inkigayo');
     const parentTab = subtabPage.getByRole('link', { name: '음방', exact: true });
     const subMenu = subtabPage.locator('#mediaSubtabMenu');
+    assert.equal(await subMenu.isVisible(), false, 'the initial page should keep subtabs collapsed');
     await parentTab.hover();
     assert.equal(await subMenu.isVisible(), false, 'hover should keep the subtab menu closed');
     await parentTab.click();
@@ -1293,6 +1318,9 @@ ${read('css/media-page.css')}
       return {
         belowTabs: subBox.top >= navBox.bottom,
         anchored: Math.abs(subBox.left - nav.querySelector('[aria-controls]').getBoundingClientRect().left) < 2,
+        height: subBox.height,
+        dividerWidth: getComputedStyle(subs.firstElementChild, '::after').width,
+        lastDivider: getComputedStyle(subs.lastElementChild, '::after').content,
         font: style.fontSize,
         pad: style.paddingInlineStart,
         border: style.borderBottomColor,
@@ -1301,6 +1329,9 @@ ${read('css/media-page.css')}
     });
     assert.equal(desktopLayout.belowTabs, true);
     assert.equal(desktopLayout.anchored, true);
+    assert.ok(desktopLayout.height < 44, 'the desktop subtab row should remain compact');
+    assert.equal(desktopLayout.dividerWidth, '1px');
+    assert.equal(desktopLayout.lastDivider, 'none');
     assert.equal(desktopLayout.font, mobileLayout.subFont);
     assert.equal(desktopLayout.pad, mobileLayout.subPad);
     assert.equal(desktopLayout.border, mobileLayout.subBorder);
