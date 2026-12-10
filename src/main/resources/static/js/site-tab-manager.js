@@ -68,7 +68,7 @@
     const {
       id, trigger, title, placeholder, nameLabel = "구분 이름", nameMaxLength = 120, emptyText, deleteCopy, apiBase,
       fields = {}, listQuery = "", nameKey = "name", idKey = "sectionId",
-      fixedName = () => "", onChange,
+      fixedName = () => "", onChange, onOpen, childView, wholeLabel,
     } = config;
     const fetcher = config.fetch ?? ((url, options) => fetch(url, {
       ...options,
@@ -95,6 +95,9 @@
     let loaded = false;
     let opener;
     let deletion;
+    let activeChild;
+    let parentScroll = 0;
+    const back = dialog.querySelector("[data-manager-back]");
 
     dialog.id = id;
     titleElement.id = id + "Title";
@@ -115,6 +118,24 @@
     bindFloatingFields(form, id);
     const newColor = fields.color ? mountColor(addColor, defaultColor) : null;
 
+    function currentBase() {
+      return activeChild?.apiBase || apiBase;
+    }
+
+    function showView(child, items) {
+      activeChild = child;
+      titleElement.textContent = child?.title || title;
+      nameInput.placeholder = child?.placeholder || placeholder || "";
+      nameInput.closest(".u025-f").querySelector("label").textContent = child?.nameLabel || nameLabel;
+      if (back) back.hidden = !child;
+      rows = items;
+      loaded = true;
+      form.reset();
+      newColor?.set(defaultColor);
+      addColor.open = false;
+      render();
+    }
+
     function mountColor(details, color) {
       const picker = colorTemplate.content.firstElementChild.cloneNode(true);
       details.querySelector("summary").after(picker);
@@ -130,7 +151,7 @@
     }
 
     function endpoint(row) {
-      return apiBase + "/" + encodeURIComponent(row[idKey]);
+      return currentBase() + "/" + encodeURIComponent(row[idKey]);
     }
 
     function replaceRow(updated) {
@@ -171,7 +192,13 @@
       const positions = new Map(moving && !reducedMotion()
         ? [...list.children].map((item) => [item.dataset.rowId, item.offsetTop]) : []);
       list.replaceChildren(...rows.map(renderRow));
-      message(empty, rows.length ? "" : emptyText);
+      message(empty, rows.length ? "" : activeChild?.emptyText || emptyText);
+      if (wholeLabel) {
+        const whole = document.createElement("li");
+        whole.className = "tab-manager-whole";
+        whole.textContent = wholeLabel;
+        list.prepend(whole);
+      }
       for (const item of list.children) {
         const before = positions.get(item.dataset.rowId);
         if (before !== undefined && before !== item.offsetTop) {
@@ -201,7 +228,7 @@
           if (busy) return;
           deletion = { row, index, button: deleteButton };
           confirmation.classList.remove("is-del", "is-gone");
-          confirmCopy.textContent = deleteCopy(name);
+          confirmCopy.textContent = (activeChild?.deleteCopy || deleteCopy)(name);
           message(confirmError);
           confirmation.showModal();
           cancelDelete.focus();
@@ -237,6 +264,20 @@
         details.addEventListener("toggle", () => {
           if (!details.open) picker.set(row.color);
         });
+      }
+      if (childView && !activeChild) {
+        const button = item.querySelector("[data-manager-child]");
+        button.hidden = false;
+        item.querySelector(".tab-manager-row-meta").hidden = false;
+        button.setAttribute("aria-label", name + " 속탭 관리");
+        button.addEventListener("click", () => perform(async () => {
+          const child = { ...childView(row), parentKey: row[idKey] };
+          const items = await api(child.apiBase);
+          parentScroll = dialog.scrollTop;
+          showView(child, items);
+          dialog.scrollTop = 0;
+          nameInput.focus({ preventScroll: true });
+        }));
       }
       return item;
     }
@@ -321,7 +362,7 @@
         }
       }
       perform(async () => {
-        rows.push(await api(apiBase, { method: "POST", payload }));
+        rows.push(await api(currentBase(), { method: "POST", payload }));
         render();
         form.reset();
         newColor?.set(defaultColor);
@@ -372,6 +413,12 @@
     }, (text) => message(confirmError, text)));
 
     dialog.querySelector("[data-manager-close]").addEventListener("click", () => { if (!busy) dialog.close(); });
+    back?.addEventListener("click", () => perform(async () => {
+      const key = activeChild?.parentKey;
+      showView(null, await api(apiBase + listQuery));
+      focusRow(key, "[data-manager-child]");
+      dialog.scrollTop = parentScroll;
+    }));
     dialog.addEventListener("cancel", (event) => {
       if (busy) event.preventDefault();
     });
@@ -383,6 +430,12 @@
       const target = event.target.closest(trigger);
       if (!target || dialog.open) return;
       opener = target;
+      onOpen?.();
+      activeChild = null;
+      if (back) back.hidden = true;
+      titleElement.textContent = title;
+      nameInput.placeholder = placeholder || "";
+      nameInput.closest(".u025-f").querySelector("label").textContent = nameLabel;
       loaded = false;
       rows = [];
       list.replaceChildren();

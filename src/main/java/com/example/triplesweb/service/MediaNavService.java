@@ -16,6 +16,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -29,19 +31,30 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class MediaNavService {
     public static final String POOL = "pool";
+    public static final String DEFAULT_COLOR = "#00F5D4";
     private static final int META_ID = 1;
     private static final int LABEL_MAX = 40;
 
-    public record SubDef(String key, String label) {}
+    public record SubDef(String key, String label, String color) {
+        public SubDef(String key, String label) {
+            this(key, label, DEFAULT_COLOR);
+        }
+    }
 
     public record TabDef(
             String key,
             String label,
+            String color,
             String subParam,
             String spanClass,
             String groupLabel,
             List<SubDef> subsections
-    ) {}
+    ) {
+        public TabDef(String key, String label, String subParam, String spanClass, String groupLabel,
+                      List<SubDef> subsections) {
+            this(key, label, DEFAULT_COLOR, subParam, spanClass, groupLabel, subsections);
+        }
+    }
 
     /** ready가 아니면 화면 기본값이다. ready인데 탭이 없으면 관리자가 전부 지운 것이다. */
     public record NavState(boolean ready, List<TabDef> tabs) {}
@@ -166,24 +179,36 @@ public class MediaNavService {
 
     @Transactional
     public TabDef createTab(String label) {
+        return createTab(label, null);
+    }
+
+    @Transactional
+    public TabDef createTab(String label, String color) {
         String name = requireLabel(label);
+        String badgeColor = color == null ? DEFAULT_COLOR : requireColor(color);
         ensureReady();
         String key = nextKey(slug(name), usedTabKeys());
         MediaNavTab row = new MediaNavTab();
         row.setTabKey(key);
         row.setLabel(name);
+        row.setColor(badgeColor);
         row.setSortOrder(nextTabOrder());
         tabs.save(row);
         navigationChanged();
-        return new TabDef(key, name, null, null, null, List.of());
+        return new TabDef(key, name, badgeColor, null, null, null, List.of());
     }
 
     @Transactional
     public void renameTab(String key, String label) {
-        String name = requireLabel(label);
+        updateTab(key, requireLabel(label), null);
+    }
+
+    @Transactional
+    public void updateTab(String key, String label, String color) {
         ensureReady();
         MediaNavTab row = requireTab(key);
-        row.setLabel(name);
+        if (label != null) row.setLabel(requireLabel(label));
+        if (color != null) row.setColor(requireColor(color));
         tabs.save(row);
         navigationChanged();
     }
@@ -200,7 +225,13 @@ public class MediaNavService {
 
     @Transactional
     public SubDef createSubsection(String tabKey, String label) {
+        return createSubsection(tabKey, label, null);
+    }
+
+    @Transactional
+    public SubDef createSubsection(String tabKey, String label, String color) {
         String name = requireLabel(label);
+        String badgeColor = color == null ? DEFAULT_COLOR : requireColor(color);
         ensureReady();
         MediaNavTab tab = requireTab(tabKey);
         if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
@@ -213,21 +244,60 @@ public class MediaNavService {
         MediaNavSubsection row = new MediaNavSubsection();
         row.setId(new MediaNavSubsectionId(tabKey, key));
         row.setLabel(name);
+        row.setColor(badgeColor);
         row.setSortOrder(nextSubOrder(tabKey));
         subsections.save(row);
         navigationChanged();
-        return new SubDef(key, name);
+        return new SubDef(key, name, badgeColor);
     }
 
     @Transactional
     public void renameSubsection(String tabKey, String subKey, String label) {
+        updateSubsection(tabKey, subKey, requireLabel(label), null);
+    }
+
+    @Transactional
+    public void updateSubsection(String tabKey, String subKey, String label, String color) {
         rejectWhole(subKey);
-        String name = requireLabel(label);
         ensureReady();
         MediaNavSubsection row = requireSub(tabKey, subKey);
-        row.setLabel(name);
+        if (label != null) row.setLabel(requireLabel(label));
+        if (color != null) row.setColor(requireColor(color));
         subsections.save(row);
         navigationChanged();
+    }
+
+    @Transactional
+    public void moveTab(String key, int direction) {
+        ensureReady();
+        MediaNavTab row = requireTab(key);
+        List<MediaNavTab> siblings = orderedTabs();
+        if (move(siblings, siblings.indexOf(row), direction)) {
+            for (int i = 0; i < siblings.size(); i++) siblings.get(i).setSortOrder(i + 1);
+            tabs.saveAll(siblings);
+            navigationChanged();
+        }
+    }
+
+    @Transactional
+    public void moveSubsection(String key, String sub, int direction) {
+        rejectWhole(sub);
+        ensureReady();
+        MediaNavSubsection row = requireSub(key, sub);
+        List<MediaNavSubsection> siblings = orderedSubsections(key);
+        if (move(siblings, siblings.indexOf(row), direction)) {
+            for (int i = 0; i < siblings.size(); i++) siblings.get(i).setSortOrder(i + 1);
+            subsections.saveAll(siblings);
+            navigationChanged();
+        }
+    }
+
+    private static boolean move(List<?> siblings, int index, int direction) {
+        if (direction != -1 && direction != 1) throw new IllegalArgumentException("이동 방향이 올바르지 않습니다.");
+        int target = index + direction;
+        if (index < 0 || target < 0 || target >= siblings.size()) return false;
+        Collections.swap(siblings, index, target);
+        return true;
     }
 
     @Transactional
@@ -273,16 +343,28 @@ public class MediaNavService {
 
     private List<TabDef> load() {
         List<TabDef> rows = new ArrayList<>();
-        for (MediaNavTab tab : tabs.findAllByOrderBySortOrderAsc()) {
+        for (MediaNavTab tab : orderedTabs()) {
             List<SubDef> subs = new ArrayList<>();
-            for (MediaNavSubsection sub : subsections.findByIdTabKeyOrderBySortOrderAsc(tab.getTabKey())) {
-                if (sub.getId() == null || "all".equals(sub.getId().getSubKey())) continue;
-                subs.add(new SubDef(sub.getId().getSubKey(), sub.getLabel()));
+            for (MediaNavSubsection sub : orderedSubsections(tab.getTabKey())) {
+                subs.add(new SubDef(sub.getId().getSubKey(), sub.getLabel(), sub.getColor()));
             }
-            rows.add(new TabDef(tab.getTabKey(), tab.getLabel(), blankToNull(tab.getSubParam()),
+            rows.add(new TabDef(tab.getTabKey(), tab.getLabel(), tab.getColor(), blankToNull(tab.getSubParam()),
                     blankToNull(tab.getSpanClass()), blankToNull(tab.getGroupLabel()), List.copyOf(subs)));
         }
         return List.copyOf(rows);
+    }
+
+    private List<MediaNavTab> orderedTabs() {
+        List<MediaNavTab> rows = new ArrayList<>(tabs.findAllByOrderBySortOrderAsc());
+        rows.sort(Comparator.comparingInt(MediaNavTab::getSortOrder).thenComparing(MediaNavTab::getTabKey));
+        return rows;
+    }
+
+    private List<MediaNavSubsection> orderedSubsections(String key) {
+        List<MediaNavSubsection> rows = new ArrayList<>(subsections.findByIdTabKeyOrderBySortOrderAsc(key));
+        rows.removeIf(row -> row.getId() == null || "all".equals(row.getId().getSubKey()));
+        rows.sort(Comparator.comparingInt(MediaNavSubsection::getSortOrder).thenComparing(row -> row.getId().getSubKey()));
+        return rows;
     }
 
     /**
@@ -343,6 +425,11 @@ public class MediaNavService {
             throw new IllegalArgumentException("이름은 1자에서 40자까지 입력해 주세요.");
         }
         return name;
+    }
+
+    private static String requireColor(String color) {
+        if (!color.matches("#[0-9a-fA-F]{6}")) throw new IllegalArgumentException("배지 색은 #RRGGBB 형식으로 입력해 주세요.");
+        return color.toUpperCase(Locale.ROOT);
     }
 
     private Set<String> usedTabKeys() {

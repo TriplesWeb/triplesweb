@@ -51,7 +51,7 @@ public class MediaChannelSyncService {
 
     private static final int SAVE_BATCH = 50;
     private static final int TITLE_MAX = 255;
-    private static final long MIN_EXTERNAL_AUDIENCE = 10_000;
+    private static final long MIN_EXTERNAL_AUDIENCE = MediaShortsPolicy.MIN_AUDIENCE;
     private static final Set<String> EXCLUDED_VIDEO_IDS = Set.of("PR6mJ59QMNc", "OYx2SGkx6f0");
 
     private final YoutubeDataApiClient youtube;
@@ -61,6 +61,7 @@ public class MediaChannelSyncService {
     private final PlatformTransactionManager transactionManager;
     private final MediaCatalogCache catalogCache;
     private final MediaRemovalRepository removals;
+    private final MediaShortsPolicy shortsPolicy;
     private final ReentrantLock lock = new ReentrantLock();
 
     @Autowired(required = false)
@@ -181,7 +182,7 @@ public class MediaChannelSyncService {
             allIds.addAll(fallbackIds);
             if (externalPages > 0) allIds.addAll(officialHashtagSearchIds());
             Set<String> hashtagIds = externalPages > 0 ? hashtagSearchIds(Math.min(externalPages, 2)) : new LinkedHashSet<>();
-            if (externalPages > 0) hashtagIds.addAll(koreanAudienceHashtagIds());
+            if (externalPages > 0) hashtagIds.addAll(koreanAudienceHashtagIds(allowedIds));
             allIds.addAll(hashtagIds);
             Set<String> memberIds = discoverNotable || externalPages > 0 ? chaeyeonChannelVideoIds() : Set.of();
             Set<String> popularIds = discoverNotable ? popularVideoIds() : Set.of();
@@ -200,10 +201,11 @@ public class MediaChannelSyncService {
             Set<String> officialSet = new LinkedHashSet<>(officialIds);
             List<String> handles = splitCsv(externalHandles);
             UploadFormats formats = uploadFormats(videos, officialSet, artistShorts, memberShorts, memberRegular, officialPages);
+            Set<String> approvedShorts = approvedShorts(videos, formats, officialSet, allowedIds, null);
             UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                     upsert(candidateIds.size(), videos, officialSet, namuIds, namuExternalIds, mvIds,
                             fallbackIds, allowedIds, handles, externalPages > 0, formats, hashtagUploads,
-                            memberIds, popularIds));
+                            memberIds, popularIds, approvedShorts));
             refreshCatalog(outcome);
             return outcome == null ? new Result(candidateIds.size(), 0, 0, 0) : outcome.result();
         } finally {
@@ -300,7 +302,7 @@ public class MediaChannelSyncService {
      * 이름·활동명마다 조회수 순으로 모은다.
      * 한 바퀴에 검색어를 한 페이지씩만 넘기고, 마지막 영상 조회수가 1만 미만이면 그 검색어는 멈춘다.
      */
-    private Set<String> koreanAudienceHashtagIds() {
+    private Set<String> koreanAudienceHashtagIds(Set<String> allowedIds) {
         List<String> queries = MediaHashtags.koreanMemberHashtagSearchQueries();
         List<String> tokens = new ArrayList<>();
         int[] pages = new int[queries.size()];
@@ -336,7 +338,7 @@ public class MediaChannelSyncService {
                         ready.add(video);
                     }
                 }
-                storeReadyHashtagVideos(ready);
+                storeReadyHashtagVideos(ready, allowedIds);
                 String next = found.nextPageToken();
                 if (lastViews == null || lastViews < MIN_EXTERNAL_AUDIENCE
                         || next == null || next.isBlank() || pages[i] >= 10) {
@@ -351,7 +353,7 @@ public class MediaChannelSyncService {
     }
 
     /** 검색 페이지에서 조건을 통과한 영상을 그 자리에서 저장하고 목록을 갱신한다. */
-    private void storeReadyHashtagVideos(List<YoutubeDataApiClient.ChannelVideo> ready) {
+    private void storeReadyHashtagVideos(List<YoutubeDataApiClient.ChannelVideo> ready, Set<String> allowedIds) {
         if (ready == null || ready.isEmpty()) return;
         Map<String, YoutubeDataApiClient.ChannelAudience> audiences = youtube.fetchChannelAudiences(
                 ready.stream().map(YoutubeDataApiClient.ChannelVideo::channelId).toList());
@@ -365,10 +367,19 @@ public class MediaChannelSyncService {
         Set<String> ids = accepted.stream().map(YoutubeDataApiClient.ChannelVideo::id)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         UploadFormats formats = hashtagPageFormats(accepted);
+        Set<String> approvedShorts = approvedShorts(accepted, formats, Set.of(), allowedIds, audiences);
         UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                 upsert(accepted.size(), accepted, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
-                        List.of(), false, formats, ids, Set.of(), Set.of()));
+                        List.of(), false, formats, ids, Set.of(), Set.of(), approvedShorts));
         refreshCatalog(outcome);
+    }
+
+    private Set<String> approvedShorts(List<YoutubeDataApiClient.ChannelVideo> videos, UploadFormats formats,
+                                       Set<String> official, Set<String> allowed, Map<String, YoutubeDataApiClient.ChannelAudience> audiences) {
+        if (formats.shorts().isEmpty()) return Set.of();
+        var candidates = videos.stream().filter(video -> video != null && formats.shorts().contains(video.id())).toList();
+        return shortsPolicy.eligible(candidates, official, allowed,
+                MediaHashtags.externalMemberTags(artistRepository.findAll()), audiences);
     }
 
     private void refreshCatalog(UpsertOutcome outcome) {
@@ -495,7 +506,8 @@ public class MediaChannelSyncService {
             UploadFormats formats,
             Set<String> hashtagUploads,
             Set<String> memberIds,
-            Set<String> popularIds
+            Set<String> popularIds,
+            Set<String> approvedShorts
     ) {
         Map<String, Media> existing = mediaRepository.findAllWithArtists().stream()
                 .filter(media -> media.getYoutubeId() != null)
@@ -532,6 +544,10 @@ public class MediaChannelSyncService {
                 continue;
             }
             boolean platformShort = formats.shorts().contains(video.id());
+            if (platformShort && !approvedShorts.contains(video.id())) {
+                skipped++;
+                continue;
+            }
             boolean collaborationShort = platformShort && !official && video.channelId() != null
                     && MediaHashtags.officialCollaborationChannels().contains(video.channelId())
                     && MediaHashtags.hasTripleSGroupHashtag(video.title(), video.description());
@@ -674,9 +690,9 @@ public class MediaChannelSyncService {
     ) {
         List<Media> candidates = existing.values().stream()
                 .filter(media -> media.getYoutubeId() != null && !blank(media.getYoutubeId()))
-                .filter(media -> !media.isAdminClassified() && !MediaTab.EXTERNAL.getKey().equals(media.getTab()))
-                .filter(media -> MediaTab.SHORTS.getKey().equals(media.getTab())
-                        || (!media.isCuratedTab() && blank(media.getDescription())))
+                .filter(media -> !media.isAdminClassified() && !MediaTab.EXTERNAL.getKey().equals(media.getTab())
+                        && !MediaTab.SHORTS.getKey().equals(media.getTab()))
+                .filter(media -> !media.isCuratedTab() && blank(media.getDescription()))
                 .toList();
         if (candidates.isEmpty()) return 0;
         Map<String, YoutubeDataApiClient.ChannelVideo> live = new java.util.LinkedHashMap<>();

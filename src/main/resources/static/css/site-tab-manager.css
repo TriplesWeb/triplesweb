@@ -97,6 +97,12 @@
     font-weight: 750;
 }
 
+.tab-manager-whole {
+    list-style: none;
+    padding: 0.55rem 0.75rem;
+    color: var(--ux-ink-2);
+}
+
 /* 같은 조작 요소 크기를 모달과 페이지 관리 도구에 적용한다. */
 :is(.tab-manager, .tab-manager-confirm, .tab-manager-toolbar) .site-btn,
 .tab-manager :is(.tab-manager-input, .u033-in, .u479-hx input) {
