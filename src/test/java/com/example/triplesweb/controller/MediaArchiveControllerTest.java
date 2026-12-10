@@ -37,6 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -246,7 +247,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select("#mediaPickMini")).hasSize(1);
         assertThat(document.select("#mediaMemberPanel")).hasSize(1);
         assertThat(document.select("#mediaPickPager")).hasSize(1);
-        assertThat(document.select("#ytModalUnit.ar-unit-badge")).hasSize(1);
+        assertThat(document.select("#ytModalUnit.media-player-units")).hasSize(1);
         assertThat(document.select("#ytModalDelete[data-confirm-compact]")).hasSize(1);
         assertThat(document.select("#ytModalDelete").attr("data-confirm-accept")).isEqualTo("삭제");
         assertThat(document.select("#mediaEditTab option")).hasSize(9);
@@ -433,6 +434,13 @@ class MediaArchiveControllerTest {
         assertThat(previewPage.select(".media-shell .ar-section-title h2").eachText())
                 .containsExactly("재생목록", "유튜브 아카이브", "Shorts & 릴스");
         assertThat(previewPage.select("#mediaFilterForm .media-filter-search .search-control input[name=q]")).hasSize(1);
+        assertThat(previewPage.select("#mediaFilterForm .media-filter-cluster > .objekt-filter > .objekt-filter-label").eachText())
+                .containsExactly("정렬", "날짜", "멤버");
+        assertThat(previewPage.select("#mediaFilterForm .media-filter-cluster + .media-filter-search")).hasSize(1);
+        assertThat(previewPage.select("#mediaPickMini select, #mediaPickMini #mediaPickSearch").eachAttr("id"))
+                .containsExactly("mediaPickTab", "mediaPickSort", "mediaPickSearch");
+        assertThat(previewPage.select("#ytModalMembers + #ytModalUnit, #ytModalAlbum").eachAttr("id"))
+                .containsExactly("ytModalUnit");
         assertThat(previewPage.select("#mediaFilterForm details.media-search-disclosure[open]")).isEmpty();
         assertThat(previewPage.select("details.media-search-disclosure summary").text()).contains("영상 검색");
         assertThat(previewPage.select("#mediaFilterForm .media-filter-search .site-btn--reset")).hasSize(1);
@@ -468,7 +476,7 @@ class MediaArchiveControllerTest {
                 .anyMatch(title -> title.contains("Baby Flower"))
                 .noneMatch(title -> title.contains("말아주는"));
         assertThat(musicPage.select(".media-card__kind").eachText()).contains("음방 · 인가");
-        assertThat(musicPage.select("a[href=/media/official?tab=music] + .media-subtabs .site-section-tab").eachText())
+        assertThat(musicPage.select("#mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가", "기타");
         assertThat(musicPage.select(".media-shorts")).isEmpty();
     }
@@ -486,7 +494,7 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document contentsPage = Jsoup.parse(contents);
-        assertThat(contentsPage.select("a[href=/media/official?tab=contents] + .media-subtabs .site-section-tab").eachText())
+        assertThat(contentsPage.select("#mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "티저", "클립", "라이브", "커버곡", "기타");
         assertThat(contentsPage.select(".media-card__kind").eachText()).contains("기타 컨텐츠 · 기타", "기타 컨텐츠 · 티저");
 
@@ -516,7 +524,7 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select(".media-era-tabs .site-section-tab").eachText())
                 .containsExactly("전체", "가평 HAUS", "도쿄 HAUS", "성수/여의도/남산", "모두 HAUS", "24명 데뷔 이후");
-        assertThat(document.select(".media-tabs > a[href*=tab=signal] + .media-era-tabs")).hasSize(1);
+        assertThat(document.select(".media-tabs + #mediaSubtabMenu.media-era-tabs[hidden]")).hasSize(1);
         assertThat(document.select(".media-era-tabs a[aria-current=page]").text()).isEqualTo("가평 HAUS");
         assertThat(document.select("input[name=era]").attr("value")).isEqualTo("gapyeong");
         assertThat(document.select(".media-archive .media-card__title").eachText())
@@ -699,11 +707,34 @@ class MediaArchiveControllerTest {
     }
 
     @Test
-    void secretSubtabsSitBesideTheParentTab() throws Exception {
+    void secretSubtabsStartClosedAndAreControlledByTheActiveTab() throws Exception {
         String html = mvc.perform(get("/media/official").param("tab", "secret"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(html).select("a[href=/media/official?tab=secret] + .media-subtabs .site-section-tab").eachText())
+        var page = Jsoup.parse(html);
+        assertThat(page.select(".media-tabs a[href=/media/official?tab=secret][aria-controls=mediaSubtabMenu][aria-expanded=false]"))
+                .hasSize(1);
+        assertThat(page.select(".media-tabs + #mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "시즌1", "시즌2");
+    }
+
+    @Test
+    void modalCatalogKeepsEveryMemberInNumberOrderWithoutAlbumData() throws Exception {
+        var clip = video(4, "mv", "All members", "3:11", "2024-05-06");
+        var roster = MemberPortraitOptions.koreanOrder();
+        var cast = new ArrayList<>(roster);
+        Collections.reverse(cast);
+        cast.add("S1");
+        clip.setArtistNames(String.join(",", cast));
+        when(media.allByTab("mv")).thenReturn(List.of(clip));
+
+        String json = Jsoup.parse(page("mv", null)).selectFirst("#mediaCatalog").data();
+        var row = objectMapper.readTree(json).get(0);
+        List<String> names = new ArrayList<>();
+        row.get("memberBadges").forEach(badge -> names.add(badge.get("name").asText()));
+
+        assertThat(names).containsExactlyElementsOf(roster);
+        assertThat(row.has("albumId")).isFalse();
+        verifyNoInteractions(albumRepository);
     }
 
     @Test

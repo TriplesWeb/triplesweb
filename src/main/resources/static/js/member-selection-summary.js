@@ -73,6 +73,12 @@
     return catalog.find((entry) => sameMemberSet(entry.members, selected) && entry.name) || null;
   }
 
+  function matchingUnits(names) {
+    const selected = new Set(names.map(memberKey).filter(Boolean));
+    const matches = unitEntries().filter((unit) => unit.members.every((member) => selected.has(memberKey(member))));
+    return [...new Set(matches.map((unit) => unit.name))];
+  }
+
   function describe(names) {
     const selected = (Array.isArray(names) ? names : [])
       .map((name) => String(name || '').trim())
@@ -276,6 +282,7 @@
     GROUP_LABEL,
     EMPTY_LABEL,
     describe,
+    matchingUnits,
     paintToggle,
     paintArtistMeta,
     bindPager

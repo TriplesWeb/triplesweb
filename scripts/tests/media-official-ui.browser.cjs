@@ -31,14 +31,17 @@ videos[0].memberBadges = [
   { name: '김나경', artistId: 7, color: '#7bba8d', image: '/portrait-b.png', portrait: '/portrait-b.png' }
 ];
 
-videos[3].memberBadges = [{
-  fullLineup: true,
-  symbols: [{ name: '윤서연', image: '/old-dice.png' }]
-}];
+const roster = [
+  '윤서연', '정혜린', '이지우', '김채연', '김유연', '김수민', '김나경', '공유빈',
+  '카에데', '서다현', '코토네', '곽연지', '니엔', '박소현', '신위', '마유',
+  '린', '주빈', '정하연', '박시온', '김채원', '설린', '서아', '지연'
+];
+videos[3].memberBadges = roster.map((name, index) => ({ name, artistId: index + 1 }));
 
 const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <style>
 ${read('css/site-ui.css')}
+${read('css/site-header.css')}
 ${read('css/archive-page.css')}
 ${read('css/date-calendar.css')}
 ${read('css/member-portrait-picker.css')}
@@ -159,6 +162,12 @@ ${read('css/media-page.css')}
         <div class="ar-toolbar media-toolbar media-pick-toolbar">
           <form class="ar-filter-tools media-filter-tools media-pick-mini" id="mediaPickMini">
             <div class="objekt-filter ar-sort">
+              <span class="objekt-filter-label">분류</span>
+              <span class="ar-sort-control">
+                <select id="mediaPickTab" aria-label="분류"><option value="">전체</option><option value="mv">MV</option></select>
+              </span>
+            </div>
+            <div class="objekt-filter ar-sort">
               <span class="objekt-filter-label">정렬</span>
               <span class="ar-sort-control">
                 <select id="mediaPickSort" aria-label="정렬">
@@ -180,12 +189,6 @@ ${read('css/media-page.css')}
             <label class="ar-search-wrap">
               <input class="ar-search" id="mediaPickSearch" type="search" aria-label="재생목록 영상 검색">
             </label>
-            <div class="objekt-filter ar-sort">
-              <span class="objekt-filter-label">분류</span>
-              <span class="ar-sort-control">
-                <select id="mediaPickTab" aria-label="분류"><option value="">전체</option><option value="mv">MV</option></select>
-              </span>
-            </div>
           </form>
         </div>
         <div class="media-pick-grid" id="mediaPickGrid"></div>
@@ -222,14 +225,13 @@ ${read('css/media-page.css')}
             <div class="media-player-summary__foot">
               <section class="ar-detail-cast" id="ytModalCast" hidden>
                 <p class="ar-detail-kicker">출연 멤버</p>
-                <div class="ar-unit-badge" id="ytModalUnit" hidden></div>
                 <div class="ar-detail-members" id="ytModalMembers"></div>
+                <div class="media-player-units" id="ytModalUnit" hidden></div>
               </section>
               <time class="ar-card-date media-player-date" id="ytModalDate" hidden></time>
             </div>
           </div>
           <div id="ytModalDesc"></div>
-          <a id="ytModalAlbum" hidden></a>
           <a id="ytModalSource" hidden>YouTube에서 보기</a>
         </aside>
       </div>
@@ -295,9 +297,13 @@ async function verifyLiveListing(browser) {
         const tab = url.searchParams.get('tab') || 'all';
         const era = url.searchParams.get('era');
         const scope = tab === 'mv' ? 'MV 목록' : era ? '도쿄 HAUS 목록' : tab === 'signal' ? 'SIGNAL 전체' : '미디어 전체';
-        const link = (key, label, sub = '') => `<a class="site-section-tab" href="/media/official?tab=${key}${sub ? '&amp;era=' + sub : ''}" ${key === tab && (sub === (era || '') || sub === '' && key === 'signal') ? 'aria-current="page"' : ''}>${label}</a>`;
-        const tabs = `<nav class="media-tabs">${link('all', '전체')}${link('mv', 'MV')}${link('signal', 'SIGNAL')}` +
-          (tab === 'signal' ? `<span class="media-subtabs">${link('signal', '전체')}${link('signal', '도쿄 HAUS', 'allHaus')}</span>` : '') + '</nav>';
+        const link = (key, label, sub = null) => {
+          const trigger = key === 'signal' && sub === null;
+          const current = key === tab && (sub === null || sub === (era || ''));
+          return `<a class="site-section-tab" href="/media/official?tab=${key}${sub ? '&amp;era=' + sub : ''}" ${current ? 'aria-current="page"' : ''} ${trigger ? 'data-media-subtab-trigger aria-expanded="false"' : ''} ${trigger && current ? 'aria-controls="mediaSubtabMenu"' : ''}>${label}</a>`;
+        };
+        const tabs = `<div class="media-tab-bar"><nav class="site-section-tabs media-tabs">${link('all', '전체')}${link('mv', 'MV')}${link('signal', 'SIGNAL')}</nav>` +
+          (tab === 'signal' ? `<div class="header-dropdown media-subtabs" id="mediaSubtabMenu" hidden>${link('signal', '전체', '')}${link('signal', '도쿄 HAUS', 'allHaus')}</div>` : '') + '</div>';
         const body = html.replace('<main class="media-shell">', `<main class="media-shell" data-catalog-revision="${revision}" data-current-page="1">`)
           .replace('<section class="media-filters">', '<section class="media-filters">' + tabs)
           .replace('<input type="hidden" name="tab" value="all">',
@@ -318,7 +324,7 @@ async function verifyLiveListing(browser) {
     releaseSlow();
     await admin.getByRole('link', { name: '도쿄 HAUS' }).click();
     await admin.getByRole('heading', { name: '도쿄 HAUS 목록' }).waitFor();
-    assert.equal(await admin.locator('.media-filters > .media-subtabs').count(), 1);
+    assert.equal(await admin.locator('#mediaSubtabMenu[hidden]').count(), 1);
     await admin.goBack();
     await admin.getByRole('heading', { name: 'SIGNAL 전체' }).waitFor();
     await admin.goForward();
@@ -375,6 +381,15 @@ async function verifyMediaSearchDisclosure(browser) {
     await search.waitFor({ state: 'hidden' });
     await summary.click();
     assert.equal(await search.inputValue(), 'tripleS');
+    await page.setViewportSize({ width: 1195, height: 678 });
+    const button = await summary.boundingBox();
+    const field = await search.boundingBox();
+    const centerY = (box) => box.y + box.height / 2;
+    assert.ok(field.x >= button.x + button.width && Math.abs(centerY(field) - centerY(button)) < 5,
+      `desktop search input should open alongside its button (${JSON.stringify({ button, field })})`);
+    await search.press('Escape');
+    await search.waitFor({ state: 'hidden' });
+    assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
   } finally {
     await page.close();
   }
@@ -603,7 +618,7 @@ async function verifyMediaManagement(browser, artifactDir) {
       data-media-color="${tab.color}">${tab.label}</a>`).join('');
     const choices = Object.fromEntries(tabs.map((tab) => [tab.key, tab.subsections]));
     return html.replace('</style>', () => read('css/site.css') + read('css/site-tab-manager.css') + '</style>')
-      .replace('<section class="media-filters">', '<section class="media-filters"><nav class="media-tabs">' + tabLinks + '</nav>')
+      .replace('<section class="media-filters">', '<section class="media-filters"><div class="media-tab-bar"><nav class="media-tabs">' + tabLinks + '</nav></div>')
       .replace('<button type="button" id="mediaAddOpen">', '<button id="mediaNavOpen">탭 관리</button><button type="button" id="mediaAddOpen">')
       .replace('<input id="mediaAddTitle" name="title" value="외부 영상">', `
         <input id="mediaAddUrl" name="youtubeId"><input id="mediaAddTitle" name="title">
@@ -754,8 +769,8 @@ async function verifyMediaManagement(browser, artifactDir) {
         if (id !== videos[0].youtubeId) return route.fulfill({ json: [] });
         await memberLookupPending;
         return route.fulfill({ json: [
-          ...videos[0].memberBadges,
-          { name: '김채연', artistId: 4, portrait: '/portrait-c.png' }
+          { name: '김채연', artistId: 4, portrait: '/portrait-c.png' },
+          ...videos[0].memberBadges
         ] });
       }
       if (url.includes('/api/media/official/youtube/search-status')) {
@@ -885,6 +900,8 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.ok(boxes.miniBottom <= boxes.pagerTop + 1, 'pager should sit below the mini row');
     assert.ok(Math.abs(boxes.miniCenter - boxes.pagerCenter) < 48, 'mini row and pager should stay centered');
     assert.equal(await mini.locator('#mediaPickSearch').count(), 1);
+    assert.equal(await mini.locator(':scope > :first-child select').getAttribute('id'), 'mediaPickTab');
+    assert.equal(await mini.locator(':scope > :last-child #mediaPickSearch').count(), 1);
     assert.equal(await page.locator('#mediaPickSort option[value=registered]').count(), 1);
     assert.equal(await page.locator('#mediaPickMemberToggle').count(), 1);
     const sizes = await page.evaluate(() => {
@@ -956,14 +973,18 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.equal(await page.locator('#ytModal').evaluate(modal => modal.classList.contains('is-shorts-tab-player')), false);
     assert.equal(await page.locator('#ytModalHeading .media-member-link').getAttribute('href'), '/about/members/5');
     assert.equal(await page.locator('#ytModalDesc .media-member-link').count(), 1);
-    assert.equal(await page.locator('#ytModalAlbum').getAttribute('href'), '/about/albums/42');
-    assert.equal(await page.locator('#ytModalAlbum').textContent(), '앨범 ASSEMBLE');
+    assert.equal(await page.locator('#ytModal a[href^="/about/albums/"]').count(), 0);
+    const smallCastWidth = (await page.locator('#ytModalMembers .unit-member-chip').first().boundingBox()).width;
+    assert.ok((await page.locator('#ytModalUnit').boundingBox()).y >=
+      (await page.locator('#ytModalMembers').boundingBox()).y + (await page.locator('#ytModalMembers').boundingBox()).height);
 
     releaseMemberLookup();
     const fromHashtag = page.locator('#ytModalMembers a[href="/about/members/4"]');
     await fromHashtag.waitFor();
     assert.equal(await fromHashtag.textContent(), '김채연');
     assert.equal(await page.locator('#ytModalMembers .unit-member-chip').count(), 3);
+    assert.equal(await page.locator('#ytModalUnit').textContent(), 'LOVElution',
+      'a guest does not hide a complete unit');
 
     await page.locator('#ytModalDelete button').click();
     const dialog = page.getByRole('alertdialog');
@@ -982,12 +1003,11 @@ async function verifyMediaManagement(browser, artifactDir) {
       document.body.append(trigger);
       trigger.click();
     }, videos[3].youtubeId);
-    const lineup = page.locator('#ytModalMembers .media-full-lineup');
-    await lineup.waitFor();
-    assert.equal(await lineup.textContent(), '24인 전체');
-    assert.equal(await lineup.getAttribute('href'), '/about/members');
-    assert.equal(await page.locator('#ytModalMembers img').count(), 0);
-    assert.deepEqual(memberLookups, [videos[0].youtubeId]);
+    const lineup = page.locator('#ytModalMembers .unit-member-chip');
+    await lineup.first().waitFor();
+    assert.deepEqual(await lineup.allTextContents(), roster);
+    assert.ok((await lineup.first().boundingBox()).width < smallCastWidth, 'larger casts should use smaller chips');
+    assert.deepEqual(memberLookups, [videos[0].youtubeId, videos[3].youtubeId]);
 
     await page.goto('https://media.test/media/official?tab=signal&era=allHaus');
     const playlist = page.locator('#mediaPlaylistList .media-playlist__item');
@@ -1106,15 +1126,17 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.match(albumSource, /\/media\/official\?tab=mv&amp;video=\{\{youtubeVideoId\}\}/);
 
     const subtabPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await subtabPage.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
+    const subtabFixture = `<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <style>
 ${read('css/site-ui.css')}
+${read('css/site-header.css')}
 ${read('css/media-page.css')}
 </style></head>
 <body class="site-page media-page">
 <header style="height:80px"></header>
 <main class="media-shell">
   <section class="media-filters" aria-label="미디어 분류">
+    <div class="media-tab-bar">
     <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
       <a class="site-section-tab" href="/media/official?tab=all">전체</a>
       <a class="site-section-tab" href="/media/official?tab=mv">MV</a>
@@ -1122,8 +1144,12 @@ ${read('css/media-page.css')}
       <a class="site-section-tab" href="/media/official?tab=behind">비하인드</a>
       <a class="site-section-tab" href="/media/official?tab=secret">시크릿베이스</a>
       <a class="site-section-tab" href="/media/official?tab=shorts">Shorts &amp; 릴스</a>
-      <a class="site-section-tab is-active" href="/media/official?tab=music" aria-current="page">음방</a>
-      <span class="media-subtabs" role="group" aria-label="음방 방송">
+      <a class="site-section-tab is-active" href="/media/official?tab=music" aria-current="page" aria-controls="mediaSubtabMenu" aria-expanded="false" data-media-subtab-trigger>음방<span class="header-chevron"></span></a>
+      <a class="site-section-tab" href="/media/official?tab=fancam">직캠</a>
+      <a class="site-section-tab" href="/media/official?tab=contents">기타 콘텐츠</a>
+      <a class="site-section-tab" href="/media/official?tab=external">외부 콘텐츠</a>
+    </nav>
+      <div class="header-dropdown media-subtabs" id="mediaSubtabMenu" role="group" aria-label="음방 방송" hidden>
         <a class="site-section-tab" href="/media/official?tab=music">전체</a>
         <a class="site-section-tab" href="/media/official?tab=music&amp;sub=theshow">더쇼</a>
         <a class="site-section-tab" href="/media/official?tab=music&amp;sub=showchamp">쇼챔</a>
@@ -1134,16 +1160,11 @@ ${read('css/media-page.css')}
         <a class="site-section-tab" href="/media/official?tab=music&amp;sub=other">기타</a>
         <a class="site-section-tab" href="/media/official?tab=music&amp;sub=special">스페셜</a>
         <a class="site-section-tab" href="/media/official?tab=music&amp;sub=year">연말</a>
-      </span>
-      <a class="site-section-tab" href="/media/official?tab=fancam">직캠</a>
-      <a class="site-section-tab" href="/media/official?tab=contents">기타 콘텐츠</a>
-      <a class="site-section-tab" href="/media/official?tab=external">외부 콘텐츠</a>
-    </nav>
-    <div class="media-subtab-picker">
-      <button type="button" class="media-subtab-picker__toggle" aria-expanded="false">인가</button>
-      <div class="media-subtab-picker__menu" hidden><a href="/media/official?tab=music">전체</a></div>
+      </div>
     </div>
-    <form id="mediaFilterForm" method="get" action="/media/official"></form>
+    <form id="mediaFilterForm" method="get" action="/media/official">
+      <select id="mediaSort" name="sort"><option value="latest">최신순</option></select>
+    </form>
   </section>
   <section class="media-shorts is-preview">
     <div class="media-shorts__head"><h2>Shorts &amp; 릴스</h2></div>
@@ -1152,21 +1173,26 @@ ${read('css/media-page.css')}
   </section>
 </main>
 <script>${read('js/media-page.js')}</script>
-</body></html>`, { waitUntil: 'load' });
+</body></html>`;
+    await subtabPage.route('https://media-subtabs.test/**', (route) => route.fulfill({ contentType: 'text/html', body: subtabFixture }));
+    await subtabPage.goto('https://media-subtabs.test/media/official?tab=music&sub=inkigayo');
+    const parentTab = subtabPage.getByRole('link', { name: '음방', exact: true });
+    const subMenu = subtabPage.locator('#mediaSubtabMenu');
+    await parentTab.hover();
+    assert.equal(await subMenu.isVisible(), false, 'hover should keep the subtab menu closed');
+    await parentTab.click();
+    await subMenu.waitFor();
+    assert.equal(await parentTab.getAttribute('aria-expanded'), 'true');
 
     const mobileLayout = await subtabPage.evaluate(() => {
       const nav = document.querySelector('nav.media-tabs');
       const subs = document.querySelector('.media-subtabs');
-      const picker = document.querySelector('.media-subtab-picker');
       const parents = [...nav.querySelectorAll(':scope > a.site-section-tab')];
       const children = [...subs.querySelectorAll('.site-section-tab')];
       const parentTop = parents[0].getBoundingClientRect().top;
       const subTop = children[0].getBoundingClientRect().top;
       const activeParent = nav.querySelector(':scope > [aria-current="page"]').getBoundingClientRect();
       const parentRow = nav.getBoundingClientRect();
-      const before = subs.getBoundingClientRect().left;
-      nav.scrollLeft = 120;
-      const after = subs.getBoundingClientRect().left;
       const subStyle = getComputedStyle(subs);
       const subLink = getComputedStyle(children[6]);
       const parentLink = getComputedStyle(parents[6]);
@@ -1175,11 +1201,9 @@ ${read('css/media-page.css')}
         parentsOneRow: parents.every((tab) => Math.abs(tab.getBoundingClientRect().top - parentTop) < 2),
         subsOneRow: children.every((tab) => Math.abs(tab.getBoundingClientRect().top - subTop) < 2),
         subsBelow: subTop >= nav.getBoundingClientRect().bottom - 2,
-        subsStay: Math.abs(after - before) < 1,
         parentScrolls: nav.scrollWidth > nav.clientWidth + 8,
         activeParentVisible: activeParent.left >= parentRow.left - 1 && activeParent.right <= parentRow.right + 1,
         subScrolls: subs.scrollWidth > subs.clientWidth + 8,
-        pickerHidden: getComputedStyle(picker).display === 'none',
         groupBorder: subStyle.borderLeftWidth,
         subFont: subLink.fontSize,
         parentFont: parentLink.fontSize,
@@ -1192,11 +1216,9 @@ ${read('css/media-page.css')}
     assert.equal(mobileLayout.parentsOneRow, true);
     assert.equal(mobileLayout.subsOneRow, true);
     assert.equal(mobileLayout.subsBelow, true);
-    assert.equal(mobileLayout.subsStay, true);
     assert.equal(mobileLayout.parentScrolls, true);
     assert.equal(mobileLayout.activeParentVisible, true);
     assert.equal(mobileLayout.subScrolls, true);
-    assert.equal(mobileLayout.pickerHidden, true);
     assert.equal(mobileLayout.groupBorder, '1px');
     assert.ok(parseFloat(mobileLayout.subFont) < parseFloat(mobileLayout.parentFont));
     assert.equal(mobileLayout.subColor, 'rgb(0, 245, 212)');
@@ -1206,14 +1228,14 @@ ${read('css/media-page.css')}
       '/media/official?tab=shorts');
     await subtabPage.screenshot({ path: path.join(artifactDir, 'media-subtabs-mobile.png') });
 
+    await parentTab.press('ArrowDown');
+    assert.equal(await subMenu.locator(':focus').textContent(), '인가');
+    await subtabPage.keyboard.press('Escape');
+    await subMenu.waitFor({ state: 'hidden' });
+    assert.equal(await parentTab.evaluate(node => document.activeElement === node), true);
     await subtabPage.setViewportSize({ width: 1280, height: 800 });
-    await subtabPage.waitForFunction(() => {
-      const nav = document.querySelector('nav.media-tabs');
-      const subs = document.querySelector('.media-subtabs');
-      return subs.parentElement === nav
-        && subs.previousElementSibling?.getAttribute('href') === '/media/official?tab=music'
-        && document.querySelector('.media-shorts__grid + .media-shorts__more');
-    });
+    await subtabPage.locator('.media-shorts__grid + .media-shorts__more').waitFor();
+    await parentTab.click();
     const desktopLayout = await subtabPage.evaluate(() => {
       const nav = document.querySelector('nav.media-tabs');
       const subs = document.querySelector('.media-subtabs');
@@ -1222,25 +1244,24 @@ ${read('css/media-page.css')}
       const subBox = subs.getBoundingClientRect();
       const style = getComputedStyle(link);
       return {
-        sameRow: subBox.top < navBox.bottom && subBox.bottom > navBox.top,
+        belowTabs: subBox.top >= navBox.bottom,
+        anchored: Math.abs(subBox.left - nav.querySelector('[aria-controls]').getBoundingClientRect().left) < 2,
         font: style.fontSize,
         pad: style.paddingInlineStart,
         border: style.borderBottomColor,
         groupBorder: getComputedStyle(subs).borderLeftWidth
       };
     });
-    assert.equal(desktopLayout.sameRow, true);
+    assert.equal(desktopLayout.belowTabs, true);
+    assert.equal(desktopLayout.anchored, true);
     assert.equal(desktopLayout.font, mobileLayout.subFont);
     assert.equal(desktopLayout.pad, mobileLayout.subPad);
     assert.equal(desktopLayout.border, mobileLayout.subBorder);
     assert.equal(desktopLayout.groupBorder, mobileLayout.groupBorder);
     await subtabPage.screenshot({ path: path.join(artifactDir, 'media-subtabs-desktop.png') });
 
-    await subtabPage.setViewportSize({ width: 390, height: 844 });
-    await subtabPage.waitForFunction(() => {
-      const nav = document.querySelector('nav.media-tabs');
-      return document.querySelector('.media-subtabs')?.previousElementSibling === nav;
-    });
+    await subtabPage.locator('header').click();
+    await subMenu.waitFor({ state: 'hidden' });
     const linkPreview = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await linkPreview.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <style>
