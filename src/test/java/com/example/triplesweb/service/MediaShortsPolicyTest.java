@@ -15,11 +15,11 @@ import static org.mockito.Mockito.mock;
 
 class MediaShortsPolicyTest {
     @Test
-    void protectsOfficialShortsAndAppliesTheSubscriberExceptionOnlyToKoreanGroupNames() {
+    void requiresMoreThanTenThousandEvenWithGroupTagsOrOfficialChannelNames() {
         MediaShortsPolicy policy = policy(mock(YoutubeDataApiClient.class));
         var videos = List.of(
                 video("own", "official", "논란이 생긴 Fanmade", ""),
-                video("playlist", "", "제목만 있는 영상", ""),
+                video("playlist", "large", "제목만 있는 영상", ""),
                 video("edge", "publisher", "코토네 챌린지", "#TripleS"),
                 video("small-english", "small", "코토네", "tripleS와 함께"),
                 video("small-korean", "small", "코토네의 챌린지", "트리플에스의 코토네"),
@@ -29,19 +29,28 @@ class MediaShortsPolicyTest {
                 video("hidden-audience", "hidden", "코토네", "#tripleS"),
                 video("no-group", "large", "#코토네", "#triplesfan"),
                 video("no-member", "large", "tripleS 챌린지", "#코토네"),
+                new ChannelVideo("fake-official", "트리플에스 코토네 챌린지", "", "0:30", "PT30S", 5L,
+                        "none", "small", "tripleS official", ""),
                 new ChannelVideo("lookalike", "챌린지", "", "0:30", "PT30S", 5L,
                         "none", "other", "tripleS official", ""));
         var audience = Map.of(
                 "publisher", new ChannelAudience(10_000, ""),
+                "official", new ChannelAudience(30_000, ""),
                 "small", new ChannelAudience(9_999, ""),
                 "large", new ChannelAudience(10_001, ""),
                 "hidden", new ChannelAudience(0, "", false));
 
         assertThat(policy.eligible(videos, Set.of("playlist"), Set.of("코토네"), audience))
-                .containsExactlyInAnyOrder("own", "playlist", "small-korean", "korean-tag", "english-title");
+                .containsExactlyInAnyOrder("own", "playlist", "english-title");
         assertThat(policy.evaluate(videos, Set.of("playlist"), Set.of("코토네"), audience))
+                .containsEntry("edge", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
+                .containsEntry("korean-tag", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
+                .containsEntry("fake-official", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
                 .containsEntry("missing-audience", MediaShortsPolicy.Decision.AUDIENCE_UNAVAILABLE)
                 .containsEntry("hidden-audience", MediaShortsPolicy.Decision.AUDIENCE_UNAVAILABLE);
+        assertThat(policy.evaluate(List.of(videos.get(0)), Set.of(), Set.of(),
+                Map.of("official", new ChannelAudience(10_000, ""))))
+                .containsEntry("own", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS);
     }
 
     @Test
@@ -58,7 +67,7 @@ class MediaShortsPolicyTest {
                     Set.of(), names, Map.of())).isEmpty();
         }
         assertThat(policy.eligible(List.of(video("member", "external", "트리플에스 정혜린의 챌린지", "")),
-                Set.of(), names, Map.of())).containsExactly("member");
+                Set.of(), names, Map.of("external", new ChannelAudience(10_001, "")))).containsExactly("member");
     }
 
     private static MediaShortsPolicy policy(YoutubeDataApiClient youtube) {

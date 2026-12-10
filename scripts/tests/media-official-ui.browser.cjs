@@ -232,7 +232,6 @@ ${read('css/media-page.css')}
             </div>
           </div>
           <div id="ytModalDesc"></div>
-          <a id="ytModalSource" hidden>YouTube에서 보기</a>
         </aside>
       </div>
       <div class="site-modal-footer ar-detail-actions media-player-actions" data-admin-only>
@@ -556,9 +555,14 @@ async function verifyShortsDelete(browser, artifactDir) {
     assert.equal(await player.locator('#ytModalDate').getAttribute('datetime'), '2026-11-22');
     assert.equal(await player.locator('#ytModalMembers .is-symbol img').getAttribute('src'), '/symbol.png');
     await player.locator('#ytModalUnit').waitFor({ state: 'hidden' });
-    assert.equal(await player.locator('#ytModalSource').getAttribute('href'), 'https://www.youtube.com/shorts/' + id);
+    assert.equal(await player.locator('#ytModalSource').count(), 0);
+    assert.ok(await player.locator('.media-player-summary').evaluate(node => parseFloat(getComputedStyle(node).marginTop) > 0));
     await player.locator('.media-player-summary').screenshot({ path: path.join(artifactDir, 'shorts-summary-mobile.png') });
     const actions = player.locator('.media-player-actions');
+    assert.equal(await player.locator('.media-player-detail .media-player-summary + .media-player-actions').count(), 1);
+    await actions.getByRole('button', { name: '수정', exact: true }).waitFor();
+    await actions.getByRole('button', { name: '삭제', exact: true }).waitFor();
+    await player.locator('.media-player-detail').screenshot({ path: path.join(artifactDir, 'shorts-detail-actions-mobile.png') });
     const bounds = await actions.boundingBox();
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= page.viewportSize().height);
     await player.screenshot({ path: path.join(artifactDir, 'shorts-detail-actions-mobile.png') });

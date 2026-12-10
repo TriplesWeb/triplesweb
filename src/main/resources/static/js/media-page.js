@@ -1040,17 +1040,14 @@
         const shortsSummary = shortClip && form?.elements.namedItem('tab')?.value === 'shorts';
         ytModal.classList.toggle('is-short-player', shortClip);
         ytModal.classList.toggle('is-shorts-tab-player', shortsSummary);
+        const actions = ytModal.querySelector('.media-player-actions');
+        const actionAnchor = ytModal.querySelector(shortClip ? '.media-player-summary' : '.media-player-body');
+        if (actions && actionAnchor && actions.previousElementSibling !== actionAnchor) actionAnchor.after(actions);
         ytPlayer.title = row.title || 'YouTube 영상 재생';
         playMediaVideo(id);
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
         const kindRow = shortsSummary ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : (shortClip ? null : row);
         paintKindLabels(document.getElementById('ytModalKind'), kindRow, shortsSummary);
-        const source = document.getElementById('ytModalSource');
-        if (source) {
-            source.hidden = !shortClip;
-            if (shortClip) source.href = 'https://www.youtube.com/shorts/' + encodeURIComponent(id);
-            else source.removeAttribute('href');
-        }
         paintRich('ytModalHeading', row.linkedHeading, row.title || '');
         paintPlayerMeta(row);
         paintModalMembers(row);

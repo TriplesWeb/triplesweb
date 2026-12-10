@@ -4,6 +4,7 @@ import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
+import com.example.triplesweb.media.MediaHashtags;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,11 @@ public class MediaShortsPolicy {
         return officialChannelId != null && !officialChannelId.isBlank() && officialChannelId.equals(channelId);
     }
 
+    static Decision audienceDecision(ChannelAudience audience) {
+        if (audience == null || !audience.subscriberCountKnown()) return Decision.AUDIENCE_UNAVAILABLE;
+        return audience.subscribers() > LOW_SUBSCRIBER_LIMIT ? Decision.ACCEPTED : Decision.LOW_SUBSCRIBERS;
+    }
+
     Map<String, Decision> evaluate(List<ChannelVideo> videos, Set<String> officialUploads, Set<String> memberNames,
                                    Map<String, ChannelAudience> knownAudiences) {
         Map<String, Decision> decisions = new LinkedHashMap<>();
@@ -73,24 +79,20 @@ public class MediaShortsPolicy {
         for (ChannelVideo video : videos) {
             if (video == null || video.id() == null) continue;
             Decision decision = metadataDecision(video, officialUploads, memberNames);
-            if (decision == Decision.AUDIENCE_UNAVAILABLE) channelsToCheck.put(video.id(), video.channelId());
+            if (decision == Decision.ACCEPTED) channelsToCheck.put(video.id(), video.channelId());
             else decisions.put(video.id(), decision);
         }
         if (channelsToCheck.isEmpty()) return decisions;
         Map<String, ChannelAudience> audiences = knownAudiences != null ? knownAudiences
                 : youtube.fetchChannelAudiences(new LinkedHashSet<>(channelsToCheck.values()));
-        channelsToCheck.forEach((id, channel) -> {
-            ChannelAudience audience = audiences.get(channel);
-            decisions.put(id, audience == null || !audience.subscriberCountKnown() ? Decision.AUDIENCE_UNAVAILABLE
-                    : audience.subscribers() > LOW_SUBSCRIBER_LIMIT ? Decision.ACCEPTED : Decision.LOW_SUBSCRIBERS);
-        });
+        channelsToCheck.forEach((id, channel) -> decisions.put(id, audienceDecision(audiences.get(channel))));
         return decisions;
     }
 
     private Decision metadataDecision(ChannelVideo video, Set<String> officialUploads, Set<String> memberNames) {
+        if (video.channelId() == null || video.channelId().isBlank()) return Decision.VIDEO_UNAVAILABLE;
         if (officialUploads.contains(video.id()) || officialChannel(video.channelId())) return Decision.ACCEPTED;
-        if (video.channelId() == null || video.channelId().isBlank() || video.title() == null
-                || video.title().isBlank() || video.description() == null) return Decision.VIDEO_UNAVAILABLE;
+        if (video.title() == null || video.title().isBlank() || video.description() == null) return Decision.VIDEO_UNAVAILABLE;
         String title = normalized(video.title());
         String description = normalized(video.description());
         boolean koreanGroup = mentionsKoreanGroup(title) || mentionsKoreanGroup(description);
@@ -98,10 +100,11 @@ public class MediaShortsPolicy {
         if (UNRELATED_IDENTITY.matcher(title).find() || UNRELATED_IDENTITY.matcher(normalized(video.channelTitle())).find()) {
             return Decision.UNRELATED;
         }
-        if (FAN_MARKER.matcher(title).find() || hasFanTag(description)) return Decision.FAN_CONTENT;
+        if (MediaHashtags.reviewedFanChannel(video.channelId()) || FAN_MARKER.matcher(title).find()
+                || hasFanTag(description)) return Decision.FAN_CONTENT;
         if (NEGATIVE_TITLE.matcher(title).find()) return Decision.NEGATIVE_CONTENT;
         if (!hasMemberInTitle(title, memberNames)) return Decision.MEMBER_REQUIRED;
-        return koreanGroup ? Decision.ACCEPTED : Decision.AUDIENCE_UNAVAILABLE;
+        return Decision.ACCEPTED;
     }
 
     static boolean hasGroupName(String title, String description) {
@@ -149,16 +152,8 @@ public class MediaShortsPolicy {
     }
 
     Set<String> approvedPromotions(Collection<Media> candidates, Set<String> memberNames) {
-        Set<String> accepted = new LinkedHashSet<>();
-        List<String> check = candidates.stream().filter(row -> {
-            if (!officialChannel(row.getChannelId())) return true;
-            accepted.add(row.getYoutubeId());
-            return false;
-        }).map(Media::getYoutubeId).toList();
-        if (!check.isEmpty() && youtube.hasApiKey()) {
-            accepted.addAll(eligible(youtube.fetchChannelVideos(check), Set.of(), memberNames, null));
-        }
-        return accepted;
+        if (candidates.isEmpty() || !youtube.hasApiKey()) return Set.of();
+        List<String> ids = candidates.stream().map(Media::getYoutubeId).toList();
+        return eligible(youtube.fetchChannelVideos(ids), Set.of(), memberNames, null);
     }
-
 }

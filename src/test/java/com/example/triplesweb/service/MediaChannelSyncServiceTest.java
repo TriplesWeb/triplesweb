@@ -20,7 +20,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -69,7 +72,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.searchHashtagVideoIds(eq("#트리플에스|#tripleS"), eq(2)))
                 .thenReturn(List.of(freshId, existingId, lowViewsId, lowSubscribersId, fanId, removedId));
         when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
-                publisher, new YoutubeDataApiClient.ChannelAudience(10_000L, ""),
+                publisher, new YoutubeDataApiClient.ChannelAudience(10_001L, ""),
                 smallPublisher, new YoutubeDataApiClient.ChannelAudience(9_999L, "")));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 taggedVideo(freshId, publisher, "방송사", 10_000L),
@@ -144,7 +147,7 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
-    void importsKoreanMemberHashtagVideosAtTenThousandViewsAndSubscribers() {
+    void importsKoreanMemberHashtagVideosAboveTenThousandSubscribers() {
         String channel = "UCbroadchannel0123456789";
         String small = "UCsmallchannel0123456789";
         String kept = "korTag00001";
@@ -157,8 +160,8 @@ class MediaChannelSyncServiceTest {
         when(youtube.searchVideoPage(any(), isNull(), isNull(), eq("viewCount"))).thenReturn(
                 new YoutubeDataApiClient.SearchPage(List.of(kept, lowViews, lowSubs), ""));
         when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
-                channel, new YoutubeDataApiClient.ChannelAudience(10_000L, ""),
-                small, new YoutubeDataApiClient.ChannelAudience(9_999L, "")));
+                channel, new YoutubeDataApiClient.ChannelAudience(10_001L, ""),
+                small, new YoutubeDataApiClient.ChannelAudience(10_000L, "")));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 described(kept, channel, "방송 채널", 10_000L, "자세히\n#윤서연 #서연"),
                 described(lowViews, channel, "방송 채널", 9_999L, "자세히\n#혜린 #정혜린"),
@@ -223,6 +226,13 @@ class MediaChannelSyncServiceTest {
         lenient().when(namu.externalVideoIds()).thenReturn(List.of());
         lenient().when(youtube.searchVideoIds(any(), any(), anyInt())).thenReturn(List.of());
         lenient().when(youtube.resolveChannelId(any())).thenReturn(null);
+        lenient().when(youtube.fetchChannelAudiences(anyCollection())).thenAnswer(call -> {
+            Map<String, YoutubeDataApiClient.ChannelAudience> audiences = new LinkedHashMap<>();
+            for (String channel : call.<java.util.Collection<String>>getArgument(0)) {
+                audiences.put(channel, new YoutubeDataApiClient.ChannelAudience(20_000L, ""));
+            }
+            return audiences;
+        });
         lenient().when(youtube.listUploadedVideoIds(eq("PLZlIsCBsz6M2cLA3F93I-snMa0sjAjAeY"), anyInt()))
                 .thenReturn(List.of("abcdefghijk"));
     }
@@ -254,6 +264,41 @@ class MediaChannelSyncServiceTest {
         assertThat(saved.getTab()).isEqualTo("mv");
         assertThat(saved.getMediaTitle()).isEqualTo("tripleS 'Andless' Official MV");
         assertThat(saved.getDescription()).isEmpty();
+    }
+
+    @Test
+    void automaticImportsRejectSmallAndHiddenChannelsAcrossBothFormats() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String small = "UCchannelBelowThreshold";
+        String hidden = "UCchannelWithHiddenSubs";
+        String confirmed = "official001";
+        String smallShort = "smallshort1";
+        String smallLong = "smalllong01";
+        String hiddenLong = "hiddenlong1";
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 3)).thenReturn(List.of(confirmed, smallShort, smallLong, hiddenLong));
+        when(youtube.listUploadFormatVideoIds(official, true, 3)).thenReturn(List.of(confirmed, smallShort));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                described(confirmed, official, "tripleS official", 10_000L, ""),
+                described(smallShort, small, "tripleS official", 30_000L, "#트리플에스"),
+                described(smallLong, small, "Publisher Official", 30_000L, "#트리플에스"),
+                described(hiddenLong, hidden, "Publisher Official", 30_000L, "#트리플에스")));
+        when(youtube.fetchChannelAudiences(any())).thenReturn(Map.of(
+                official, new YoutubeDataApiClient.ChannelAudience(10_001, ""),
+                small, new YoutubeDataApiClient.ChannelAudience(10_000, ""),
+                hidden, new YoutubeDataApiClient.ChannelAudience(50_000, "", false)));
+
+        var result = service.syncLatest();
+
+        assertThat(result.inserted()).isEqualTo(1);
+        assertThat(result.skipped()).isEqualTo(3);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> inserted = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(inserted.capture());
+        assertThat(inserted.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactly(tuple(confirmed, "shorts"));
     }
 
     @Test
@@ -649,7 +694,8 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasUploadFormat("UC1thekxxxxxxxxxxxxxxx", "0hNuXQ0-FZM", true)).thenReturn(true);
         when(youtube.resolveChannelId("1theKOriginals")).thenReturn("UC1thekxxxxxxxxxxxxxxx");
         when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
-                "UC1thekxxxxxxxxxxxxxxx", new YoutubeDataApiClient.ChannelAudience(10_001L, "")));
+                "UC1thekxxxxxxxxxxxxxxx", new YoutubeDataApiClient.ChannelAudience(10_001L, ""),
+                "UCchaeyeonxxxxxxxxxxx", new YoutubeDataApiClient.ChannelAudience(11_000L, "")));
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "DRB_vCLbu7A", true)).thenReturn(false);
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "DRB_vCLbu7A", false)).thenReturn(true);
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "tenminutes1", true)).thenReturn(false);
@@ -960,6 +1006,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasUploadFormat(any(), any(), anyBoolean())).thenReturn(false);
         when(youtube.hasUploadFormat(eq(com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL), eq("chaeOldVid1"), eq(true)))
                 .thenReturn(true);
+        when(youtube.hasUploadFormat(MediaSubsection.CHAEYEON_CHANNEL, "chaeNewVid1", false)).thenReturn(true);
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "chaeNewVid1", "오늘도 빛나는 김채연", "2026-11-29", "1:14", "PT1M14S",
@@ -1052,7 +1099,8 @@ class MediaChannelSyncServiceTest {
     private static YoutubeDataApiClient.ChannelVideo video(String id, String title, String iso, String live) {
         String clock = "PT0S".equals(iso) ? null : "3:11";
         if ("PT0M40S".equals(iso)) clock = "0:40";
-        return new YoutubeDataApiClient.ChannelVideo(id, title, "2024-05-06", clock, iso, 10L, live);
+        return new YoutubeDataApiClient.ChannelVideo(id, title, "2024-05-06", clock, iso, 10L, live,
+                "UCJnL-TBcsYrF2SLs7tmiC8Q", "tripleS official", "");
     }
 
     private static Artist artist(String name, String eng) {

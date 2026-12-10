@@ -1,13 +1,16 @@
 package com.example.triplesweb.service;
 
-import com.example.triplesweb.entity.Media;
+import com.example.triplesweb.entity.MediaRemoval;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaTab;
+import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRepository;
+import com.example.triplesweb.repository.MediaRemovalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,6 +24,8 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -42,8 +47,10 @@ public class ExternalMediaReview {
     private final PlatformTransactionManager transactionManager;
     private final MediaCatalogCache catalogCache;
     private final MediaShortsPolicy shortsPolicy;
+    private final LocalMediaCatalog localCatalog;
+    private final MediaRemovalRepository removals;
 
-    private record Candidate(long id, String youtubeId, String target, String tab, String title, String description,
+    private record Candidate(long id, String youtubeId, String tab, String title, String description,
                              String channelId) {}
     private static final class ReviewCounts {
         private int checked;
@@ -56,42 +63,52 @@ public class ExternalMediaReview {
     public void reviewBatch() {
         Instant now = Instant.now();
         var candidates = jdbc.query("""
-                SELECT q.media_id, m.youtube_id, q.target_tab, m.tab, m.media_title, m.description, m.channel_id
+                SELECT q.media_id, m.youtube_id, m.tab, m.media_title, m.description, m.channel_id
                 FROM media_external_review q LEFT JOIN media m ON m.id = q.media_id
                 WHERE q.retry_at <= ? ORDER BY q.retry_at, q.media_id LIMIT ?
                 """, (rs, n) -> new Candidate(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getString(6), rs.getString(7)),
+                        rs.getString(5), rs.getString(6)),
                 Timestamp.from(now), BATCH_SIZE);
         if (candidates.isEmpty()) return;
 
         Set<String> memberTags = MediaHashtags.externalMemberTags(artists.findAll());
-        var idsToCheck = candidates.stream().filter(row -> row.target().equals(row.tab()))
-                .filter(row -> !keepWithoutLookup(row.target(), row.title(), row.description(), row.channelId(), memberTags))
+        var idsToCheck = candidates.stream().filter(row -> row.youtubeId() != null)
                 .map(Candidate::youtubeId).toList();
         Map<String, ChannelVideo> originals = new HashMap<>();
         if (!idsToCheck.isEmpty()) {
             for (var video : youtube.fetchChannelVideos(idsToCheck)) {
-                if (video != null && video.title() != null && !video.title().isBlank() && video.description() != null) {
-                    originals.put(video.id(), video);
-                }
+                if (video != null) originals.put(video.id(), video);
             }
         }
-        var shortsToCheck = candidates.stream().filter(row -> SHORTS.equals(row.target()) && SHORTS.equals(row.tab()))
+        List<String> channels = candidates.stream()
+                .map(row -> uploader(row, originals.get(row.youtubeId())))
+                .filter(channel -> channel != null && !channel.isBlank()).distinct().toList();
+        Map<String, ChannelAudience> audiences = channels.isEmpty() ? Map.of() : youtube.fetchChannelAudiences(channels);
+        var shortsToCheck = candidates.stream().filter(row -> SHORTS.equals(row.tab()))
                 .map(row -> originals.get(row.youtubeId())).filter(Objects::nonNull).toList();
-        var shortsDecisions = shortsPolicy.evaluate(shortsToCheck, Set.of(), memberTags, null);
+        var shortsDecisions = shortsPolicy.evaluate(shortsToCheck, Set.of(), memberTags, audiences);
 
         Map<String, ReviewCounts> totals = new HashMap<>();
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             for (Candidate candidate : candidates) {
-                ReviewCounts counts = totals.computeIfAbsent(candidate.target(), ignored -> new ReviewCounts());
-                counts.checked++;
                 var row = media.findReviewRowForUpdate(candidate.id()).orElse(null);
-                if (row == null || !candidate.target().equals(row.getTab())) {
+                if (row == null || row.isAdminClassified()) {
                     finish(candidate.id());
                     continue;
                 }
-                Boolean keep = keep(row, candidate, originals.get(row.getYoutubeId()),
-                        shortsDecisions.get(row.getYoutubeId()), memberTags);
+                ReviewCounts counts = totals.computeIfAbsent(row.getTab(), ignored -> new ReviewCounts());
+                counts.checked++;
+                if (!Objects.equals(row.getTab(), candidate.tab()) || !Objects.equals(row.getYoutubeId(), candidate.youtubeId())
+                        || !Objects.equals(row.getMediaTitle(), candidate.title())
+                        || !Objects.equals(row.getDescription(), candidate.description())
+                        || !Objects.equals(row.getChannelId(), candidate.channelId())) {
+                    counts.deferred++;
+                    continue;
+                }
+                var original = originals.get(candidate.youtubeId());
+                String channel = uploader(candidate, original);
+                var audience = channel == null ? null : audiences.get(channel);
+                Boolean keep = keep(candidate, original, audience, shortsDecisions.get(candidate.youtubeId()), memberTags);
                 if (keep == null) {
                     jdbc.update("UPDATE media_external_review SET retry_at = ? WHERE media_id = ?",
                             Timestamp.from(now.plus(UNAVAILABLE_RETRY)), candidate.id());
@@ -100,6 +117,9 @@ public class ExternalMediaReview {
                 } else if (keep) {
                     counts.kept++;
                 } else {
+                    if (localCatalog.findOne(row.getYoutubeId()).isPresent()) {
+                        removals.save(new MediaRemoval(row.getYoutubeId().toLowerCase(Locale.ROOT)));
+                    }
                     media.delete(row);
                     counts.deleted++;
                 }
@@ -111,20 +131,24 @@ public class ExternalMediaReview {
                 tab, counts.checked, counts.kept, counts.deleted, counts.deferred));
     }
 
-    private boolean keepWithoutLookup(String tab, String title, String description, String channelId, Set<String> tags) {
-        return SHORTS.equals(tab) ? shortsPolicy.officialChannel(channelId)
-                : MediaHashtags.qualifiesExternal(title, description, tags);
+    private static String uploader(Candidate row, ChannelVideo original) {
+        if (original != null && original.channelId() != null && !original.channelId().isBlank()) return original.channelId();
+        return row.channelId();
     }
 
-    private Boolean keep(Media row, Candidate candidate, ChannelVideo original, MediaShortsPolicy.Decision shortsDecision,
-                         Set<String> tags) {
-        if (keepWithoutLookup(row.getTab(), row.getMediaTitle(), row.getDescription(), row.getChannelId(), tags)) return true;
-        if (original == null || !Objects.equals(row.getMediaTitle(), candidate.title())
-                || !Objects.equals(row.getDescription(), candidate.description())
-                || !Objects.equals(row.getChannelId(), candidate.channelId())) return null;
-        if (EXTERNAL.equals(row.getTab())) return MediaHashtags.qualifiesExternal(row.getMediaTitle(), original.description(), tags);
-        if (shortsDecision == null || shortsDecision.needsRetry()) return null;
-        return shortsDecision == MediaShortsPolicy.Decision.ACCEPTED;
+    private Boolean keep(Candidate row, ChannelVideo original, ChannelAudience audience,
+                         MediaShortsPolicy.Decision shortsDecision, Set<String> tags) {
+        var decision = MediaShortsPolicy.audienceDecision(audience);
+        if (decision.needsRetry()) return null;
+        if (decision == MediaShortsPolicy.Decision.LOW_SUBSCRIBERS) return false;
+        if (SHORTS.equals(row.tab())) {
+            if (shortsPolicy.officialChannel(uploader(row, original))) return true;
+            if (shortsDecision == null || shortsDecision.needsRetry()) return null;
+            return shortsDecision == MediaShortsPolicy.Decision.ACCEPTED;
+        }
+        if (!EXTERNAL.equals(row.tab()) || MediaHashtags.qualifiesExternal(row.title(), row.description(), tags)) return true;
+        if (original == null || original.description() == null) return null;
+        return MediaHashtags.qualifiesExternal(row.title(), original.description(), tags);
     }
 
     private void finish(long id) {

@@ -370,7 +370,11 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     flex-direction: column;
 }
 
-.media-feature { gap: 16px; padding-bottom: 40px; }
+.media-feature {
+    gap: 16px;
+    margin-bottom: 28px;
+    padding: clamp(0.75rem, 2vw, 1.25rem);
+}
 .media-feature.is-collapsed .media-feature__layout,
 .media-feature.is-collapsed .media-suggest { display: none; }
 .media-feature__toggle {
@@ -1591,16 +1595,6 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 
 .is-short-player .media-player-kicker:empty { display: none; }
 
-.media-player-source {
-    align-self: flex-start;
-    margin-top: 0.4rem;
-    color: #69e1d3;
-    font-size: 0.87rem;
-    font-weight: 700;
-    text-decoration: none;
-}
-.media-player-source[hidden] { display: none; }
-
 .media-player-detail .ar-detail-cast { grid-template-columns: minmax(0, 1fr); }
 
 .media-player-detail .ar-detail-members {
@@ -1634,12 +1628,6 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
         border-left: 0;
         border-top: 1px solid rgba(58, 74, 70, 0.35);
     }
-    .is-short-player .media-player-actions {
-        position: sticky;
-        bottom: 0;
-        z-index: 1;
-        background: var(--site-ui-panel);
-    }
 }
 
 .media-player-detail {
@@ -1661,6 +1649,8 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     flex-direction: column;
     gap: 0.5rem;
     min-width: 0;
+    flex-shrink: 0;
+    margin-top: clamp(0.75rem, 4vh, 2.25rem);
     padding: 0.9rem 1rem;
     border: 1px solid var(--site-ui-border);
     border-radius: 0.9rem;
@@ -1772,6 +1762,17 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 .media-player-actions { gap: 0.5rem; }
+
+.is-short-player .media-player-detail > .media-player-actions {
+    flex: 0 0 auto;
+    padding: 0.3rem 0;
+    border: 0;
+    background: transparent;
+}
+
+@media (max-width: 640px) {
+    .is-shorts-tab-player .media-player-summary { margin-top: 0.5rem; }
+}
 
 .media-player-edit,
 #ytModalDelete button {
@@ -2095,7 +2096,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     }
 
     .media-shell .ar-section-title h2 { font-size: 1.15rem; }
-    .media-feature { gap: 12px; padding-bottom: 20px; }
+    .media-feature { gap: 12px; margin-bottom: 20px; }
     .media-feature__head {
         padding: 0.25rem 0.75rem;
         border: 1px solid var(--site-ui-border);
