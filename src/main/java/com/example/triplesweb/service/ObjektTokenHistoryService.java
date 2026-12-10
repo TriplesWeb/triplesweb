@@ -91,7 +91,7 @@ public class ObjektTokenHistoryService {
     }
 
     public Optional<String> findCachedNickname(String address) {
-        return userCache.findNicknameByAddress(address);
+        return userCache.resolveNicknameByAddress(address);
     }
 
     public void rememberUser(String address, String nickname) {
@@ -162,9 +162,8 @@ public class ObjektTokenHistoryService {
             long block = rs.getLong("block_number");
             int logIdx = rs.getInt("log_index");
             Instant ts = Instant.ofEpochSecond(sec);
-            String nickname = to.isBlank() ? "" : userCache.findNicknameByAddress(to).orElse("");
             entries.put(baseKey(tx, block, logIdx),
-                    new TransferEntry(tx, from, to, ts, block, logIdx, sec * 1000L, nickname));
+                    new TransferEntry(tx, from, to, ts, block, logIdx, sec * 1000L, ""));
             if (!tx.isBlank()) {
                 baseTxFromTo.add(txFromToKey(tx, from, to));
             }
@@ -178,9 +177,8 @@ public class ObjektTokenHistoryService {
                 long sec = resolveLogTimestampSeconds(log);
                 if (sec <= 0) continue;
                 Instant ts = Instant.ofEpochSecond(sec);
-                String nickname = to.isBlank() ? "" : userCache.findNicknameByAddress(to).orElse("");
                 entries.putIfAbsent(baseKey(tx, log.blockNumber(), log.logIndex()),
-                        new TransferEntry(tx, from, to, ts, log.blockNumber(), log.logIndex(), sec * 1000L, nickname));
+                        new TransferEntry(tx, from, to, ts, log.blockNumber(), log.logIndex(), sec * 1000L, ""));
                 if (!tx.isBlank()) {
                     baseTxFromTo.add(txFromToKey(tx, from, to));
                 }
@@ -202,11 +200,10 @@ public class ObjektTokenHistoryService {
             }
             long ms = rs.getLong("transferred_at_ms");
             Instant ts = Instant.ofEpochMilli(ms);
-            String nickname = to.isBlank() ? "" : userCache.findNicknameByAddress(to).orElse("");
             String key = sourceId != null && !sourceId.isBlank()
                     ? "obs:" + sourceId
                     : "obs:" + tx + ":" + ms + ":" + from + ":" + to;
-            entries.putIfAbsent(key, new TransferEntry(tx, from, to, ts, 0L, 0, ms, nickname));
+            entries.putIfAbsent(key, new TransferEntry(tx, from, to, ts, 0L, 0, ms, ""));
         }, tokenStr);
 
         List<TransferEntry> sorted = new ArrayList<>(entries.values());
@@ -214,7 +211,25 @@ public class ObjektTokenHistoryService {
                 .thenComparing(Comparator.comparingLong(TransferEntry::blockNumber).reversed())
                 .thenComparing(Comparator.comparingInt(TransferEntry::logIndex).reversed())
                 .thenComparing(Comparator.comparingLong(TransferEntry::orderKey).reversed()));
-        return sorted;
+
+        Set<String> toAddresses = new LinkedHashSet<>();
+        for (TransferEntry entry : sorted) {
+            if (!entry.toAddress().isBlank() && !ZERO_ADDRESS.equalsIgnoreCase(entry.toAddress())) {
+                toAddresses.add(entry.toAddress());
+            }
+        }
+        Map<String, String> nicknames = userCache == null || toAddresses.isEmpty()
+                ? Map.of()
+                : userCache.resolveNicknamesByAddresses(toAddresses);
+
+        List<TransferEntry> resolved = new ArrayList<>(sorted.size());
+        for (TransferEntry entry : sorted) {
+            String nickname = nicknames.getOrDefault(entry.toAddress(), "");
+            resolved.add(nickname.isEmpty() ? entry : new TransferEntry(
+                    entry.txHash(), entry.fromAddress(), entry.toAddress(),
+                    entry.timestamp(), entry.blockNumber(), entry.logIndex(), entry.orderKey(), nickname));
+        }
+        return resolved;
     }
 
     private long resolveLogTimestampSeconds(AbstractTransferLog log) {
