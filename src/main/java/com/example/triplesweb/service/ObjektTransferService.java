@@ -3,6 +3,7 @@ package com.example.triplesweb.service;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.util.MemberPortraitOptions;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
@@ -24,12 +25,21 @@ public class ObjektTransferService {
     private final RestClient cosmo;
     private final ArtistSnapshotService artistSnapshot;
     private final BaseObjektTransfers base;
+    private final boolean legacyIndexEnabled;
 
     public ObjektTransferService(ObjektIndexClient index, ArtistSnapshotService artistSnapshot, BaseObjektTransfers base,
             @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl) {
+        this(index, artistSnapshot, base, cosmoUrl, true);
+    }
+
+    @Autowired
+    public ObjektTransferService(ObjektIndexClient index, ArtistSnapshotService artistSnapshot, BaseObjektTransfers base,
+            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl,
+            @Value("${objekt.legacy-index.enabled:false}") boolean legacyIndexEnabled) {
         this.index = index;
         this.base = base;
         this.artistSnapshot = artistSnapshot;
+        this.legacyIndexEnabled = legacyIndexEnabled;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3)).build());
         factory.setReadTimeout(Duration.ofSeconds(6));
@@ -58,8 +68,15 @@ public class ObjektTransferService {
         if (address == null) return Map.of("status", "not_found");
         if (useBase) {
             // Preserve the account visibility rule before exposing Base results on the site.
-            if (index.accountHistory(address, "", "").path("hide").asBoolean()) return Map.of("status", "hidden");
+            // 운영 검증 후 삭제 예정: legacyIndexEnabled=false 기본값에서는 objekt.top hide 조회를 호출하지 않는다.
+            if (legacyIndexEnabled && index.accountHistory(address, "", "").path("hide").asBoolean()) {
+                return Map.of("status", "hidden");
+            }
             return base.account(address.toLowerCase(Locale.ROOT), id);
+        }
+        if (!legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top 계정 전송 내역 조회 격리
+            return Map.of("status", "unavailable");
         }
         JsonNode response = index.accountHistory(address, timestamp, id);
         if (response.path("hide").asBoolean()) return Map.of("status", "hidden");

@@ -149,4 +149,42 @@ class BaseWalletHoldingsServiceTest {
         assertThat(holdings).hasSize(2);
         assertThat(holdings).extracting(c -> c.get("serial")).containsExactly("2", "1");
     }
+
+    @Test
+    void excludesUnmappedTokensBeyondFallbackLimitFromTripleSHoldings() {
+        jdbc.update("INSERT INTO base_wallet_snapshot VALUES (?, 100, 600, 1730000000000)", WALLET);
+        // 1 mapped tripleS token (in objekt_mint_event, even without catalog artist) + 45 unmapped ARTMS tokens
+        jdbc.update("INSERT INTO objekt_mint_event VALUES ('8453', '0xfff1b07ea8439d571c35dd36e942c66e3f63f56c', '300', 'mint', 'unlisted-triples-101z', 150, 1, '0x300')");
+        jdbc.update("INSERT INTO base_objekt_transfer VALUES (700, 1, '0xtx300', 300, ?, ?, 1730000000)", OTHER, WALLET);
+        for (int i = 0; i < 45; i++) {
+            long artmsTokenId = 5000L + i;
+            jdbc.update("INSERT INTO base_objekt_transfer VALUES (701, ?, ?, ?, ?, ?, 1730000001)",
+                    i + 1, "0xartms" + i, artmsTokenId, OTHER, WALLET);
+        }
+
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String body;
+            if (path.contains("/bff/v3/objekts/nft-metadata/")) {
+                body = "{\"name\":\"ARTMS Card #1\",\"image\":\"https://example.com/artms.webp\",\"attributes\":[{\"trait_type\":\"Artist\",\"value\":\"ARTMS\"},{\"trait_type\":\"Member\",\"value\":\"HeeJin\"}]}";
+            } else {
+                String req = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                body = req.contains("eth_blockNumber")
+                        ? "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x3e8\"}"
+                        : "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}";
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+
+        var holdings = service.loadHoldings(WALLET);
+        assertThat(holdings).hasSize(1);
+        assertThat(holdings.get(0))
+                .containsEntry("slug", "unlisted-triples-101z")
+                .containsEntry("artist", "tripleS");
+    }
 }

@@ -122,13 +122,16 @@ public class ObjektSerialResolver {
         }, slug);
 
         jdbc.query("""
-                SELECT token_id
-                FROM objekt_mint_event
-                WHERE slug = ? AND event_kind = 'mint'
+                SELECT m.token_id, t.reported_serial, t.confirmed_serial
+                FROM objekt_mint_event m
+                LEFT JOIN objekt_observed_token t ON t.token_id = m.token_id
+                WHERE m.slug = ? AND m.event_kind = 'mint'
                 """, rs -> {
             Long tokenId = parseTokenId(rs.getString("token_id"));
             if (tokenId == null) return;
-            merged.putIfAbsent(tokenId, new ObjektSerialEstimator.TokenEntry(tokenId, null, null));
+            Integer reported = rs.getObject("reported_serial", Integer.class);
+            Integer confirmed = rs.getObject("confirmed_serial", Integer.class);
+            merged.putIfAbsent(tokenId, new ObjektSerialEstimator.TokenEntry(tokenId, reported, confirmed));
         }, slug);
 
         if (merged.isEmpty()) {
