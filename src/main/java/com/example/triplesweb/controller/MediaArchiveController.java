@@ -332,6 +332,7 @@ public class MediaArchiveController {
                 MemberSetCatalogJson.chemistrySets(chemistries, chemistryGroups),
                 MemberSetCatalogJson.unitSets(unitOptions)));
         model.addAttribute("query", query);
+        model.addAttribute("hasSearchQuery", !query.isEmpty());
         model.addAttribute("memberPickerOptions", resultsPartial ? List.of() : portraitOptions(artists, selectedMembers));
         model.addAttribute("editMemberOptions", resultsPartial ? List.of() : portraitOptions(artists, List.of()));
         model.addAttribute("hasActiveFilters", memberFiltered || dateFiltered || !query.isEmpty() || !"latest".equals(sortKey) || legacyShortsFilter || subKey != null);

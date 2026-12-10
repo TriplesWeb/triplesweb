@@ -215,16 +215,22 @@ ${read('css/media-page.css')}
       <div class="site-modal-body media-player-body">
         <div class="media-player-stage"><div class="media-player-frame"><iframe id="ytPlayer" src="" title="player"></iframe></div></div>
         <aside class="media-player-detail">
-          <p id="ytModalKind"></p>
-          <h6 id="ytModalHeading"></h6>
-          <p id="ytModalMeta"></p>
-          <section class="ar-detail-cast" id="ytModalCast" hidden>
-            <p class="ar-detail-kicker">출연 멤버</p>
-            <div class="ar-unit-badge" id="ytModalUnit" hidden></div>
-            <div class="ar-detail-members" id="ytModalMembers"></div>
-          </section>
+          <div class="media-player-summary">
+            <p class="media-player-kicker" id="ytModalKind"></p>
+            <h6 id="ytModalHeading"></h6>
+            <p class="media-player-meta" id="ytModalMeta"></p>
+            <div class="media-player-summary__foot">
+              <section class="ar-detail-cast" id="ytModalCast" hidden>
+                <p class="ar-detail-kicker">출연 멤버</p>
+                <div class="ar-unit-badge" id="ytModalUnit" hidden></div>
+                <div class="ar-detail-members" id="ytModalMembers"></div>
+              </section>
+              <time class="ar-card-date media-player-date" id="ytModalDate" hidden></time>
+            </div>
+          </div>
           <div id="ytModalDesc"></div>
           <a id="ytModalAlbum" hidden></a>
+          <a id="ytModalSource" hidden>YouTube에서 보기</a>
         </aside>
       </div>
       <div class="site-modal-footer ar-detail-actions media-player-actions" data-admin-only>
@@ -345,6 +351,35 @@ function cardDeleteForm(id, tab, title, listPath, message) {
     .replaceAll('{{title}}', title).replaceAll('{{mediaEditReturnTo}}', listPath.replaceAll('&', '&amp;'));
 }
 
+async function verifyMediaSearchDisclosure(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const listing = html.replace('<input type="hidden" name="tab" value="all">', '<input type="hidden" name="tab" value="all">' +
+    '<details class="media-search-disclosure"><summary class="site-btn">영상 검색</summary>' +
+    '<div class="search-control"><input type="search" name="q" aria-label="영상 제목 검색"></div></details>');
+  try {
+    await page.route('**/*', async (route) => {
+      if (new URL(route.request().url()).pathname === '/media/official') {
+        return route.fulfill({ contentType: 'text/html', body: listing });
+      }
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto('https://media-search.test/media/official');
+    const summary = page.locator('.media-search-disclosure summary');
+    const search = page.getByRole('searchbox', { name: '영상 제목 검색', includeHidden: true });
+    await search.waitFor({ state: 'hidden' });
+    await summary.press('Enter');
+    await search.waitFor();
+    await search.fill('tripleS');
+    await page.waitForURL(/q=tripleS/);
+    await summary.click();
+    await search.waitFor({ state: 'hidden' });
+    await summary.click();
+    assert.equal(await search.inputValue(), 'tripleS');
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyLongFormDelete(browser, artifactDir) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const id = '0RtEjnwfnPI';
@@ -436,9 +471,15 @@ async function verifyShortsDelete(browser, artifactDir) {
   const id = 'qdQ6RN_aOO4';
   const listPath = '/media/official?tab=shorts&shortsCategory=challenge&sort=oldest';
   const form = cardDeleteForm(id, 'shorts', '테스트 쇼츠', listPath, '이 쇼츠를 삭제하시겠습니까?');
+  const shortVideo = {
+    ...videos[0], youtubeId: id, tab: 'shorts', tabLabel: 'Shorts & 릴스', subsectionLabel: '챌린지',
+    title: 'tripleS 챌린지', linkedHeading: '', publishedOn: '2026-11-22', publishedLabel: '2026.11.22',
+    memberBadges: [{ name: '김유연', artistId: 5, color: '#ffde00', hasSymbol: true, image: '/symbol.png', portrait: '/portrait-a.png' }]
+  };
   const card = /(<section class="media-shorts is-preview">[\s\S]*?)(    <\/article>)/;
   const listing = html.replace(card, '$1<div class="media-short__actions" data-admin-only>' +
     '<button class="site-btn site-btn--primary site-btn--sm" type="button">수정</button>' + form + '</div>$2')
+    .replace(JSON.stringify(videos), JSON.stringify([...videos, shortVideo]))
     .replace('class="media-short__open"', `class="media-short__open" data-site-target="#ytModal" data-ytid="${id}"`)
     .replace('</style>', '.media-shell { padding-top: 650px; } body { min-height: 2400px; }</style>')
     .replace('<input type="hidden" name="tab" value="all">',
@@ -485,8 +526,23 @@ async function verifyShortsDelete(browser, artifactDir) {
     await opener.scrollIntoViewIfNeeded();
     const openingScroll = await page.evaluate(() => window.scrollY);
     assert.ok(openingScroll > 0);
+    await page.evaluate(() => { document.getElementById('mediaFilterForm').elements.tab.value = 'all'; });
     await opener.click();
     await player.waitFor();
+    assert.equal(await player.evaluate(modal => modal.classList.contains('is-shorts-tab-player')), false);
+    await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
+    await player.waitFor({ state: 'hidden' });
+    await page.evaluate(() => { document.getElementById('mediaFilterForm').elements.tab.value = 'shorts'; });
+    await opener.click();
+    await player.waitFor();
+    assert.ok(await player.evaluate(modal => modal.classList.contains('is-shorts-tab-player')));
+    assert.deepEqual(await player.locator('#ytModalKind > span').allTextContents(), ['Shorts & 릴스', '챌린지']);
+    assert.equal(await player.locator('#ytModalDate').textContent(), '2026/11/22');
+    assert.equal(await player.locator('#ytModalDate').getAttribute('datetime'), '2026-11-22');
+    assert.equal(await player.locator('#ytModalMembers .is-symbol img').getAttribute('src'), '/symbol.png');
+    await player.locator('#ytModalUnit').waitFor({ state: 'hidden' });
+    assert.equal(await player.locator('#ytModalSource').getAttribute('href'), 'https://www.youtube.com/shorts/' + id);
+    await player.locator('.media-player-summary').screenshot({ path: path.join(artifactDir, 'shorts-summary-mobile.png') });
     const actions = player.locator('.media-player-actions');
     const bounds = await actions.boundingBox();
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= page.viewportSize().height);
@@ -667,6 +723,7 @@ async function verifyMediaManagement(browser, artifactDir) {
         ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui'));
     fs.mkdirSync(artifactDir, { recursive: true });
     await verifyLiveListing(browser);
+    await verifyMediaSearchDisclosure(browser);
     await verifyLongFormDelete(browser, artifactDir);
     await verifyShortsDelete(browser, artifactDir);
     await verifyMediaManagement(browser, artifactDir);
@@ -757,6 +814,7 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.equal(await still.getAttribute('src'), null);
     assert.equal(await still.evaluate((img) => img.src.includes('image-upload-pending')), false);
     assert.equal(await page.locator('.media-channel').getAttribute('aria-label'), 'YouTube 채널');
+    assert.equal(await page.locator('.media-channel').evaluate(link => getComputedStyle(link).borderTopWidth), '0px');
     assert.equal(await page.locator('.media-cols-icon span').count(), 3);
     assert.equal(await page.locator('[data-media-cols-option]').count(), 3);
     assert.deepEqual(await page.locator('[data-media-cols-option]').allTextContents(), ['3줄', '4줄', '5줄']);
@@ -895,6 +953,7 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.equal(await page.locator('#ytModalUnit').textContent(), 'LOVElution');
     assert.equal(await page.locator('#ytModalUnit').evaluate((node) => node.hidden), false);
     assert.equal(await page.locator('#ytModalHeading .media-member-link').count(), 1);
+    assert.equal(await page.locator('#ytModal').evaluate(modal => modal.classList.contains('is-shorts-tab-player')), false);
     assert.equal(await page.locator('#ytModalHeading .media-member-link').getAttribute('href'), '/about/members/5');
     assert.equal(await page.locator('#ytModalDesc .media-member-link').count(), 1);
     assert.equal(await page.locator('#ytModalAlbum').getAttribute('href'), '/about/albums/42');

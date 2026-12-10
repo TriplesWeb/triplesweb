@@ -83,9 +83,18 @@
                 </div>
                 <div class="ar-filter-tools media-filter-tools">
                     <div class="ar-search-row media-filter-search">
-                        {{<partials/ui/search-control}}
-                            {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
-                        {{/partials/ui/search-control}}
+                        <details class="media-search-disclosure"{{#hasSearchQuery}} open{{/hasSearchQuery}}>
+                            <summary class="site-btn">
+                                {{>partials/ui/search-glyph}}
+                                <span>영상 검색</span>
+                                <svg class="media-search-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                                    <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                            </summary>
+                            {{<partials/ui/search-control}}
+                                {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
+                            {{/partials/ui/search-control}}
+                        </details>
                         <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
                     </div>
                     <div class="media-filter-cluster">
@@ -395,14 +404,19 @@
                     </div>
                 </div>
                 <aside class="media-player-detail" aria-label="영상 상세">
-                    <p class="media-player-kicker" id="ytModalKind"></p>
-                    <h6 id="ytModalHeading"></h6>
-                    <p class="media-player-meta" id="ytModalMeta"></p>
-                    <section class="ar-detail-cast" id="ytModalCast" hidden>
-                        <p class="ar-detail-kicker">출연 멤버</p>
-                        <div class="ar-unit-badge" id="ytModalUnit" hidden></div>
-                        <div class="ar-detail-members" id="ytModalMembers"></div>
-                    </section>
+                    <div class="media-player-summary">
+                        <p class="media-player-kicker" id="ytModalKind"></p>
+                        <h6 id="ytModalHeading"></h6>
+                        <p class="media-player-meta" id="ytModalMeta"></p>
+                        <div class="media-player-summary__foot">
+                            <section class="ar-detail-cast" id="ytModalCast" aria-label="출연 멤버" hidden>
+                                <p class="ar-detail-kicker">출연 멤버</p>
+                                <div class="ar-unit-badge" id="ytModalUnit" hidden></div>
+                                <div class="ar-detail-members" id="ytModalMembers"></div>
+                            </section>
+                            <time class="ar-card-date media-player-date" id="ytModalDate" hidden></time>
+                        </div>
+                    </div>
                     <div class="media-player-copy" id="ytModalDesc"></div>
                     <a class="media-player-album" id="ytModalAlbum" hidden></a>
                     <a class="media-player-source" id="ytModalSource" target="_blank" rel="noopener noreferrer" hidden>YouTube에서 보기</a>

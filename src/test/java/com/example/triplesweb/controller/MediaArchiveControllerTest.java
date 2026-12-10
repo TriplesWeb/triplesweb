@@ -433,7 +433,10 @@ class MediaArchiveControllerTest {
         assertThat(previewPage.select(".media-shell .ar-section-title h2").eachText())
                 .containsExactly("재생목록", "유튜브 아카이브", "Shorts & 릴스");
         assertThat(previewPage.select("#mediaFilterForm .media-filter-search .search-control input[name=q]")).hasSize(1);
+        assertThat(previewPage.select("#mediaFilterForm details.media-search-disclosure[open]")).isEmpty();
+        assertThat(previewPage.select("details.media-search-disclosure summary").text()).contains("영상 검색");
         assertThat(previewPage.select("#mediaFilterForm .media-filter-search .site-btn--reset")).hasSize(1);
+        assertThat(previewPage.select("#ytModal .media-player-summary #ytModalDate[hidden]")).hasSize(1);
         assertThat(previewPage.select(".media-shorts__more a.site-btn").attr("href"))
                 .startsWith("/media/official?tab=shorts");
         String layoutFixture = System.getenv("MEDIA_LAYOUT_FIXTURE_DIR");
@@ -450,6 +453,8 @@ class MediaArchiveControllerTest {
         String searched = mvc.perform(get("/media/official").param("tab", "shorts").param("q", "말아주는"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(Jsoup.parse(searched).select(".ar-reset:not([hidden])")).hasSize(1);
+        assertThat(Jsoup.parse(searched).select("details.media-search-disclosure[open] input[name=q]").val())
+                .isEqualTo("말아주는");
         assertThat(shortsPage.select(".media-short__caption strong").eachText())
                 .anyMatch(title -> title.contains("말아주는"));
         assertThat(shortsPage.select(".media-short__caption strong").eachText())

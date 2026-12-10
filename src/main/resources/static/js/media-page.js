@@ -930,23 +930,27 @@
         });
     }
 
-    function paintKindLabels(node, row) {
+    function paintKindLabels(node, row, badges = false) {
         if (!node) return;
         node.replaceChildren();
         if (!row?.tabLabel) return;
-        function addLabel(label, color) {
+        function addLabel(label, color, secondary = false) {
             const span = document.createElement('span');
             span.textContent = label;
+            if (badges) span.className = secondary ? 'ar-unit-badge' : 'ar-source-badge';
             if (/^#[0-9a-f]{6}$/i.test(color || '')) {
-                span.dataset.mediaColor = '';
-                span.style.setProperty('--media-nav-color', color);
+                if (badges) span.style.setProperty(secondary ? '--unit-color' : '--source-color', color);
+                else {
+                    span.dataset.mediaColor = '';
+                    span.style.setProperty('--media-nav-color', color);
+                }
             }
             node.append(span);
         }
         addLabel(row.tabLabel, row.tabColor);
         if (row.subsectionLabel) {
-            node.append(' · ');
-            addLabel(row.subsectionLabel, row.subsectionColor);
+            if (!badges) node.append(' · ');
+            addLabel(row.subsectionLabel, row.subsectionColor, true);
         }
     }
 
@@ -962,6 +966,23 @@
         else node.textContent = plain || '';
     }
 
+    function paintPlayerMeta(row) {
+        const shortsSummary = ytModal.classList.contains('is-shorts-tab-player');
+        const date = document.getElementById('ytModalDate');
+        const bits = [];
+        if (row.viewCountFmt) bits.push('조회수 ' + row.viewCountFmt);
+        if (!shortsSummary && row.publishedLabel) bits.push(row.publishedLabel);
+        if (row.duration) bits.push(row.duration);
+        text('ytModalMeta', bits.join(' · '));
+        if (date) {
+            date.textContent = shortsSummary
+                ? (row.publishedOn || row.publishedLabel || '').replace(/[.-]/g, '/') : '';
+            if (row.publishedOn && shortsSummary) date.dateTime = row.publishedOn;
+            else date.removeAttribute('datetime');
+            date.hidden = !date.textContent;
+        }
+    }
+
     function openVideo(trigger) {
         const id = trigger.getAttribute('data-ytid');
         if (!ytModal || !ytPlayer || !id) return;
@@ -972,11 +993,14 @@
         const row = videoFrom(trigger);
         currentVideo = row;
         const shortClip = row.tab === 'shorts';
+        const shortsSummary = shortClip && form?.elements.namedItem('tab')?.value === 'shorts';
         ytModal.classList.toggle('is-short-player', shortClip);
+        ytModal.classList.toggle('is-shorts-tab-player', shortsSummary);
         ytPlayer.title = row.title || 'YouTube 영상 재생';
         playMediaVideo(id);
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
-        paintKindLabels(document.getElementById('ytModalKind'), shortClip ? null : row);
+        const kindRow = shortsSummary ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : (shortClip ? null : row);
+        paintKindLabels(document.getElementById('ytModalKind'), kindRow, shortsSummary);
         const source = document.getElementById('ytModalSource');
         if (source) {
             source.hidden = !shortClip;
@@ -984,11 +1008,7 @@
             else source.removeAttribute('href');
         }
         paintRich('ytModalHeading', row.linkedHeading, row.title || '');
-        const bits = [];
-        if (row.viewCountFmt) bits.push('조회수 ' + row.viewCountFmt);
-        if (row.publishedLabel) bits.push(row.publishedLabel);
-        if (row.duration) bits.push(row.duration);
-        text('ytModalMeta', bits.join(' · '));
+        paintPlayerMeta(row);
         paintModalMembers(row);
         const description = String(row.description || '').trim();
         const descriptionNode = document.getElementById('ytModalDesc');
@@ -1082,18 +1102,24 @@
             chip.style.setProperty('--member-color', badge.color || '#b9cac4');
             chip.title = badge.name || '';
             if (badge.artistId) chip.href = '/about/members/' + encodeURIComponent(badge.artistId);
-            const photo = String(badge.portrait || badge.image || '');
+            const symbol = ytModal.classList.contains('is-shorts-tab-player') && badge.hasSymbol && badge.image;
+            const photo = String(symbol || badge.portrait || badge.image || '');
             if (photo && !photo.includes('image-upload-pending')) {
                 const img = document.createElement('img');
                 img.src = photo;
-                img.alt = badge.name || '';
+                img.alt = symbol ? '' : (badge.name || '');
                 img.referrerPolicy = 'no-referrer';
                 img.dataset.noPlaceholder = '1';
                 chip.append(img);
             }
-            const label = document.createElement('span');
-            label.textContent = badge.name || '';
-            chip.append(label);
+            if (symbol) {
+                chip.classList.add('is-symbol');
+                chip.setAttribute('aria-label', badge.name || '출연 멤버');
+            } else {
+                const label = document.createElement('span');
+                label.textContent = badge.name || '';
+                chip.append(label);
+            }
             members.append(chip);
         });
         members.dataset.memberCount = String(badges.length);
@@ -2027,11 +2053,7 @@
             if (row) {
                 currentVideo.viewCountFmt = row.viewCountFmt || '';
                 currentVideo.views = row.views;
-                const bits = [];
-                if (row.viewCountFmt) bits.push('조회수 ' + row.viewCountFmt);
-                if (currentVideo.publishedLabel) bits.push(currentVideo.publishedLabel);
-                if (currentVideo.duration) bits.push(currentVideo.duration);
-                text('ytModalMeta', bits.join(' · '));
+                paintPlayerMeta(currentVideo);
             }
         }
         const hero = document.querySelector('.media-feature__hero');
