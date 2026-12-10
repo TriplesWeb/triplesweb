@@ -60,7 +60,7 @@ class MediaChannelSyncServiceTest {
         String fanId = "PR6mJ59QMNc";
         String removedId = "ErasedVid01";
         Media existing = Media.builder().youtubeId(existingId).tab("shorts").build();
-        Media fan = Media.builder().youtubeId(fanId).tab("shorts").curatedTab(true).build();
+        Media fan = Media.builder().youtubeId(fanId).tab("contents").build();
         when(removals.findRemovedYoutubeIds()).thenReturn(Set.of(removedId.toLowerCase(java.util.Locale.ROOT)));
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);
@@ -101,6 +101,8 @@ class MediaChannelSyncServiceTest {
         String regularId = "regularAA01";
         String noGroupTag = "otherShort1";
         String impersonator = "otherShort2";
+        when(youtube.fetchChannelAudiences(any())).thenReturn(
+                java.util.Map.of(channel, new YoutubeDataApiClient.ChannelAudience(12_000L, "")));
         Media existing = Media.builder().youtubeId(movedId).tab("external").curatedTab(true)
                 .mediaTitle("직접 수정한 제목").description("보존할 상세 설명").build();
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus(), new SimpleTransactionStatus());
@@ -195,7 +197,7 @@ class MediaChannelSyncServiceTest {
 
     private static YoutubeDataApiClient.ChannelVideo collaborationVideo(String id, String channel, String title) {
         return new YoutubeDataApiClient.ChannelVideo(id, title, "2026-11-26",
-                "0:30", "PT30S", 781L, "none", channel, "BOYNEXTDOOR", "");
+                "0:30", "PT30S", title.startsWith("with ") ? 12_000L : 781L, "none", channel, "BOYNEXTDOOR", "");
     }
 
     private static YoutubeDataApiClient.ChannelVideo taggedVideo(String id, String channel, String name, long views) {
@@ -205,8 +207,10 @@ class MediaChannelSyncServiceTest {
 
     @BeforeEach
     void setUp() {
+        MediaShortsPolicy policy = new MediaShortsPolicy(youtube);
+        ReflectionTestUtils.setField(policy, "officialChannelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         service = new MediaChannelSyncService(youtube, namu, mediaRepository, artistRepository, transactionManager,
-                new com.example.triplesweb.media.MediaCatalogCache(), removals);
+                new com.example.triplesweb.media.MediaCatalogCache(), removals, policy);
         ReflectionTestUtils.setField(service, "handle", "triplescosmos");
         ReflectionTestUtils.setField(service, "channelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         ReflectionTestUtils.setField(service, "latestPages", 3);
@@ -482,7 +486,7 @@ class MediaChannelSyncServiceTest {
                 .build();
         Media fan = Media.builder()
                 .youtubeId("fanedit00001")
-                .tab("shorts")
+                .tab("contents")
                 .mediaTitle("팬메이드 모음")
                 .mediaDur("3:00")
                 .viewCount(1L)
@@ -643,13 +647,16 @@ class MediaChannelSyncServiceTest {
         when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
         when(namu.externalVideoIds()).thenReturn(List.of("0hNuXQ0-FZM", "DRB_vCLbu7A", "tenminutes1"));
         when(youtube.hasUploadFormat("UC1thekxxxxxxxxxxxxxxx", "0hNuXQ0-FZM", true)).thenReturn(true);
+        when(youtube.resolveChannelId("1theKOriginals")).thenReturn("UC1thekxxxxxxxxxxxxxxx");
+        when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
+                "UC1thekxxxxxxxxxxxxxxx", new YoutubeDataApiClient.ChannelAudience(10_000L, "")));
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "DRB_vCLbu7A", true)).thenReturn(false);
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "DRB_vCLbu7A", false)).thenReturn(true);
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "tenminutes1", true)).thenReturn(false);
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "tenminutes1", false)).thenReturn(true);
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo("0hNuXQ0-FZM", "배지전쟁", "2025-06-04", "5:59", "PT5M59S",
-                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", ""),
+                        10_000L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#tripleS"),
                 new YoutubeDataApiClient.ChannelVideo("DRB_vCLbu7A", "아침 민낯 김채연", "2026-11-01", "7:02", "PT7M2S",
                         20L, "none", "UCchaeyeonxxxxxxxxxxx", "13년 차 신인 김채연", ""),
                 new YoutubeDataApiClient.ChannelVideo("tenminutes1", "영상 #shorts", "2026-11-01", "10:00", "PT10M",
@@ -675,6 +682,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
         when(youtube.resolveUploadsPlaylist(isNull(), eq(MediaSubsection.CHAEYEON_CHANNEL))).thenReturn("UUchae");
+        stubMemberAudience();
         when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
         when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0)))
                 .thenReturn(List.of("Gf0GALvv4k0", "longform011", "longshort12"));
@@ -686,13 +694,13 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "Gf0GALvv4k0", "안정 연하와 햇살 연상", "2026-12-04", "0:11", "PT11S",
-                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
+                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "longform011", "짧은 롱폼 브이로그", "2026-12-04", "0:40", "PT40S",
                         100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
                 new YoutubeDataApiClient.ChannelVideo(
                         "longshort12", "긴 쇼츠", "2026-12-04", "12:00", "PT12M",
-                        100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "")));
+                        10_000L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#트리플에스")));
         Media portrait = Media.builder().youtubeId("Gf0GALvv4k0").tab("external").subsection("chaeyeon")
                 .mediaTitle("안정 연하와 햇살 연상").mediaDur("0:11").build();
         Media longForm = Media.builder().youtubeId("longform011").tab("external").subsection("chaeyeon")
@@ -724,12 +732,14 @@ class MediaChannelSyncServiceTest {
         when(namu.videoIds()).thenReturn(List.of("95eQDCrx8jQ"));
         when(youtube.hasUploadFormat("UCmnetm2xxxxxxxxxxxxx", "95eQDCrx8jQ", true)).thenReturn(true);
         when(youtube.resolveChannelId("MnetM2")).thenReturn("UCmnetm2xxxxxxxxxxxxx");
+        when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
+                "UCmnetm2xxxxxxxxxxxxx", new YoutubeDataApiClient.ChannelAudience(10_000L, "")));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "95eQDCrx8jQ",
                         "트리플에스가 말아주는 폭풍 칼군무 퍼포먼스 #MCOUNTDOWN #엠카운트다운 #tripleS",
                         "2026-10-24", "1:39", "PT1M39S",
-                        2684L, "none", "UCmnetm2xxxxxxxxxxxxx", "M2", "#tripleS")));
+                        10_000L, "none", "UCmnetm2xxxxxxxxxxxxx", "M2", "#tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of());
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -809,10 +819,12 @@ class MediaChannelSyncServiceTest {
         when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
         when(youtube.searchVideoIds(any(), any(), anyInt())).thenReturn(List.of("iveshorts01"));
         when(youtube.hasUploadFormat("UCiveofficialxxxxxxxx", "iveshorts01", true)).thenReturn(true);
+        when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
+                "UCiveofficialxxxxxxxx", new YoutubeDataApiClient.ChannelAudience(10_000L, "")));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "iveshorts01", "stage clip #tripleS #서연", "2026-03-01", "0:28", "PT0M28S",
-                        9L, "none", "UCiveofficialxxxxxxxx", "IVE Official", "#tripleS")));
+                        10_000L, "none", "UCiveofficialxxxxxxxx", "IVE Official", "#tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of(artist("서연", "SeoYeon")));
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -938,6 +950,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
         when(youtube.resolveUploadsPlaylist(org.mockito.ArgumentMatchers.isNull(), eq(com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL)))
                 .thenReturn("UUchae");
+        stubMemberAudience();
         when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
         when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0))).thenReturn(List.of("chaeNewVid1", "chaeOldVid1", "chaeNoTag01"));
         when(youtube.searchVideoIds(any(), any(), anyInt())).thenReturn(List.of());
@@ -956,7 +969,7 @@ class MediaChannelSyncServiceTest {
                         26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
                 new YoutubeDataApiClient.ChannelVideo(
                         "chaeOldVid1", "채연 쇼츠", "2026-10-03", "0:27", "PT27S",
-                        80000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "")));
+                        80000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS")));
         Media existing = Media.builder().youtubeId("chaeOldVid1").tab("external").subsection("chaeyeon").mediaTitle("채연 쇼츠").mediaDur("0:27").build();
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of(existing));
         when(artistRepository.findAll()).thenReturn(List.of());
@@ -981,6 +994,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
         when(youtube.resolveUploadsPlaylist(isNull(), eq(MediaSubsection.CHAEYEON_CHANNEL))).thenReturn("UUchae");
+        stubMemberAudience();
         when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
         when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0)))
                 .thenReturn(List.of("Gf0GALvv4k0", "c00s9INkQ44", "longform011"));
@@ -991,7 +1005,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "Gf0GALvv4k0", "안정 연하와 햇살 연상", "2026-12-04", "0:11", "PT11S",
-                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
+                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "c00s9INkQ44", "누가 언니지", "2026-12-04", "0:16", "PT16S",
                         100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
@@ -1013,6 +1027,11 @@ class MediaChannelSyncServiceTest {
         assertThat(kept.getTab()).isEqualTo("shorts");
         assertThat(longForm.getTab()).isEqualTo("external");
         assertThat(longForm.getSubsection()).isEqualTo("chaeyeon");
+    }
+
+    private void stubMemberAudience() {
+        when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
+                MediaSubsection.CHAEYEON_CHANNEL, new YoutubeDataApiClient.ChannelAudience(10_000L, "")));
     }
 
     private void stubSearchableNamuMusicBank() {

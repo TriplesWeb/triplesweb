@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="{{#asset}}/css/objekt-filter.css{{/asset}}">
 <link rel="stylesheet" href="{{#asset}}/css/member-portrait-picker.css{{/asset}}">
 <link rel="stylesheet" href="{{#asset}}/css/unit-checks.css{{/asset}}">
+<link rel="stylesheet" href="{{#asset}}/css/site-tab-manager.css{{/asset}}">
 <link rel="stylesheet" href="{{#asset}}/css/media-page.css{{/asset}}">
 {{#_csrf}}
 <meta name="_csrf" content="{{token}}">
@@ -43,11 +44,11 @@
     <section class="media-filters" aria-label="미디어 분류">
         <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
             {{#navItems}}
-            <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
+            <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}>{{label}}</a>
             {{#openSubs}}
             <span class="{{spanClass}}" role="group" aria-label="{{groupLabel}}">
                 {{#subs}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
+                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subs}}
             </span>
             {{/openSubs}}
@@ -61,7 +62,7 @@
             </button>
             <div class="media-subtab-picker__menu" id="mediaSubtabMenu" role="listbox" hidden>
                 {{#subs}}
-                <a role="option" href="{{href}}" {{#active}}aria-current="page"{{/active}}>{{label}}</a>
+                <a role="option" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subs}}
             </div>
         </div>
@@ -184,7 +185,6 @@
             <article class="media-card">
                 <a class="media-card__link"
                    href="/media/official/{{youtubeId}}"
-                   data-site-toggle="modal"
                    data-site-target="#ytModal"
                    data-ytid="{{youtubeId}}">
                     <span class="media-card__thumb">
@@ -193,7 +193,7 @@
                         {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
                     </span>
                     <span class="media-card__body">
-                        <small class="media-card__kind">{{tabLabel}}{{#labeledSubsection}} <span>· {{subsectionLabel}}</span>{{/labeledSubsection}}</small>
+                        <small class="media-card__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
                         <span class="media-card__title">{{{linkedTitle}}}</span>
                     </span>
                 </a>
@@ -235,7 +235,6 @@
             <article class="media-short">
                 <a class="media-short__open"
                    href="/media/official/{{youtubeId}}"
-                   data-site-toggle="modal"
                    data-site-target="#ytModal"
                    data-ytid="{{youtubeId}}"
                    data-tab="{{tab}}"
@@ -440,7 +439,7 @@
                 <label class="ar-field">탭 분류
                     <select name="tab" id="mediaAddTab" aria-label="탭 분류">
                         {{#formTabs}}
-                        <option value="{{key}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                        <option value="{{key}}" data-media-color="{{color}}" {{#selected}}selected{{/selected}}>{{label}}</option>
                         {{/formTabs}}
                     </select>
                 </label>
@@ -521,7 +520,7 @@
                 <label class="ar-field">미디어 카테고리
                     <select name="tab" id="mediaEditTab">
                         {{#formTabs}}
-                        <option value="{{key}}">{{label}}</option>
+                        <option value="{{key}}" data-media-color="{{color}}">{{label}}</option>
                         {{/formTabs}}
                     </select>
                 </label>
@@ -572,27 +571,7 @@
 </div>
 
 {{#mediaEditVideoJson}}<script type="application/json" id="mediaEditVideo">{{{mediaEditVideoJson}}}</script>{{/mediaEditVideoJson}}
-<div class="ar-dialog" id="mediaNavModal" hidden>
-    <div class="ar-dialog-backdrop" aria-hidden="true"></div>
-        <div class="ar-dialog-panel media-nav-panel" role="dialog" aria-modal="true" aria-labelledby="mediaNavLabel">
-        <div class="ar-dialog-head">
-            <h2 id="mediaNavLabel">탭 관리</h2>
-            <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
-        </div>
-        <div class="ar-dialog-body media-nav">
-            <p class="media-nav-hint">각 카드가 탭입니다. 속탭은 카드 안에 있고, 전체는 그 탭을 연 상태라 수정하거나 지우지 않습니다.</p>
-            <p id="mediaNavError" class="media-nav-error" role="alert" hidden></p>
-            <form id="mediaNavAdd" class="media-nav-create">
-                <label class="media-nav-create__label" for="mediaNavAddName">새 탭</label>
-                <div class="media-nav-create__row">
-                    <input id="mediaNavAddName" name="label" type="text" maxlength="40" required placeholder="탭 이름" autocomplete="off">
-                    <button type="submit" class="site-btn site-btn--primary">추가</button>
-                </div>
-            </form>
-            <div id="mediaNavList" class="media-nav-list"></div>
-        </div>
-    </div>
-</div>
+{{>partials/ui/tab-manager}}
 {{/resultsPartial}}
 <script type="application/json" id="mediaCatalog">{{{mediaCatalogJson}}}</script>
 {{#mediaNavChoicesJson}}
@@ -612,7 +591,7 @@
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-selection-summary.js{{/asset}}"></script>
 <script src="{{#asset}}/js/unit-checkbox-group.js{{/asset}}"></script>
-<script src="{{#asset}}/js/media-nav-list.js{{/asset}}"></script>
+<script src="{{#asset}}/js/site-tab-manager.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-page.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-view-live.js{{/asset}}"></script>
 {{#openMediaAdd}}

@@ -20,6 +20,9 @@ public class MediaNavSubsection {
     @Column(nullable = false, length = 80)
     private String label;
 
+    @Column(nullable = false, length = 7)
+    private String color = "#00F5D4";
+
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 }

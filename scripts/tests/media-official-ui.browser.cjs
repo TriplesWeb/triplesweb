@@ -213,7 +213,7 @@ ${read('css/media-page.css')}
   <div class="site-modal-dialog media-player-dialog">
     <div class="site-modal-panel">
       <div class="site-modal-body media-player-body">
-        <div class="media-player-stage"><iframe id="ytPlayer" src="" title="player"></iframe></div>
+        <div class="media-player-stage"><div class="media-player-frame"><iframe id="ytPlayer" src="" title="player"></iframe></div></div>
         <aside class="media-player-detail">
           <p id="ytModalKind"></p>
           <h6 id="ytModalHeading"></h6>
@@ -227,8 +227,10 @@ ${read('css/media-page.css')}
           <a id="ytModalAlbum" hidden></a>
         </aside>
       </div>
-      <div class="site-modal-footer ar-detail-actions media-player-actions">
+      <div class="site-modal-footer ar-detail-actions media-player-actions" data-admin-only>
+        <button type="button" class="media-player-edit" id="ytModalEdit">수정</button>
         <form id="ytModalDelete" method="post" data-media-delete data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
+          <input type="hidden" name="tab" id="ytDeleteTab">
           <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
           <input type="hidden" name="returnTo" value="">
           <button type="submit">삭제</button>
@@ -240,10 +242,12 @@ ${read('css/media-page.css')}
 <p id="ytModalTitle" hidden></p>
 <button type="button" id="mediaAddOpen">추가</button>
 <div class="ar-dialog" id="mediaAddModal" hidden><form id="mediaAddForm" method="post" action="/media/official/new">
-  <input id="mediaAddTitle" name="title" value="외부 영상"><input type="hidden" name="returnTo"><button type="submit">저장</button>
+  <input id="mediaAddTitle" name="title" value="외부 영상"><input type="hidden" name="returnTo">
+  <button type="button" data-ar-close>닫기</button><button type="submit">저장</button>
 </form></div>
 <div class="ar-dialog" id="mediaEditModal" hidden><form id="mediaEditForm" method="post">
-  <input type="hidden" name="youtubeId" value="HwTZTz9j2e0"><input type="hidden" name="returnTo"><button type="submit">저장</button>
+  <input type="hidden" id="mediaEditId" name="youtubeId" value="HwTZTz9j2e0"><input type="hidden" name="returnTo">
+  <button type="button" data-ar-close>닫기</button><button type="submit">저장</button>
 </form></div>
 <script type="application/json" id="mediaCatalog">${JSON.stringify(videos)}</script>
 <script type="application/json" id="mediaPickCatalog">${JSON.stringify(videos)}</script>
@@ -345,11 +349,14 @@ async function verifyShortsDelete(browser, artifactDir) {
   const card = /(<section class="media-shorts is-preview">[\s\S]*?)(    <\/article>)/;
   const listing = html.replace(card, '$1<div class="media-short__actions" data-admin-only>' +
     '<button class="site-btn site-btn--primary site-btn--sm" type="button">수정</button>' + form + '</div>$2')
+    .replace('class="media-short__open"', `class="media-short__open" data-site-target="#ytModal" data-ytid="${id}"`)
+    .replace('</style>', '.media-shell { padding-top: 650px; } body { min-height: 2400px; }</style>')
     .replace('<input type="hidden" name="tab" value="all">',
       '<input type="hidden" name="tab" value="shorts"><input type="hidden" name="shortsCategory" value="challenge">');
   let deleted = false;
   let documents = 0;
   const posts = [];
+  const edits = [];
   try {
     await page.route('**/*', async (route) => {
       const request = route.request();
@@ -361,6 +368,11 @@ async function verifyShortsDelete(browser, artifactDir) {
         assert.equal(request.headers()['x-requested-with'], 'XMLHttpRequest');
         posts.push(decodeURIComponent(request.postData() || ''));
         deleted = true;
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname === '/media/official/' + id + '/edit') {
+        assert.equal(request.method(), 'POST');
+        edits.push(decodeURIComponent(request.postData() || ''));
         return route.fulfill({ status: 204 });
       }
       if (url.pathname !== '/media/official') return route.fulfill({ status: 204 });
@@ -376,13 +388,182 @@ async function verifyShortsDelete(browser, artifactDir) {
     await deleteButton.click();
     await page.getByRole('button', { name: '취소', exact: true }).click();
     assert.equal(posts.length, 0);
-    await deleteButton.click();
+
+    const opener = page.locator('.media-short__open');
+    const player = page.locator('#ytModal');
+    const edit = page.locator('#mediaEditModal');
+    await opener.scrollIntoViewIfNeeded();
+    const openingScroll = await page.evaluate(() => window.scrollY);
+    assert.ok(openingScroll > 0);
+    await opener.click();
+    await player.waitFor();
+    const actions = player.locator('.media-player-actions');
+    const bounds = await actions.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= page.viewportSize().height);
+    await player.screenshot({ path: path.join(artifactDir, 'shorts-detail-actions-mobile.png') });
+    await page.evaluate(() => window.scrollTo(0, 5));
+    await player.getByRole('button', { name: '수정', exact: true }).click();
+    await player.waitFor({ state: 'hidden' });
+    await edit.waitFor();
+    assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
+    await edit.getByRole('button', { name: '닫기' }).click();
+    await edit.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
+    await opener.click();
+    await player.getByRole('button', { name: '수정', exact: true }).click();
+    await edit.getByRole('button', { name: '저장' }).click();
+    await edit.waitFor({ state: 'hidden' });
+    assert.equal(edits.length, 1);
+    assert.ok(edits[0].includes(listPath));
+    await page.waitForFunction(() => !document.querySelector('#mediaEditForm button[type=submit]').disabled);
+    assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
+
+    await opener.click();
+    await page.evaluate(() => window.scrollTo(0, 5));
+    await player.getByRole('button', { name: '삭제', exact: true }).click();
+    await player.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
+    await page.getByRole('button', { name: '취소', exact: true }).click();
+    assert.equal(posts.length, 0);
+    await opener.click();
+    await player.getByRole('button', { name: '삭제', exact: true }).click();
     await page.getByRole('button', { name: '삭제', exact: true }).click();
     await deleteButton.waitFor({ state: 'detached' });
     assert.equal(posts.length, 1);
     assert.ok(posts[0].includes(listPath));
     assert.equal(documents, 1);
     assert.equal(page.url(), 'https://shorts-delete.test' + listPath);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyMediaManagement(browser, artifactDir) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 760 }, reducedMotion: 'reduce' });
+  const tabs = [
+    { key: 'shorts', label: 'Shorts', color: '#00F5D4', subsections: [
+      { key: 'challenge', label: '챌린지', color: '#00F5D4' },
+      { key: 'preview', label: '미리보기', color: '#FF5A5F' }
+    ] },
+    { key: 'music', label: '음방', color: '#00F5D4', subsections: [] }
+  ];
+  const navPath = '/api/media/official/nav';
+  const partial = fs.readFileSync(path.resolve(staticRoot, '../templates/partials/ui/tab-manager.mustache'), 'utf8');
+  const mediaScript = '<script>' + read('js/media-page.js') + '</script>';
+  const posted = [];
+  let rejectRegistration = false;
+  function fixture() {
+    const tabLinks = tabs.map((tab) => `<a class="site-section-tab" href="/media/official?tab=${tab.key}"
+      data-media-color="${tab.color}">${tab.label}</a>`).join('');
+    const choices = Object.fromEntries(tabs.map((tab) => [tab.key, tab.subsections]));
+    return html.replace('</style>', () => read('css/site.css') + read('css/site-tab-manager.css') + '</style>')
+      .replace('<section class="media-filters">', '<section class="media-filters"><nav class="media-tabs">' + tabLinks + '</nav>')
+      .replace('<button type="button" id="mediaAddOpen">', '<button id="mediaNavOpen">탭 관리</button><button type="button" id="mediaAddOpen">')
+      .replace('<input id="mediaAddTitle" name="title" value="외부 영상">', `
+        <input id="mediaAddUrl" name="youtubeId"><input id="mediaAddTitle" name="title">
+        <select id="mediaAddTab" name="tab"><option value="music">음방</option><option value="shorts">Shorts</option></select>
+        <label data-subsection-field><select id="mediaAddSub" name="subsection"></select></label>
+        <span id="mediaAddStatus" role="status"></span>`)
+      .replace(mediaScript, () => partial + '<script type="application/json" id="mediaNavChoices">' +
+        JSON.stringify(choices) + '</script><script>' + read('js/site-tab-manager.js') + '</script>' + mediaScript);
+  }
+  try {
+    await page.route('**/*', async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.host !== 'media-manager.test') return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
+      if (url.pathname === navPath) return route.fulfill({ json: tabs });
+      if (url.pathname.startsWith(navPath + '/tabs')) {
+        const rest = url.pathname.slice((navPath + '/tabs').length).split('/').filter(Boolean);
+        const siblingList = rest[1] === 'subsections' ? tabs.find((tab) => tab.key === rest[0]).subsections : tabs;
+        const key = rest[1] === 'subsections' ? rest[2] : rest[0];
+        const index = siblingList.findIndex((row) => row.key === key);
+        if (req.method() === 'PUT') {
+          Object.assign(siblingList[index], req.postDataJSON());
+          return route.fulfill({ json: siblingList[index] });
+        }
+        if (req.method() === 'DELETE') {
+          siblingList.splice(index, 1);
+          return route.fulfill({ status: 204 });
+        }
+        if (url.pathname.endsWith('/move')) {
+          const [moved] = siblingList.splice(index, 1);
+          siblingList.splice(index + Number(url.searchParams.get('direction')), 0, moved);
+        } else if (req.method() === 'POST') {
+          const row = { ...req.postDataJSON(), key: 'added' };
+          siblingList.push(row);
+          return route.fulfill({ json: row });
+        }
+        return route.fulfill({ json: siblingList });
+      }
+      if (url.pathname === '/media/official/new') {
+        posted.push(decodeURIComponent(req.postData() || ''));
+        return route.fulfill({ status: rejectRegistration ? 400 : 204, body: rejectRegistration ? '등록할 수 없습니다.' : '' });
+      }
+      return route.fulfill({ body: fixture(), contentType: 'text/html' });
+    });
+    await page.goto('https://media-manager.test/media/official?tab=shorts');
+    await page.locator('#mediaNavOpen').click();
+    const manager = page.locator('#mediaNavModal[open]');
+    const shorts = manager.locator('[data-row-id=shorts]');
+    await shorts.locator('[data-manager-child]').waitFor();
+    await manager.screenshot({ path: path.join(artifactDir, 'media-tab-manager-mobile.png') });
+    await manager.locator('[data-row-id=music] [data-move="-1"]').click();
+    await manager.getByText('순서를 바꿨습니다.').waitFor();
+    await page.waitForFunction(() => document.querySelector('nav.media-tabs a').textContent.trim() === '음방');
+    await shorts.locator('[data-manager-child]').click();
+    await manager.getByRole('heading', { name: 'Shorts 속탭 관리' }).waitFor();
+    const sub = manager.locator('[data-row-id=challenge]');
+    await sub.locator('.u033-view').click();
+    await sub.locator('.u033-in').fill('쇼츠 챌린지');
+    await sub.locator('.u033-in').press('Enter');
+    await sub.getByRole('button', { name: '쇼츠 챌린지 이름 수정' }).waitFor();
+    await sub.locator('summary').click();
+    await sub.getByRole('button', { name: '#FFB020' }).click();
+    await sub.locator('[data-save-color]').click();
+    await manager.getByText('배지 색을 저장했습니다.').waitFor();
+    assert.equal(tabs[1].subsections[0].color.toUpperCase(), '#FFB020');
+    await manager.locator('[data-row-id=preview] [data-move="-1"]').click();
+    await manager.getByText('순서를 바꿨습니다.').waitFor();
+    await manager.getByRole('textbox', { name: '속탭 이름', exact: true }).fill('새 속탭');
+    await manager.locator('.tab-manager-add button[type=submit]').click();
+    const added = manager.locator('[data-row-id=added] [data-manager-delete]');
+    await added.click();
+    const confirm = page.getByRole('alertdialog');
+    await confirm.getByRole('button', { name: '취소', exact: true }).click();
+    await added.click();
+    await confirm.getByRole('button', { name: '삭제', exact: true }).click();
+    await added.waitFor({ state: 'detached' });
+    await manager.getByRole('button', { name: '뒤로', exact: true }).click();
+    await shorts.locator('[data-manager-child]').waitFor();
+    assert.equal(await shorts.locator('[data-manager-child]').evaluate((node) => node === document.activeElement), true);
+    await manager.getByRole('button', { name: '닫기', exact: true }).click();
+
+    await page.locator('#mediaAddOpen').click();
+    const form = page.locator('#mediaAddForm');
+    await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
+    await form.locator('#mediaAddTab').selectOption('shorts');
+    await form.locator('#mediaAddSub').selectOption('challenge');
+    for (const [id, title] of [['aaaaaaaaaaa', '첫 등록'], ['bbbbbbbbbbb', '두 번째 등록']]) {
+      await form.locator('#mediaAddUrl').fill(id);
+      await form.locator('#mediaAddTitle').fill(title);
+      await form.locator('button[type=submit]').click();
+      await form.getByText('영상을 등록했습니다.').waitFor();
+      await page.waitForFunction(() => !document.querySelector('#mediaAddForm button[type=submit]').disabled);
+      assert.ok(await form.isVisible());
+      assert.equal(await form.locator('#mediaAddTab').inputValue(), 'shorts');
+      assert.equal(await form.locator('#mediaAddSub').inputValue(), 'challenge');
+      assert.equal(await form.locator('#mediaAddUrl').inputValue(), '');
+      assert.equal(await form.locator('#mediaAddTitle').inputValue(), '');
+    }
+    rejectRegistration = true;
+    await form.locator('#mediaAddUrl').fill('ccccccccccc');
+    await form.locator('#mediaAddTitle').fill('실패 후 입력 유지');
+    await form.locator('button[type=submit]').click();
+    await page.getByText('등록할 수 없습니다.').waitFor();
+    assert.equal(await form.locator('#mediaAddTitle').inputValue(), '실패 후 입력 유지');
+    assert.equal(posted.length, 3);
   } finally {
     await page.close();
   }
@@ -397,6 +578,7 @@ async function verifyShortsDelete(browser, artifactDir) {
     fs.mkdirSync(artifactDir, { recursive: true });
     await verifyLiveListing(browser);
     await verifyShortsDelete(browser, artifactDir);
+    await verifyMediaManagement(browser, artifactDir);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let releaseMemberLookup;
     const memberLookupPending = new Promise((resolve) => { releaseMemberLookup = resolve; });
@@ -627,6 +809,12 @@ async function verifyShortsDelete(browser, artifactDir) {
     assert.equal(await page.locator('#ytModalAlbum').getAttribute('href'), '/about/albums/42');
     assert.equal(await page.locator('#ytModalAlbum').textContent(), '앨범 ASSEMBLE');
 
+    releaseMemberLookup();
+    const fromHashtag = page.locator('#ytModalMembers a[href="/about/members/4"]');
+    await fromHashtag.waitFor();
+    assert.equal(await fromHashtag.textContent(), '김채연');
+    assert.equal(await page.locator('#ytModalMembers .unit-member-chip').count(), 3);
+
     await page.locator('#ytModalDelete button').click();
     const dialog = page.getByRole('alertdialog');
     await dialog.waitFor();
@@ -635,12 +823,7 @@ async function verifyShortsDelete(browser, artifactDir) {
     assert.equal(await dialog.getByRole('button', { name: '삭제', exact: true }).count(), 1);
     await dialog.getByRole('button', { name: '취소', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
-
-    releaseMemberLookup();
-    const fromHashtag = page.locator('#ytModalMembers a[href="/about/members/4"]');
-    await fromHashtag.waitFor();
-    assert.equal(await fromHashtag.textContent(), '김채연');
-    assert.equal(await page.locator('#ytModalMembers .unit-member-chip').count(), 3);
+    await page.locator('#ytModal').waitFor({ state: 'hidden' });
 
     await page.evaluate((id) => {
       const trigger = document.createElement('a');
@@ -687,9 +870,13 @@ async function verifyShortsDelete(browser, artifactDir) {
         form.requestSubmit();
       }, id);
       await refreshed;
-      await page.waitForFunction((formId) => !document.querySelector('#' + formId + ' button').disabled, id);
+      await page.waitForFunction((formId) => !document.querySelector('#' + formId + ' button[type=submit]').disabled, id);
       assert.equal(page.url(), previousUrl);
       assert.equal(await page.evaluate(() => window.scrollY), y, id);
+      if (id === 'mediaAddForm') {
+        assert.ok(await page.locator('#mediaAddModal').isVisible());
+        await page.locator('#mediaAddModal [data-ar-close]').click();
+      }
     }
 
     async function pickSort(value) {
@@ -745,8 +932,9 @@ async function verifyShortsDelete(browser, artifactDir) {
     });
     await page.evaluate(() => document.getElementById('mediaAddForm').requestSubmit());
     await restored;
-    await page.waitForFunction(() => !document.querySelector('#mediaAddForm button').disabled);
+    await page.waitForFunction(() => !document.querySelector('#mediaAddForm button[type=submit]').disabled);
     assert.equal(await page.evaluate(() => window.scrollY), 800);
+    await page.locator('#mediaAddModal [data-ar-close]').click();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#mediaFilterForm .ar-sort-trigger').click();

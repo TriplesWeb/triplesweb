@@ -35,8 +35,10 @@ public class MediaDto {
     @Builder.Default private boolean addFirst = true;
     /** 관리자가 이름을 바꿨거나 기본 탭이 아닐 때 카드에 보이는 탭 이름. */
     private String displayTab;
+    private String tabColor;
     /** 관리자가 이름을 바꾼 속탭. 비어 있으면 기본 분류 이름을 쓴다. */
     private String displaySubsection;
+    private String subsectionColor;
     /** 화면에 적용한 속탭 키. 저장값이 없으면 분류 규칙으로 정한다. */
     private String appliedSubsection;
     /** 목록 카드용 제목. 멤버 이름은 밑줄 없는 span 링크. */

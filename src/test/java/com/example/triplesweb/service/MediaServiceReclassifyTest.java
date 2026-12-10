@@ -10,9 +10,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -36,10 +38,13 @@ class MediaServiceReclassifyTest {
         when(repository.findAll()).thenReturn(List.of(portrait, longForm, show, pinned));
         MediaService media = new MediaService(repository, mock(ArtistRepository.class), null, youtube, null, mock(MediaCatalogCache.class));
         ReflectionTestUtils.setField(media, "officialChannelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
+        MediaShortsPolicy policy = mock(MediaShortsPolicy.class);
+        when(policy.approvedPromotions(eq(List.of(portrait, show)), any())).thenReturn(Set.of(show.getYoutubeId()));
+        ReflectionTestUtils.setField(media, "shortsPolicy", policy);
 
-        assertThat(media.reclassifyStoredTabs()).isEqualTo(2);
-        assertThat(portrait.getTab()).isEqualTo("shorts");
-        assertThat(portrait.getSubsection()).isNull();
+        assertThat(media.reclassifyStoredTabs()).isEqualTo(1);
+        assertThat(portrait.getTab()).isEqualTo("external");
+        assertThat(portrait.getSubsection()).isEqualTo("chaeyeon");
         assertThat(longForm.getTab()).isEqualTo("external");
         assertThat(longForm.getSubsection()).isEqualTo("chaeyeon");
         assertThat(show.getTab()).isEqualTo("shorts");
@@ -61,13 +66,16 @@ class MediaServiceReclassifyTest {
         MediaRepository repository = mock(MediaRepository.class);
         when(repository.findAll()).thenReturn(List.of(portrait, sister, longForm, feature));
         MediaCatalogCache cache = mock(MediaCatalogCache.class);
-        MediaService media = new MediaService(repository, null, null, youtube, null, cache);
+        MediaService media = new MediaService(repository, mock(ArtistRepository.class), null, youtube, null, cache);
+        MediaShortsPolicy policy = mock(MediaShortsPolicy.class);
+        when(policy.approvedPromotions(eq(List.of(portrait, sister)), any())).thenReturn(Set.of(portrait.getYoutubeId()));
+        ReflectionTestUtils.setField(media, "shortsPolicy", policy);
 
-        assertThat(media.promoteThumbnailShorts()).isEqualTo(2);
+        assertThat(media.promoteThumbnailShorts()).isEqualTo(1);
         assertThat(portrait.getTab()).isEqualTo("shorts");
         assertThat(portrait.getSubsection()).isNull();
-        assertThat(sister.getTab()).isEqualTo("shorts");
-        assertThat(sister.getSubsection()).isNull();
+        assertThat(sister.getTab()).isEqualTo("external");
+        assertThat(sister.getSubsection()).isEqualTo("chaeyeon");
         assertThat(longForm.getTab()).isEqualTo("external");
         assertThat(longForm.getSubsection()).isEqualTo("chaeyeon");
         assertThat(feature.getTab()).isEqualTo("contents");

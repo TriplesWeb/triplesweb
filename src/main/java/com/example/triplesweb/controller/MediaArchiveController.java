@@ -864,6 +864,8 @@ public class MediaArchiveController {
             row.put("subsection", catalogSubsection(video));
             row.put("tabLabel", video.getTabLabel());
             row.put("subsectionLabel", video.getSubsectionLabel());
+            row.put("tabColor", video.getTabColor());
+            row.put("subsectionColor", video.getSubsectionColor());
             if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
                 MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
                 row.put("signalEra", pinned != null ? pinned.getKey()
@@ -986,22 +988,22 @@ public class MediaArchiveController {
                                 String eraKey, String shortsKey, String subKey) {
         String suffix = mediaQuery("", sort, query, members, from, to, false, null) + (fiveColumns ? "&cols=5" : "");
         List<Map<String, Object>> items = new ArrayList<>();
-        items.add(parentTab("전체", "/media/official?tab=all", "all".equals(tab)));
+        items.add(tabLink("전체", "/media/official?tab=all", "all".equals(tab), null));
         List<Map<String, Object>> formTabs = new ArrayList<>();
         Map<String, List<Map<String, String>>> choices = new LinkedHashMap<>();
         Map<String, Object> picker = null;
         for (MediaNavService.TabDef def : defs) {
             boolean active = def.key().equals(tab);
-            Map<String, Object> item = parentTab(def.label(), "/media/official?tab=" + def.key(), active);
+            Map<String, Object> item = tabLink(def.label(), "/media/official?tab=" + def.key(), active, def.color());
             String selected = selectedSub(def, eraKey, shortsKey, subKey);
             if (active && !def.subsections().isEmpty()) {
                 List<Map<String, Object>> subs = new ArrayList<>();
-                subs.add(subTab("전체", "/media/official?tab=" + def.key() + suffix, selected == null));
+                subs.add(tabLink("전체", "/media/official?tab=" + def.key() + suffix, selected == null, null));
                 String param = def.subParam() == null ? "sub" : def.subParam();
                 for (MediaNavService.SubDef sub : def.subsections()) {
-                    subs.add(subTab(sub.label(),
+                    subs.add(tabLink(sub.label(),
                             "/media/official?tab=" + def.key() + "&" + param + "=" + encode(sub.key()) + suffix,
-                            sub.key().equals(selected)));
+                            sub.key().equals(selected), sub.color()));
                 }
                 item.put("openSubs", true);
                 item.put("spanClass", def.spanClass() == null ? "media-subtabs" : def.spanClass());
@@ -1019,7 +1021,7 @@ public class MediaArchiveController {
             if (!def.subsections().isEmpty()) {
                 List<Map<String, String>> rows = new ArrayList<>();
                 for (MediaNavService.SubDef sub : def.subsections()) {
-                    rows.add(Map.of("key", sub.key(), "label", sub.label()));
+                    rows.add(Map.of("key", sub.key(), "label", sub.label(), "color", sub.color()));
                 }
                 choices.put(def.key(), rows);
             }
@@ -1027,6 +1029,7 @@ public class MediaArchiveController {
             Map<String, Object> option = new LinkedHashMap<>();
             option.put("key", def.key());
             option.put("label", def.label());
+            option.put("color", def.color());
             if (selectedTab) option.put("selected", true);
             formTabs.add(option);
             items.add(item);
@@ -1055,19 +1058,12 @@ public class MediaArchiveController {
         return null;
     }
 
-    private static Map<String, Object> parentTab(String label, String href, boolean active) {
+    private static Map<String, Object> tabLink(String label, String href, boolean active, String color) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("label", label);
         row.put("href", href);
         row.put("active", active);
-        return row;
-    }
-
-    private static Map<String, Object> subTab(String label, String href, boolean active) {
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("label", label);
-        row.put("href", href);
-        row.put("active", active);
+        row.put("color", color);
         return row;
     }
 
@@ -1089,9 +1085,14 @@ public class MediaArchiveController {
             }
             String key = resolvedSubKey(video, defs);
             String navLabel = null;
+            video.setTabColor(def == null ? null : def.color());
+            video.setSubsectionColor(null);
             if (def != null && key != null && !key.isBlank()) {
                 for (MediaNavService.SubDef sub : def.subsections()) {
-                    if (sub.key().equals(key)) navLabel = sub.label();
+                    if (sub.key().equals(key)) {
+                        navLabel = sub.label();
+                        video.setSubsectionColor(sub.color());
+                    }
                 }
             }
             video.setDisplaySubsection(navLabel == null ? "" : navLabel);

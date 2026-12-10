@@ -74,4 +74,31 @@ class MediaNavPersistenceTest {
         assertThat(service.ensureClassificationSubsection("music", "없는키")).isNull();
         assertThat(service.ensureClassificationSubsection("없는탭", "other")).isNull();
     }
+
+    @Test
+    void movesAndRecolorsTabsAndSubsectionsIndependently() {
+        var first = service.createTab("방송", "#123abc");
+        var second = service.createTab("뮤직", "#FEDCBA");
+        var firstSub = service.createSubsection(first.key(), "A", "#777777");
+        var secondSub = service.createSubsection(first.key(), "B", "#000000");
+        service.createSubsection(second.key(), "다른 탭", "#00FF00");
+
+        service.moveTab(second.key(), -1);
+        service.moveSubsection(first.key(), secondSub.key(), -1);
+        service.updateTab(first.key(), null, "#ABCDEF");
+        service.updateSubsection(first.key(), firstSub.key(), "새 이름", "#ABC123");
+        service.forgetCache();
+
+        var list = service.state().tabs();
+        assertThat(list.subList(list.size() - 2, list.size())).extracting(MediaNavService.TabDef::key)
+                .containsExactly(second.key(), first.key());
+        var moved = list.get(list.size() - 1);
+        assertThat(moved.label()).isEqualTo("방송");
+        assertThat(moved.color()).isEqualTo("#ABCDEF");
+        assertThat(moved.subsections()).containsExactly(
+                new MediaNavService.SubDef(secondSub.key(), "B", "#000000"),
+                new MediaNavService.SubDef(firstSub.key(), "새 이름", "#ABC123"));
+        assertThat(list.get(list.size() - 2).subsections()).extracting(MediaNavService.SubDef::label)
+                .containsExactly("다른 탭");
+    }
 }

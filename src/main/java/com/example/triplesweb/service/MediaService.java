@@ -44,6 +44,8 @@ public class MediaService {
     private MediaNavService mediaNav;
     @Autowired
     private MediaRemovalRepository removals;
+    @Autowired
+    private MediaShortsPolicy shortsPolicy;
 
     @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
     private String officialChannelId;
@@ -509,11 +511,19 @@ public class MediaService {
         Set<String> shortsIds = shortsFormatIds();
         Set<String> externalMemberTags = MediaHashtags.externalMemberTags(artistRepository.findAll());
         String external = MediaTab.EXTERNAL.getKey();
+        List<Media> all = mediaRepository.findAll();
+        var promotions = all.stream().filter(row -> !row.isAdminClassified()
+                        && !MediaNavService.POOL.equals(row.getTab()) && !MediaTab.SHORTS.getKey().equals(row.getTab())
+                        && inShortsFormat(shortsIds, row.getYoutubeId()))
+                .toList();
+        Set<String> approvedShorts = promotions.isEmpty() ? Set.of()
+                : shortsPolicy.approvedPromotions(promotions, externalMemberTags);
         int changed = 0;
-        for (Media media : mediaRepository.findAll()) {
+        for (Media media : all) {
             if (media.isAdminClassified() || MediaNavService.POOL.equals(media.getTab())) continue;
             if (inShortsFormat(shortsIds, media.getYoutubeId())) {
-                if (preferShorts(media)) changed++;
+                if ((MediaTab.SHORTS.getKey().equals(media.getTab()) || approvedShorts.contains(media.getYoutubeId()))
+                        && preferShorts(media)) changed++;
                 continue;
             }
             String member = MediaSubsection.memberKey(media.getChannelId());
@@ -619,11 +629,13 @@ public class MediaService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public int promoteThumbnailShorts() {
         if (yt == null) return 0;
-        List<Media> changed = new ArrayList<>();
-        for (Media media : mediaRepository.findAll()) {
-            if (!thumbnailCandidate(media) || !yt.shortsThumbnail(media.getYoutubeId())) continue;
-            if (preferShorts(media)) changed.add(media);
-        }
+        var candidates = mediaRepository.findAll().stream().filter(MediaService::thumbnailCandidate)
+                .filter(media -> yt.shortsThumbnail(media.getYoutubeId())).toList();
+        if (candidates.isEmpty()) return 0;
+        Set<String> approved = shortsPolicy.approvedPromotions(candidates,
+                MediaHashtags.externalMemberTags(artistRepository.findAll()));
+        List<Media> changed = candidates.stream().filter(media -> approved.contains(media.getYoutubeId()))
+                .filter(MediaService::preferShorts).toList();
         if (changed.isEmpty()) return 0;
         mediaRepository.saveAll(changed);
         evictCatalog();
