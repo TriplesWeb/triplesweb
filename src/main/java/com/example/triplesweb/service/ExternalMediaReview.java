@@ -76,6 +76,9 @@ public class ExternalMediaReview {
                 }
             }
         }
+        var shortsToCheck = candidates.stream().filter(row -> SHORTS.equals(row.target()) && SHORTS.equals(row.tab()))
+                .map(row -> originals.get(row.youtubeId())).filter(Objects::nonNull).toList();
+        var shortsDecisions = shortsPolicy.evaluate(shortsToCheck, Set.of(), memberTags, null);
 
         Map<String, ReviewCounts> totals = new HashMap<>();
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
@@ -87,7 +90,8 @@ public class ExternalMediaReview {
                     finish(candidate.id());
                     continue;
                 }
-                Boolean keep = keep(row, candidate, originals.get(row.getYoutubeId()), memberTags);
+                Boolean keep = keep(row, candidate, originals.get(row.getYoutubeId()),
+                        shortsDecisions.get(row.getYoutubeId()), memberTags);
                 if (keep == null) {
                     jdbc.update("UPDATE media_external_review SET retry_at = ? WHERE media_id = ?",
                             Timestamp.from(now.plus(UNAVAILABLE_RETRY)), candidate.id());
@@ -112,14 +116,15 @@ public class ExternalMediaReview {
                 : MediaHashtags.qualifiesExternal(title, description, tags);
     }
 
-    private Boolean keep(Media row, Candidate candidate, ChannelVideo original, Set<String> tags) {
+    private Boolean keep(Media row, Candidate candidate, ChannelVideo original, MediaShortsPolicy.Decision shortsDecision,
+                         Set<String> tags) {
         if (keepWithoutLookup(row.getTab(), row.getMediaTitle(), row.getDescription(), row.getChannelId(), tags)) return true;
         if (original == null || !Objects.equals(row.getMediaTitle(), candidate.title())
                 || !Objects.equals(row.getDescription(), candidate.description())
                 || !Objects.equals(row.getChannelId(), candidate.channelId())) return null;
         if (EXTERNAL.equals(row.getTab())) return MediaHashtags.qualifiesExternal(row.getMediaTitle(), original.description(), tags);
-        if (original.channelId() == null || original.channelId().isBlank()) return null;
-        return shortsPolicy.keepExisting(original, tags);
+        if (shortsDecision == null || shortsDecision.needsRetry()) return null;
+        return shortsDecision == MediaShortsPolicy.Decision.ACCEPTED;
     }
 
     private void finish(long id) {

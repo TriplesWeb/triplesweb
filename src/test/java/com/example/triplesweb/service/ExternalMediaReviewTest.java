@@ -49,27 +49,36 @@ class ExternalMediaReviewTest {
         var broadcast = video("music000001", "music", "방송 영상", "");
         var officialShort = video("official001", "shorts", "하이라이트", "");
         officialShort.setChannelId("official");
-        var shortTagged = video("shorttag001", "shorts", "신곡 챌린지", "");
+        var shortTagged = video("shorttag001", "shorts", "코토네 신곡 챌린지", "");
         var shortWrong = video("shortbad001", "shorts", "IVE 단독", "#tripleS");
         var shortNoGroup = video("shortno0001", "shorts", "그룹 미표기", "");
         var shortMissing = video("shortmiss01", "shorts", "확인 전", "");
+        var shortSmall = video("shortsmall1", "shorts", "코토네 챌린지", "");
+        var shortKorean = video("shortkor001", "shorts", "코토네 챌린지", "");
         media.saveAllAndFlush(List.of(title, tagged, unrelated, unavailable, broadcast, officialShort,
-                shortTagged, shortWrong, shortNoGroup, shortMissing));
+                shortTagged, shortWrong, shortNoGroup, shortMissing, shortSmall, shortKorean));
         new ResourceDatabasePopulator(
                 new ClassPathResource("db/migration/V202612091200__media_catalog_updates_and_external_review.sql"),
                 new ClassPathResource("db/migration/V202612101000__media_tab_colors_and_shorts_review.sql")).execute(source);
         var laterManual = media.saveAndFlush(video("manual00001", "external", "나중 등록", ""));
 
         var jdbc = new JdbcTemplate(source);
+        jdbc.update("DELETE FROM media_external_review WHERE target_tab = 'shorts'");
+        new ResourceDatabasePopulator(new ClassPathResource(
+                "db/migration/V202612101100__recheck_shorts_upload_rules.sql")).execute(source);
         var artists = mock(ArtistRepository.class);
         var kotone = new Artist();
         kotone.setName("코토네");
         kotone.setRealName("카미모토 코토네");
         when(artists.findAll()).thenReturn(List.of(kotone));
         var youtube = mock(YoutubeDataApiClient.class);
+        when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
+                "channel", new YoutubeDataApiClient.ChannelAudience(15_000, ""),
+                "small", new YoutubeDataApiClient.ChannelAudience(10_000, "")));
         when(youtube.fetchChannelVideos(any())).thenReturn(
                 List.of(api(tagged, "#카미모토코토네"), api(unrelated, "#코토네팬 #S1"),
-                        api(shortTagged, "#TRIPLES"), api(shortWrong, "IVE Official", "#tripleS"), api(shortNoGroup, "")),
+                        api(shortTagged, "#TRIPLES"), api(shortWrong, "IVE Official", "#tripleS"), api(shortNoGroup, ""),
+                        original(shortSmall, "small", "#tripleS"), original(shortKorean, "small", "#트리플에스")),
                 List.of(api(unavailable, ""), api(shortMissing, "")));
         var cache = new MediaCatalogCache();
         String initialRevision = cache.revision();
@@ -84,7 +93,7 @@ class ExternalMediaReviewTest {
         assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder(
                 title.getYoutubeId(), tagged.getYoutubeId(), unavailable.getYoutubeId(),
                 broadcast.getYoutubeId(), laterManual.getYoutubeId(), officialShort.getYoutubeId(),
-                shortTagged.getYoutubeId(), shortMissing.getYoutubeId());
+                shortTagged.getYoutubeId(), shortMissing.getYoutubeId(), shortKorean.getYoutubeId());
         assertThat(jdbc.queryForList("SELECT media_id FROM media_external_review", Long.class))
                 .containsExactlyInAnyOrder(unavailable.getId(), shortMissing.getId());
 
@@ -114,7 +123,15 @@ class ExternalMediaReviewTest {
     }
 
     private static YoutubeDataApiClient.ChannelVideo api(Media row, String channelTitle, String description) {
+        return original(row, "channel", channelTitle, description);
+    }
+
+    private static YoutubeDataApiClient.ChannelVideo original(Media row, String channel, String description) {
+        return original(row, channel, "게시 채널", description);
+    }
+
+    private static YoutubeDataApiClient.ChannelVideo original(Media row, String channel, String channelTitle, String description) {
         return new YoutubeDataApiClient.ChannelVideo(row.getYoutubeId(), row.getMediaTitle(), "2026-12-08",
-                "3:00", "PT3M", 12L, "none", "channel", channelTitle, description);
+                "3:00", "PT3M", 12L, "none", channel, channelTitle, description);
     }
 }

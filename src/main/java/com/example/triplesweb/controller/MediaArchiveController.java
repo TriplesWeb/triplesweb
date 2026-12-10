@@ -24,6 +24,7 @@ import com.example.triplesweb.service.MediaChannelSyncService;
 import com.example.triplesweb.service.MediaGroupCast;
 import com.example.triplesweb.service.MediaNavService;
 import com.example.triplesweb.service.MediaService;
+import com.example.triplesweb.service.MediaShortsPolicy;
 import com.example.triplesweb.service.MediaViewCountService;
 import com.example.triplesweb.service.MediaYoutubeCastService;
 import com.example.triplesweb.service.UnitService;
@@ -553,7 +554,12 @@ public class MediaArchiveController {
             return "redirect:/media/official?tab=" + tab + "&add=1";
         }
 
-        media.registerMedia(tab, form, String.join(",", selectedArtists));
+        try {
+            media.registerMedia(tab, form, String.join(",", selectedArtists));
+        } catch (MediaShortsPolicy.Rejected rejected) {
+            return ResponseEntity.badRequest().contentType(org.springframework.http.MediaType.TEXT_PLAIN)
+                    .body(rejected.getMessage());
+        }
         if (wantsAjax(request)) return org.springframework.http.ResponseEntity.noContent().build();
         return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media/official?tab=" + tab);
     }
@@ -595,7 +601,13 @@ public class MediaArchiveController {
                               HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         String names = artistNames == null ? "" : String.join(",", artistNames);
-        boolean updated = media.updateDetails(writeYoutubeId(youtubeId, legacyYoutubeId), description, publishedOn, names, tab, subsection);
+        boolean updated;
+        try {
+            updated = media.updateDetails(writeYoutubeId(youtubeId, legacyYoutubeId), description, publishedOn, names, tab, subsection);
+        } catch (MediaShortsPolicy.Rejected rejected) {
+            return ResponseEntity.badRequest().contentType(org.springframework.http.MediaType.TEXT_PLAIN)
+                    .body(rejected.getMessage());
+        }
         if (wantsAjax(request)) {
             return updated ? org.springframework.http.ResponseEntity.noContent().build()
                     : org.springframework.http.ResponseEntity.status(404).body("수정할 영상을 찾을 수 없습니다.");
