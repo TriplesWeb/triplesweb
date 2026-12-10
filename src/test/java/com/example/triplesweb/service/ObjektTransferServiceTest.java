@@ -104,4 +104,17 @@ class ObjektTransferServiceTest {
         body.set("{\"results\":[],\"nextCursor\":{\"timestamp\":\"2026-10-25T10:00:00Z\",\"id\":\"id\"}}");
         assertThatThrownBy(() -> service.account("B", "", "")).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test void legacyIndexDisabledSkipsObjektTopInBothBaseAndLegacyModes() {
+        String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+        var baseTransfers = org.mockito.Mockito.mock(BaseObjektTransfers.class);
+        org.mockito.Mockito.when(baseTransfers.account(address, "")).thenReturn(java.util.Map.of("status", "available", "source", "base"));
+        var isolated = new ObjektTransferService(new ObjektIndexClient(baseUrl),
+                org.mockito.Mockito.mock(ArtistSnapshotService.class), baseTransfers, baseUrl, false);
+
+        assertThat(isolated.account("B", "", "", true)).containsEntry("status", "available").containsEntry("source", "base");
+        assertThat(isolated.account("B", "", "", false)).containsEntry("status", "unavailable");
+        // Only 1 request to cosmo by-nickname (cached on second call), 0 requests to objekt.top
+        assertThat(requests.get()).isEqualTo(1);
+    }
 }

@@ -746,7 +746,7 @@ class ObjektFeaturesTest {
         Map<String, Object> item = Map.of("id", "uuid", "slug", "sample");
         stubCatalog(List.of(item));
         when(market.owner(item, 1)).thenReturn(Map.of("status", "found", "serial", 1, "nickname", "테스트",
-                "address", "0xprivate", "tokenId", "30000001", "verifiedAt", "time", "explorerUrl", "https://abscan.org"));
+                "address", "0xprivate", "tokenId", "30000001", "verifiedAt", "time", "explorerUrl", "https://basescan.org"));
         mvc.perform(get("/cosmo/objekts/uuid/owner").param("serial", "1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.nickname").value("테스트"))
                 .andExpect(jsonPath("$.profileUrl").value("/cosmo/profiles/%ED%85%8C%EC%8A%A4%ED%8A%B8"))

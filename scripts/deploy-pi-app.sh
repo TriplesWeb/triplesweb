@@ -20,8 +20,9 @@ running_image() { docker inspect -f '{{.Config.Image}}' "$1"; }
 
 production_flags_enabled() {
   local flags
-  flags="$(docker inspect -f '{{range .Config.Env}}{{ $key := index (split . "=") 0 }}{{if or (eq $key "OBJEKT_MINT_CHAIN_ENABLED") (eq $key "FLYWAY_ENABLED")}}{{println .}}{{end}}{{end}}' "$1" 2>/dev/null)" &&
+  flags="$(docker inspect -f '{{range .Config.Env}}{{ $key := index (split . "=") 0 }}{{if or (eq $key "OBJEKT_MINT_CHAIN_ENABLED") (eq $key "OBJEKT_MINT_CHAIN_ID") (eq $key "FLYWAY_ENABLED")}}{{println .}}{{end}}{{end}}' "$1" 2>/dev/null)" &&
     grep -Fxq 'OBJEKT_MINT_CHAIN_ENABLED=true' <<<"$flags" &&
+    grep -Fxq 'OBJEKT_MINT_CHAIN_ID=8453' <<<"$flags" &&
     grep -Fxq 'FLYWAY_ENABLED=true' <<<"$flags"
 }
 

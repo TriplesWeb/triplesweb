@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Public collection index supplies serial -> token mapping; Abstract verifies current ownership. */
+/** Public collection index supplies serial -> token mapping; Base verifies current ownership. */
 @Service
 public class ObjektMarketDataService {
     @Value("${objekt.mints.chain-enabled:false}")
@@ -32,6 +32,8 @@ public class ObjektMarketDataService {
     private final String contract;
     private final ObjektSerialSupplyService serialSupply;
     private final ObjektLiveSettings live;
+    private final boolean legacyIndexEnabled;
+    private ObjektTokenHistoryService tokenHistory;
     private volatile Map<String, Long> mintCounts = Map.of();
     private volatile String mintsSignature = "0:0";
     private volatile long mintsRefreshedAt;
@@ -42,9 +44,10 @@ public class ObjektMarketDataService {
     public ObjektMarketDataService(
             @Value("${objekt.api.base-url:https://objekt.top/api/v1}") String indexUrl,
             @Value("${cosmo.api.base-url:https://api.cosmo.fans}") String cosmoUrl,
-            @Value("${abstract.indexer.rpc-url:https://api.mainnet.abs.xyz}") String rpcUrl,
-            @Value("${abstract.indexer.contract:0x99Bb83AE9bb0C0A6be865CaCF67760947f91Cb70}") String contract,
-            ObjektIndexClient historyIndex, ObjektSerialSupplyService serialSupply, ObjektLiveSettings live) {
+            @Value("${objekt.mints.rpc-url:https://base-rpc.publicnode.com}") String rpcUrl,
+            @Value("${objekt.mints.contract:0xfff1b07ea8439d571c35dd36e942c66e3f63f56c}") String contract,
+            ObjektIndexClient historyIndex, ObjektSerialSupplyService serialSupply, ObjektLiveSettings live,
+            @Value("${objekt.legacy-index.enabled:false}") boolean legacyIndexEnabled) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
@@ -55,10 +58,22 @@ public class ObjektMarketDataService {
         this.historyIndex = historyIndex;
         this.serialSupply = serialSupply;
         this.live = live;
+        this.legacyIndexEnabled = legacyIndexEnabled;
     }
 
     ObjektMarketDataService(String indexUrl, String cosmoUrl, String rpcUrl, String contract) {
-        this(indexUrl, cosmoUrl, rpcUrl, contract, new ObjektIndexClient(indexUrl), new ObjektSerialSupplyService(indexUrl), null);
+        this(indexUrl, cosmoUrl, rpcUrl, contract, true);
+    }
+
+    ObjektMarketDataService(String indexUrl, String cosmoUrl, String rpcUrl, String contract,
+            boolean legacyIndexEnabled) {
+        this(indexUrl, cosmoUrl, rpcUrl, contract, new ObjektIndexClient(indexUrl),
+                new ObjektSerialSupplyService(indexUrl), null, legacyIndexEnabled);
+    }
+
+    @Autowired(required = false)
+    void setTokenHistory(ObjektTokenHistoryService tokenHistory) {
+        this.tokenHistory = tokenHistory;
     }
 
     public boolean usesChainMints() {
@@ -82,7 +97,8 @@ public class ObjektMarketDataService {
     }
 
     public void refreshMintCounts() {
-        if (chainMints) return;
+        // 운영 검증 후 삭제 예정: objekt.legacy-index.enabled=false 기본값에서는 레거시 objekt.top 호출을 차단한다.
+        if (chainMints || !legacyIndexEnabled) return;
         try {
             installMintCounts(fetchExternalMintCounts());
         } catch (RuntimeException ignored) {
@@ -91,6 +107,10 @@ public class ObjektMarketDataService {
     }
 
     Map<String, Long> fetchExternalMintCounts() {
+        // 운영 검증 후 삭제 예정: objekt.legacy-index.enabled=false 기본값에서는 레거시 objekt.top 호출을 차단한다.
+        if (!legacyIndexEnabled) {
+            return Map.of();
+        }
         JsonNode rows = index.get().uri("/collections/rarity").retrieve().body(JsonNode.class);
         if (rows == null || !rows.isArray() || rows.isEmpty()) {
             throw new IllegalStateException("발행량 응답이 비어 있습니다.");
@@ -171,6 +191,10 @@ public class ObjektMarketDataService {
             return count == null ? Map.of("status", "unavailable")
                     : Map.of("status", "available", "count", count);
         }
+        if (!legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top serialSupply.view 호출 격리
+            return Map.of("status", "unavailable");
+        }
         return serialSupply.view(String.valueOf(item.getOrDefault("slug","")),offset,limit);
     }
 
@@ -184,11 +208,22 @@ public class ObjektMarketDataService {
     public Map<String, Object> owner(Map<String, Object> collection, long serial) {
         if (serial < 1) throw new IllegalArgumentException("시리얼은 1 이상의 정수로 입력해 주세요.");
         String slug = String.valueOf(collection.get("slug"));
-        JsonNode indexed = historyIndex.serialHistory(slug, serial);
-        if (indexed == null) return Map.of("status", "not_found");
-        if (indexed.path("hide").asBoolean()) return Map.of("status", "hidden");
-        String token = indexed.path("tokenId").asText();
-        if (token.isBlank()) return Map.of("status", "not_found");
+        String token;
+        JsonNode indexed = null;
+        if (tokenHistory != null) {
+            var resolved = tokenHistory.resolveSerial(slug, serial);
+            if (resolved.isEmpty()) return Map.of("status", "not_found");
+            token = Long.toString(resolved.get().tokenId());
+        } else if (!legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top historyIndex 폴백 격리
+            return Map.of("status", "not_found");
+        } else {
+            indexed = historyIndex.serialHistory(slug, serial);
+            if (indexed == null) return Map.of("status", "not_found");
+            if (indexed.path("hide").asBoolean()) return Map.of("status", "hidden");
+            token = indexed.path("tokenId").asText();
+            if (token.isBlank()) return Map.of("status", "not_found");
+        }
         if (!token.matches("[0-9]{1,78}")) throw new IllegalStateException("잘못된 토큰 응답입니다.");
 
         // COSMO metadata names now contain token ID, not collection serial. Never infer one from the other.
@@ -208,20 +243,22 @@ public class ObjektMarketDataService {
                 .retrieve().body(JsonNode.class);
         String result = chain == null ? "" : chain.path("result").asText();
         if (chain.has("error") || !result.matches("0x0{24}[0-9a-fA-F]{40}"))
-            throw new IllegalStateException("Abstract 소유자 검증에 실패했습니다.");
+            throw new IllegalStateException("Base 소유자 검증에 실패했습니다.");
         String address = "0x" + result.substring(26).toLowerCase(java.util.Locale.ROOT);
         if (address.equals("0x" + "0".repeat(40))) return Map.of("status", "burned");
 
         List<String> candidates = new ArrayList<>();
-        for (JsonNode transfer : indexed.path("transfers")) {
-            if (address.equalsIgnoreCase(transfer.path("to").asText()) && !transfer.path("nickname").isNull()) {
-                candidates.add(transfer.path("nickname").asText(""));
+        if (indexed != null) {
+            for (JsonNode transfer : indexed.path("transfers")) {
+                if (address.equalsIgnoreCase(transfer.path("to").asText()) && !transfer.path("nickname").isNull()) {
+                    candidates.add(transfer.path("nickname").asText(""));
+                }
             }
         }
         String nickname = resolveNickname(address, candidates);
         return Map.of("status", "found", "serial", serial, "tokenId", token, "address", address,
                 "nickname", nickname, "verifiedAt", Instant.now().toString(),
-                "explorerUrl", "https://abscan.org/token/" + contract + "?a=" + token);
+                "explorerUrl", "https://basescan.org/token/" + contract + "?a=" + token);
     }
 
     /** Indexed history is independent of live RPC health and is labelled as historical. */
@@ -233,6 +270,15 @@ public class ObjektMarketDataService {
     public Map<String, Object> serialLookup(Map<String, Object> collection, long serial, int page) {
         if (serial < 1 || page < 0) throw new IllegalArgumentException("시리얼과 페이지를 확인해 주세요.");
         String slug = String.valueOf(collection.get("slug"));
+        if (tokenHistory != null) {
+            long ttlMs = live != null ? live.historyTtlMs()
+                    : (ObjektLiveSettings.dropWindow(null) ? 60_000L : 120_000L);
+            return tokenHistory.lookupSerialHistory(slug, serial, page, ttlMs);
+        }
+        if (!legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top historyIndex 폴백 격리
+            return Map.of("status", "not_found");
+        }
         String cacheKey = slug + ":" + serial;
         long now = System.nanoTime();
         parsedSerials.entrySet().removeIf(entry -> now - entry.getValue().expiresAtNanos() >= 0);
@@ -304,12 +350,17 @@ public class ObjektMarketDataService {
         nicknames.entrySet().removeIf(entry -> entry.getValue().expiresAt <= now);
         NicknameCache cached = nicknames.get(address);
         if (cached != null) return cached.nickname;
-        try {
-            JsonNode profile = index.get().uri("/profiles/{address}", address).retrieve().body(JsonNode.class);
-            if (profile != null && address.equalsIgnoreCase(profile.path("address").asText()))
-                candidates.add(0, profile.path("nickname").asText(""));
-        } catch (RuntimeException ignored) {
-            // A public history candidate may still resolve when the profile service is unavailable.
+        if (tokenHistory != null) {
+            tokenHistory.findCachedNickname(address).ifPresent(name -> candidates.add(0, name));
+        } else if (legacyIndexEnabled) {
+            // 운영 검증 후 삭제 예정: 레거시 objekt.top 프로필 조회 격리
+            try {
+                JsonNode profile = index.get().uri("/profiles/{address}", address).retrieve().body(JsonNode.class);
+                if (profile != null && address.equalsIgnoreCase(profile.path("address").asText()))
+                    candidates.add(0, profile.path("nickname").asText(""));
+            } catch (RuntimeException ignored) {
+                // A public history candidate may still resolve when the profile service is unavailable.
+            }
         }
         for (String candidate : candidates.stream().filter(s -> !s.isBlank()).distinct().limit(3).toList()) {
             try {
@@ -318,6 +369,7 @@ public class ObjektMarketDataService {
                 if (account != null && address.equalsIgnoreCase(account.path("address").asText())) {
                     String nickname = account.path("nickname").asText(candidate);
                     nicknames.put(address, new NicknameCache(nickname, now + 300));
+                    if (tokenHistory != null) tokenHistory.rememberUser(address, nickname);
                     return nickname;
                 }
             } catch (RuntimeException ignored) {

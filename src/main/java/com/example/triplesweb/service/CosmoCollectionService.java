@@ -42,6 +42,8 @@ public class CosmoCollectionService {
     private final RestClient cosmo;
     private final RestClient index;
     private final ArtistSnapshotService artistSnapshot;
+    private final CosmoUserCacheService userCache;
+    private final BaseWalletHoldingsService baseHoldings;
     private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CachedNames> nicknameSearchCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CachedUser> userHints = new ConcurrentHashMap<>();
@@ -52,15 +54,24 @@ public class CosmoCollectionService {
         return t;
     });
 
+    @org.springframework.beans.factory.annotation.Autowired
     public CosmoCollectionService(ArtistSnapshotService artistSnapshot,
+            CosmoUserCacheService userCache,
+            BaseWalletHoldingsService baseHoldings,
             @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl,
             @Value("${objekt.api.base-url:https://objekt.top/api/v1}") String indexUrl) {
         this.artistSnapshot = artistSnapshot;
+        this.userCache = userCache;
+        this.baseHoldings = baseHoldings;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
         cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(factory).build();
         index = GzipRestClients.create(indexUrl, Duration.ofSeconds(2), Duration.ofSeconds(5));
+    }
+
+    CosmoCollectionService(ArtistSnapshotService artistSnapshot, String cosmoUrl, String indexUrl) {
+        this(artistSnapshot, null, null, cosmoUrl, indexUrl);
     }
 
     public Map<String, Object> search(String rawNickname, int page) {
@@ -348,6 +359,9 @@ public class CosmoCollectionService {
             resolvedNick = profile.path("nickname").asText(nickname);
             image = profile.path("profileImageUrl").asText("");
             rememberUser(resolvedNick, address, image);
+            if (userCache != null) {
+                userCache.remember(address, resolvedNick, image);
+            }
         }
         Cached shell = new Cached(resolvedNick, address, image, new CardBuffer(),
                 Instant.now().getEpochSecond() + CACHE_TTL_SEC, false);
@@ -357,6 +371,18 @@ public class CosmoCollectionService {
     }
 
     private void fillHoldings(Cached shell, String addrLower) {
+        if (baseHoldings != null && baseHoldings.enabled()) {
+            try {
+                List<Map<String, Object>> loaded = baseHoldings.loadHoldings(addrLower);
+                shell.cards.appendAll(loaded);
+                shell.complete = true;
+                shell.expiresAt = Instant.now().getEpochSecond() + CACHE_TTL_SEC;
+            } catch (RuntimeException ex) {
+                shell.failure = ex;
+                shell.complete = true;
+            }
+            return;
+        }
         try {
             Set<String> seenTokens = ConcurrentHashMap.newKeySet();
             Set<String> seenCursors = ConcurrentHashMap.newKeySet();
@@ -382,9 +408,10 @@ public class CosmoCollectionService {
      * Stale-while-revalidate용 전체 재적재. Suggest 힌트가 있으면 보유 목록을 겹쳐 불러온다.
      */
     private Cached loadProgressive(String nickname) {
+        boolean useBase = baseHoldings != null && baseHoldings.enabled();
         CachedUser hint = knownUser(nickname);
         CompletableFuture<JsonNode> hintedHoldings = null;
-        if (hint != null && isAddress(hint.address())) {
+        if (!useBase && hint != null && isAddress(hint.address())) {
             hintedHoldings = CompletableFuture.supplyAsync(
                     () -> fetchOwnedPage(hint.address().toLowerCase(Locale.ROOT), null));
         }
@@ -408,6 +435,15 @@ public class CosmoCollectionService {
         String image = profile.path("profileImageUrl").asText("");
         String addrLower = address.toLowerCase(Locale.ROOT);
         rememberUser(resolvedNick, address, image);
+        if (userCache != null) {
+            userCache.remember(address, resolvedNick, image);
+        }
+        if (useBase) {
+            CardBuffer cards = new CardBuffer();
+            cards.appendAll(baseHoldings.loadHoldings(addrLower));
+            return new Cached(resolvedNick, address, image, cards,
+                    Instant.now().getEpochSecond() + CACHE_TTL_SEC, true);
+        }
         Set<String> seenTokens = ConcurrentHashMap.newKeySet();
         Set<String> seenCursors = ConcurrentHashMap.newKeySet();
         CardBuffer cards = new CardBuffer();
@@ -511,6 +547,25 @@ public class CosmoCollectionService {
         String key = prefix.toLowerCase(Locale.ROOT);
         CachedNames cached = nicknameSearchCache.get(key);
         if (cached != null && cached.expiresAt > now) return cached.names;
+        if (userCache != null) {
+            try {
+                List<CosmoUserCacheService.CachedUser> found = userCache.searchCosmoOfficial(prefix, cap);
+                List<String> names = new ArrayList<>(found.size());
+                boolean exactPrefetch = false;
+                for (CosmoUserCacheService.CachedUser user : found) {
+                    names.add(user.nickname());
+                    rememberUser(user.nickname(), user.address(), user.profileImageUrl());
+                    if (!exactPrefetch && user.nickname().equalsIgnoreCase(prefix) && isAddress(user.address())) {
+                        exactPrefetch = true;
+                        prefetch(user.nickname());
+                    }
+                }
+                nicknameSearchCache.put(key, new CachedNames(List.copyOf(names), now + 20));
+                return names;
+            } catch (RuntimeException ignored) {
+                return List.of();
+            }
+        }
         try {
             JsonNode node = index.get()
                     .uri(builder -> builder.path("/users/search")
@@ -653,6 +708,15 @@ public class CosmoCollectionService {
             String artist = objekt.path("artist").asText("");
             if (!artist.isBlank() && !"triples".equalsIgnoreCase(artist)) return;
             cards.add(card(objekt, cards.size()));
+        }
+
+        synchronized void appendAll(List<Map<String, Object>> loadedCards) {
+            if (loadedCards == null || loadedCards.isEmpty()) return;
+            for (Map<String, Object> loaded : loadedCards) {
+                Map<String, Object> copy = new LinkedHashMap<>(loaded);
+                copy.put("receivedIndex", cards.size());
+                cards.add(Map.copyOf(copy));
+            }
         }
 
         synchronized List<Map<String, Object>> snapshot() {

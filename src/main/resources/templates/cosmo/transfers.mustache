@@ -40,7 +40,7 @@
 <div class="tr-facets">
 <div class="objekt-filter"><span class="objekt-filter-label">시즌</span><select data-season aria-label="시즌 필터"><option value="">전체</option></select></div>
 <div class="objekt-filter"><span class="objekt-filter-label">클래스</span><select data-class data-objekt-dropdown aria-label="클래스 필터"><option value="">전체</option></select></div>
-<div class="objekt-filter"><span class="objekt-filter-label">액션</span><select data-action data-objekt-dropdown aria-label="액션 필터"><option value="">전체</option><option value="mint">민트</option><option value="transfer">전송</option>{{#baseSelected}}<option value="burn">소각</option>{{/baseSelected}}</select></div>
+<div class="objekt-filter"><span class="objekt-filter-label">액션</span><select data-action data-objekt-dropdown aria-label="액션 필터"><option value="">전체</option><option value="exchange">교환</option><option value="sent">전송</option><option value="received">받은</option><option value="mint">민트</option><option value="spin">스핀</option></select></div>
 </div>
 <p class="tr-status" data-status role="status" aria-live="polite">계정 프로필에서 전송 내역을 선택해 주세요.</p>
 <div class="tr-loading" data-loading hidden aria-hidden="true"><div></div><div></div><div></div></div>
@@ -48,6 +48,6 @@
 <div class="tr-empty" data-empty hidden><span aria-hidden="true">↔</span><h3 data-empty-title>표시할 내역이 없습니다</h3><p data-empty-text>다른 검색어나 필터를 선택해 보세요.</p></div>
 <div class="tr-pagination"><button type="button" class="tr-more" data-more hidden>이전 내역 더 보기 ↓</button><button type="button" class="tr-retry" data-retry hidden>다시 시도</button></div>
 </section>
-<aside class="tr-note"><span aria-hidden="true">ⓘ</span><p>{{#baseSelected}}Base에서 수집한 전송 내역입니다. 표시된 토큰 ID는 카드 시리얼과 별개입니다. <span data-base-coverage></span>{{/baseSelected}}{{^baseSelected}}공개 인덱스에 반영된 전송 내역입니다. 반영이 늦을 수 있으며, 표시된 계정이 현재 소유자임을 뜻하지 않습니다. 시리얼은 인덱스 보고값으로 추정치가 포함될 수 있습니다.{{/baseSelected}}</p></aside>
+<aside class="tr-note"><span aria-hidden="true">ⓘ</span><p>{{#baseSelected}}Base에서 수집한 전송 내역입니다. 교환은 같은 거래에서 양쪽 전송이 확인된 경우에 표시합니다. 스핀 결과는 Base 전송 시각을 대조해 표시합니다. <span data-base-coverage></span>{{/baseSelected}}{{^baseSelected}}공개 인덱스에 반영된 전송 내역입니다. 반영이 늦을 수 있으며, 표시된 계정이 현재 소유자임을 뜻하지 않습니다. 시리얼은 인덱스 보고값으로 추정치가 포함될 수 있습니다.{{/baseSelected}}</p></aside>
 </main><script src="{{#asset}}/js/objekt-dropdown.js{{/asset}}" defer></script><script src="{{#asset}}/js/objekt-account-transfers.js{{/asset}}" defer></script>
 {{>layout/page-end}}

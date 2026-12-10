@@ -27,8 +27,7 @@
     }
     return node;
   }
-  function cardRow(row) {
-    const li = el('li', 'tr-row');
+  function cardParts(row) {
     const thumb = el('div', 'tr-thumb', 'OBJEKT');
     try {
       const url = new URL(row.thumbnailImage);
@@ -54,33 +53,79 @@
       serial.title = '공개 인덱스가 보고한 시리얼 · 추정치가 포함될 수 있습니다'; meta.append(serial);
     }
     card.append(meta);
+    return [thumb, card];
+  }
+  function timeCell(row) {
+    const time = el('time', 'tr-time', timeFormat.format(row.date));
+    time.dateTime = row.timestamp;
+    time.title = row.date.toLocaleString('ko-KR');
+    return time;
+  }
+  function spinRow(row) {
+    const li = el('li', 'tr-row tr-spin-row');
+    const sent = el('div', 'tr-spin-card');
+    sent.append(el('span', 'tr-peer-label', '보낸 카드'), ...cardParts(row));
+    const received = el('div', 'tr-spin-card');
+    received.append(el('span', 'tr-peer-label', '받은 카드'));
+    if (row.rewardTokenId) {
+      received.append(...cardParts({tokenId: row.rewardTokenId, transactionUrl: row.rewardTransactionUrl}));
+    } else {
+      received.append(el('span', 'tr-spin-empty', row.spinOutcome === 'fail' ? '보상 없음' : '보상 미확인'));
+    }
+    const outcome = {success: '성공', fail: '실패', pending: '확인 중', unknown: '결과 미확인'}[row.spinOutcome] || '결과 미확인';
+    const badge = el('span', `tr-badge tr-spin-result ${row.spinOutcome === 'success' ? 'in' : row.spinOutcome === 'fail' ? 'tr-spin-fail' : ''}`, outcome);
+    badge.title = 'Base 전송 기록을 대조한 결과';
+    li.append(timeCell(row), sent, received, badge, el('span', 'tr-spin-peer', '코스모 스핀'));
+    return li;
+  }
+  function activity(row) {
+    if (row.action === 'spin-reward') return 'received';
+    if (row.action && row.action !== 'transfer') return row.action;
+    if (row.direction === '보냄') return 'sent';
+    if (row.direction === '받음') return 'received';
+    return 'self';
+  }
+  function cardRow(row) {
+    if (row.action === 'spin') return spinRow(row);
+    const li = el('li', 'tr-row');
+    const [thumb, card] = cardParts(row);
     const direction = row.direction;
     const mint = row.action === 'mint';
     const badge = el('span', `tr-badge ${direction === '받음' ? 'in' : direction === '보냄' ? 'out' : ''}`,
-      mint ? (isBase ? '⊕ Base 발행' : '⊕ 민트') : row.action === 'burn' ? '소각' : `${direction === '받음' ? '↙ ' : direction === '보냄' ? '↗ ' : '↔ '}${direction}`);
+      mint ? (isBase ? '⊕ Base 발행' : '⊕ 민트') : row.action === 'burn' ? '소각' : row.action === 'exchange' ? '교환' : row.action === 'spin-reward' ? '스핀 보상' : `${direction === '받음' ? '↙ ' : direction === '보냄' ? '↗ ' : '↔ '}${direction}`);
     const peer = el('div', 'tr-peer');
     peer.append(el('span', 'tr-peer-label', direction === '받음' ? '보낸 계정' : direction === '보냄' ? '받는 계정' : '동일 계정'),
+      row.action === 'spin-reward' ? el('strong', '', '코스모 스핀') :
       mint || row.action === 'burn' ? el('strong', '', isBase ? '제로 주소' : '코스모 · 신규 발행') : accountLink(direction === '받음' ? row.fromNickname : direction === '보냄' ? row.toNickname : nickname));
-    const time = el('time', 'tr-time', timeFormat.format(row.date)); time.dateTime = row.timestamp;
-    time.title = row.date.toLocaleString('ko-KR'); time.append(el('small', '', '전송 시각'));
+    const time = timeCell(row);
+    time.append(el('small', '', '전송 시각'));
     li.append(thumb, card, badge, peer, time); return li;
   }
   function render() {
     const search = $('[data-search]').value.trim().toLocaleLowerCase();
     const isMemberNumber = memberNumberQueries.has(search);
-    const visible = rows.filter(row => (filter === 'all' || row.direction === filter) &&
+    const selectedAction = $('[data-action]').value;
+    const matching = rows.filter(row => (filter === 'all' || row.direction === filter) &&
       (!$('[data-season]').value || row.season === $('[data-season]').value) &&
       (!$('[data-class]').value || row.class === $('[data-class]').value) &&
-      (!$('[data-action]').value || (row.action || 'transfer') === $('[data-action]').value) &&
+      (!selectedAction || activity(row) === selectedAction) &&
       (isMemberNumber ? row.memberNumbers?.includes(search) :
-        [row.member, ...(row.memberSearch || []), row.collectionNo, row.collectionId, row.season, row.class, row.fromNickname, row.toNickname, row.reportedSerial, row.tokenId]
+        [row.member, ...(row.memberSearch || []), row.collectionNo, row.collectionId, row.season, row.class, row.fromNickname, row.toNickname, row.reportedSerial, row.tokenId, row.rewardTokenId]
           .some(value => String(value || '').toLocaleLowerCase().includes(search))));
+    const pairedRewards = new Set(matching.filter(row => row.action === 'spin' && row.rewardTokenId)
+      .map(row => `${row.rewardTransactionUrl}:${row.rewardTokenId}`));
+    const visible = matching.filter(row => row.action !== 'spin-reward' ||
+      !pairedRewards.has(`${row.transactionUrl}:${row.tokenId}`));
     const groups = new Map();
     visible.forEach(row => { const key = dayFormat.format(row.date); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); });
     const fragment = document.createDocumentFragment();
     groups.forEach((items, day) => {
       const section = el('section', 'tr-day'), heading = el('h3', '', day), list = el('ul');
-      heading.append(el('span', '', `${items.length}건`)); items.forEach(row => list.append(cardRow(row)));
+      const summary = selectedAction === 'spin'
+        ? `스핀 ${items.length}회 · 성공 ${items.filter(row => row.spinOutcome === 'success').length} · 실패 ${items.filter(row => row.spinOutcome === 'fail').length}`
+        : `${items.length}건`;
+      heading.append(el('span', '', summary));
+      items.forEach(row => list.append(cardRow(row)));
       section.append(heading, list); fragment.append(section);
     });
     timeline.replaceChildren(fragment);

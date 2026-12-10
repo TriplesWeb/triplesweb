@@ -45,11 +45,11 @@ docker() {
       *Config.Image*) [[ "$4" == new-id ]] && echo "$IMAGE" || echo "$RUNNING_IMAGE" ;;
       *Config.Env*)
         if [[ "$4" == restored-id ]]; then
-          printf '%s\n' "OBJEKT_MINT_CHAIN_ENABLED=$RESTORED_CHAIN_ENABLED" "FLYWAY_ENABLED=$RESTORED_FLYWAY_ENABLED"
+          printf '%s\n' "OBJEKT_MINT_CHAIN_ENABLED=$RESTORED_CHAIN_ENABLED" "OBJEKT_MINT_CHAIN_ID=$RESTORED_CHAIN_ID" "FLYWAY_ENABLED=$RESTORED_FLYWAY_ENABLED"
         elif [[ "$4" == new-id ]]; then
-          printf '%s\n' 'OBJEKT_MINT_CHAIN_ENABLED=true' 'FLYWAY_ENABLED=true'
+          printf '%s\n' 'OBJEKT_MINT_CHAIN_ENABLED=true' 'OBJEKT_MINT_CHAIN_ID=8453' 'FLYWAY_ENABLED=true'
         else
-          printf '%s\n' "OBJEKT_MINT_CHAIN_ENABLED=$CHAIN_ENABLED" "FLYWAY_ENABLED=$FLYWAY_ENABLED"
+          printf '%s\n' "OBJEKT_MINT_CHAIN_ENABLED=$CHAIN_ENABLED" "OBJEKT_MINT_CHAIN_ID=$CHAIN_ID" "FLYWAY_ENABLED=$FLYWAY_ENABLED"
         fi ;;
     esac
   elif [[ "$1 $2" == 'image inspect' ]]; then
@@ -89,8 +89,9 @@ docker() {
     case "$3" in
       *Config.Image*) echo "$WANT_IMAGE" ;;
       *Config.Env*)
-        [[ "$3" == *OBJEKT_MINT_CHAIN_ENABLED* && "$3" == *FLYWAY_ENABLED* ]] || return 91
+        [[ "$3" == *OBJEKT_MINT_CHAIN_ENABLED* && "$3" == *OBJEKT_MINT_CHAIN_ID* && "$3" == *FLYWAY_ENABLED* ]] || return 91
         [[ -z "$CHAIN_ENABLED" ]] || echo "OBJEKT_MINT_CHAIN_ENABLED=$CHAIN_ENABLED"
+        [[ -z "$CHAIN_ID" ]] || echo "OBJEKT_MINT_CHAIN_ID=$CHAIN_ID"
         [[ -z "$FLYWAY_ENABLED" ]] || echo "FLYWAY_ENABLED=$FLYWAY_ENABLED" ;;
       *) return 92 ;;
     esac
@@ -110,7 +111,8 @@ curl() {
 
 class DeploymentBehaviorTests(unittest.TestCase):
     def run_deploy(self, previous_tree="tree", failure="none", same_image=False,
-                   chain_enabled="true", flyway_enabled="true", restored_chain="true", restored_flyway="true"):
+                   chain_enabled="true", chain_id="8453", flyway_enabled="true",
+                   restored_chain="true", restored_chain_id="8453", restored_flyway="true"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "functions.sh").write_text(FUNCTIONS)
@@ -121,8 +123,9 @@ class DeploymentBehaviorTests(unittest.TestCase):
                    "MIGRATIONS_TREE": "tree", "PREVIOUS_TREE": previous_tree,
                    "FAILURE": failure, "APP_READY_TIMEOUT_SECONDS": "1",
                    "RUNNING_IMAGE": "ghcr.io/triplesweb/triplesweb:" + ("new" if same_image else "old"),
-                   "CHAIN_ENABLED": chain_enabled, "FLYWAY_ENABLED": flyway_enabled,
-                   "RESTORED_CHAIN_ENABLED": restored_chain, "RESTORED_FLYWAY_ENABLED": restored_flyway}
+                   "CHAIN_ENABLED": chain_enabled, "CHAIN_ID": chain_id, "FLYWAY_ENABLED": flyway_enabled,
+                   "RESTORED_CHAIN_ENABLED": restored_chain, "RESTORED_CHAIN_ID": restored_chain_id,
+                   "RESTORED_FLYWAY_ENABLED": restored_flyway}
             result = subprocess.run(["bash", "run.sh"], cwd=root, env=env,
                                     capture_output=True, text=True, timeout=10)
             return result, (root / "calls").read_text(), (root / ".env").read_text()
@@ -167,15 +170,17 @@ class DeploymentBehaviorTests(unittest.TestCase):
             (root / ".dev-retired").touch()
             (root / ".env").write_text("APP_PORT=8090\n")
             (root / ".deploy-migration-tree").write_text("tree\n")
-            for chain, flyway, pulse, expected in [
-                ("true", "true", "true", "skip=true"), ("false", "true", "true", "skip=false"),
-                ("true", "false", "true", "skip=false"), ("", "true", "true", "skip=false"),
-                ("true", "", "true", "skip=false"), ("true", "true", "false", "skip=false"),
-                ("true", "true", '"true"', "skip=false"),
+            for chain, chain_id, flyway, pulse, expected in [
+                ("true", "8453", "true", "true", "skip=true"), ("false", "8453", "true", "true", "skip=false"),
+                ("true", "2741", "true", "true", "skip=false"), ("true", "", "true", "true", "skip=false"),
+                ("true", "8453", "false", "true", "skip=false"), ("", "8453", "true", "true", "skip=false"),
+                ("true", "8453", "", "true", "skip=false"), ("true", "8453", "true", "false", "skip=false"),
+                ("true", "8453", "true", '"true"', "skip=false"),
             ]:
-                with self.subTest(chain=chain, flyway=flyway, pulse=pulse):
+                with self.subTest(chain=chain, chain_id=chain_id, flyway=flyway, pulse=pulse):
                     env = {**os.environ, "PI_DEPLOY_PATH": str(root), "WANT_IMAGE": "image:sha",
-                           "MIGRATIONS_TREE": "tree", "CHAIN_ENABLED": chain, "FLYWAY_ENABLED": flyway, "PULSE": pulse}
+                           "MIGRATIONS_TREE": "tree", "CHAIN_ENABLED": chain, "CHAIN_ID": chain_id,
+                           "FLYWAY_ENABLED": flyway, "PULSE": pulse}
                     result = subprocess.run(["bash", "-s"], input=PREFLIGHT_SETUP + PREFLIGHT, env=env,
                                             capture_output=True, text=True, timeout=10)
                     self.assertEqual(result.returncode, 0, result.stderr)
