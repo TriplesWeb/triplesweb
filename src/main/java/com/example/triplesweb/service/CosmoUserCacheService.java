@@ -24,27 +24,69 @@ public class CosmoUserCacheService {
 
     public record CachedUser(String address, String nickname, String profileImageUrl) {}
 
+    private static final String ZERO_ADDRESS = "0x" + "0".repeat(40);
+    private static final int MAX_FALLBACK_LOOKUPS_PER_CALL = 10;
+    private static final long FRESH_CACHE_TTL_MS = Duration.ofMinutes(5).toMillis();
+    private static final long NEGATIVE_CACHE_TTL_MS = Duration.ofMinutes(5).toMillis();
+    private static final int MAX_COOLDOWN_CACHE_SIZE = 2_000;
+
     private final JdbcTemplate jdbc;
     private final CosmoTokenProvider tokens;
     private final RestClient cosmo;
+    private final RestClient objekt;
+    private final boolean nicknameFallbackEnabled;
+    private final Map<String, Long> freshCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+                    return size() > MAX_COOLDOWN_CACHE_SIZE;
+                }
+            });
+    private final Map<String, Long> negativeCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+                    return size() > MAX_COOLDOWN_CACHE_SIZE;
+                }
+            });
 
     @Autowired
     public CosmoUserCacheService(
             JdbcTemplate jdbc,
             CosmoTokenProvider tokens,
-            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl) {
+            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl,
+            @Value("${objekt.api.base-url:https://objekt.top/api/v1}") String objektUrl,
+            @Value("${objekt.nickname-fallback.enabled:true}") boolean nicknameFallbackEnabled) {
         this.jdbc = jdbc;
         this.tokens = tokens;
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+        var cosmoFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2)).build());
-        factory.setReadTimeout(Duration.ofSeconds(3));
-        this.cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(factory).build();
+        cosmoFactory.setReadTimeout(Duration.ofSeconds(3));
+        this.cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(cosmoFactory).build();
+        this.objekt = buildObjektClient(objektUrl);
+        this.nicknameFallbackEnabled = nicknameFallbackEnabled;
+    }
+
+    CosmoUserCacheService(JdbcTemplate jdbc, CosmoTokenProvider tokens, String cosmoUrl) {
+        this(jdbc, tokens, cosmoUrl, "", false);
     }
 
     CosmoUserCacheService(JdbcTemplate jdbc, CosmoTokenProvider tokens, RestClient cosmo) {
         this.jdbc = jdbc;
         this.tokens = tokens;
         this.cosmo = cosmo;
+        this.objekt = null;
+        this.nicknameFallbackEnabled = false;
+    }
+
+    private static RestClient buildObjektClient(String objektUrl) {
+        if (objektUrl == null || objektUrl.isBlank()) {
+            return null;
+        }
+        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2)).build());
+        factory.setReadTimeout(Duration.ofSeconds(2));
+        return RestClient.builder().baseUrl(objektUrl).requestFactory(factory).build();
     }
 
     public void remember(String address, String nickname, String profileImageUrl) {
@@ -73,6 +115,95 @@ public class CosmoUserCacheService {
                 SELECT nickname FROM cosmo_user_cache WHERE address = ? LIMIT 1
                 """, rs -> rs.next() ? rs.getString("nickname") : null, addr);
         return found == null || found.isBlank() ? Optional.empty() : Optional.of(found);
+    }
+
+    public Map<String, String> findNicknamesByAddresses(Collection<String> addresses) {
+        if (jdbc == null || addresses == null || addresses.isEmpty()) return Map.of();
+        List<String> normalized = addresses.stream()
+                .map(CosmoUserCacheService::normalizeAddress)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (normalized.isEmpty()) return Map.of();
+        String placeholders = String.join(",", Collections.nCopies(normalized.size(), "?"));
+        Map<String, String> found = new LinkedHashMap<>();
+        jdbc.query("SELECT address, nickname FROM cosmo_user_cache WHERE address IN (" + placeholders + ")",
+                rs -> {
+                    String addr = normalizeAddress(rs.getString("address"));
+                    String nickname = rs.getString("nickname");
+                    if (addr != null && nickname != null && !nickname.isBlank()) {
+                        found.put(addr, nickname);
+                    }
+                }, normalized.toArray());
+        return Collections.unmodifiableMap(found);
+    }
+
+    public Optional<String> resolveNicknameByAddress(String address) {
+        String addr = normalizeAddress(address);
+        if (addr == null) return Optional.empty();
+        String resolved = resolveNicknamesByAddresses(List.of(addr)).get(addr);
+        return resolved == null || resolved.isBlank() ? Optional.empty() : Optional.of(resolved);
+    }
+
+    public Map<String, String> resolveNicknamesByAddresses(Collection<String> addresses) {
+        if (addresses == null || addresses.isEmpty()) return Map.of();
+        List<String> normalized = addresses.stream()
+                .map(CosmoUserCacheService::normalizeAddress)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (normalized.isEmpty()) return Map.of();
+
+        Map<String, String> result = new LinkedHashMap<>(findNicknamesByAddresses(normalized));
+        if (!nicknameFallbackEnabled || objekt == null) {
+            return Collections.unmodifiableMap(result);
+        }
+
+        long now = System.currentTimeMillis();
+        int attempted = 0;
+        for (String addr : normalized) {
+            if (attempted >= MAX_FALLBACK_LOOKUPS_PER_CALL) break;
+            if (ZERO_ADDRESS.equals(addr)) continue;
+            if (isCooldownActive(freshCache, addr, now) || isCooldownActive(negativeCache, addr, now)) continue;
+            attempted++;
+            Optional<String> fetched = fetchObjektProfileNickname(addr);
+            if (fetched.isPresent()) {
+                String nickname = fetched.get();
+                remember(addr, nickname, "");
+                freshCache.put(addr, now + FRESH_CACHE_TTL_MS);
+                result.put(addr, nickname);
+            } else {
+                negativeCache.put(addr, now + NEGATIVE_CACHE_TTL_MS);
+            }
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private Optional<String> fetchObjektProfileNickname(String addr) {
+        try {
+            JsonNode profile = objekt.get()
+                    .uri("/profiles/{address}", addr)
+                    .header("User-Agent", "triplesweb/1.0")
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (profile == null) return Optional.empty();
+            String respAddr = normalizeAddress(profile.path("address").asText(""));
+            String nickname = profile.path("nickname").asText("").trim();
+            if (!addr.equals(respAddr) || nickname.isBlank() || nickname.length() > 120) {
+                return Optional.empty();
+            }
+            return Optional.of(nickname);
+        } catch (RuntimeException ignored) {
+            return Optional.empty();
+        }
+    }
+
+    private static boolean isCooldownActive(Map<String, Long> cache, String addr, long now) {
+        Long expiresAt = cache.get(addr);
+        if (expiresAt == null) return false;
+        if (expiresAt > now) return true;
+        cache.remove(addr, expiresAt);
+        return false;
     }
 
     public List<CachedUser> searchPrefixFromCache(String prefix, int limit) {

@@ -26,8 +26,12 @@ class ObjektTokenHistoryServiceTest {
     private HttpServer server;
     private JdbcTemplate jdbc;
     private ObjektMarketDataService marketData;
+    private String serverUrl;
     private final AtomicInteger legacyIndexCalls = new AtomicInteger();
+    private final AtomicInteger profileCalls = new AtomicInteger();
     private final AtomicInteger gapGetLogsCalls = new AtomicInteger();
+    private final AtomicReference<Integer> profileStatus = new AtomicReference<>(200);
+    private final AtomicReference<String> profileBody = new AtomicReference<>("{}");
     private final AtomicReference<String> getLogsResponse = new AtomicReference<>("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}");
     private final AtomicReference<String> getBlockResponse = new AtomicReference<>("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"timestamp\":\"0x67500000\"}}");
 
@@ -52,8 +56,13 @@ class ObjektTokenHistoryServiceTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
+            int status = 200;
             String body;
-            if (path.contains("/collections/") || path.contains("/profiles/")) {
+            if (path.contains("/profiles/")) {
+                profileCalls.incrementAndGet();
+                status = profileStatus.get();
+                body = profileBody.get();
+            } else if (path.contains("/collections/")) {
                 legacyIndexCalls.incrementAndGet();
                 body = "{}";
             } else if (path.contains("nft-metadata")) {
@@ -73,12 +82,13 @@ class ObjektTokenHistoryServiceTest {
             }
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.sendResponseHeaders(status, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
         server.start();
-        String url = "http://127.0.0.1:" + server.getAddress().getPort();
+        serverUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+        String url = serverUrl;
         var resolver = new ObjektSerialResolver(jdbc);
         var userCache = new CosmoUserCacheService(jdbc, null, url);
         // Use a single 50k gap chunk (67670000..67677475) in tests
@@ -165,5 +175,118 @@ class ObjektTokenHistoryServiceTest {
         assertThat((Map<String, Object>) lookup.get("owner")).containsEntry("nickname", "UserC");
         var rows = (List<Map<String, Object>>) lookup.get("transfers");
         assertThat(rows).extracting(r -> r.get("nickname")).containsExactly("UserC", "UserB");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void returnsEmptyNicknameWithoutAddressOrExplorerUrlWhenNicknameIsUncachedOrBurned() {
+        String uncached = "0x4444444444444444444444444444444444444444";
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000004', 'uncached-slug', 'Divine02', 'triples', 10, NULL)");
+        jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700200, 1, '0xmint', 40000004, '0x0000000000000000000000000000000000000000', '" + uncached + "', 1732000100)");
+
+        var lookup = marketData.serialLookup(Map.of("slug", "uncached-slug"), 10, 0);
+        assertThat((Map<String, Object>) lookup.get("owner"))
+                .containsEntry("status", "indexed")
+                .containsEntry("nickname", "")
+                .doesNotContainKey("address")
+                .doesNotContainKey("explorerUrl")
+                .doesNotContainKey("profileUrl");
+        var rows = (List<Map<String, Object>>) lookup.get("transfers");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0))
+                .containsEntry("nickname", "")
+                .doesNotContainKey("address")
+                .doesNotContainKey("explorerUrl");
+
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000005', 'burned-slug', 'Divine02', 'triples', 11, NULL)");
+        jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700201, 1, '0xburn', 40000005, '" + uncached + "', '0x0000000000000000000000000000000000000000', 1732000200)");
+        var burned = marketData.serialLookup(Map.of("slug", "burned-slug"), 11, 0);
+        assertThat((Map<String, Object>) burned.get("owner"))
+                .containsEntry("status", "burned")
+                .doesNotContainKey("address")
+                .doesNotContainKey("explorerUrl");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void prioritizesObjektApiOverwritesDbCacheAndSkipsWithinCooldown() {
+        String addr = "0x5555555555555555555555555555555555555555";
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000006', 'fallback-slug', 'Divine02', 'triples', 12, NULL)");
+        jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700300, 1, '0xmintfb', 40000006, '0x0000000000000000000000000000000000000000', '" + addr + "', 1732000300)");
+        jdbc.execute("INSERT INTO cosmo_user_cache VALUES ('" + addr + "', 'StaleNick', '', 1731000000000)");
+
+        profileStatus.set(200);
+        profileBody.set("{\"address\":\"" + addr + "\",\"nickname\":\"YeonJiFan\"}");
+        var fallbackUserCache = new CosmoUserCacheService(jdbc, null, serverUrl, serverUrl, true);
+        var fallbackHistory = new ObjektTokenHistoryService(jdbc, new ObjektSerialResolver(jdbc), fallbackUserCache, serverUrl, "0xfff", 67670000L, 67677476L);
+
+        var first = fallbackHistory.lookupSerialHistory("fallback-slug", 12, 0, 60_000L);
+        assertThat((Map<String, Object>) first.get("owner"))
+                .containsEntry("status", "indexed")
+                .containsEntry("nickname", "YeonJiFan")
+                .containsEntry("profileUrl", "/cosmo/profiles/YeonJiFan")
+                .doesNotContainKey("address")
+                .doesNotContainKey("explorerUrl");
+        assertThat(profileCalls.get()).isEqualTo(1);
+        assertThat(fallbackUserCache.findNicknameByAddress(addr)).contains("YeonJiFan");
+
+        // Second lookup within cooldown hits fresh cache with 0 additional HTTP calls
+        var second = fallbackHistory.lookupSerialHistory("fallback-slug", 12, 0, 60_000L);
+        assertThat((Map<String, Object>) second.get("owner")).containsEntry("nickname", "YeonJiFan");
+        assertThat(profileCalls.get()).isEqualTo(1);
+
+        // findCachedNickname (used by /owner verification) also calls API first and updates DB cache
+        String ownerAddr = "0x6666666666666666666666666666666666666666";
+        profileBody.set("{\"address\":\"" + ownerAddr + "\",\"nickname\":\"OwnerNick\"}");
+        assertThat(fallbackHistory.findCachedNickname(ownerAddr)).contains("OwnerNick");
+        assertThat(profileCalls.get()).isEqualTo(2);
+        assertThat(fallbackHistory.findCachedNickname(ownerAddr)).contains("OwnerNick");
+        assertThat(profileCalls.get()).isEqualTo(2);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void fallsBackToDbCacheOn502AndReturnsEmptyNicknameWhenBothUnavailable() {
+        String addr502WithDb = "0x7777777777777777777777777777777777777777";
+        String addr404NoDb = "0x8888888888888888888888888888888888888888";
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000007', 'fail-502-slug', 'Divine02', 'triples', 13, NULL)");
+        jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700400, 1, '0xtx502', 40000007, '0x0000000000000000000000000000000000000000', '" + addr502WithDb + "', 1732000400)");
+        jdbc.execute("INSERT INTO cosmo_user_cache VALUES ('" + addr502WithDb + "', 'DbFallbackNick', '', 1731000000000)");
+        jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000008', 'fail-404-slug', 'Divine02', 'triples', 14, NULL)");
+        jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700401, 1, '0xtx404', 40000008, '0x0000000000000000000000000000000000000000', '" + addr404NoDb + "', 1732000500)");
+
+        var fallbackUserCache = new CosmoUserCacheService(jdbc, null, serverUrl, serverUrl, true);
+        var fallbackHistory = new ObjektTokenHistoryService(jdbc, new ObjektSerialResolver(jdbc), fallbackUserCache, serverUrl, "0xfff", 67670000L, 67677476L);
+
+        profileStatus.set(502);
+        profileBody.set("{\"error\":\"bad gateway\"}");
+        var res502 = fallbackHistory.lookupSerialHistory("fail-502-slug", 13, 0, 60_000L);
+        assertThat((Map<String, Object>) res502.get("owner"))
+                .containsEntry("status", "indexed")
+                .containsEntry("nickname", "DbFallbackNick")
+                .containsEntry("profileUrl", "/cosmo/profiles/DbFallbackNick")
+                .doesNotContainKey("address")
+                .doesNotContainKey("explorerUrl");
+        assertThat(profileCalls.get()).isEqualTo(1);
+        // Negative cached: second call does not re-hit /profiles/
+        fallbackHistory.lookupSerialHistory("fail-502-slug", 13, 0, 60_000L);
+        assertThat(profileCalls.get()).isEqualTo(1);
+
+        profileStatus.set(404);
+        profileBody.set("{\"error\":\"not found\"}");
+        var res404 = fallbackHistory.lookupSerialHistory("fail-404-slug", 14, 0, 60_000L);
+        assertThat((Map<String, Object>) res404.get("owner"))
+                .containsEntry("status", "indexed")
+                .containsEntry("nickname", "")
+                .doesNotContainKey("address")
+                .doesNotContainKey("explorerUrl")
+                .doesNotContainKey("profileUrl");
+        var rows404 = (List<Map<String, Object>>) res404.get("transfers");
+        assertThat(rows404).hasSize(1);
+        assertThat(rows404.get(0))
+                .containsEntry("nickname", "")
+                .doesNotContainKey("address")
+                .doesNotContainKey("explorerUrl");
+        assertThat(profileCalls.get()).isEqualTo(2);
     }
 }
