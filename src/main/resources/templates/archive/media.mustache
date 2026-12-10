@@ -46,7 +46,7 @@
             <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
                 {{#navItems}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}{{#hasSubs}} data-media-subtab-trigger aria-expanded="false"{{#active}} aria-controls="mediaSubtabMenu"{{/active}}{{/hasSubs}}>
-                    {{label}}{{#hasSubs}}<span class="header-chevron" aria-hidden="true"></span>{{/hasSubs}}
+                    {{label}}
                 </a>
                 {{/navItems}}
             </nav>
@@ -72,28 +72,26 @@
                     <input type="hidden" name="members" value="{{.}}">
                     {{/selectedMembers}}
                 </div>
-                <div class="ar-filter-tools media-filter-tools">
-                    <div class="media-filter-cluster">
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label" id="mediaSortLabel">정렬</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaSort" name="sort" aria-labelledby="mediaSortLabel">
-                                    {{#sortOptions}}
-                                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
-                                    {{/sortOptions}}
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
-                        </div>
-                        {{>partials/date-range-filter}}
-                        <div class="objekt-filter ar-member-filter relative{{#hasSelectedMembers}} is-filtered{{/hasSelectedMembers}}">
-                            <span class="objekt-filter-label">멤버</span>
-                            <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaMemberToggle" aria-expanded="false" aria-controls="mediaMemberPanel">
-                                <span class="truncate" data-member-toggle-label>{{memberToggleLabel}}</span>
-                                <span class="ar-member-count" id="mediaMemberCount"{{^hasSelectedMembers}} hidden{{/hasSelectedMembers}}>{{selectedMemberCount}}</span>
-                                <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
-                            </button>
-                        </div>
+                <div class="ar-filter-tools objekt-filter-bar">
+                    <div class="objekt-filter ar-sort relative">
+                        <span class="objekt-filter-label" id="mediaSortLabel">정렬</span>
+                        <span class="ar-sort-control objekt-filter-control objekt-filter-select-wrap">
+                            <select id="mediaSort" name="sort" aria-labelledby="mediaSortLabel">
+                                {{#sortOptions}}
+                                <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                                {{/sortOptions}}
+                            </select>
+                            <span class="material-symbols-outlined objekt-filter-caret" aria-hidden="true">arrow_drop_down</span>
+                        </span>
+                    </div>
+                    {{>partials/date-range-filter}}
+                    <div class="objekt-filter ar-member-filter relative{{#hasSelectedMembers}} is-filtered{{/hasSelectedMembers}}">
+                        <span class="objekt-filter-label">멤버</span>
+                        <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaMemberToggle" aria-expanded="false" aria-controls="mediaMemberPanel">
+                            <span class="truncate" data-member-toggle-label>{{memberToggleLabel}}</span>
+                            <span class="ar-member-count" id="mediaMemberCount"{{^hasSelectedMembers}} hidden{{/hasSelectedMembers}}>{{selectedMemberCount}}</span>
+                            <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
+                        </button>
                     </div>
                     <div class="ar-search-row media-filter-search">
                         <details class="media-search-disclosure"{{#hasSearchQuery}} open{{/hasSearchQuery}}>
@@ -302,7 +300,7 @@
             </div>
             <div class="site-modal-body">
                 <div class="ar-toolbar media-toolbar media-pick-toolbar">
-                    <form class="ar-filter-tools media-filter-tools media-pick-mini" id="mediaPickMini">
+                    <form class="ar-filter-tools media-pick-mini" id="mediaPickMini">
                         <div class="objekt-filter ar-sort">
                             <span class="objekt-filter-label">분류</span>
                             <span class="ar-sort-control">

@@ -160,7 +160,7 @@ ${read('css/media-page.css')}
     <div class="site-modal-panel">
       <div class="site-modal-body">
         <div class="ar-toolbar media-toolbar media-pick-toolbar">
-          <form class="ar-filter-tools media-filter-tools media-pick-mini" id="mediaPickMini">
+          <form class="ar-filter-tools media-pick-mini" id="mediaPickMini">
             <div class="objekt-filter ar-sort">
               <span class="objekt-filter-label">분류</span>
               <span class="ar-sort-control">
@@ -1134,6 +1134,9 @@ async function verifyMediaManagement(browser, artifactDir) {
 <style>
 ${read('css/site-ui.css')}
 ${read('css/site-header.css')}
+${read('css/archive-page.css')}
+${read('css/objekt-filter.css')}
+${read('css/search-control.css')}
 ${read('css/media-page.css')}
 </style></head>
 <body class="site-page media-page">
@@ -1148,7 +1151,7 @@ ${read('css/media-page.css')}
       <a class="site-section-tab" href="/media/official?tab=behind">비하인드</a>
       <a class="site-section-tab" href="/media/official?tab=secret">시크릿베이스</a>
       <a class="site-section-tab" href="/media/official?tab=shorts">Shorts &amp; 릴스</a>
-      <a class="site-section-tab is-active" href="/media/official?tab=music" aria-current="page" aria-controls="mediaSubtabMenu" aria-expanded="false" data-media-subtab-trigger>음방<span class="header-chevron"></span></a>
+      <a class="site-section-tab is-active" href="/media/official?tab=music" aria-current="page" aria-controls="mediaSubtabMenu" aria-expanded="false" data-media-subtab-trigger>음방</a>
       <a class="site-section-tab" href="/media/official?tab=fancam">직캠</a>
       <a class="site-section-tab" href="/media/official?tab=contents">기타 콘텐츠</a>
       <a class="site-section-tab" href="/media/official?tab=external">외부 콘텐츠</a>
@@ -1166,9 +1169,32 @@ ${read('css/media-page.css')}
         <a class="site-section-tab" href="/media/official?tab=music&amp;sub=year">연말</a>
       </div>
     </div>
-    <form id="mediaFilterForm" method="get" action="/media/official">
-      <select id="mediaSort" name="sort"><option value="latest">최신순</option></select>
-    </form>
+    <section class="ar-panel ar-toolbar media-toolbar">
+      <form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">
+        <div class="ar-filter-tools objekt-filter-bar">
+          <div class="objekt-filter ar-sort">
+            <span class="objekt-filter-label">정렬</span>
+            <span class="ar-sort-control objekt-filter-control objekt-filter-select-wrap">
+              <select id="mediaSort" name="sort"><option value="latest">최신순</option></select>
+            </span>
+          </div>
+          <div class="objekt-filter ar-date-filter">
+            <span class="objekt-filter-label">날짜</span>
+            <button type="button" class="ar-date-toggle objekt-filter-control">전체</button>
+          </div>
+          <div class="objekt-filter ar-member-filter">
+            <span class="objekt-filter-label">멤버</span>
+            <button type="button" class="ar-member-toggle objekt-filter-control">멤버 선택</button>
+          </div>
+          <div class="ar-search-row media-filter-search">
+            <details class="media-search-disclosure">
+              <summary class="site-btn">영상 검색</summary>
+              <div class="search-control"><input class="search-control__input" type="search" name="q" aria-label="영상 제목 검색"></div>
+            </details>
+          </div>
+        </div>
+      </form>
+    </section>
   </section>
   <section class="media-shorts is-preview">
     <div class="media-shorts__head"><h2>Shorts &amp; 릴스</h2></div>
@@ -1187,6 +1213,22 @@ ${read('css/media-page.css')}
     await parentTab.click();
     await subMenu.waitFor();
     assert.equal(await parentTab.getAttribute('aria-expanded'), 'true');
+    const toolbar = subtabPage.locator('.media-filters .media-toolbar');
+    const searchToggle = toolbar.locator('summary');
+    const verifyToolbarLayout = async () => {
+      const menuBox = await subMenu.boundingBox();
+      const filterGrid = toolbar.locator('.objekt-filter-bar');
+      const gridBox = await filterGrid.boundingBox();
+      const [sortBox, dateBox, memberBox] = await Promise.all(
+        (await filterGrid.locator(':scope > .objekt-filter').all()).map(filter => filter.boundingBox())
+      );
+      assert.ok(menuBox.y + menuBox.height <= (await toolbar.boundingBox()).y, 'subtabs must leave room for the toolbar');
+      assert.ok(Math.abs(sortBox.x - gridBox.x) <= 1 && Math.abs(memberBox.x + memberBox.width - gridBox.x - gridBox.width) <= 1);
+      assert.ok(Math.abs(sortBox.width - dateBox.width) <= 1 && Math.abs(dateBox.width - memberBox.width) <= 1);
+      assert.equal(sortBox.y, memberBox.y);
+      assert.ok((await searchToggle.boundingBox()).y >= memberBox.y + memberBox.height);
+    };
+    await verifyToolbarLayout();
 
     const mobileLayout = await subtabPage.evaluate(() => {
       const nav = document.querySelector('nav.media-tabs');
@@ -1230,7 +1272,7 @@ ${read('css/media-page.css')}
     assert.equal(mobileLayout.subPad, '8.8px');
     assert.equal(await subtabPage.locator('.media-shorts__head .media-shorts__more a').getAttribute('href'),
       '/media/official?tab=shorts');
-    await subtabPage.screenshot({ path: path.join(artifactDir, 'media-subtabs-mobile.png') });
+    await subtabPage.locator('.media-filters').screenshot({ path: path.join(artifactDir, 'media-subtabs-mobile.png') });
 
     await parentTab.press('ArrowDown');
     assert.equal(await subMenu.locator(':focus').textContent(), '인가');
@@ -1240,6 +1282,7 @@ ${read('css/media-page.css')}
     await subtabPage.setViewportSize({ width: 1280, height: 800 });
     await subtabPage.locator('.media-shorts__grid + .media-shorts__more').waitFor();
     await parentTab.click();
+    await verifyToolbarLayout();
     const desktopLayout = await subtabPage.evaluate(() => {
       const nav = document.querySelector('nav.media-tabs');
       const subs = document.querySelector('.media-subtabs');
@@ -1262,10 +1305,11 @@ ${read('css/media-page.css')}
     assert.equal(desktopLayout.pad, mobileLayout.subPad);
     assert.equal(desktopLayout.border, mobileLayout.subBorder);
     assert.equal(desktopLayout.groupBorder, mobileLayout.groupBorder);
-    await subtabPage.screenshot({ path: path.join(artifactDir, 'media-subtabs-desktop.png') });
+    await subtabPage.locator('.media-filters').screenshot({ path: path.join(artifactDir, 'media-subtabs-desktop.png') });
 
-    await subtabPage.locator('header').click();
+    await searchToggle.click();
     await subMenu.waitFor({ state: 'hidden' });
+    await toolbar.getByRole('searchbox').waitFor();
     const linkPreview = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await linkPreview.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <style>

@@ -54,7 +54,7 @@
             return;
         }
         const left = Math.min(tab.left - bar.left, bar.width - menu.offsetWidth);
-        menu.style.left = Math.max(0, left) + 'px';
+        menu.style.marginInlineStart = Math.max(0, left) + 'px';
     }
 
     function setSubtabMenu(open, returnFocus = false) {

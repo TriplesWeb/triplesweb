@@ -116,19 +116,14 @@ body.media-page {
     z-index: 26;
 }
 
-.media-tabs .header-chevron {
-    margin-inline-start: 0.45rem;
-    margin-inline-end: 0.15rem;
-}
-
 .media-page .media-tab-bar > .media-subtabs {
-    top: calc(100% + 0.25rem);
-    left: 0;
+    position: static;
     display: flex;
     gap: 0.125rem;
     width: max-content;
     min-width: 0;
     max-width: 100%;
+    margin-block-start: 0.25rem;
     overflow-x: auto;
 }
 
@@ -165,26 +160,8 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     width: 100%;
 }
 
-.media-page .media-toolbar .media-filter-tools {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    width: 100%;
-    gap: 0.75rem;
-}
-
-.media-page .media-filters .media-filter-tools {
-    flex-direction: column;
-    align-items: stretch;
-}
-
-.media-page .media-filter-cluster {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-}
-
 .media-page .media-filters .media-filter-search {
+    grid-column: 1 / -1;
     width: 100%;
     min-width: 0;
     margin: 0;
@@ -243,16 +220,15 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .media-search-disclosure::details-content,
-    .media-tabs .header-chevron { transition: none; }
+    .media-search-disclosure::details-content { transition: none; }
 }
 
-.media-page .media-toolbar .ar-sort.objekt-filter {
+.media-page .media-pick-mini .ar-sort.objekt-filter {
     flex: 0 0 auto;
     width: auto;
 }
 
-.media-page .media-toolbar .ar-sort-control {
+.media-page .media-pick-mini .ar-sort-control {
     min-width: 7rem;
 }
 
@@ -266,8 +242,8 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     outline-offset: 2px;
 }
 
-.media-page .media-toolbar .ar-date-filter.objekt-filter,
-.media-page .media-toolbar .ar-member-filter.objekt-filter {
+.media-page .media-pick-mini .ar-date-filter.objekt-filter,
+.media-page .media-pick-mini .ar-member-filter.objekt-filter {
     flex: 0 0 auto;
     width: auto;
     min-width: 10.5rem;
@@ -614,6 +590,8 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 .media-page .media-toolbar .media-pick-mini {
+    display: flex;
+    align-items: center;
     gap: 0.5rem;
     justify-content: flex-start;
 }
@@ -1884,7 +1862,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 
     .media-filters { gap: 12px; padding-bottom: 16px; }
 
-    .media-tab-bar {
+    .media-tab-bar:not(:has(> .media-subtabs:not([hidden]))) {
         position: sticky;
         top: 64px;
         background: var(--site-ui-bg);
@@ -1909,27 +1887,19 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 
     .media-page .media-tab-bar > .media-subtabs .site-section-tab { min-height: 44px; }
 
-    .media-page .media-filters .media-filter-tools,
-    .media-page .media-filters .media-filter-cluster {
-        gap: 0.5rem;
-    }
+    .media-page .media-filters .ar-filter-tools { gap: 0.5rem; }
 
     .media-page .media-filters .media-toolbar { padding: 0.75rem; }
 
-    .media-page .media-filters .media-filter-cluster { position: relative; }
-
-    .media-page .media-filters .media-filter-cluster > .objekt-filter {
+    .media-page .media-filters .ar-filter-tools > .objekt-filter {
         display: grid;
-        flex: 1 1 0;
         gap: 0.2rem;
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .media-page .media-filters .media-filter-cluster .ar-sort-control { min-width: 0; }
-
-    .media-page .media-filters .media-filter-cluster .ar-date-filter { position: static; }
-    .media-page .media-filters .media-filter-cluster .ar-date-popover { min-width: 0; width: min(19rem, 100%); }
-    .media-page .media-filters .media-filter-cluster .ar-member-toggle { gap: 0.2rem; padding-inline: 0.45rem 0.25rem; }
+    .media-page .media-filters .ar-date-filter { position: static; }
+    .media-page .media-filters .ar-date-popover { min-width: 0; width: min(19rem, 100%); }
+    .media-page .media-filters .ar-member-toggle { gap: 0.2rem; padding-inline: 0.45rem 0.25rem; }
 
     .media-page .media-filters .media-filter-search { align-items: flex-end; }
     .media-filter-search .search-control { min-width: 0; }

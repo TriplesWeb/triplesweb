@@ -434,9 +434,9 @@ class MediaArchiveControllerTest {
         assertThat(previewPage.select(".media-shell .ar-section-title h2").eachText())
                 .containsExactly("재생목록", "유튜브 아카이브", "Shorts & 릴스");
         assertThat(previewPage.select("#mediaFilterForm .media-filter-search .search-control input[name=q]")).hasSize(1);
-        assertThat(previewPage.select("#mediaFilterForm .media-filter-cluster > .objekt-filter > .objekt-filter-label").eachText())
+        assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .objekt-filter > .objekt-filter-label").eachText())
                 .containsExactly("정렬", "날짜", "멤버");
-        assertThat(previewPage.select("#mediaFilterForm .media-filter-cluster + .media-filter-search")).hasSize(1);
+        assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .ar-member-filter + .media-filter-search")).hasSize(1);
         assertThat(previewPage.select("#mediaPickMini select, #mediaPickMini #mediaPickSearch").eachAttr("id"))
                 .containsExactly("mediaPickTab", "mediaPickSort", "mediaPickSearch");
         assertThat(previewPage.select("#ytModalMembers + #ytModalUnit, #ytModalAlbum").eachAttr("id"))
@@ -713,6 +713,7 @@ class MediaArchiveControllerTest {
         var page = Jsoup.parse(html);
         assertThat(page.select(".media-tabs a[href=/media/official?tab=secret][aria-controls=mediaSubtabMenu][aria-expanded=false]"))
                 .hasSize(1);
+        assertThat(page.select(".media-tabs .header-chevron")).isEmpty();
         assertThat(page.select(".media-tabs + #mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "시즌1", "시즌2");
     }
