@@ -47,30 +47,18 @@ public class MediaShortsPolicy {
     private String officialChannelId;
 
     enum Decision {
-        ACCEPTED(null),
-        VIDEO_UNAVAILABLE("유튜브 원본 정보를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."),
-        AUDIENCE_UNAVAILABLE("유튜브 채널 구독자 수를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."),
-        GROUP_REQUIRED("유튜브 원본 제목이나 설명에 트리플에스 또는 tripleS 표기가 필요합니다."),
-        MEMBER_REQUIRED("유튜브 원본 제목에 트리플에스 멤버 활동명이나 본명이 필요합니다."),
-        UNRELATED("트리플에스와 무관한 인물이나 영상으로 분류되었습니다."),
-        FAN_CONTENT("유튜브 원본 제목이나 해시태그의 팬 영상 표기로 등록할 수 없습니다."),
-        NEGATIVE_CONTENT("유튜브 원본 제목에 쇼츠 등록 제한 문구가 있습니다."),
-        LOW_SUBSCRIBERS("구독자 수가 1만 명 이하인 채널은 원본 제목이나 설명에 한글 트리플에스 표기가 필요합니다.");
-
-        private final String message;
-
-        Decision(String message) {
-            this.message = message;
-        }
+        ACCEPTED,
+        VIDEO_UNAVAILABLE,
+        AUDIENCE_UNAVAILABLE,
+        GROUP_REQUIRED,
+        MEMBER_REQUIRED,
+        UNRELATED,
+        FAN_CONTENT,
+        NEGATIVE_CONTENT,
+        LOW_SUBSCRIBERS;
 
         boolean needsRetry() {
             return this == VIDEO_UNAVAILABLE || this == AUDIENCE_UNAVAILABLE;
-        }
-    }
-
-    public static final class Rejected extends RuntimeException {
-        private Rejected(Decision decision) {
-            super(decision.message);
         }
     }
 
@@ -173,11 +161,4 @@ public class MediaShortsPolicy {
         return accepted;
     }
 
-    String requireRegistration(String youtubeId, Set<String> memberNames) {
-        List<ChannelVideo> originals = youtube.fetchChannelVideos(List.of(youtubeId)).stream()
-                .filter(video -> video != null && youtubeId.equals(video.id())).toList();
-        Decision decision = evaluate(originals, Set.of(), memberNames, null).getOrDefault(youtubeId, Decision.VIDEO_UNAVAILABLE);
-        if (decision != Decision.ACCEPTED) throw new Rejected(decision);
-        return originals.get(0).channelId();
-    }
 }

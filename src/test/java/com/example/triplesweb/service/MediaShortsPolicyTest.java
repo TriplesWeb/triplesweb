@@ -11,10 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class MediaShortsPolicyTest {
     @Test
@@ -62,21 +59,6 @@ class MediaShortsPolicyTest {
         }
         assertThat(policy.eligible(List.of(video("member", "external", "트리플에스 정혜린의 챌린지", "")),
                 Set.of(), names, Map.of())).containsExactly("member");
-    }
-
-    @Test
-    void checksTheActualYoutubeSourceForManualRegistration() {
-        YoutubeDataApiClient youtube = mock(YoutubeDataApiClient.class);
-        MediaShortsPolicy policy = policy(youtube);
-        when(youtube.fetchChannelVideos(any())).thenReturn(
-                List.of(video("verified", "official", "Fan made", "")),
-                List.of(video("rejected", "external", "동명이인 카에데", "#트리플에스")),
-                List.of());
-        assertThat(policy.requireRegistration("verified", Set.of())).isEqualTo("official");
-        assertThatThrownBy(() -> policy.requireRegistration("rejected", Set.of("카에데")))
-                .isInstanceOf(MediaShortsPolicy.Rejected.class).hasMessageContaining("무관한");
-        assertThatThrownBy(() -> policy.requireRegistration("missing", Set.of()))
-                .isInstanceOf(MediaShortsPolicy.Rejected.class).hasMessageContaining("원본 정보");
     }
 
     private static MediaShortsPolicy policy(YoutubeDataApiClient youtube) {

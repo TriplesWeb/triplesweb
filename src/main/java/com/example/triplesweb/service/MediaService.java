@@ -262,10 +262,8 @@ public class MediaService {
         String storedTab = mediaTab(tab);
         if (storedTab == null) storedTab = MediaTabClassifier.tabFor(dto.getTitle());
         storedTab = visibleTab(storedTab, dto.getTitle(), true);
-        String verifiedChannel = MediaTab.SHORTS.getKey().equals(storedTab) ? verifyShortsRegistration(ytId) : null;
         Media entity = mediaRepository.findByYoutubeIdIgnoreCase(ytId)
                 .orElseGet(() -> Media.builder().youtubeId(ytId).build());
-        if (verifiedChannel != null) entity.setChannelId(verifiedChannel);
         entity.setTab(storedTab);
         entity.setAdminClassified(true);
         entity.setMediaTitle(dto.getTitle() == null ? "" : dto.getTitle());
@@ -686,10 +684,6 @@ public class MediaService {
         if (existing.isEmpty()) return false;
         Media media = existing.get();
         String nextTab = mediaTab(tab);
-        String targetTab = nextTab == null ? media.getTab() : nextTab;
-        if (MediaTab.SHORTS.getKey().equals(targetTab) && !shortsPolicy.officialChannel(media.getChannelId())) {
-            media.setChannelId(verifyShortsRegistration(media.getYoutubeId()));
-        }
         media.setDescription(storeAdminDescription(description));
         media.setPublishedOn(parseDate(publishedOn));
         replaceArtists(media, artistNames);
@@ -700,10 +694,6 @@ public class MediaService {
         media.setSubsection(adminSubsection(media.getTab(), subsection));
         evictCatalog();
         return true;
-    }
-
-    private String verifyShortsRegistration(String youtubeId) {
-        return shortsPolicy.requireRegistration(youtubeId, MediaHashtags.externalMemberTags(artistRepository.findAll()));
     }
 
     private String mediaTab(String tab) {
