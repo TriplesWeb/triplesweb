@@ -995,6 +995,11 @@ ${read('css/media-page.css')}
     </div>
     <form id="mediaFilterForm" method="get" action="/media/official"></form>
   </section>
+  <section class="media-shorts is-preview">
+    <div class="media-shorts__head"><h2>Shorts &amp; 릴스</h2></div>
+    <div class="media-shorts__grid"></div>
+    <div class="media-shorts__more"><a href="/media/official?tab=shorts">전체 보기</a></div>
+  </section>
 </main>
 <script>${read('js/media-page.js')}</script>
 </body></html>`, { waitUntil: 'load' });
@@ -1007,6 +1012,8 @@ ${read('css/media-page.css')}
       const children = [...subs.querySelectorAll('.site-section-tab')];
       const parentTop = parents[0].getBoundingClientRect().top;
       const subTop = children[0].getBoundingClientRect().top;
+      const activeParent = nav.querySelector(':scope > [aria-current="page"]').getBoundingClientRect();
+      const parentRow = nav.getBoundingClientRect();
       const before = subs.getBoundingClientRect().left;
       nav.scrollLeft = 120;
       const after = subs.getBoundingClientRect().left;
@@ -1020,6 +1027,7 @@ ${read('css/media-page.css')}
         subsBelow: subTop >= nav.getBoundingClientRect().bottom - 2,
         subsStay: Math.abs(after - before) < 1,
         parentScrolls: nav.scrollWidth > nav.clientWidth + 8,
+        activeParentVisible: activeParent.left >= parentRow.left - 1 && activeParent.right <= parentRow.right + 1,
         subScrolls: subs.scrollWidth > subs.clientWidth + 8,
         pickerHidden: getComputedStyle(picker).display === 'none',
         groupBorder: subStyle.borderLeftWidth,
@@ -1036,6 +1044,7 @@ ${read('css/media-page.css')}
     assert.equal(mobileLayout.subsBelow, true);
     assert.equal(mobileLayout.subsStay, true);
     assert.equal(mobileLayout.parentScrolls, true);
+    assert.equal(mobileLayout.activeParentVisible, true);
     assert.equal(mobileLayout.subScrolls, true);
     assert.equal(mobileLayout.pickerHidden, true);
     assert.equal(mobileLayout.groupBorder, '1px');
@@ -1043,6 +1052,8 @@ ${read('css/media-page.css')}
     assert.equal(mobileLayout.subColor, 'rgb(0, 245, 212)');
     assert.equal(mobileLayout.subBorder, 'rgb(0, 245, 212)');
     assert.equal(mobileLayout.subPad, '8.8px');
+    assert.equal(await subtabPage.locator('.media-shorts__head .media-shorts__more a').getAttribute('href'),
+      '/media/official?tab=shorts');
     await subtabPage.screenshot({ path: path.join(artifactDir, 'media-subtabs-mobile.png') });
 
     await subtabPage.setViewportSize({ width: 1280, height: 800 });
@@ -1050,7 +1061,8 @@ ${read('css/media-page.css')}
       const nav = document.querySelector('nav.media-tabs');
       const subs = document.querySelector('.media-subtabs');
       return subs.parentElement === nav
-        && subs.previousElementSibling?.getAttribute('href') === '/media/official?tab=music';
+        && subs.previousElementSibling?.getAttribute('href') === '/media/official?tab=music'
+        && document.querySelector('.media-shorts__grid + .media-shorts__more');
     });
     const desktopLayout = await subtabPage.evaluate(() => {
       const nav = document.querySelector('nav.media-tabs');

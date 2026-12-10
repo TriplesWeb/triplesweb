@@ -35,8 +35,8 @@
                         <path d="M10 9.15v5.7l5.4-2.85L10 9.15z" fill="#fff"></path>
                     </svg>
                 </a>
-                <button type="button" class="ar-submit" id="mediaAddOpen" data-admin-only>미디어 추가</button>
-                <button type="button" class="ar-submit" id="mediaNavOpen" data-admin-only>탭 관리</button>
+                <button type="button" class="ar-submit site-btn site-btn--primary" id="mediaAddOpen" data-admin-only>미디어 추가</button>
+                <button type="button" class="ar-submit site-btn" id="mediaNavOpen" data-admin-only>탭 관리</button>
             </div>
         </div>
     </header>
@@ -82,6 +82,12 @@
                     {{/selectedMembers}}
                 </div>
                 <div class="ar-filter-tools media-filter-tools">
+                    <div class="ar-search-row media-filter-search">
+                        {{<partials/ui/search-control}}
+                            {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
+                        {{/partials/ui/search-control}}
+                        <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
+                    </div>
                     <div class="media-filter-cluster">
                         <div class="objekt-filter ar-sort">
                             <span class="objekt-filter-label" id="mediaSortLabel">정렬</span>
@@ -94,7 +100,6 @@
                                 <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
                             </span>
                         </div>
-                        {{>partials/date-range-filter}}
                         <div class="objekt-filter ar-member-filter relative{{#hasSelectedMembers}} is-filtered{{/hasSelectedMembers}}">
                             <span class="objekt-filter-label">멤버</span>
                             <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaMemberToggle" aria-expanded="false" aria-controls="mediaMemberPanel">
@@ -103,14 +108,7 @@
                                 <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
                             </button>
                         </div>
-                    </div>
-                    <div class="ar-search-row media-filter-search">
-                        {{<partials/ui/search-control}}
-                            {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
-                        {{/partials/ui/search-control}}
-                    </div>
-                    <div class="media-filter-end">
-                        <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
+                        {{>partials/date-range-filter}}
                     </div>
                 </div>
             </form>
@@ -124,10 +122,10 @@
 
     {{#isAll}}{{^shortsOnly}}
     <section class="media-feature is-collapsed" aria-label="재생목록">
-        <div class="media-feature__head">
+        <div class="ar-section-title media-feature__head">
             <h2>재생목록</h2>
-            <span>FEATURED</span>
-            <button type="button" class="media-feature__toggle" aria-expanded="false" aria-controls="mediaFeatureBody" aria-label="재생목록 펼치기">+</button>
+            <span class="media-feature__label">FEATURED</span>
+            <button type="button" class="site-btn site-btn--icon media-feature__toggle" aria-expanded="false" aria-controls="mediaFeatureBody" aria-label="재생목록 펼치기">+</button>
         </div>
         <div class="media-feature__layout" id="mediaFeatureBody">
             <a class="media-feature__hero is-empty" href="/media/official">
@@ -164,7 +162,7 @@
 
     {{^shortsOnly}}
     <section class="media-archive" aria-label="유튜브 및 미디어 아카이브">
-        <div class="media-archive__head">
+        <div class="ar-section-title media-archive__head">
             <h2>유튜브 아카이브</h2>
             <div class="media-cols" data-media-cols-filter>
                 <button type="button" class="media-cols-toggle" data-media-cols-toggle
@@ -227,7 +225,7 @@
 
     {{#hasShorts}}
     <section class="media-shorts{{#shortsPreview}} is-preview{{/shortsPreview}}" aria-label="Shorts와 릴스">
-        <div class="media-shorts__head">
+        <div class="ar-section-title media-shorts__head">
             <h2>Shorts &amp; 릴스</h2>
         </div>
         <div class="media-shorts__grid">
@@ -286,7 +284,7 @@
         {{/shorts}}
         {{#shortsPreview}}
         <div class="media-shorts__more">
-            <a href="{{shortsTabHref}}">더보기</a>
+            <a class="site-btn site-btn--sm" href="{{shortsTabHref}}" aria-label="Shorts와 릴스 전체 보기">전체 보기</a>
         </div>
         {{/shortsPreview}}
         {{#shortsOnly}}

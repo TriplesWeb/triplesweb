@@ -147,8 +147,7 @@ body.media-page {
     gap: 0.75rem;
 }
 
-.media-page .media-filter-cluster,
-.media-page .media-filter-end {
+.media-page .media-filter-cluster {
     display: flex;
     align-items: center;
     gap: 0.65rem;
@@ -162,10 +161,6 @@ body.media-page {
     margin: 0;
     padding: 0;
     border: 0;
-}
-
-.media-page .media-filter-end:has(.ar-reset[hidden]) {
-    display: none;
 }
 
 .media-page .media-toolbar .ar-sort.objekt-filter {
@@ -1113,17 +1108,13 @@ body.media-page {
     .media-intro__row { flex-wrap: wrap; }
     .media-page .media-toolbar .media-filter-tools,
     .media-page .media-filter-cluster,
-    .media-page .media-filter-search,
-    .media-page .media-filter-end {
+    .media-page .media-filter-search {
         flex-wrap: wrap;
         justify-content: center;
         max-width: 100%;
         min-width: 0;
     }
-    .media-page .media-filter-cluster,
-    .media-page .media-filter-end {
-        flex-basis: 100%;
-    }
+    .media-page .media-filter-cluster { flex-basis: 100%; }
     .media-page .media-toolbar .media-filter-search {
         flex: 0 1 min(100%, 27rem);
     }
@@ -1677,6 +1668,13 @@ body.media-page {
     }
 }
 
+@media (min-width: 761px) {
+    .media-page .media-filters .media-filter-search,
+    .media-filter-cluster > .ar-member-filter { order: 1; }
+
+    .media-shell .ar-section-title h2::before { content: none; }
+}
+
 @media (max-width: 760px) {
     .media-shell {
         padding-left: max(16px, env(safe-area-inset-left));
@@ -1684,9 +1682,17 @@ body.media-page {
     }
 
     .media-intro { padding: 18px 0 12px; }
-    .media-intro__copy h1 { font-size: 26px; }
-    .media-intro__actions .ar-submit,
+    .media-crumb { display: none; }
+    .media-intro__row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .media-intro__copy h1 { font-size: 26px; line-height: 1.25; }
+    .media-intro__actions { display: contents; }
+    .media-intro__actions .ar-submit { min-height: 44px; }
     .media-intro__actions .media-channel {
+        justify-self: end;
         min-width: 44px;
         min-height: 44px;
     }
@@ -1697,9 +1703,9 @@ body.media-page {
         position: sticky;
         top: 64px;
         z-index: 25;
-        margin-inline: -16px;
-        padding-inline: 16px;
-        background: rgba(12, 13, 16, 0.94);
+        margin-inline: 0;
+        padding-inline: 0;
+        background: var(--site-ui-bg);
         scroll-snap-type: x proximity;
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
@@ -1712,7 +1718,7 @@ body.media-page {
         scroll-snap-align: start;
     }
 
-    .media-page .media-tabs .media-subtabs { display: none; }
+    .media-page .media-filters .site-section-tab:focus-visible { outline-offset: -3px; }
 
     .media-page .media-filters > .media-subtabs {
         display: flex;
@@ -1728,7 +1734,7 @@ body.media-page {
 
     .media-page .media-filters > .media-subtabs::-webkit-scrollbar { display: none; }
 
-    .media-page .media-filters:has(> .media-subtabs) .media-subtab-picker { display: none; }
+    .media-page .media-filters:has(.media-subtabs) .media-subtab-picker { display: none; }
 
     .media-subtab-picker {
         display: block;
@@ -1784,18 +1790,27 @@ body.media-page {
 
     .media-page .media-filter-cluster { display: contents; }
 
-    .media-page .media-toolbar .media-filter-search,
-    .media-page .media-filter-end,
-    .media-page .media-toolbar .ar-date-filter.objekt-filter {
+    .media-page .media-filters .media-toolbar { padding: 0.75rem; }
+
+    .media-page .media-filters .media-filter-search,
+    .media-page .media-filters .ar-date-filter.objekt-filter {
         grid-column: 1 / -1;
         width: 100%;
-        flex: none;
     }
 
-    .media-page .media-toolbar .media-filter-search { order: -1; }
-    .media-page .media-toolbar .ar-member-filter.objekt-filter { order: 0; }
-    .media-page .media-toolbar .ar-date-filter.objekt-filter { order: 1; }
-    .media-page .media-filter-end { order: 2; }
+    .media-page .media-filters .media-filter-search { flex-wrap: nowrap; }
+    .media-filter-search .search-control { min-width: 0; }
+
+    .media-page .media-filters .media-filter-search a.ar-reset {
+        flex: 0 0 auto;
+        min-height: 48px;
+    }
+
+    .media-page .media-toolbar .media-pick-mini .ar-date-filter.objekt-filter {
+        grid-column: 1 / -1;
+        order: 1;
+        flex: none;
+    }
 
     .media-page .media-toolbar .ar-sort.objekt-filter,
     .media-page .media-toolbar .ar-date-filter.objekt-filter,
@@ -1947,7 +1962,21 @@ body.media-page {
         bottom: 6px;
     }
 
-    .media-feature { gap: 12px; padding-bottom: 28px; }
+    .media-shell .ar-section-title h2 { font-size: 1.15rem; }
+    .media-feature { gap: 12px; padding-bottom: 20px; }
+    .media-feature__head {
+        padding: 0.25rem 0.75rem;
+        border: 1px solid var(--site-ui-border);
+        border-radius: 0.85rem;
+        background: var(--site-ui-panel);
+    }
+    .media-feature__label { display: none; }
+    .media-feature__toggle {
+        width: 44px;
+        height: 44px;
+        min-height: 44px;
+    }
+    .media-archive { gap: 12px; padding-bottom: 24px; }
     .media-feature__caption { right: 14px; bottom: 14px; left: 14px; }
     .media-feature__caption strong { font-size: 18px; }
     .media-playlist { max-height: 22rem; padding: 14px; }
@@ -1958,16 +1987,16 @@ body.media-page {
         max-height: none;
     }
 
-    .media-shorts { margin: 0 -16px; padding: 24px 16px 36px; }
+    .media-shorts { margin: 0; padding: 16px 0 32px; }
+    .media-shorts__head { margin-bottom: 12px; }
+    .media-shorts__head .media-shorts__more { margin: 0; }
+    .media-shorts__head .media-shorts__more a { min-height: 44px; }
 
     .media-shorts.is-preview .media-shorts__grid {
         display: flex;
         gap: 12px;
-        margin-inline: -16px;
-        padding-inline: 16px;
         overflow-x: auto;
         scroll-snap-type: x mandatory;
-        scroll-padding-inline: 16px;
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
     }

@@ -18,51 +18,53 @@
         placeScroll = window.scrollY;
     }
 
-    function revealActiveMediaTab() {
-        document.querySelectorAll('.media-tabbar [aria-current="page"]').forEach((tab) => {
-            const scroller = tab.parentElement;
-            if (!scroller) return;
-            const delta = tab.getBoundingClientRect().left - scroller.getBoundingClientRect().left
-                - (scroller.clientWidth - tab.offsetWidth) / 2;
-            if (Math.abs(delta) > 1) scroller.scrollLeft += delta;
-        });
-    }
+    const compactMediaQuery = window.matchMedia('(max-width: 760px)');
 
-    revealActiveMediaTab();
-
-    const mobileSubtabQuery = window.matchMedia('(max-width: 760px)');
-
-    function revealSubtab(subs) {
-        const current = subs.querySelector('[aria-current="page"]');
+    function revealMediaTab(scroller) {
+        const current = scroller.querySelector(':scope > [aria-current="page"]');
         if (!current) return;
-        const row = subs.getBoundingClientRect();
+        const row = scroller.getBoundingClientRect();
         const item = current.getBoundingClientRect();
         if (item.left >= row.left - 1 && item.right <= row.right + 1) return;
-        subs.scrollLeft += item.left - row.left - (row.width - item.width) / 2;
+        scroller.scrollLeft += item.left - row.left - (row.width - item.width) / 2;
     }
 
-    // 속탭 모양은 데스크톱과 같고, 좁은 화면에서만 탭 다음 줄로 내린다.
-    function placeMobileSubtabs() {
+    function placeMediaTabs() {
         const filters = document.querySelector('section.media-filters');
         const nav = filters?.querySelector('nav.media-tabs');
         if (!filters || !nav) return;
+        revealMediaTab(nav);
         const subs = nav.querySelector(':scope > .media-subtabs')
             || filters.querySelector(':scope > .media-subtabs');
         filters.querySelectorAll(':scope > .media-subtabs').forEach((node) => {
             if (node !== subs) node.remove();
         });
         if (!subs) return;
-        if (mobileSubtabQuery.matches) {
-            nav.after(subs);
-            revealSubtab(subs);
+        if (compactMediaQuery.matches) {
+            if (nav.nextElementSibling !== subs) nav.after(subs);
+            revealMediaTab(subs);
             return;
         }
         const active = nav.querySelector(':scope > a.site-section-tab[aria-current="page"]');
         if (active && subs.parentElement !== nav) active.after(subs);
     }
 
-    placeMobileSubtabs();
-    mobileSubtabQuery.addEventListener('change', placeMobileSubtabs);
+    function placeMediaLayout() {
+        placeMediaTabs();
+        const preview = document.querySelector('.media-shorts.is-preview');
+        const more = preview?.querySelector('.media-shorts__more');
+        if (!more) return;
+        if (compactMediaQuery.matches) {
+            const head = preview.querySelector('.media-shorts__head');
+            if (head && more.parentElement !== head) head.appendChild(more);
+        } else {
+            const grid = preview.querySelector('.media-shorts__grid');
+            if (grid && grid.nextElementSibling !== more) grid.after(more);
+        }
+    }
+
+    placeMediaLayout();
+    compactMediaQuery.addEventListener('change', placeMediaLayout);
 
     function selectedMembers() {
         if (!window.MemberPortraitPicker || !panel) return [];
@@ -358,8 +360,7 @@
                 if (picker && nextPicker) picker.replaceWith(document.importNode(nextPicker, true));
                 else if (picker) picker.remove();
                 else if (nextPicker) shell.querySelector('.media-tabs')?.after(document.importNode(nextPicker, true));
-                placeMobileSubtabs();
-                revealActiveMediaTab();
+                placeMediaLayout();
                 const catalog = document.getElementById('mediaCatalog');
                 const nextCatalog = doc.getElementById('mediaCatalog');
                 if (catalog && nextCatalog) {

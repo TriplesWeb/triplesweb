@@ -34,6 +34,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -220,7 +222,7 @@ class MediaArchiveControllerTest {
                 .andExpect(content().string(not(containsString("채널 동기화"))))
                 .andExpect(content().string(containsString("ar-page-jump")))
                 .andExpect(content().string(containsString("name=\"go\"")))
-                .andExpect(content().string(containsString("더보기")))
+                .andExpect(content().string(containsString("Shorts와 릴스 전체 보기")))
                 .andExpect(content().string(containsString("추천 동영상")))
                 .andExpect(content().string(not(containsString("쇼츠 추가"))))
                 .andExpect(content().string(containsString("Shorts &amp; 릴스")))
@@ -372,9 +374,11 @@ class MediaArchiveControllerTest {
         MediaDto shortClip = video(20, "shorts",
                 "트리플에스가 말아주는 폭풍 칼군무 퍼포먼스 #MCOUNTDOWN #엠카운트다운 #tripleS",
                 "1:39", "2026-10-24");
+        shortClip.setYoutubeId("95eQDCrx8jQ");
         shortClip.setArtistNames("코토네");
         MediaDto stage = video(21, "music", "tripleS - Baby Flower 260614 @ INKIGAYO",
                 "0:44", "2026-06-14");
+        stage.setYoutubeId("0RtEjnwfnPI");
         stage.setChannelId(com.example.triplesweb.media.MediaSubsection.INKIGAYO_CHANNEL);
         when(media.listAll()).thenReturn(List.of(shortClip, stage));
         when(media.allByTab("music")).thenReturn(List.of(stage, shortClip));
@@ -395,7 +399,20 @@ class MediaArchiveControllerTest {
                 });
         String preview = mvc.perform(get("/media/official"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(preview).select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
+        var previewPage = Jsoup.parse(preview);
+        assertThat(previewPage.select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
+        assertThat(previewPage.select(".media-shell .ar-section-title h2").eachText())
+                .containsExactly("재생목록", "유튜브 아카이브", "Shorts & 릴스");
+        assertThat(previewPage.select("#mediaFilterForm .media-filter-search .search-control input[name=q]")).hasSize(1);
+        assertThat(previewPage.select("#mediaFilterForm .media-filter-search .site-btn--reset")).hasSize(1);
+        assertThat(previewPage.select(".media-shorts__more a.site-btn").attr("href"))
+                .startsWith("/media/official?tab=shorts");
+        String layoutFixture = System.getenv("MEDIA_LAYOUT_FIXTURE_DIR");
+        if (layoutFixture != null && !layoutFixture.isBlank()) {
+            Path directory = Files.createDirectories(Path.of(layoutFixture));
+            Files.writeString(directory.resolve("all.html"), preview);
+            Files.writeString(directory.resolve("shorts.html"), shorts);
+        }
         assertThat(shortsPage.select(".media-short__thumb .media-card__time").text()).isEqualTo("1:39");
         assertThat(shortsPage.select(".media-short__meta").text()).contains("조회수 10", "2026.10.24").doesNotContain("1:39");
         assertThat(shortsPage.select(".media-short__meta time").attr("datetime")).isEqualTo("2026-10-24");
