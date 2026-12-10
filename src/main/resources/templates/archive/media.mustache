@@ -200,23 +200,26 @@
                         <span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
                         {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
                     </span>
-                    <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit data-admin-only
-                            data-ytid="{{youtubeId}}"
-                            data-tab="{{tab}}"
-                            data-kind="{{tabLabel}}"
-                            data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
-                            data-title="{{title}}"
-                            data-duration="{{duration}}"
-                            data-views="{{viewCountFmt}}"
-                            data-published="{{publishedLabel}}"
-                            aria-label="영상 정보 수정">수정</button>
+                    <div class="ar-actions media-card__actions" data-admin-only>
+                        <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit
+                                data-ytid="{{youtubeId}}"
+                                data-tab="{{tab}}"
+                                data-kind="{{tabLabel}}"
+                                data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
+                                data-title="{{title}}"
+                                data-duration="{{duration}}"
+                                data-views="{{viewCountFmt}}"
+                                data-published="{{publishedLabel}}"
+                                aria-label="영상 정보 수정">수정</button>
+                        {{>partials/media-card-delete}}
+                    </div>
                 </div>
             </article>
             {{/videos}}
         </div>
         {{^videos}}
         <div class="media-empty">
-            <p>등록된 영상이 없습니다.</p>
+            <p>{{#mediaPastEnd}}현재 페이지에 영상이 없습니다.{{/mediaPastEnd}}{{^mediaPastEnd}}등록된 영상이 없습니다.{{/mediaPastEnd}}</p>
         </div>
         {{/videos}}
         {{>partials/media-pager}}
@@ -266,14 +269,9 @@
                             data-published="{{publishedLabel}}"
                             aria-label="영상 정보 수정">수정</button>
                     {{#isShorts}}
-                    <form action="/media/official/{{youtubeId}}/delete" method="post" data-media-delete
-                          data-confirm="이 쇼츠를 삭제하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
-                        <input type="hidden" name="tab" value="{{tab}}">
-                        <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">
-                        {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
-                        <button type="submit" class="site-btn site-btn--danger site-btn--sm"
-                                aria-label="{{title}} 삭제">삭제</button>
-                    </form>
+                    {{<partials/media-card-delete}}
+                        {{$confirmation}}이 쇼츠를 삭제하시겠습니까?{{/confirmation}}
+                    {{/partials/media-card-delete}}
                     {{/isShorts}}
                 </div>
             </article>

@@ -306,7 +306,7 @@
         }
 
         async function applyResults(nextHref, { pager = false, replace = false, preserve = false,
-                fromHistory = false, scrollY = null, background = false, focusTabs = false } = {}) {
+                fromHistory = false, scrollY = null, background = false, focusTabs = false, listingOnly = false } = {}) {
             window.clearTimeout(filterTimer);
             filterTimer = 0;
             resultsRequest?.abort();
@@ -324,7 +324,8 @@
                 const fetchUrl = new URL(nextUrl);
                 fetchUrl.searchParams.set('partial', '1');
                 const response = await fetch(fetchUrl.pathname + fetchUrl.search, {
-                    credentials: 'same-origin', cache: 'no-store', signal: request.signal
+                    credentials: 'same-origin', cache: 'no-store', signal: request.signal,
+                    headers: listingOnly || background ? { 'X-Media-Keep-Page': '1' } : undefined
                 });
                 if (!response.ok) throw new Error(String(response.status));
                 const html = await response.text();
@@ -333,15 +334,21 @@
                 const nextShell = doc.querySelector('main.media-shell');
                 if (!shell || !nextShell) throw new Error('shell');
                 const nextForm = nextShell.querySelector('#mediaFilterForm');
+                const listingParams = ['tab', 'sub', 'era', 'shortsCategory', 'kind', 'cols'];
+                const sameListing = listingOnly && nextForm && listingParams.every((name) =>
+                    form.elements.namedItem(name)?.value === nextForm.elements.namedItem(name)?.value);
                 if (nextForm) {
-                    for (const name of ['tab', 'sub', 'era', 'shortsCategory', 'kind', 'cols']) {
+                    for (const name of listingParams) {
                         const nextValue = nextForm.elements.namedItem(name)?.value;
                         if (nextValue && (name !== 'tab' || nextUrl.searchParams.has('tab'))) nextUrl.searchParams.set(name, nextValue);
                         else nextUrl.searchParams.delete(name);
                     }
                 }
-                if (nextShell.dataset.currentPage === '1') nextUrl.searchParams.delete('page');
-                else if (nextShell.dataset.currentPage) nextUrl.searchParams.set('page', nextShell.dataset.currentPage);
+                if (nextShell.dataset.currentPage) {
+                    shell.dataset.currentPage = nextShell.dataset.currentPage;
+                    if (nextShell.dataset.currentPage === '1') nextUrl.searchParams.delete('page');
+                    else nextUrl.searchParams.set('page', nextShell.dataset.currentPage);
+                }
                 const hasFeature = !!shell.querySelector('.media-feature');
                 const needsFeature = !!nextShell.querySelector('.media-feature');
                 if (hasFeature !== needsFeature) {
@@ -351,15 +358,22 @@
                 }
                 swapSection(shell, nextShell, 'media-archive');
                 swapSection(shell, nextShell, 'media-shorts');
-                const tabsNav = shell.querySelector('nav.media-tabs');
-                const nextTabs = nextShell.querySelector('nav.media-tabs');
-                if (tabsNav && nextTabs) tabsNav.replaceWith(document.importNode(nextTabs, true));
-                shell.querySelector('.media-filters > .media-subtabs')?.remove();
-                const picker = shell.querySelector('.media-subtab-picker');
-                const nextPicker = nextShell.querySelector('.media-subtab-picker');
-                if (picker && nextPicker) picker.replaceWith(document.importNode(nextPicker, true));
-                else if (picker) picker.remove();
-                else if (nextPicker) shell.querySelector('.media-tabs')?.after(document.importNode(nextPicker, true));
+                if (!sameListing) {
+                    const tabsNav = shell.querySelector('nav.media-tabs');
+                    const nextTabs = nextShell.querySelector('nav.media-tabs');
+                    if (tabsNav && nextTabs) tabsNav.replaceWith(document.importNode(nextTabs, true));
+                    shell.querySelector('.media-filters > .media-subtabs')?.remove();
+                    const picker = shell.querySelector('.media-subtab-picker');
+                    const nextPicker = nextShell.querySelector('.media-subtab-picker');
+                    if (picker && nextPicker) picker.replaceWith(document.importNode(nextPicker, true));
+                    else if (picker) picker.remove();
+                    else if (nextPicker) shell.querySelector('.media-tabs')?.after(document.importNode(nextPicker, true));
+                    const choices = document.getElementById('mediaNavChoices');
+                    const nextChoices = doc.getElementById('mediaNavChoices');
+                    if (choices && nextChoices) choices.textContent = nextChoices.textContent;
+                    syncFormTabs();
+                    syncFilters(nextForm, !!nextHref && !preserve && (focusTabs || fromHistory));
+                }
                 placeMediaLayout();
                 const catalog = document.getElementById('mediaCatalog');
                 const nextCatalog = doc.getElementById('mediaCatalog');
@@ -367,11 +381,6 @@
                     catalog.textContent = nextCatalog.textContent;
                     reloadCatalog();
                 }
-                const choices = document.getElementById('mediaNavChoices');
-                const nextChoices = doc.getElementById('mediaNavChoices');
-                if (choices && nextChoices) choices.textContent = nextChoices.textContent;
-                syncFormTabs();
-                syncFilters(nextForm, !!nextHref && !preserve && (focusTabs || fromHistory));
                 const nextRevision = nextShell.dataset.catalogRevision;
                 if (nextRevision && nextRevision !== revision) {
                     revision = nextRevision;
@@ -413,7 +422,7 @@
             }
         }
 
-        refreshSavedMedia = () => applyResults(location.href, { preserve: true });
+        refreshSavedMedia = () => applyResults(location.href, { preserve: true, listingOnly: true });
         refreshAfterNav = (tabs) => applyResults(navQuery(tabs), { preserve: true });
 
         function navQuery(tabs) {
@@ -2038,7 +2047,7 @@
     });
 
     let deletionPending = false;
-    // Handle both forms before the site's general confirmation handler.
+    // Handle media deletion before the site's general confirmation handler.
     document.addEventListener('submit', async (event) => {
         const form = event.target;
         if (event.defaultPrevented || !form.matches?.('form[data-media-delete]')) return;
@@ -2046,6 +2055,10 @@
         if (deletionPending) return;
         deletionPending = true;
         const fromPlayer = form.id === 'ytModalDelete';
+        const card = form.closest('article.media-card, article.media-short');
+        const section = card?.matches('.media-card') ? '.media-archive' : '.media-shorts';
+        const cardIndex = card ? Array.from(card.parentElement.children).indexOf(card) : -1;
+        const view = location.pathname + location.search;
         const scroll = window.scrollY;
         const submit = form.querySelector('button[type="submit"]');
         let doneBusy;
@@ -2064,7 +2077,7 @@
             }
             if (submit) submit.disabled = true;
             const returnTo = form.elements.namedItem('returnTo');
-            if (returnTo) returnTo.value = location.pathname + location.search;
+            if (returnTo) returnTo.value = view;
             doneBusy = window.SiteFeedback?.beginBusy?.();
             const response = await fetch(form.action, {
                 method: 'POST',
@@ -2077,9 +2090,20 @@
                 return;
             }
             try {
+                if (view !== location.pathname + location.search) placeScroll = window.scrollY;
                 await refreshSavedMedia?.();
-            } catch (_) {
+            } catch {
+                card?.remove();
                 window.SiteFeedback?.alert('삭제했습니다. 목록을 새로 고치지 못했습니다.');
+            }
+            if (card && !card.isConnected && view === location.pathname + location.search
+                    && document.activeElement === document.body) {
+                const refreshed = document.querySelector(section);
+                const cards = refreshed?.querySelectorAll('article.media-card, article.media-short') ?? [];
+                const heading = refreshed?.querySelector('h2');
+                const next = cards[Math.min(cardIndex, cards.length - 1)]?.querySelector('a[href]') ?? heading;
+                if (next && next === heading) next.tabIndex = -1;
+                next?.focus({ preventScroll: true });
             }
         } catch (_) {
             window.SiteFeedback?.alert('요청에 실패했습니다. 네트워크 연결을 확인해 주세요.');

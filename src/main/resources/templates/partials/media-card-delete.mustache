@@ -1,0 +1,8 @@
+<form action="/media/official/{{youtubeId}}/delete" method="post" data-media-delete
+      data-confirm="{{$confirmation}}이 영상을 삭제하시겠습니까?{{/confirmation}}" data-confirm-accept="삭제" data-confirm-compact>
+    <input type="hidden" name="tab" value="{{tab}}">
+    <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">
+    {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+    <button type="submit" class="site-btn site-btn--danger site-btn--sm"
+            aria-label="{{title}} 삭제">삭제</button>
+</form>

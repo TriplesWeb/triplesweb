@@ -337,15 +337,105 @@ async function verifyLiveListing(browser) {
   }
 }
 
+function cardDeleteForm(id, tab, title, listPath, message) {
+  return read('../templates/partials/media-card-delete.mustache')
+    .replace(/\{\{\$confirmation\}\}[\s\S]+?\{\{\/confirmation\}\}/, message)
+    .replace(/\{\{#_csrf\}\}[\s\S]+?\{\{\/_csrf\}\}/, '')
+    .replaceAll('{{youtubeId}}', id).replaceAll('{{tab}}', tab)
+    .replaceAll('{{title}}', title).replaceAll('{{mediaEditReturnTo}}', listPath.replaceAll('&', '&amp;'));
+}
+
+async function verifyLongFormDelete(browser, artifactDir) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const id = '0RtEjnwfnPI';
+  const listPath = '/media/official?tab=contents&sub=clip&q=test&sort=oldest&page=2&cols=5';
+  const origin = 'https://long-delete.test';
+  const form = cardDeleteForm(id, 'contents', '테스트 영상', listPath, '이 영상을 삭제하시겠습니까?');
+  const pattern = /<article class="media-card">[\s\S]+?<\/article>/;
+  const listing = html.replace(pattern, (card) => card
+    .replace(/(<div class="media-card__foot">[\s\S]+?)(<\/div>)/,
+      '$1<div class="ar-actions media-card__actions" data-admin-only>' +
+      '<button class="site-btn site-btn--primary site-btn--sm media-card__edit" type="button">수정</button>' +
+      form + '</div>$2'))
+    .replace('<main class="media-shell">', '<main class="media-shell" data-current-page="2">')
+    .replace('class="media-grid" data-cols="3"', 'class="media-grid" data-cols="5"')
+    .replace('</style>', '.media-shell { padding-top: 620px; } body { min-height: 2200px; }</style>')
+    .replace('<section class="media-filters">', '<section class="media-filters">' +
+      '<nav class="site-section-tabs media-tabs"><a aria-current="page">기타 콘텐츠</a></nav>')
+    .replace('<input type="hidden" name="tab" value="all">',
+      '<input type="hidden" name="tab" value="contents"><input type="hidden" name="sub" value="clip">' +
+      '<input type="hidden" name="cols" value="5"><input name="q" value="test">');
+  let deleted = false;
+  let documents = 0;
+  const posts = [];
+  const refreshes = [];
+  try {
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
+      if (url.pathname === '/media/official/' + id + '/delete') {
+        assert.equal(request.method(), 'POST');
+        assert.equal(request.headers()['x-requested-with'], 'XMLHttpRequest');
+        posts.push(request.postData() || '');
+        if (posts.length === 1) return route.fulfill({ status: 500 });
+        deleted = true;
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname !== '/media/official') return route.fulfill({ status: 204 });
+      if (request.isNavigationRequest()) documents++;
+      else if (url.searchParams.has('partial')) refreshes.push([url, request.headers()]);
+      const body = deleted ? listing.replace(pattern, '<article class="media-card"><a href="/media/official/nextvideo01">' +
+        '다음 영상</a></article>') : listing;
+      return route.fulfill({ contentType: 'text/html', body });
+    });
+    await page.goto(origin + listPath);
+    const deleteButton = page.getByRole('button', { name: '테스트 영상 삭제' });
+    await deleteButton.waitFor();
+    await page.locator('.media-card').screenshot({ path: path.join(artifactDir, 'long-form-delete-mobile.png') });
+    await page.evaluate(() => {
+      document.querySelector('nav.media-tabs').dataset.retained = 'true';
+    });
+    await deleteButton.scrollIntoViewIfNeeded();
+    const scroll = await page.evaluate(() => window.scrollY);
+    assert.ok(scroll > 0);
+    await deleteButton.click();
+    await page.getByRole('button', { name: '취소', exact: true }).click();
+    assert.equal(posts.length, 0);
+
+    await deleteButton.click();
+    await page.getByRole('button', { name: '삭제', exact: true }).click();
+    await page.getByText('영상을 삭제하지 못했습니다.').waitFor();
+    await page.getByRole('button', { name: '확인', exact: true }).click();
+    assert.ok(await deleteButton.isVisible());
+    assert.equal(refreshes.length, 0);
+
+    await deleteButton.click();
+    await page.getByRole('button', { name: '삭제', exact: true }).click();
+    await page.getByRole('link', { name: '다음 영상' }).waitFor();
+    assert.equal(await deleteButton.count(), 0);
+    assert.equal(posts.length, 2);
+    assert.ok(posts[1].includes('name="returnTo"\r\n\r\n' + listPath + '\r\n'));
+    assert.ok(posts[1].includes('name="tab"\r\n\r\ncontents\r\n'));
+    assert.equal(refreshes.length, 1);
+    assert.equal(refreshes[0][0].pathname + refreshes[0][0].search, listPath + '&partial=1');
+    assert.equal(refreshes[0][1]['x-media-keep-page'], '1');
+    assert.equal(documents, 1);
+    assert.equal(page.url(), origin + listPath);
+    assert.equal(await page.locator('nav.media-tabs').getAttribute('data-retained'), 'true');
+    assert.equal(await page.evaluate(() => window.scrollY), scroll);
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), '다음 영상');
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyShortsDelete(browser, artifactDir) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const id = 'qdQ6RN_aOO4';
   const listPath = '/media/official?tab=shorts&shortsCategory=challenge&sort=oldest';
-  const template = fs.readFileSync(path.resolve(staticRoot, '../templates/archive/media.mustache'), 'utf8');
-  const form = template.match(/<form action="\/media\/official\/\{\{youtubeId\}\}\/delete"[\s\S]+?<\/form>/)[0]
-    .replace(/\{\{#_csrf\}\}[\s\S]+?\{\{\/_csrf\}\}/, '')
-    .replaceAll('{{youtubeId}}', id).replaceAll('{{tab}}', 'shorts')
-    .replaceAll('{{title}}', '테스트 쇼츠').replaceAll('{{mediaEditReturnTo}}', listPath.replaceAll('&', '&amp;'));
+  const form = cardDeleteForm(id, 'shorts', '테스트 쇼츠', listPath, '이 쇼츠를 삭제하시겠습니까?');
   const card = /(<section class="media-shorts is-preview">[\s\S]*?)(    <\/article>)/;
   const listing = html.replace(card, '$1<div class="media-short__actions" data-admin-only>' +
     '<button class="site-btn site-btn--primary site-btn--sm" type="button">수정</button>' + form + '</div>$2')
@@ -577,6 +667,7 @@ async function verifyMediaManagement(browser, artifactDir) {
         ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui'));
     fs.mkdirSync(artifactDir, { recursive: true });
     await verifyLiveListing(browser);
+    await verifyLongFormDelete(browser, artifactDir);
     await verifyShortsDelete(browser, artifactDir);
     await verifyMediaManagement(browser, artifactDir);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

@@ -233,8 +233,9 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(first);
         assertThat(document.select("article.media-card")).hasSize(24);
         assertThat(document.select(".media-playlist__head .media-playlist-add")).hasSize(1);
-        assertThat(document.select("article.media-card .media-card__edit.site-btn--primary[data-admin-only]")).hasSize(24);
-        assertThat(document.select("article.media-card .media-card__delete")).isEmpty();
+        assertThat(document.select("article.media-card [data-admin-only] .media-card__edit.site-btn--primary")).hasSize(24);
+        assertThat(document.select("article.media-card .media-card__actions[data-admin-only] form[data-media-delete]"))
+                .hasSize(24);
         assertThat(document.select("[data-short-add]")).isEmpty();
         assertThat(document.select(".media-short__actions [data-media-edit]")).hasSize(5);
         assertThat(document.select(".media-short__actions [data-media-edit]").eachAttr("data-tab"))
@@ -268,6 +269,34 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document secondPage = Jsoup.parse(second);
         assertThat(secondPage.select("article.media-card")).hasSize(1);
         assertThat(secondPage.select(".ar-page-jump-meta").text()).isEqualTo("2/2");
+    }
+
+    @Test
+    void longFormDeleteRefreshKeepsAnEmptyPageAndOffersAnExplicitReturn() throws Exception {
+        MediaDto clip = video(43, "contents", "테스트 영상", "4:00", "2026-10-24");
+        List<MediaDto> clips = new ArrayList<>();
+        for (int i = 0; i < 24; i++) clips.add(video(i, "contents", "테스트 " + i, "4:00", "2026-10-23"));
+        clips.add(clip);
+        when(media.allByTab("contents")).thenReturn(clips);
+        when(media.remove(clip.getYoutubeId())).thenAnswer(invocation -> clips.remove(clip));
+        String listPath = "/media/official?tab=contents&q=테스트&sort=oldest&page=2";
+        mvc.perform(post("/media/official/{id}/delete", clip.getYoutubeId())
+                        .param("tab", "contents").param("returnTo", listPath)
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        verify(aboutAdminAuth).requireAdmin(any(), any());
+        verify(media).remove(clip.getYoutubeId());
+        var kept = mvc.perform(get("/media/official").param("tab", "contents").param("q", "테스트")
+                        .param("sort", "oldest").param("page", "2").param("partial", "1")
+                        .header("X-Media-Keep-Page", "1"))
+                .andExpect(status().isOk()).andReturn();
+        var document = Jsoup.parse(kept.getResponse().getContentAsString());
+        assertThat(document.select("main.media-shell").attr("data-current-page")).isEqualTo("2");
+        assertThat(document.select("article.media-card")).isEmpty();
+        assertThat(document.select(".media-empty").text()).isEqualTo("현재 페이지에 영상이 없습니다.");
+        assertThat(document.select(".ar-pager-step[href]").attr("href"))
+                .startsWith("/media/official?page=1&tab=contents&sort=oldest").contains("&q=");
+        assertThat(document.select(".ar-page-jump-field input").val()).isEqualTo("1");
     }
 
     @Test

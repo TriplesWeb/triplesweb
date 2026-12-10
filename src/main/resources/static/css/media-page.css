@@ -905,6 +905,15 @@ body.media-page {
     min-width: 0;
 }
 
+.media-card__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-inline-start: auto;
+}
+
+.media-card__actions form { margin: 0; }
+
 .media-member-link {
     color: inherit;
     text-decoration: none;
@@ -1931,6 +1940,11 @@ body.media-page {
         flex: 0 0 auto;
         align-self: center;
         margin-left: auto;
+    }
+
+    .media-card__actions .site-btn {
+        min-width: 44px;
+        min-height: 44px;
     }
 
     .media-short,

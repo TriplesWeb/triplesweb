@@ -234,11 +234,13 @@ public class MediaArchiveController {
         List<MediaDto> suggestions = List.of();
         int total = archive.size();
         int totalPages = Math.max(1, (int) Math.ceil(total / (double) pageSize));
-        int current = Math.min(totalPages, Math.max(1, page));
+        int requestedPage = Math.max(1, page);
+        boolean keepPage = resultsPartial && !shortsOnly && "1".equals(request.getHeader("X-Media-Keep-Page"));
+        int current = keepPage ? requestedPage : Math.min(totalPages, requestedPage);
         model.addAttribute("mediaCurrentPage", current);
-        int fromIdx = (current - 1) * pageSize;
+        int fromIdx = (Math.min(current, totalPages) - 1) * pageSize;
         int toIdx = Math.min(fromIdx + pageSize, total);
-        List<MediaDto> pageItems = total == 0 ? List.of() : archive.subList(fromIdx, toIdx);
+        List<MediaDto> pageItems = total == 0 || current > totalPages ? List.of() : archive.subList(fromIdx, toIdx);
         List<MediaDto> videos = shortsOnly ? List.of() : media.detach(pageItems);
         List<MediaDto> shorts = List.of();
         if (shortsOnly) {
@@ -797,17 +799,21 @@ public class MediaArchiveController {
     }
 
     private void bindPager(Model model, int total, int pageCount, int current, int totalPages) {
-        model.addAttribute("hasMediaPager", totalPages > 1);
+        boolean pastEnd = current > totalPages;
+        int lastValidPage = Math.min(current, totalPages);
+        model.addAttribute("hasMediaPager", totalPages > 1 || pastEnd);
+        model.addAttribute("mediaPastEnd", pastEnd);
         model.addAttribute("mediaTotal", total);
         model.addAttribute("mediaPageCount", pageCount);
         model.addAttribute("mediaPageDisplay", current);
+        model.addAttribute("mediaPageJumpValue", lastValidPage);
         model.addAttribute("mediaTotalPages", totalPages);
         model.addAttribute("hasMediaPrev", current > 1);
         model.addAttribute("hasMediaNext", current < totalPages);
-        model.addAttribute("mediaPrevPage", Math.max(1, current - 1));
-        model.addAttribute("mediaNextPage", current + 1);
+        model.addAttribute("mediaPrevPage", Math.min(totalPages, Math.max(1, current - 1)));
+        model.addAttribute("mediaNextPage", current < totalPages ? current + 1 : totalPages);
         List<Map<String, Object>> pages = new ArrayList<>();
-        int start = Math.max(1, current - 2);
+        int start = Math.max(1, lastValidPage - 2);
         int end = Math.min(totalPages, start + 4);
         start = Math.max(1, end - 4);
         for (int i = start; i <= end; i++) {
