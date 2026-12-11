@@ -380,8 +380,8 @@ public class SiteSearchService {
         for (MediaTab tab : MediaTab.values()) {
             for (MediaDto item : safeList(() -> media.allByTab(tab.getKey()))) {
                 if (!contains(item.getTitle(), query) && !contains(item.getArtistNames(), query)) continue;
-                hits.add(new DatedHit(hit(blankTo(item.getTitle(), item.getYoutubeId()),
-                        "/media/official/" + item.getYoutubeId(),
+                hits.add(new DatedHit(hit(blankTo(item.getTitle(), item.getMediaKey()),
+                        item.getDetailUrl(),
                         tab.getKor(), blankTo(item.getArtistNames(), tab.getKor())), firstDate(item.getPublishedOn())));
             }
         }

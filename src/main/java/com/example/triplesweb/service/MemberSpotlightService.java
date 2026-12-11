@@ -224,7 +224,7 @@ public class MemberSpotlightService {
                     ? ""
                     : "https://img.youtube.com/vi/" + item.getYoutubeId() + "/hqdefault.jpg";
             String meta = joinMeta("공식 미디어", item.getTabLabel(), item.getViewCountFmt() == null ? "" : "조회수 " + item.getViewCountFmt());
-            cards.add(card(item.getTitle(), "/media/official/" + item.getYoutubeId(),
+            cards.add(card(item.getTitle(), item.getDetailUrl(),
                     !image.isBlank(), image, meta, !image.isBlank()));
         }
         return cards;

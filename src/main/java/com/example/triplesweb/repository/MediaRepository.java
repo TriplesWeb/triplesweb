@@ -1,6 +1,7 @@
 package com.example.triplesweb.repository;
 
 import com.example.triplesweb.entity.Media;
+import com.example.triplesweb.media.MediaProvider;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -34,14 +35,15 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
      */
     @Query("""
             select m.id, m.youtubeId, m.tab, m.mediaTitle, m.mediaDur, m.viewCount,
-                   m.publishedOn, m.channelId, m.subsection, a.name, m.adminClassified
+                   m.publishedOn, m.channelId, m.subsection, a.name, m.adminClassified,
+                   m.provider, m.providerPostId, m.sourceUrl
             from Media m left join m.artists a
             order by m.sortOrder asc, m.id asc
             """)
     List<Object[]> findCatalogRows();
 
     /** 관리자가 저장한 설명만. 앞에 폭 없는 공백이 붙어 있다. */
-    @Query("select m.youtubeId, m.description from Media m where m.description like concat(:mark, '%')")
+    @Query("select m.youtubeId, m.description, m.id from Media m where m.description like concat(:mark, '%')")
     List<Object[]> findAdminDescriptions(@Param("mark") String mark);
 
     @EntityGraph(attributePaths = "artists")
@@ -52,7 +54,7 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @Query("select distinct m from Media m where m.tab in :tabs order by m.sortOrder asc, m.id asc")
     List<Media> findAllWithArtistsByTabs(@Param("tabs") Collection<String> tabs);
 
-    @Query("select m.youtubeId from Media m order by m.id asc")
+    @Query("select m.youtubeId from Media m where m.youtubeId is not null order by m.id asc")
     List<String> findAllYoutubeIds();
 
     List<Media> findByYoutubeIdIn(Collection<String> youtubeIds);
@@ -62,6 +64,11 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     Optional<Media> findByTabAndYoutubeIdIgnoreCase(String tab, String youtubeId);
 
     Optional<Media> findByYoutubeIdIgnoreCase(String youtubeId);
+
+    Optional<Media> findByProviderAndProviderPostId(MediaProvider provider, String providerPostId);
+
+    @EntityGraph(attributePaths = "artists")
+    List<Media> findByIdInAndProviderNot(Collection<Long> ids, MediaProvider provider);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Media m where m.id = :id")
