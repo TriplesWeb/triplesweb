@@ -85,6 +85,13 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
     </div>
   </div>
 </form>
+<div class="objekt-result-bar collection-result-bar">
+  <p id="collection-result-summary" class="collection-result-summary" data-result-count="5" data-all-count="5" data-loaded="1">
+    <span>검색 결과</span>
+    <strong>5</strong>
+    <span>개</span>
+  </p>
+</div>
 <section class="ar-grid collection-grid" id="collection-grid" data-loaded="1" data-filtered="5" data-owned="5">
   <article class="card collection-card" data-card="seed">초기카드</article>
 </section>
@@ -194,11 +201,15 @@ SCRIPT_PLACEHOLDER
       }, predicate);
     }
 
+    assert.equal(await page.locator('#collection-result-summary strong').textContent(), '5');
+
     moreCalls.length = 0;
     await page.locator('.mpp-item[data-value="윤서연"]').click();
     await waitForMore('윤서연');
     assert.ok(moreCalls.some((call) => call.member === '윤서연' && call.group === 'members'));
     assert.equal(await page.locator('#collection-member-input').inputValue(), '윤서연');
+    assert.equal(await page.locator('#collection-result-summary strong').textContent(), '3');
+    assert.equal(await page.locator('#collection-result-summary').getAttribute('data-result-count'), '3');
 
     moreCalls.length = 0;
     await page.locator('.collection-group-tab[data-objekt-group="other"]').click();
