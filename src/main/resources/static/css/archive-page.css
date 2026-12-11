@@ -1584,7 +1584,7 @@ body.site-page > main.archive-page.is-folder-view {
 .ar-field { display: flex; flex-direction: column; gap: 0.35rem; color: #b9cac4; font-size: 0.85rem; font-weight: 650; }
 .ar-field select,
 .ar-field input[type="date"],
-.ar-field input[type="text"], .ar-field input[type="search"],
+.ar-field input[type="text"], .ar-field input[type="search"], .ar-field input[type="url"],
 .ar-field textarea {
     box-sizing: border-box;
     width: 100%;
