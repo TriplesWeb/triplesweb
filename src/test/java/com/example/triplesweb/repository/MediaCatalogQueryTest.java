@@ -61,7 +61,7 @@ class MediaCatalogQueryTest {
 
         List<Object[]> rows = media.findCatalogRows();
         assertThat(rows).hasSize(2);
-        assertThat(rows).allSatisfy(row -> assertThat(row).hasSize(11));
+        assertThat(rows).allSatisfy(row -> assertThat(row).hasSize(14));
         assertThat(rows).extracting(row -> row[1]).containsExactlyInAnyOrder("abcdefghijk", "lmnopqrstuv");
         assertThat(rows).filteredOn(row -> "abcdefghijk".equals(row[1]))
                 .singleElement()

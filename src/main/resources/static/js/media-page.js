@@ -397,7 +397,6 @@
                 if (hasFeature !== needsFeature) {
                     swapSection(shell, nextShell, 'media-feature');
                     capturePlaylist();
-                    renderPlaylist();
                 }
                 swapSection(shell, nextShell, 'media-archive');
                 swapSection(shell, nextShell, 'media-shorts');
@@ -426,6 +425,7 @@
                     pickRows = null;
                     pickRowsPending = null;
                 }
+                if (hasFeature !== needsFeature || readPlaylist().some((item) => socialKey(mediaKey(item)))) renderPlaylist();
                 upgradeStills();
                 const url = nextUrl.pathname + nextUrl.search;
                 if (url !== location.pathname + location.search) {
@@ -707,23 +707,102 @@
         paintPlaylistCollapse(collapsed);
     });
 
+    function mediaKey(item) {
+        return item?.mediaKey || item?.youtubeId || '';
+    }
+
+    function nodeMediaKey(node) {
+        return node?.dataset.mediaKey || node?.dataset.ytid || '';
+    }
+
+    function socialKey(key) {
+        return /^social:[1-9][0-9]*$/.test(key);
+    }
+
+    function detailUrl(item) {
+        const key = mediaKey(item);
+        return socialKey(key) ? '/media/official/social/' + key.slice(7)
+            : '/media/official/' + encodeURIComponent(key);
+    }
+
+    function bindMediaKey(node, item) {
+        node.dataset.mediaKey = mediaKey(item);
+        if (item.youtubeId) node.dataset.ytid = item.youtubeId;
+        else delete node.dataset.ytid;
+    }
+
+    function sourcePreview(item) {
+        if (socialKey(mediaKey(item))) {
+            const placeholder = document.createElement('span');
+            placeholder.className = 'media-source-placeholder';
+            placeholder.textContent = item.providerLabel || '';
+            return placeholder;
+        }
+        const image = document.createElement('img');
+        image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
+        image.alt = '';
+        return image;
+    }
+
+    const socialPlaylistRows = new Map();
+    let playlistRequest = null;
+    let playlistSignature = '';
+
+    function syncSocialPlaylist(saved) {
+        const keys = saved.map(mediaKey).filter(socialKey);
+        const revision = document.querySelector('.media-shell')?.dataset.catalogRevision || '';
+        const signature = JSON.stringify([revision, keys]);
+        if (signature === playlistSignature) return;
+        playlistSignature = signature;
+        playlistRequest?.abort();
+        if (!keys.length) return;
+        const request = new AbortController();
+        playlistRequest = request;
+        const params = new URLSearchParams();
+        keys.forEach((key) => params.append('id', key.slice(7)));
+        fetch('/api/media/official/social/playlist-items?' + params, {
+            signal: request.signal,
+            cache: 'no-store'
+        }).then(async (response) => {
+            if (!response.ok) throw new Error();
+            const rows = await response.json();
+            if (request.signal.aborted) return;
+            if (!Array.isArray(rows)) throw new Error();
+            const found = new Map(rows.map((item) => [mediaKey(item), item]));
+            keys.forEach((key) => {
+                if (found.has(key)) socialPlaylistRows.set(key, found.get(key));
+                else socialPlaylistRows.delete(key);
+            });
+            const checked = new Set(keys);
+            const current = readPlaylist();
+            const remaining = current.filter((item) => !checked.has(mediaKey(item)) || found.has(mediaKey(item)));
+            if (remaining.length !== current.length) writePlaylist(remaining);
+            renderPlaylist();
+        }).catch(() => {
+            if (!request.signal.aborted) playlistSignature = '';
+        });
+    }
+
     function readPlaylist() {
         try {
             const parsed = JSON.parse(localStorage.getItem(PLAYLIST_KEY) || '[]');
-            return Array.isArray(parsed) ? parsed.filter((item) => item && item.youtubeId) : [];
+            return Array.isArray(parsed) ? parsed.filter((item) => item?.youtubeId || socialKey(mediaKey(item))).slice(0, 50) : [];
         } catch (error) {
             return [];
         }
     }
 
     function writePlaylist(items) {
-        localStorage.setItem(PLAYLIST_KEY, JSON.stringify(items.slice(0, 50)));
+        localStorage.setItem(PLAYLIST_KEY, JSON.stringify(items.slice(0, 50).map((item) => {
+            const key = mediaKey(item);
+            return socialKey(key) ? { mediaKey: key } : item;
+        })));
     }
 
     function paintAddButtons(items) {
-        const ids = new Set(items.map((item) => item.youtubeId));
+        const ids = new Set(items.map(mediaKey));
         document.querySelectorAll('[data-playlist-add]').forEach((button) => {
-            const added = ids.has(button.dataset.ytid || '');
+            const added = ids.has(nodeMediaKey(button));
             button.classList.toggle('is-added', added);
             button.setAttribute('aria-pressed', added ? 'true' : 'false');
             if (!button.classList.contains('media-playlist-add--head')) {
@@ -737,8 +816,8 @@
         row.className = 'media-playlist__row';
         const link = document.createElement('a');
         link.className = 'media-playlist__item';
-        link.href = '/media/official/' + encodeURIComponent(item.youtubeId);
-        link.dataset.ytid = item.youtubeId;
+        link.href = detailUrl(item);
+        bindMediaKey(link, item);
         link.dataset.tab = item.tab || 'mv';
         link.dataset.kind = item.tabLabel || '';
         link.dataset.title = item.title || '';
@@ -747,10 +826,7 @@
         link.dataset.published = item.publishedLabel || '';
         const thumb = document.createElement('span');
         thumb.className = 'media-playlist__thumb';
-        const image = document.createElement('img');
-        image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
-        image.alt = '';
-        thumb.appendChild(image);
+        thumb.append(sourcePreview(item));
         if (item.duration) {
             const time = document.createElement('em');
             time.textContent = item.duration;
@@ -764,16 +840,18 @@
         title.textContent = item.title || '';
         const meta = document.createElement('em');
         const views = document.createElement('span');
-        views.dataset.viewFor = item.youtubeId;
-        views.textContent = '조회수 ' + (item.viewCountFmt || '0');
-        meta.append(views);
-        if (item.publishedLabel) meta.append(' · ' + item.publishedLabel);
+        if (item.youtubeId) {
+            views.dataset.viewFor = item.youtubeId;
+            views.textContent = '조회수 ' + (item.viewCountFmt || '0');
+            meta.append(views);
+        }
+        if (item.publishedLabel) meta.append((item.youtubeId ? ' · ' : '') + item.publishedLabel);
         copy.append(kind, title, meta);
         link.append(thumb, copy);
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'media-playlist-remove';
-        remove.dataset.playlistRemove = item.youtubeId;
+        remove.dataset.playlistRemove = mediaKey(item);
         remove.setAttribute('aria-label', '재생목록에서 빼기');
         remove.textContent = '×';
         row.append(link, remove);
@@ -788,11 +866,14 @@
 
     function renderPlaylist() {
         const saved = readPlaylist();
+        syncSocialPlaylist(saved);
         paintAddButtons(saved);
         const tab = form?.elements.namedItem('tab')?.value || 'all';
         const era = form?.elements.namedItem('era')?.value;
-        const items = saved.map((item) => byId.get(item.youtubeId) || item).filter((item) =>
-            (tab === 'all' || item.tab === tab) && (!era || item.signalEra === era));
+        const items = saved.map((item) => {
+            const key = mediaKey(item);
+            return byId.get(key) || (socialKey(key) ? socialPlaylistRows.get(key) : item);
+        }).filter((item) => item && (tab === 'all' || item.tab === tab) && (!era || item.signalEra === era));
         const playlist = document.getElementById('mediaPlaylist');
         playlist?.classList.toggle('is-managing', items.length > 0);
         if (!playlistList) {
@@ -820,6 +901,8 @@
         if (!hero) return;
         hero.classList.add('is-empty');
         hero.removeAttribute('data-ytid');
+        hero.removeAttribute('data-media-key');
+        hero.querySelector('.media-source-placeholder')?.remove();
         hero.removeAttribute('data-site-toggle');
         hero.removeAttribute('data-site-target');
         hero.href = '/media/official';
@@ -908,27 +991,26 @@
     }
 
     function removePlaylist(id) {
-        writePlaylist(readPlaylist().filter((item) => item.youtubeId !== id));
+        writePlaylist(readPlaylist().filter((item) => mediaKey(item) !== id));
         renderPlaylist();
     }
 
     let byId = new Map();
     let currentVideo = null;
     function latestVideo(video) {
-        if (!video?.youtubeId) return video;
-        const fresh = byId.get(video.youtubeId);
+        const fresh = byId.get(mediaKey(video)) || socialPlaylistRows.get(mediaKey(video));
         if (!fresh || fresh === video) return video;
         return { ...video, ...fresh, description: fresh.description ?? video.description ?? '' };
     }
     function rememberCast(form) {
-        const id = form?.elements?.namedItem('youtubeId')?.value;
+        const id = nodeMediaKey(form) || form?.elements?.namedItem('youtubeId')?.value;
         if (!id) return;
         const picker = form.querySelector('.member-portrait-picker');
         const names = (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(picker) : []).join(',');
         const row = byId.get(id);
         if (row) row.artistNames = names;
-        if (currentVideo?.youtubeId === id) currentVideo.artistNames = names;
-        if (featuredVideo?.youtubeId === id) featuredVideo.artistNames = names;
+        if (mediaKey(currentVideo) === id) currentVideo.artistNames = names;
+        if (mediaKey(featuredVideo) === id) featuredVideo.artistNames = names;
     }
     function reloadCatalog() {
         const catalogNode = document.getElementById('mediaCatalog');
@@ -938,13 +1020,14 @@
         } catch (error) {
             catalog = [];
         }
-        byId = new Map(catalog.map((row) => [row.youtubeId, row]));
-        if (currentVideo?.youtubeId) currentVideo = latestVideo(currentVideo);
-        if (featuredVideo?.youtubeId) featuredVideo = latestVideo(featuredVideo);
+        byId = new Map(catalog.map((row) => [mediaKey(row), row]));
+        currentVideo = latestVideo(currentVideo);
+        featuredVideo = latestVideo(featuredVideo);
     }
     reloadCatalog();
     const ytModal = document.getElementById('ytModal');
     let ytPlayer = document.getElementById('ytPlayer');
+    const socialPlayer = document.getElementById('socialPlayer');
     const editModal = document.getElementById('mediaEditModal');
     const editPicker = document.getElementById('media-edit-picker');
     let youtubePlayer = null;
@@ -1028,26 +1111,43 @@
     }
 
     function openVideo(trigger) {
-        const id = trigger.getAttribute('data-ytid');
+        const id = nodeMediaKey(trigger);
         if (!ytModal || !ytPlayer || !id) return;
         if (!ytModal.classList.contains('is-open')) {
             rememberPlace();
             playerOpener = trigger.isConnected ? trigger : null;
         }
         const row = videoFrom(trigger);
+        if (!row) return;
         currentVideo = row;
-        const shortClip = row.tab === 'shorts';
+        const social = socialKey(id);
+        const shortClip = social || row.tab === 'shorts';
         const shortsSummary = shortClip && form?.elements.namedItem('tab')?.value === 'shorts';
         ytModal.classList.toggle('is-short-player', shortClip);
         ytModal.classList.toggle('is-shorts-tab-player', shortsSummary);
         const actions = ytModal.querySelector('.media-player-actions');
         const actionAnchor = ytModal.querySelector(shortClip ? '.media-player-summary' : '.media-player-body');
         if (actions && actionAnchor && actions.previousElementSibling !== actionAnchor) actionAnchor.after(actions);
-        ytPlayer.title = row.title || 'YouTube 영상 재생';
-        playMediaVideo(id);
+        if (social) {
+            stopYouTube();
+            window.MediaSocialPlayer?.mount(socialPlayer, row);
+        } else {
+            window.MediaSocialPlayer?.clear(socialPlayer);
+            ytPlayer.title = row.title || 'YouTube 영상 재생';
+            playMediaVideo(id);
+        }
+        ytPlayer.hidden = social;
+        if (socialPlayer) socialPlayer.hidden = !social;
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
-        const kindRow = shortsSummary ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : (shortClip ? null : row);
+        const kindRow = shortsSummary || social ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' }
+            : (shortClip ? null : row);
         paintKindLabels(document.getElementById('ytModalKind'), kindRow, shortsSummary);
+        if (social) {
+            const badge = document.createElement('span');
+            badge.className = 'ar-source-badge';
+            badge.textContent = row.providerLabel;
+            document.getElementById('ytModalKind')?.append(badge);
+        }
         paintRich('ytModalHeading', row.linkedHeading, row.title || '');
         paintPlayerMeta(row);
         paintModalMembers(row);
@@ -1060,8 +1160,9 @@
         const deleteId = document.getElementById('ytDeleteId');
         if (deleteTab) deleteTab.value = row.tab || '';
         if (deleteId) {
-            deleteId.value = id;
-            deleteId.form.action = '/media/official/' + encodeURIComponent(id) + '/delete';
+            deleteId.value = row.youtubeId || '';
+            deleteId.form.action = detailUrl(row) + '/delete';
+            deleteId.form.dataset.mediaKey = id;
             const returnTo = deleteId.form.elements.namedItem('returnTo');
             if (returnTo) returnTo.value = location.pathname + location.search;
         }
@@ -1276,8 +1377,11 @@
     bindMemberForm(document.getElementById('mediaAddForm'));
 
     function videoFrom(trigger) {
-        const id = trigger?.getAttribute('data-ytid') || '';
-        return byId.get(id) || recommendations.get(id) || (featuredVideo?.youtubeId === id ? featuredVideo : null) || {
+        const id = nodeMediaKey(trigger);
+        const row = byId.get(id) || socialPlaylistRows.get(id) || recommendations.get(id)
+            || (mediaKey(featuredVideo) === id ? featuredVideo : null);
+        if (row || socialKey(id)) return row;
+        return {
             youtubeId: id,
             tab: trigger?.dataset.tab || '',
             tabLabel: trigger?.dataset.kind || '',
@@ -1294,15 +1398,32 @@
 
     function openEdit(video) {
         video = latestVideo(video);
-        if (!editModal || !video || !video.youtubeId) return;
+        const key = mediaKey(video);
+        if (!editModal || !key) return;
         rememberPlace();
         currentVideo = video;
         const tab = document.getElementById('mediaEditTab');
         const id = document.getElementById('mediaEditId');
         const date = document.getElementById('mediaEditDate');
         const desc = document.getElementById('mediaEditDesc');
-        if (tab) tab.value = video.tab || 'contents';
-        editPreview = {
+        const social = socialKey(key);
+        const editForm = document.getElementById('mediaEditForm');
+        if (tab) {
+            tab.value = video.tab || 'contents';
+            tab.disabled = social;
+        }
+        setPlatformFields(editForm, '[data-social-edit]', social);
+        if (social) {
+            editForm.elements.namedItem('sourceUrl').value = video.sourceUrl || '';
+            editForm.elements.namedItem('title').value = video.title || '';
+            editForm.elements.namedItem('duration').value = video.duration || '';
+        }
+        const provider = document.getElementById('mediaEditProvider');
+        if (provider) {
+            provider.hidden = !social;
+            provider.textContent = social ? video.providerLabel : '';
+        }
+        editPreview = social ? null : {
             youtubeId: video.youtubeId,
             tab: video.tab || '',
             tabLabel: video.tabLabel || '',
@@ -1314,8 +1435,9 @@
         editKindSaved = false;
         syncSubsectionField(document.getElementById('mediaEditForm'), video.subsection || '');
         if (id) {
-            id.value = video.youtubeId;
-            id.form.action = '/media/official/' + encodeURIComponent(video.youtubeId) + '/edit';
+            id.value = video.youtubeId || '';
+            id.form.action = detailUrl(video) + '/edit';
+            id.form.dataset.mediaKey = key;
         }
         if (date) {
             date.value = String(video.publishedOn || '').slice(0, 10);
@@ -1333,15 +1455,18 @@
 
     function applyHero(item) {
         const hero = document.querySelector('.media-feature__hero');
-        if (!hero || !item || !item.youtubeId) return;
+        if (!hero || !mediaKey(item)) return;
         featuredVideo = item;
         hero.classList.remove('is-empty');
-        const tab = item.tab || 'mv';
-        hero.href = '/media/official/' + encodeURIComponent(item.youtubeId);
-        hero.dataset.ytid = item.youtubeId;
+        hero.href = detailUrl(item);
+        bindMediaKey(hero, item);
         hero.dataset.siteTarget = '#ytModal';
         const still = hero.querySelector('.media-feature__still');
-        if (still) {
+        const social = socialKey(mediaKey(item));
+        hero.querySelector('.media-source-placeholder')?.remove();
+        if (social) hero.prepend(sourcePreview(item));
+        if (still) still.hidden = social;
+        if (still && !social) {
             still.dataset.noPlaceholder = '1';
             still.dataset.ytStill = item.youtubeId;
             still.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.youtubeId) + '/maxresdefault.jpg';
@@ -1360,7 +1485,8 @@
     }
 
     function focusPlaylist() {
-        const current = playlistList?.querySelector('.media-playlist__item');
+        const links = [...(playlistList?.querySelectorAll('.media-playlist__item') || [])];
+        const current = links.find((item) => nodeMediaKey(item) === mediaKey(featuredVideo)) || links[0];
         if (current) focusPlaylistItem(current);
     }
 
@@ -1398,7 +1524,7 @@
             rows = [];
         }
         if (!Array.isArray(rows) || !rows.length) return [...byId.values()];
-        return rows.filter((row) => row?.youtubeId);
+        return rows.filter(mediaKey);
     }
 
     function loadPickCatalog() {
@@ -1413,7 +1539,7 @@
             return response.json();
         }).then((rows) => {
             if (pickRowsPending !== pending) return pickCatalog();
-            pickRows = Array.isArray(rows) ? rows.filter((row) => row?.youtubeId) : [];
+            pickRows = Array.isArray(rows) ? rows.filter(mediaKey) : [];
             return pickRows;
         }).catch(() => {
             if (pickRowsPending === pending) pickRowsPending = null;
@@ -1498,19 +1624,17 @@
             const check = document.createElement('input');
             check.type = 'checkbox';
             check.className = 'media-pick-check';
-            check.value = item.youtubeId;
-            check.checked = pickChecked.has(item.youtubeId);
+            const key = mediaKey(item);
+            check.value = key;
+            check.checked = pickChecked.has(key);
             check.setAttribute('aria-label', (item.title || '영상') + ' 선택');
             check.addEventListener('change', () => {
-                if (check.checked) pickChecked.add(item.youtubeId);
-                else pickChecked.delete(item.youtubeId);
+                if (check.checked) pickChecked.add(key);
+                else pickChecked.delete(key);
             });
             const thumb = document.createElement('span');
             thumb.className = 'media-pick-thumb';
-            const image = document.createElement('img');
-            image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
-            image.alt = '';
-            thumb.appendChild(image);
+            thumb.append(sourcePreview(item));
             const copy = document.createElement('span');
             copy.className = 'media-pick-copy';
             const kind = document.createElement('small');
@@ -1646,13 +1770,14 @@
 
     function confirmPicks() {
         const existing = readPlaylist();
-        const seen = new Set(existing.map((item) => item.youtubeId));
+        const seen = new Set(existing.map(mediaKey));
         const incoming = [];
-        const catalog = new Map(pickCatalog().concat(pickFiltered()).map((row) => [row.youtubeId, row]));
+        const catalog = new Map(pickCatalog().concat(pickFiltered()).map((row) => [mediaKey(row), row]));
         pickChecked.forEach((id) => {
             const item = catalog.get(id) || byId.get(id);
-            if (!item || seen.has(item.youtubeId)) return;
-            seen.add(item.youtubeId);
+            if (!item || seen.has(id)) return;
+            seen.add(id);
+            if (socialKey(id)) socialPlaylistRows.set(id, item);
             incoming.push(item);
         });
         writePlaylist([...incoming, ...existing]);
@@ -1701,7 +1826,7 @@
             focusPlaylistItem(playlistItem);
             return;
         }
-        const card = event.target.closest('[data-site-target="#ytModal"][data-ytid]');
+        const card = event.target.closest('[data-site-target="#ytModal"]:is([data-ytid], [data-media-key])');
         if (!card || event.defaultPrevented || event.button !== 0
                 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -1714,13 +1839,12 @@
             if (item === link) item.setAttribute('aria-current', 'true');
             else item.removeAttribute('aria-current');
         });
-        const saved = readPlaylist().find((item) => item.youtubeId === link.dataset.ytid);
-        applyHero(byId.get(link.dataset.ytid) || saved || videoFrom(link));
+        const id = nodeMediaKey(link);
+        const saved = readPlaylist().find((item) => mediaKey(item) === id);
+        applyHero(byId.get(id) || socialPlaylistRows.get(id) || saved || videoFrom(link));
     }
 
-    ytModal?.addEventListener('site-modal:hidden', () => {
-        modalMembersRequest?.abort();
-        modalMembersRequest = null;
+    function stopYouTube() {
         requestedVideoId = null;
         if (youtubePlayer) {
             youtubePlayer.stopVideo();
@@ -1732,6 +1856,13 @@
             ytPlayer.replaceWith(replacement);
             ytPlayer = replacement;
         }
+    }
+
+    ytModal?.addEventListener('site-modal:hidden', () => {
+        modalMembersRequest?.abort();
+        modalMembersRequest = null;
+        stopYouTube();
+        window.MediaSocialPlayer?.clear(socialPlayer);
         ytModal.classList.remove('is-short-player');
         if (playerOpener?.isConnected) playerOpener.focus({ preventScroll: true });
         playerOpener = null;
@@ -1781,6 +1912,7 @@
     }
 
     let addInfoRequest;
+    let youtubeAddTab = '';
     async function fetchYoutubeInfo() {
         const input = document.getElementById('mediaAddUrl');
         const url = input?.value.trim();
@@ -1852,7 +1984,11 @@
         const subsection = form.elements.namedItem('subsection');
         const previousTab = tab?.value;
         const previousSubsection = subsection?.value;
+        const provider = form.elements.namedItem('provider');
+        const previousProvider = provider?.value;
         form.reset();
+        if (!preserveSection) youtubeAddTab = '';
+        if (preserveSection && provider) provider.value = previousProvider;
         if (preserveSection && tab && [...tab.options].some((option) => option.value === previousTab)) {
             tab.value = previousTab;
         }
@@ -1866,7 +2002,51 @@
         }
         window.UnitCheckboxGroup?.setChecks(form.querySelector('[data-unit-checks]'), []);
         document.getElementById('mediaAddDate')?.dispatchEvent(new Event('input'));
+        setAddPlatform(form);
         syncSubsectionField(form, preserveSection ? previousSubsection : '');
+    }
+
+    function setPlatformFields(form, selector, enabled) {
+        form?.querySelectorAll(selector).forEach((field) => {
+            field.hidden = !enabled;
+            field.querySelectorAll('input, button, textarea').forEach((input) => { input.disabled = !enabled; });
+        });
+    }
+
+    function isSocialAdd(form) {
+        return ['TIKTOK', 'INSTAGRAM'].includes(form.elements.namedItem('provider')?.value);
+    }
+
+    function setAddPlatform(form) {
+        const social = isSocialAdd(form);
+        setPlatformFields(form, '[data-youtube-add]', !social);
+        setPlatformFields(form, '[data-social-add]', social);
+        const tab = form.elements.namedItem('tab');
+        if (tab) {
+            if (social) {
+                if (!tab.disabled) youtubeAddTab = tab.value;
+                tab.value = 'shorts';
+            } else if (tab.disabled && youtubeAddTab && [...tab.options].some((option) => option.value === youtubeAddTab)) {
+                tab.value = youtubeAddTab;
+            }
+            tab.disabled = social;
+        }
+        const title = document.getElementById('mediaAddTitle');
+        if (title) {
+            title.required = social;
+            title.placeholder = social ? '영상 제목 입력' : '정보 가져오기 후 자동 입력';
+        }
+        const sourceUrl = form.elements.namedItem('sourceUrl');
+        if (sourceUrl) {
+            sourceUrl.required = social;
+            sourceUrl.placeholder = form.elements.namedItem('provider')?.value === 'TIKTOK'
+                ? 'https://www.tiktok.com/@…/video/…' : 'https://www.instagram.com/reel/…';
+        }
+        const duration = document.getElementById('mediaAddDuration');
+        if (duration) {
+            duration.readOnly = !social;
+            duration.placeholder = social ? '예 1:20' : '자동 입력';
+        }
     }
 
     function subsectionChoicesFor(tab) {
@@ -1909,6 +2089,13 @@
     document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {
         syncSubsectionField(event.target.form, '');
     });
+    document.getElementById('mediaAddProvider')?.addEventListener('change', (event) => {
+        addInfoRequest?.abort();
+        const form = event.target.form;
+        setAddPlatform(form);
+        syncSubsectionField(form, '');
+        text('mediaAddStatus', '');
+    });
     document.getElementById('mediaEditTab')?.addEventListener('change', (event) => {
         syncSubsectionField(event.target.form, '');
         paintEditedKind();
@@ -1934,7 +2121,7 @@
         const form = event.target;
         window.MemberSelectionSummary?.paintArtistMeta(form);
         const title = document.getElementById('mediaAddTitle');
-        if (!title?.value.trim()) {
+        if (!isSocialAdd(form) && !title?.value.trim()) {
             const ok = await fetchYoutubeInfo();
             if (!ok || !title?.value.trim()) {
                 window.SiteFeedback?.alert('영상 정보를 먼저 가져와 주세요.');
@@ -1972,7 +2159,8 @@
                     resetAddForm(true);
                     const status = document.getElementById('mediaAddStatus');
                     if (status) status.textContent = '영상을 등록했습니다.';
-                    document.getElementById('mediaAddUrl')?.focus({ preventScroll: true });
+                    document.getElementById(isSocialAdd(form) ? 'mediaAddSocialUrl' : 'mediaAddUrl')
+                        ?.focus({ preventScroll: true });
                 } else if (!adding) {
                     editKindSaved = true;
                     closeArDialog(dialog);
@@ -2102,6 +2290,11 @@
             if (!response.ok) {
                 window.SiteFeedback?.alert('영상을 삭제하지 못했습니다.');
                 return;
+            }
+            const deletedKey = nodeMediaKey(form);
+            if (socialKey(deletedKey)) {
+                socialPlaylistRows.delete(deletedKey);
+                removePlaylist(deletedKey);
             }
             try {
                 if (view !== location.pathname + location.search) placeScroll = window.scrollY;

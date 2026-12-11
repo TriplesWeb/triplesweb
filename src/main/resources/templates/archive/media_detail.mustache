@@ -1,6 +1,7 @@
 {{>layout/head-open}}
 
 <link rel="stylesheet" href="{{#asset}}/css/bootstrap-compat.css{{/asset}}">
+<link rel="stylesheet" href="{{#asset}}/css/media-page.css{{/asset}}">
     <title>{{video.title}} - 트리플에스 미디어</title>
     <style>
         body{ background:#000; color:#fff; overflow-x:hidden }
@@ -26,15 +27,23 @@
         <a href="/media/official?tab={{currentTab}}">← 미디어 목록</a>
     </nav>
     {{#video}}
+        {{#social}}
+        <div class="media-detail-short media-social-player" data-social-detail data-id="{{id}}"
+             data-provider="{{provider}}" data-provider-post-id="{{providerPostId}}" data-source-url="{{sourceUrl}}">
+            <a class="site-btn site-btn--secondary" href="{{sourceUrl}}" target="_blank" rel="noopener noreferrer">{{providerLabel}}에서 원본 보기</a>
+        </div>
+        {{/social}}
+        {{^social}}
         <div class="{{#shortsVideo}}media-detail-short{{/shortsVideo}}{{^shortsVideo}}site-ratio-16x9{{/shortsVideo}}">
             <iframe
                     data-site-youtube src="https://www.youtube.com/embed/{{youtubeId}}?rel=0&amp;enablejsapi=1"
                     title="{{title}}" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowfullscreen></iframe>
         </div>
+        {{/social}}
 
         <div class="video-title">{{{linkedHeading}}}</div>
-        <div class="video-meta"><span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{#publishedLabel}} · {{publishedLabel}}{{/publishedLabel}}{{#duration}} · {{duration}}{{/duration}}</div>
+        <div class="video-meta">{{#social}}{{providerLabel}}{{/social}}{{^social}}<span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{/social}}{{#publishedLabel}} · {{publishedLabel}}{{/publishedLabel}}{{#duration}} · {{duration}}{{/duration}}</div>
 
         {{#description}}<div class="desc">{{{linkedDescription}}}</div>{{/description}}
         {{#albumId}}<a class="tag-link" href="/about/albums/{{albumId}}">{{#albumName}}{{albumName}}{{/albumName}}{{^albumName}}앨범{{/albumName}}</a>{{/albumId}}
@@ -55,12 +64,15 @@
     <h5 style="margin-bottom:1rem">다른 영상</h5>
     <div class="related-grid">
         {{#related}}
-            <a class="related-card" href="/media/official/{{youtubeId}}">
+            <a class="related-card" href="{{detailUrl}}">
                 <div class="related-thumb">
+                    {{#social}}<span class="media-source-placeholder">{{providerLabel}}</span>{{/social}}
+                    {{^social}}
                     <img src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="{{title}}">
+                    {{/social}}
                 </div>
                 <div style="margin-top:.5rem;font-size:.95rem">{{{linkedTitle}}}</div>
-                <div class="video-meta" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</div>
+                {{^social}}<div class="video-meta" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</div>{{/social}}
             </a>
         {{/related}}
         {{^related}}<div class="video-meta">관련 영상이 없습니다.</div>{{/related}}
@@ -69,4 +81,5 @@
 </div>
 <script src="{{#asset}}/js/bootstrap-compat.js{{/asset}}" defer></script>
 <script src="{{#asset}}/js/media-view-live.js{{/asset}}" defer></script>
+<script src="{{#asset}}/js/media-social-player.js{{/asset}}" defer></script>
 {{>layout/page-end}}

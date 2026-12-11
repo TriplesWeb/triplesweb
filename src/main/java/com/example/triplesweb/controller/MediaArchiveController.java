@@ -7,12 +7,14 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaCastNames;
+import com.example.triplesweb.media.MediaProvider;
 import com.example.triplesweb.media.MediaRecommendations;
 import com.example.triplesweb.media.MediaShortsCategory;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
+import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.repository.AlbumRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
@@ -91,6 +93,7 @@ public class MediaArchiveController {
     private final MediaGroupCast groupCast;
     private final MediaCatalogCache catalogCache;
     private final MediaNavService mediaNav;
+    private final SocialMediaLinks socialLinks;
 
     private final java.util.concurrent.ConcurrentHashMap<String, SortedSplit> sortedSplitCache = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -376,8 +379,7 @@ public class MediaArchiveController {
         List<Map<String, Object>> rows = new ArrayList<>(videos.size());
         for (MediaDto video : videos) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", video.getId() == null ? 0L : video.getId());
-            row.put("youtubeId", video.getYoutubeId());
+            putMediaSource(row, video);
             row.put("tab", video.getTab());
             row.put("tabLabel", video.getTabLabel());
             if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
@@ -445,8 +447,46 @@ public class MediaArchiveController {
                               Model model) throws IOException {
         MediaDto video = media.findOne(MediaTab.MV, youtubeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
+        return renderMediaDetail(video, model);
+    }
+
+    @GetMapping("/media/official/social/{id}")
+    public String socialDetail(@PathVariable long id, Model model) {
+        return renderMediaDetail(requireSocial(id), model);
+    }
+
+    @GetMapping(value = "/api/media/official/social/{id}/embed", produces = "application/json")
+    @ResponseBody
+    public ResponseEntity<Map<String, Boolean>> socialEmbed(@PathVariable long id) {
+        MediaDto video = requireSocial(id);
+        boolean available = video.getProvider() == MediaProvider.INSTAGRAM
+                && socialLinks.instagramEmbeddable(video.getSourceUrl());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("available", available));
+    }
+
+    @GetMapping(value = "/api/media/official/social/playlist-items", produces = "application/json")
+    @ResponseBody
+    public ResponseEntity<String> socialPlaylist(@RequestParam("id") List<Long> ids) {
+        if (ids.size() > 50 || ids.stream().anyMatch(id -> id == null || id <= 0)) {
+            return ResponseEntity.badRequest().build();
+        }
+        List<MediaDto> items = media.socialPlaylistItems(ids.stream().distinct().toList());
+        List<Artist> artists = loadArtists();
+        attachMemberBadges(items, artists);
+        var aliases = MemberTextLinks.aliases(artists);
+        for (MediaDto item : items) MemberTextLinks.apply(item, aliases);
+        applyNavLabels(items, visibleTabs());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(catalogJson(items, true));
+    }
+
+    private MediaDto requireSocial(long id) {
+        return media.findSocial(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상을 찾을 수 없습니다."));
+    }
+
+    private String renderMediaDetail(MediaDto video, Model model) {
         MediaTab videoTab = MediaTab.from(video.getTab());
-        List<MediaDto> relatedVideos = media.related(videoTab, youtubeId, 8);
+        List<MediaDto> relatedVideos = media.related(videoTab, video.getMediaKey(), 8);
         List<MediaDto> liveTargets = new ArrayList<>();
         liveTargets.add(video);
         liveTargets.addAll(relatedVideos);
@@ -466,7 +506,7 @@ public class MediaArchiveController {
         List<MemberTextLinks.Alias> nameAliases = MemberTextLinks.aliases(detailArtists);
         MemberTextLinks.apply(video, nameAliases);
         for (MediaDto relatedVideo : relatedVideos) MemberTextLinks.apply(relatedVideo, nameAliases);
-        attachAlbumLinks(List.of(video));
+        if (!video.isSocial()) attachAlbumLinks(List.of(video));
         model.addAttribute("taggedArtists", detailArtists.stream()
                 .filter(a -> names.contains(a.getName()))
                 .toList());
@@ -497,6 +537,12 @@ public class MediaArchiveController {
                 .map(String::trim)
                 .distinct()
                 .toList();
+        if (binding.hasFieldErrors("provider")) {
+            return socialWriteError(HttpStatus.BAD_REQUEST, "미디어 플랫폼을 선택해 주세요.", request);
+        }
+        if (form.isSocial()) {
+            return saveSocial(null, form.getProvider(), form, String.join(",", selectedArtists), returnTo, request);
+        }
         String tab = normalizeTab(form != null ? form.getTab() : "mv", visibleTabs());
         if ("all".equals(tab) || MediaNavService.POOL.equals(tab)) tab = "mv";
         String rawId = form != null && form.getYoutubeId() != null ? form.getYoutubeId() : "";
@@ -559,6 +605,52 @@ public class MediaArchiveController {
         media.registerMedia(tab, form, String.join(",", selectedArtists));
         if (wantsAjax(request)) return org.springframework.http.ResponseEntity.noContent().build();
         return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media/official?tab=" + tab);
+    }
+
+    @PostMapping("/media/official/social/{id}/edit")
+    public Object updateSocial(@PathVariable long id, @ModelAttribute("form") MediaDto form,
+                               @RequestParam(value = "artistNames", required = false) List<String> artistNames,
+                               @RequestParam(required = false) String returnTo,
+                               HttpServletRequest request, HttpSession session) {
+        aboutAdminAuth.requireAdmin(request, session);
+        try {
+            return saveSocial(id, requireSocial(id).getProvider(), form,
+                    artistNames == null ? "" : String.join(",", artistNames), returnTo, request);
+        } catch (ResponseStatusException ex) {
+            return socialWriteError(ex.getStatusCode(), ex.getReason(), request);
+        }
+    }
+
+    @PostMapping("/media/official/social/{id}/delete")
+    public Object deleteSocial(@PathVariable long id, @RequestParam(required = false) String returnTo,
+                               HttpServletRequest request, HttpSession session) {
+        aboutAdminAuth.requireAdmin(request, session);
+        if (!media.removeSocial(id)) return socialWriteError(HttpStatus.NOT_FOUND, "영상을 찾을 수 없습니다.", request);
+        return socialWriteSuccess(returnTo, request);
+    }
+
+    private Object saveSocial(Long id, MediaProvider provider, MediaDto form, String artists, String returnTo,
+                              HttpServletRequest request) {
+        try {
+            media.saveSocial(id, socialLinks.resolve(provider, form.getSourceUrl()), form, artists);
+            return socialWriteSuccess(returnTo, request);
+        } catch (IllegalArgumentException ex) {
+            return socialWriteError(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+        } catch (ResponseStatusException ex) {
+            return socialWriteError(ex.getStatusCode(), ex.getReason(), request);
+        }
+    }
+
+    private static Object socialWriteSuccess(String returnTo, HttpServletRequest request) {
+        if (wantsAjax(request)) return ResponseEntity.noContent().build();
+        return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media/official?tab=shorts");
+    }
+
+    private static Object socialWriteError(org.springframework.http.HttpStatusCode status, String message,
+                                          HttpServletRequest request) {
+        if (wantsAjax(request)) return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.TEXT_PLAIN)
+                .body(message);
+        throw new ResponseStatusException(status, message);
     }
 
     @PostMapping({"/media/official/{youtubeId}/delete", "/media_delete"})
@@ -859,8 +951,8 @@ public class MediaArchiveController {
     }
 
     private static void addCatalog(List<MediaDto> catalog, Set<String> seen, MediaDto video) {
-        if (video == null || video.getYoutubeId() == null || video.getYoutubeId().isBlank()) return;
-        if (!seen.add(video.getYoutubeId().toLowerCase(Locale.ROOT))) return;
+        if (video == null || video.getMediaKey() == null || video.getMediaKey().isBlank()) return;
+        if (!seen.add(video.getMediaKey().toLowerCase(Locale.ROOT))) return;
         catalog.add(video);
     }
 
@@ -868,8 +960,7 @@ public class MediaArchiveController {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (MediaDto video : videos) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", video.getId() == null ? 0L : video.getId());
-            row.put("youtubeId", video.getYoutubeId());
+            putMediaSource(row, video);
             row.put("channelId", video.getChannelId() == null ? "" : video.getChannelId());
             row.put("tab", video.getTab());
             row.put("subsection", catalogSubsection(video));
@@ -901,6 +992,19 @@ public class MediaArchiveController {
             return objectMapper.writeValueAsString(rows).replace("<", "\\u003c");
         } catch (JsonProcessingException ex) {
             return "[]";
+        }
+    }
+
+    private static void putMediaSource(Map<String, Object> row, MediaDto video) {
+        row.put("id", video.getId() == null ? 0L : video.getId());
+        row.put("youtubeId", video.getYoutubeId());
+        row.put("mediaKey", video.getMediaKey());
+        row.put("detailUrl", video.getDetailUrl());
+        row.put("provider", video.getProvider() == null ? MediaProvider.YOUTUBE : video.getProvider());
+        row.put("providerLabel", video.getProviderLabel());
+        if (video.isSocial()) {
+            row.put("providerPostId", video.getProviderPostId());
+            row.put("sourceUrl", video.getSourceUrl());
         }
     }
 
@@ -1203,7 +1307,7 @@ public class MediaArchiveController {
     }
 
     private static boolean shortForm(MediaDto video) {
-        return video != null && MediaTab.SHORTS.getKey().equals(video.getTab());
+        return video != null && (video.isSocial() || MediaTab.SHORTS.getKey().equals(video.getTab()));
     }
 
     private static boolean belongsToTab(MediaDto video, String tab) {

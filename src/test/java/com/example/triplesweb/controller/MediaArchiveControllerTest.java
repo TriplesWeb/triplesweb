@@ -8,6 +8,8 @@ import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
+import com.example.triplesweb.media.MediaProvider;
+import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.repository.AlbumRepository;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
@@ -72,6 +74,7 @@ class MediaArchiveControllerTest {
     @MockitoBean MediaGroupCast groupCast;
     @MockitoBean MediaNavService mediaNav;
     @MockitoBean MediaChannelSyncService youtubeSync;
+    @MockitoBean SocialMediaLinks socialMediaLinks;
     @MockitoBean ArtistRepository artistRepository;
     @MockitoBean AlbumRepository albumRepository;
     @MockitoBean ScheduleRepository scheduleRepository;
@@ -94,6 +97,58 @@ class MediaArchiveControllerTest {
             videos.add(video(i, i < 5 ? "shorts" : "contents", "영상 " + i, i < 5 ? "0:40" : "3:11", "2024-05-06"));
         }
         when(media.listAll()).thenReturn(videos);
+    }
+
+    @Test
+    void sharesTheShortsCatalogAndPlaylistWithManuallyAddedSocialPosts() throws Exception {
+        String url = "https://www.instagram.com/reel/CaSe/";
+        MediaDto reel = video(1, "shorts", "수동으로 추가한 릴스", "0:25", "2024-05-06");
+        reel.setId(1024L);
+        reel.setYoutubeId(null);
+        reel.setProvider(MediaProvider.INSTAGRAM);
+        reel.setProviderPostId("CaSe");
+        reel.setSourceUrl(url);
+        List<MediaDto> shorts = List.of(reel, video(2, "shorts", "YouTube 쇼츠", "0:20", "2024-05-06"));
+        when(media.listAll()).thenReturn(shorts);
+        when(media.allByTab("shorts")).thenReturn(shorts);
+        when(media.findSocial(1024L)).thenReturn(Optional.of(reel));
+        when(media.socialPlaylistItems(List.of(1024L))).thenReturn(List.of(reel));
+        when(socialMediaLinks.resolve(MediaProvider.INSTAGRAM, url))
+                .thenReturn(new SocialMediaLinks.Post(MediaProvider.INSTAGRAM, "CaSe", url));
+        when(media.removeSocial(1024L)).thenReturn(true);
+
+        for (String tab : List.of("all", "shorts")) {
+            String html = mvc.perform(get("/media/official").param("tab", tab))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("data-media-key=\"social:1024\"")))
+                    .andExpect(content().string(containsString("/media/official/social/1024")))
+                    .andReturn().getResponse().getContentAsString();
+            String fixture = System.getenv("MEDIA_LAYOUT_FIXTURE_DIR");
+            if ("shorts".equals(tab) && fixture != null && !fixture.isBlank()) {
+                Files.writeString(Files.createDirectories(Path.of(fixture)).resolve("social-shorts.html"), html);
+            }
+        }
+        mvc.perform(get("/media/official/social/1024"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-social-detail")));
+        mvc.perform(get("/api/media/official/social/playlist-items").param("id", "1024"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].mediaKey").value("social:1024"))
+                .andExpect(jsonPath("$[0].provider").value("INSTAGRAM"));
+        mvc.perform(get("/api/media/official/social/1024/embed"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(false));
+        mvc.perform(post("/media/official/new").param("provider", "INSTAGRAM")
+                .param("sourceUrl", url).param("title", "수동 등록")
+                .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/media/official/social/1024/edit").param("sourceUrl", url)
+                .param("title", "수정").param("returnTo", "/media/official?tab=shorts"))
+                .andExpect(redirectedUrl("/media/official?tab=shorts"));
+        mvc.perform(post("/media/official/social/1024/delete").header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        verify(media, never()).makeYoutubeInfo(any());
+        verifyNoInteractions(youtubeCast);
     }
 
     @Test

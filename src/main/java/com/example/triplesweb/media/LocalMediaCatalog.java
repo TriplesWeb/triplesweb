@@ -104,7 +104,7 @@ public class LocalMediaCatalog {
         if (videos.isEmpty()) return stored;
         var merged = new LinkedHashMap<String, MediaDto>();
         for (MediaDto video : stored) {
-            if (!isHidden(video.getYoutubeId())) merged.putIfAbsent(key(video.getYoutubeId()), video);
+            if (video.isSocial() || !isHidden(video.getYoutubeId())) merged.putIfAbsent(key(video.getMediaKey()), video);
         }
         videos.forEach((id, video) -> {
             if (!video.hidden() && !merged.containsKey(id)) merged.put(id, video.toDto());
