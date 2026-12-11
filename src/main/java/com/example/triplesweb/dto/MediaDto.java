@@ -1,6 +1,7 @@
 package com.example.triplesweb.dto;
 
 import com.example.triplesweb.media.MediaShortsCategory;
+import com.example.triplesweb.media.MediaProvider;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
@@ -17,6 +18,9 @@ public class MediaDto {
     private Long id;
     @NotBlank private String tab;
     @NotBlank private String youtubeId;
+    @Builder.Default private MediaProvider provider = MediaProvider.YOUTUBE;
+    private String providerPostId;
+    private String sourceUrl;
     /** 유튜브 채널 ID. 외부 콘텐츠 속탭을 가릴 때 쓴다. */
     private String channelId;
     /** 관리자가 지정한 속탭 키. 비어 있으면 자동 분류. */
@@ -50,6 +54,23 @@ public class MediaDto {
     /** 이 영상이 앨범 뮤직비디오나 트랙과 같을 때의 앨범. */
     private Long albumId;
     private String albumName;
+
+    public boolean isSocial() {
+        return provider == MediaProvider.TIKTOK || provider == MediaProvider.INSTAGRAM;
+    }
+
+    public String getMediaKey() {
+        return isSocial() ? "social:" + id : youtubeId;
+    }
+
+    public String getDetailUrl() {
+        return "/media/official/" + (isSocial() ? "social/" + id : youtubeId);
+    }
+
+    public String getProviderLabel() {
+        return (provider == null ? MediaProvider.YOUTUBE : provider).getLabel();
+    }
+
     public boolean hasMembers() {
         return memberBadges != null && !memberBadges.isEmpty();
     }
