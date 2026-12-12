@@ -26,7 +26,8 @@ public class MediaShortsPolicy {
     private static final Pattern SOCIAL_TAG = Pattern.compile("[#@][\\p{L}\\p{M}\\p{N}_]+");
     private static final Pattern KOREAN_GROUP_TAG = Pattern.compile("#트리플에스(?![\\p{L}\\p{M}\\p{N}_])");
     private static final Pattern ENGLISH_GROUP_TAG = Pattern.compile("#triples(?![\\p{L}\\p{M}\\p{N}_])");
-    private static final Pattern ENGLISH_GROUP = Pattern.compile("(?<![a-z0-9_])triples(?![a-z0-9_])");
+    /** tripleS처럼 S가 대문자인 표기만 그룹명으로 본다. 소문자 triples는 일반 영어 단어다. */
+    private static final Pattern STYLIZED_TRIPLES = Pattern.compile("(?<![A-Za-z0-9_])(?i:triple)S(?![A-Za-z0-9_])");
     private static final Pattern TITLE_WORD = Pattern.compile("(?<![\\p{L}\\p{M}\\p{N}_])#?[\\p{L}\\p{M}][\\p{L}\\p{M}\\p{N}_]*");
     private static final Pattern KOREAN_PARTICLE = Pattern.compile("(?<=[가-힣])(?:이랑|에게|와|과|의|이|가|은|는|을|를|도|랑|님|양)$");
     private static final Pattern FAN_MARKER = Pattern.compile(
@@ -95,8 +96,7 @@ public class MediaShortsPolicy {
         if (video.title() == null || video.title().isBlank() || video.description() == null) return Decision.VIDEO_UNAVAILABLE;
         String title = normalized(video.title());
         String description = normalized(video.description());
-        boolean koreanGroup = mentionsKoreanGroup(title) || mentionsKoreanGroup(description);
-        if (!koreanGroup && !mentionsEnglishGroup(title) && !mentionsEnglishGroup(description)) return Decision.GROUP_REQUIRED;
+        if (!hasGroupName(video.title(), video.description())) return Decision.GROUP_REQUIRED;
         if (UNRELATED_IDENTITY.matcher(title).find() || UNRELATED_IDENTITY.matcher(normalized(video.channelTitle())).find()) {
             return Decision.UNRELATED;
         }
@@ -108,10 +108,22 @@ public class MediaShortsPolicy {
     }
 
     static boolean hasGroupName(String title, String description) {
-        String heading = normalized(title);
-        String copy = normalized(description);
-        return mentionsKoreanGroup(heading) || mentionsKoreanGroup(copy)
-                || mentionsEnglishGroup(heading) || mentionsEnglishGroup(copy);
+        return mentionsKoreanGroup(normalized(title)) || mentionsKoreanGroup(normalized(description))
+                || mentionsEnglishGroup(title) || mentionsEnglishGroup(description);
+    }
+
+    /** 제목의 동명이인·팬 영상·금지 문구. 롱폼 자동 수집에도 쇼츠와 같은 차단을 쓴다. */
+    static boolean blockedAutoUpload(ChannelVideo video) {
+        if (video == null) return true;
+        String title = normalized(video.title());
+        String description = normalized(video.description());
+        String channel = normalized(video.channelTitle());
+        return UNRELATED_IDENTITY.matcher(title).find()
+                || UNRELATED_IDENTITY.matcher(channel).find()
+                || FAN_MARKER.matcher(title).find()
+                || hasFanTag(description)
+                || NEGATIVE_TITLE.matcher(title).find()
+                || MediaHashtags.reviewedFanChannel(video.channelId());
     }
 
     private static boolean mentionsKoreanGroup(String value) {
@@ -120,8 +132,9 @@ public class MediaShortsPolicy {
     }
 
     private static boolean mentionsEnglishGroup(String value) {
-        return ENGLISH_GROUP_TAG.matcher(value).find()
-                || ENGLISH_GROUP.matcher(SOCIAL_TAG.matcher(value).replaceAll(" ")).find();
+        if (value == null || value.isBlank()) return false;
+        if (ENGLISH_GROUP_TAG.matcher(normalized(value)).find()) return true;
+        return STYLIZED_TRIPLES.matcher(SOCIAL_TAG.matcher(value).replaceAll(" ")).find();
     }
 
     private static boolean hasFanTag(String description) {

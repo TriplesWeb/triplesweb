@@ -70,6 +70,33 @@ class MediaShortsPolicyTest {
                 Set.of(), names, Map.of("external", new ChannelAudience(10_001, "")))).containsExactly("member");
     }
 
+    @Test
+    void repeatedRunsRejectTheEnglishWordTriplesAndKeepStylizedTripleS() {
+        MediaShortsPolicy policy = policy(mock(YoutubeDataApiClient.class));
+        Set<String> names = Set.of("코토네", "지연", "린", "다현", "lynn", "dahyun", "kotone");
+        var audience = Map.of("large", new ChannelAudience(10_001, ""));
+        List<ChannelVideo> unrelated = List.of(
+                video("math", "large", "Lynn explains Pythagorean triples", "number theory"),
+                video("verb", "large", "Dahyun triples her score", "gaming highlight"),
+                video("vlog", "large", "지연 브이로그", "this triples my day"),
+                video("lower", "large", "코토네", "triples와 함께"),
+                video("capital-t", "large", "코토네 Triples challenge", ""),
+                video("baseball", "large", "three triples and a walk", ""));
+        List<ChannelVideo> related = List.of(
+                video("styled", "large", "tripleS 코토네 Fantastic challenge", ""),
+                video("caps", "large", "TRIPLES 코토네 stage", ""),
+                video("hash", "large", "코토네", "#tripleS"),
+                video("korean", "large", "코토네의 챌린지", "트리플에스의 코토네"),
+                video("attached", "large", "코토네", "tripleS와 함께"));
+        for (int run = 1; run <= 5; run++) {
+            assertThat(policy.eligible(unrelated, Set.of(), names, audience))
+                    .as("run %s unrelated", run).isEmpty();
+            assertThat(policy.eligible(related, Set.of(), names, audience))
+                    .as("run %s related", run)
+                    .containsExactlyInAnyOrder("styled", "caps", "hash", "korean", "attached");
+        }
+    }
+
     private static MediaShortsPolicy policy(YoutubeDataApiClient youtube) {
         MediaShortsPolicy policy = new MediaShortsPolicy(youtube);
         ReflectionTestUtils.setField(policy, "officialChannelId", "official");

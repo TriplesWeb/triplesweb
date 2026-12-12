@@ -451,16 +451,18 @@ public class MediaChannelSyncService {
         return accepted;
     }
 
-    /** 구독자 기준을 통과한 채널에서 한글 멤버 해시태그나 출처 근거를 확인한다. */
+    /** 구독자 기준을 통과한 채널에서 그룹 표기와 멤버 해시태그, 또는 출처 근거를 확인한다. */
     private static boolean qualifiedHashtagUpload(YoutubeDataApiClient.ChannelVideo video,
                                                   YoutubeDataApiClient.ChannelAudience audience,
                                                   Set<String> allowedIds) {
         if (MediaShortsPolicy.audienceDecision(audience) != MediaShortsPolicy.Decision.ACCEPTED) return false;
         if (MediaHashtags.reviewedFanChannel(video.channelId())
-                || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())) {
+                || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())
+                || MediaShortsPolicy.blockedAutoUpload(video)) {
             return false;
         }
-        if (MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) return true;
+        if (MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())
+                && MediaShortsPolicy.hasGroupName(video.title(), video.description())) return true;
         return MediaHashtags.hasTripleSDiscoveryTag(video.title(), video.description(), video.channelTitle(), audience.description())
                 && (allowedIds.contains(video.channelId()) || MediaHashtags.channelNameEndsWithOfficial(video.channelTitle())
                     || MediaHashtags.hasPublisherEvidence(video.channelId(), audience.description(), video.description()));
