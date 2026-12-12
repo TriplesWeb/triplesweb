@@ -7,10 +7,13 @@ import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
+import com.example.triplesweb.media.OtherIdolNames;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.repository.ArtistRepository;
+import com.example.triplesweb.entity.MediaFancamChannel;
+import com.example.triplesweb.repository.MediaFancamChannelRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.repository.MediaRepository;
@@ -64,6 +67,7 @@ public class MediaChannelSyncService {
     private final MediaCatalogCache catalogCache;
     private final MediaRemovalRepository removals;
     private final MediaShortsPolicy shortsPolicy;
+    private final MediaFancamChannelRepository fancamChannels;
     private final ReentrantLock lock = new ReentrantLock();
 
     @Autowired(required = false)
@@ -207,11 +211,12 @@ public class MediaChannelSyncService {
             Set<String> officialSet = new LinkedHashSet<>(officialIds);
             List<String> handles = splitCsv(externalHandles);
             UploadFormats formats = uploadFormats(eligible, officialSet, artistShorts, memberShorts, memberRegular, officialPages);
-            Set<String> approvedShorts = approvedShorts(eligible, formats, officialSet, audiences);
+            Set<String> fancam = rememberFancamChannels(videos);
+            Set<String> approvedShorts = approvedShorts(eligible, formats, officialSet, audiences, allowedIds, fancam);
             UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                     upsert(candidateIds.size(), videos, officialSet, namuIds, namuExternalIds, mvIds,
                             fallbackIds, allowedIds, handles, externalPages > 0, formats, hashtagUploads,
-                            memberIds, popularIds, approvedShorts, audiences));
+                            memberIds, popularIds, approvedShorts, audiences, fancam));
             refreshCatalog(outcome);
             return outcome == null ? new Result(candidateIds.size(), 0, 0, 0) : outcome.result();
         } finally {
@@ -387,7 +392,8 @@ public class MediaChannelSyncService {
         List<YoutubeDataApiClient.ChannelVideo> eligible = ready.stream()
                 .filter(video -> !video.liveOrUpcoming() && passesAudience(video, audiences)).toList();
         UploadFormats formats = hashtagPageFormats(eligible);
-        Set<String> approvedShorts = approvedShorts(eligible, formats, Set.of(), audiences);
+        Set<String> fancam = rememberFancamChannels(eligible);
+        Set<String> approvedShorts = approvedShorts(eligible, formats, Set.of(), audiences, allowedChannelIds(), fancam);
         List<YoutubeDataApiClient.ChannelVideo> accepted = new ArrayList<>();
         for (YoutubeDataApiClient.ChannelVideo video : eligible) {
             if (EXCLUDED_VIDEO_IDS.contains(video.id())) continue;
@@ -406,16 +412,36 @@ public class MediaChannelSyncService {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                 upsert(accepted.size(), accepted, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
-                        List.of(), false, formats, ids, Set.of(), Set.of(), approvedShorts, audiences));
+                        List.of(), false, formats, ids, Set.of(), Set.of(), approvedShorts, audiences, fancam));
         refreshCatalog(outcome);
     }
 
     private Set<String> approvedShorts(List<YoutubeDataApiClient.ChannelVideo> videos, UploadFormats formats,
-                                       Set<String> official, Map<String, YoutubeDataApiClient.ChannelAudience> audiences) {
+                                       Set<String> official, Map<String, YoutubeDataApiClient.ChannelAudience> audiences,
+                                       Set<String> allowedChannels, Set<String> fancamChannels) {
         var candidates = videos.stream().filter(video -> !video.liveOrUpcoming() && requiresShortsPolicy(video, formats)).toList();
         if (candidates.isEmpty()) return Set.of();
         return shortsPolicy.eligible(candidates, official,
-                MediaHashtags.externalMemberTags(artistRepository.findAll()), audiences);
+                MediaHashtags.externalMemberTags(artistRepository.findAll()), audiences, allowedChannels, fancamChannels);
+    }
+
+    /** 이번 목록과 이미 기록된 채널 중 fancam·팬캠을 올린 채널을 모은다. */
+    private Set<String> rememberFancamChannels(List<YoutubeDataApiClient.ChannelVideo> videos) {
+        Set<String> blocked = new LinkedHashSet<>();
+        for (MediaFancamChannel known : fancamChannels.findAll()) {
+            if (known.getChannelId() != null) blocked.add(known.getChannelId());
+        }
+        List<MediaFancamChannel> fresh = new ArrayList<>();
+        if (videos != null) {
+            for (YoutubeDataApiClient.ChannelVideo video : videos) {
+                if (video == null || video.channelId() == null || video.channelId().isBlank()
+                        || shortsPolicy.officialChannel(video.channelId())) continue;
+                if (!MediaShortsPolicy.fancamUpload(video.title(), video.description())) continue;
+                if (blocked.add(video.channelId())) fresh.add(new MediaFancamChannel(video.channelId()));
+            }
+        }
+        if (!fresh.isEmpty()) fancamChannels.saveAll(fresh);
+        return blocked;
     }
 
     private void refreshCatalog(UpsertOutcome outcome) {
@@ -456,6 +482,8 @@ public class MediaChannelSyncService {
                                                   YoutubeDataApiClient.ChannelAudience audience,
                                                   Set<String> allowedIds) {
         if (MediaShortsPolicy.audienceDecision(audience) != MediaShortsPolicy.Decision.ACCEPTED) return false;
+        if (!MediaShortsPolicy.hasBothGroupHashtags(video.title(), video.description())) return false;
+        if (OtherIdolNames.inTitle(video.title())) return false;
         if (MediaHashtags.reviewedFanChannel(video.channelId())
                 || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())
                 || MediaShortsPolicy.blockedAutoUpload(video)) {
@@ -545,7 +573,8 @@ public class MediaChannelSyncService {
             Set<String> memberIds,
             Set<String> popularIds,
             Set<String> approvedShorts,
-            Map<String, ChannelAudience> audiences
+            Map<String, ChannelAudience> audiences,
+            Set<String> fancamChannels
     ) {
         Map<String, Media> existing = mediaRepository.findAllWithArtists().stream()
                 .filter(media -> media.getYoutubeId() != null)
@@ -574,6 +603,11 @@ public class MediaChannelSyncService {
             }
             boolean platformShort = formats.shorts().contains(video.id());
             boolean official = officialIds.contains(video.id()) || shortsPolicy.officialChannel(video.channelId());
+            if (!official && shortsPolicy.admit(video, requiresShortsPolicy(video, formats), officialIds,
+                    externalMemberTags, allowedIds, fancamChannels) != MediaShortsPolicy.Decision.ACCEPTED) {
+                skipped++;
+                continue;
+            }
             boolean fromHashtag = !official && hashtagUploads.contains(video.id());
             if (requiresShortsPolicy(video, formats) && !approvedShorts.contains(video.id())) {
                 skipped++;
@@ -643,7 +677,7 @@ public class MediaChannelSyncService {
                 else skipped++;
                 continue;
             }
-            if (!qualifiesExternal) {
+            if (!official && !qualifiesExternal) {
                 skipped++;
                 continue;
             }

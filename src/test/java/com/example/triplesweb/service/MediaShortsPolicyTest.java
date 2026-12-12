@@ -1,6 +1,7 @@
 package com.example.triplesweb.service;
 
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
 import org.junit.jupiter.api.Test;
@@ -40,14 +41,27 @@ class MediaShortsPolicyTest {
                 "large", new ChannelAudience(10_001, ""),
                 "hidden", new ChannelAudience(0, "", false));
 
+        String show = "UCqq-ovGE01ErlXakPihhKDA";
+        var ready = video("low-ready", show, "코토네 #트리플에스 #tripleS", "#트리플에스 #tripleS");
+        String bank = MediaSubsection.MUSIC_BANK_CHANNEL;
+        var hiddenReady = video("hidden-ready", bank, "코토네 #트리플에스 #tripleS", "#트리플에스 #tripleS");
+        var withReady = new java.util.ArrayList<>(videos);
+        withReady.add(ready);
+        withReady.add(hiddenReady);
+        var audienceWithShow = new java.util.HashMap<>(audience);
+        audienceWithShow.put(show, new ChannelAudience(10_000, ""));
+        audienceWithShow.put(bank, new ChannelAudience(0, "", false));
+
         assertThat(policy.eligible(videos, Set.of("playlist"), Set.of("코토네"), audience))
-                .containsExactlyInAnyOrder("own", "playlist", "english-title");
-        assertThat(policy.evaluate(videos, Set.of("playlist"), Set.of("코토네"), audience))
-                .containsEntry("edge", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
-                .containsEntry("korean-tag", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
-                .containsEntry("fake-official", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
-                .containsEntry("missing-audience", MediaShortsPolicy.Decision.AUDIENCE_UNAVAILABLE)
-                .containsEntry("hidden-audience", MediaShortsPolicy.Decision.AUDIENCE_UNAVAILABLE);
+                .containsExactlyInAnyOrder("own", "playlist");
+        assertThat(policy.evaluate(withReady, Set.of("playlist"), Set.of("코토네"), audienceWithShow))
+                .containsEntry("english-title", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
+                .containsEntry("edge", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
+                .containsEntry("korean-tag", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
+                .containsEntry("fake-official", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
+                .containsEntry("low-ready", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
+                .containsEntry("missing-audience", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
+                .containsEntry("hidden-ready", MediaShortsPolicy.Decision.AUDIENCE_UNAVAILABLE);
         assertThat(policy.evaluate(List.of(videos.get(0)), Set.of(), Set.of(),
                 Map.of("official", new ChannelAudience(10_000, ""))))
                 .containsEntry("own", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS);
@@ -66,8 +80,32 @@ class MediaShortsPolicyTest {
             assertThat(policy.eligible(List.of(video(tag, "external", "코토네", "#트리플에스 " + tag)),
                     Set.of(), names, Map.of())).isEmpty();
         }
+        String show = "UCqq-ovGE01ErlXakPihhKDA";
+        var audience = Map.of(show, new ChannelAudience(10_001, ""));
         assertThat(policy.eligible(List.of(video("member", "external", "트리플에스 정혜린의 챌린지", "")),
-                Set.of(), names, Map.of("external", new ChannelAudience(10_001, "")))).containsExactly("member");
+                Set.of(), names, audience)).isEmpty();
+        assertThat(policy.eligible(List.of(video("ready", show, "정혜린의 챌린지 #트리플에스 #tripleS", "#트리플에스 #tripleS")),
+                Set.of(), names, audience)).containsExactly("ready");
+        assertThat(policy.eligible(List.of(video("sexy", show, "정혜린 섹시 #트리플에스 #tripleS", "#트리플에스 #tripleS")),
+                Set.of(), names, audience)).isEmpty();
+        var both = "#트리플에스 #tripleS";
+        ChannelVideo otherIdol = video("ive", "large", "IVE와 정혜린 무대 " + both, both);
+        assertThat(policy.admit(otherIdol, false, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.OTHER_IDOL);
+        assertThat(policy.admit(video("ive-short", show, "IVE와 정혜린 " + both, both), true, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(policy.admit(video("clean", "large", "정혜린 무대 " + both, both), false, Set.of(), names, Set.of(), Set.of("large")))
+                .isEqualTo(MediaShortsPolicy.Decision.FANCAM_CHANNEL);
+        assertThat(policy.admit(video("desc-member", show, "챌린지 " + both, both + " #정혜린"), true, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(policy.admit(video("desc-sexy", show, "정혜린 챌린지 " + both, both + " 글래머"), true, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.SEXUAL_CONTENT);
+        assertThat(policy.admit(video("korean-idol", "large", "트와이스 정혜린 " + both, both), false, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.OTHER_IDOL);
+        assertThat(policy.admit(video("open-short", "large", "정혜린 " + both, both), true, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.UNDESIGNATED_SHORT);
+        assertThat(policy.admit(video("official-free", "official", "하이라이트", ""), true, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
     }
 
     @Test
@@ -82,18 +120,25 @@ class MediaShortsPolicyTest {
                 video("lower", "large", "코토네", "triples와 함께"),
                 video("capital-t", "large", "코토네 Triples challenge", ""),
                 video("baseball", "large", "three triples and a walk", ""));
+        String show = "UCqq-ovGE01ErlXakPihhKDA";
+        String both = "#트리플에스 #tripleS";
         List<ChannelVideo> related = List.of(
                 video("styled", "large", "tripleS 코토네 Fantastic challenge", ""),
                 video("caps", "large", "TRIPLES 코토네 stage", ""),
                 video("hash", "large", "코토네", "#tripleS"),
                 video("korean", "large", "코토네의 챌린지", "트리플에스의 코토네"),
-                video("attached", "large", "코토네", "tripleS와 함께"));
+                video("attached", "large", "코토네", "tripleS와 함께"),
+                video("short-ok", show, "코토네 챌린지 " + both, both),
+                video("short-open", "large", "코토네 챌린지 " + both, both));
+        var showAudience = Map.of("large", new ChannelAudience(10_001, ""), show, new ChannelAudience(10_001, ""));
         for (int run = 1; run <= 5; run++) {
             assertThat(policy.eligible(unrelated, Set.of(), names, audience))
                     .as("run %s unrelated", run).isEmpty();
-            assertThat(policy.eligible(related, Set.of(), names, audience))
+            assertThat(policy.eligible(related, Set.of(), names, showAudience))
                     .as("run %s related", run)
-                    .containsExactlyInAnyOrder("styled", "caps", "hash", "korean", "attached");
+                    .containsExactly("short-ok");
+            assertThat(policy.admit(video("long-ok", "large", "코토네 무대 " + both, both), false, Set.of(), names, Set.of(), Set.of()))
+                    .as("run %s long", run).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         }
     }
 

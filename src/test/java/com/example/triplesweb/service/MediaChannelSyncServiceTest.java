@@ -48,6 +48,7 @@ class MediaChannelSyncServiceTest {
     @Mock private NamuWikiYoutubeClient namu;
     @Mock private MediaRepository mediaRepository;
     @Mock private MediaRemovalRepository removals;
+    @Mock private com.example.triplesweb.repository.MediaFancamChannelRepository fancamChannels;
     @Mock private ArtistRepository artistRepository;
     @Mock private PlatformTransactionManager transactionManager;
     private MediaChannelSyncService service;
@@ -120,8 +121,8 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasUploadFormat(any(), any(), anyBoolean())).thenAnswer(call ->
                 impersonator.equals(call.getArgument(1)) && Boolean.TRUE.equals(call.getArgument(2)));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
-                collaborationVideo(movedId, channel, "with #tripleS #나경"),
-                collaborationVideo(newId, channel, "with #트리플에스 #연지"),
+                collaborationVideo(movedId, channel, "with #tripleS #트리플에스 #나경"),
+                collaborationVideo(newId, channel, "with #트리플에스 #tripleS #연지"),
                 collaborationVideo(regularId, channel, "#shorts 일반 영상 #tripleS"),
                 collaborationVideo(noGroupTag, channel, "다른 가수 #shorts"),
                 collaborationVideo(impersonator, "UC1234567890123456789012", "#tripleS #shorts 팬 채널")));
@@ -164,7 +165,7 @@ class MediaChannelSyncServiceTest {
                 channel, new YoutubeDataApiClient.ChannelAudience(10_001L, ""),
                 small, new YoutubeDataApiClient.ChannelAudience(10_000L, "")));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
-                described(kept, channel, "방송 채널", 10_000L, "자세히\n#윤서연 #서연 #트리플에스"),
+                described(kept, channel, "방송 채널", 10_000L, "자세히\n#윤서연 #서연 #트리플에스 #tripleS"),
                 described(lowViews, channel, "방송 채널", 9_999L, "자세히\n#혜린 #정혜린"),
                 described(lowSubs, small, "작은 채널", 10_000L, "자세히\n#지우 #지연")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
@@ -192,13 +193,23 @@ class MediaChannelSyncServiceTest {
         String low = "UClowchannel00000000000001";
         String exact = "UCexactchannel000000000001";
         String hidden = "UChiddenchannel00000000001";
+        String show = "UCqq-ovGE01ErlXakPihhKDA";
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String fancamChannel = "UCfancamchannel0000000001";
         List<YoutubeDataApiClient.ChannelVideo> videos = List.of(
+                clip("okshort0001", "코토네 챌린지 #트리플에스 #tripleS", "무대", show, "1theK", true, 12_000),
+                clip("oklong00001", "방송 무대", "#트리플에스 #tripleS #서연", big, "방송", false, 20_000),
+                clip("okofficial1", "논란이 생긴 Fanmade", "공식 채널", official, "tripleS", false, 20_000),
+                clip("badopen0001", "코토네 챌린지 #트리플에스 #tripleS", "무대", big, "방송", true, 12_000),
+                clip("badsexy0001", "코토네 섹시 무대", "#트리플에스 #tripleS #코토네", big, "방송", false, 20_000),
+                clip("badidol0001", "IVE와 코토네 무대", "#트리플에스 #tripleS #코토네", big, "방송", false, 20_000),
+                clip("badcamhist1", "코토네 fancam", "#트리플에스 #tripleS #코토네", fancamChannel, "팬", false, 20_000),
+                clip("badclean001", "코토네 무대", "#트리플에스 #tripleS #코토네", fancamChannel, "팬", false, 20_000),
                 clip("okstyled001", "tripleS 코토네 Fantastic challenge", "", big, "방송", true, 12_000),
                 clip("okhash00001", "코토네", "#tripleS", big, "방송", true, 12_000),
                 clip("okkorean001", "코토네의 챌린지", "트리플에스의 코토네", big, "방송", true, 12_000),
                 clip("okattach001", "코토네", "tripleS와 함께", big, "방송", true, 12_000),
                 clip("okcaps00001", "TRIPLES 코토네 stage", "", big, "방송", true, 12_000),
-                clip("oklong00001", "방송 무대", "#트리플에스 #서연", big, "방송", false, 20_000),
                 clip("badtwice001", "트와이스 다현 모음", "#다현 #TWICE", big, "TWICE", false, 80_000),
                 clip("badssera001", "르세라핌 김채원 직캠", "#채원", big, "LE SSERAFIM", false, 50_000),
                 clip("badomg00001", "오마이걸 유빈 예능", "#유빈", big, "OH MY GIRL", false, 30_000),
@@ -210,8 +221,8 @@ class MediaChannelSyncServiceTest {
                 clip("badvlog0001", "지연 브이로그", "this triples my day", big, "일상", true, 15_000),
                 clip("badlower001", "코토네", "triples와 함께", big, "방송", true, 12_000),
                 clip("badcapT0001", "코토네 Triples challenge", "", big, "방송", true, 12_000),
-                clip("badfancam01", "코토네 팬캠", "#트리플에스", big, "방송", true, 12_000),
-                clip("badfanhash1", "코토네", "#트리플에스 #fancam", big, "방송", true, 12_000),
+                clip("badfancam01", "코토네 팬캠", "#트리플에스", fancamChannel, "팬", true, 12_000),
+                clip("badfanhash1", "코토네", "#트리플에스 #fancam", fancamChannel, "팬", true, 12_000),
                 clip("badneg00001", "코토네 열애설", "#트리플에스", big, "방송", true, 12_000),
                 clip("badneglong1", "코토네 논란 정리", "#트리플에스 #코토네", big, "방송", false, 20_000),
                 clip("badtara0001", "티아라 지연 컴백", "#트리플에스 #지연", big, "티아라", true, 20_000),
@@ -224,7 +235,7 @@ class MediaChannelSyncServiceTest {
                 clip("badviews001", "방송 무대", "#트리플에스 #서연", big, "방송", false, 9_999));
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
-        when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
+        when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of("okofficial1"));
         when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
         when(transactionManager.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
@@ -248,7 +259,7 @@ class MediaChannelSyncServiceTest {
             }
             return audiences;
         });
-        Set<String> expected = Set.of("okstyled001", "okhash00001", "okkorean001", "okattach001", "okcaps00001", "oklong00001");
+        Set<String> expected = Set.of("okshort0001", "oklong00001", "okofficial1");
 
         for (int run = 1; run <= 3; run++) {
             clearInvocations(mediaRepository);
@@ -294,7 +305,7 @@ class MediaChannelSyncServiceTest {
     }
 
     private static YoutubeDataApiClient.ChannelVideo taggedVideo(String id, String channel, String name, long views) {
-        return new YoutubeDataApiClient.ChannelVideo(id, "외부 영상 #TripleS #서연", "2026-11-26",
+        return new YoutubeDataApiClient.ChannelVideo(id, "외부 영상 #TripleS #트리플에스 #서연", "2026-11-26",
                 "3:15", "PT3M15S", views, "none", channel, name, "");
     }
 
@@ -303,7 +314,7 @@ class MediaChannelSyncServiceTest {
         MediaShortsPolicy policy = new MediaShortsPolicy(youtube);
         ReflectionTestUtils.setField(policy, "officialChannelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         service = new MediaChannelSyncService(youtube, namu, mediaRepository, artistRepository, transactionManager,
-                new com.example.triplesweb.media.MediaCatalogCache(), removals, policy);
+                new com.example.triplesweb.media.MediaCatalogCache(), removals, policy, fancamChannels);
         ReflectionTestUtils.setField(service, "handle", "triplescosmos");
         ReflectionTestUtils.setField(service, "channelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         ReflectionTestUtils.setField(service, "latestPages", 3);
@@ -457,10 +468,10 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "externvideo1", "GAP CRUSH #tripleS", "2024-05-06", "4:12", "PT4M12S",
-                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#tripleS"),
+                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#트리플에스 #tripleS"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "fancamvideo", "트리플에스 직캠 Rising", "2024-05-06", "3:11", "PT3M11S",
-                        10L, "none", "UCSBSkpopxxxxxxxxxxxxx", "SBS KPOP ZOOM", "직캠 #tripleS")));
+                        10L, "none", "UCSBSkpopxxxxxxxxxxxxx", "SBS KPOP ZOOM", "직캠 #트리플에스 #tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of());
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -489,11 +500,11 @@ class MediaChannelSyncServiceTest {
                 .thenReturn(List.of("musicbank01", "thirdparty1", "otherartist", "fanmadevid1", "unknownvid1"));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo("musicbank01", "tripleS - Rising Music Bank", "2024-05-06",
-                        "3:10", "PT3M10S", 10L, "none", publisherChannel, "Mnet K-POP", "#tripleS"),
+                        "3:10", "PT3M10S", 10L, "none", publisherChannel, "Mnet K-POP", "#트리플에스 #tripleS"),
                 new YoutubeDataApiClient.ChannelVideo("thirdparty1", "tripleS 인터뷰", "2024-05-06",
-                        "5:30", "PT5M30S", 10L, "none", publisherChannel, "Mnet K-POP", "#tripleS"),
+                        "5:30", "PT5M30S", 10L, "none", publisherChannel, "Mnet K-POP", "#트리플에스 #tripleS"),
                 new YoutubeDataApiClient.ChannelVideo("otherartist", "LE SSERAFIM - EASY Music Bank #tripleS", "2024-05-06",
-                        "3:50", "PT3M50S", 10L, "none", publisherChannel, "Mnet K-POP", "#tripleS"),
+                        "3:50", "PT3M50S", 10L, "none", publisherChannel, "Mnet K-POP", "#트리플에스 #tripleS"),
                 new YoutubeDataApiClient.ChannelVideo("fanmadevid1", "tripleS Rising fan edit", "2024-05-06",
                         "3:14", "PT3M14S", 10L, "none", publisherChannel, "Mnet K-POP", "fanmade"),
                 new YoutubeDataApiClient.ChannelVideo("unknownvid1", "tripleS 직캠 Rising", "2024-05-06",
@@ -548,7 +559,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "externvideo1", "GAP CRUSH #tripleS", "2024-05-06", "4:12", "PT4M12S",
-                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#tripleS"),
+                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#트리플에스 #tripleS"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "fanedit00001", "내가 좋아하는 #tripleS 모음", "2024-05-06", "3:00", "PT3M0S",
                         1L, "none", "UCfanxxxxxxxxxxxxxxx", "랜덤 팬 계정", "팬메이드 #tripleS")));
@@ -589,10 +600,10 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "namuonly001", "ASSEMBLE24 뮤직뱅크", "2024-05-17", "3:12", "PT3M12S",
-                        10L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank"),
+                        10L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank #트리플에스 #tripleS"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "keptsource01", "GAP CRUSH #tripleS", "2024-05-06", "4:12", "PT4M12S",
-                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#tripleS")));
+                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#트리플에스 #tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of(kept));
         when(artistRepository.findAll()).thenReturn(List.of());
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -792,7 +803,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasUploadFormat("UCchaeyeonxxxxxxxxxxx", "tenminutes1", false)).thenReturn(true);
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo("0hNuXQ0-FZM", "김유연 배지전쟁", "2025-06-04", "5:59", "PT5M59S",
-                        5L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#tripleS"),
+                        5L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#tripleS #트리플에스"),
                 new YoutubeDataApiClient.ChannelVideo("DRB_vCLbu7A", "아침 민낯 김채연", "2026-11-01", "7:02", "PT7M2S",
                         20L, "none", "UCchaeyeonxxxxxxxxxxx", "13년 차 신인 김채연", ""),
                 new YoutubeDataApiClient.ChannelVideo("tenminutes1", "영상 #shorts", "2026-11-01", "10:00", "PT10M",
@@ -830,13 +841,13 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "Gf0GALvv4k0", "김채연 안정 연하와 햇살 연상", "2026-12-04", "0:11", "PT11S",
-                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS"),
+                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS #트리플에스"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "longform011", "짧은 롱폼 브이로그", "2026-12-04", "0:40", "PT40S",
                         100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
                 new YoutubeDataApiClient.ChannelVideo(
                         "longshort12", "김채연 긴 쇼츠", "2026-12-04", "12:00", "PT12M",
-                        10_000L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#트리플에스")));
+                        10_000L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#트리플에스 #tripleS")));
         Media portrait = Media.builder().youtubeId("Gf0GALvv4k0").tab("external").subsection("chaeyeon")
                 .mediaTitle("안정 연하와 햇살 연상").mediaDur("0:11").build();
         Media longForm = Media.builder().youtubeId("longform011").tab("external").subsection("chaeyeon")
@@ -875,7 +886,7 @@ class MediaChannelSyncServiceTest {
                         "95eQDCrx8jQ",
                         "tripleS 김유연 폭풍 칼군무 퍼포먼스 #MCOUNTDOWN #엠카운트다운",
                         "2026-10-24", "1:39", "PT1M39S",
-                        10_000L, "none", "UCmnetm2xxxxxxxxxxxxx", "M2", "#tripleS")));
+                        10_000L, "none", "UCmnetm2xxxxxxxxxxxxx", "M2", "#tripleS #트리플에스")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of());
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -901,7 +912,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "externvideo1", "GAP CRUSH #tripleS", "2024-05-06", "4:12", "PT4M12S",
-                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#tripleS")));
+                        10L, "none", "UC1thekxxxxxxxxxxxxxxx", "1theK Originals", "#트리플에스 #tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of());
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -960,18 +971,14 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "iveshorts01", "stage clip #tripleS #서연", "2026-03-01", "0:28", "PT0M28S",
-                        10_000L, "none", "UCiveofficialxxxxxxxx", "IVE Official", "#tripleS")));
+                        10_000L, "none", "UCiveofficialxxxxxxxx", "IVE Official", "#트리플에스 #tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of(artist("서연", "SeoYeon")));
-        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         MediaChannelSyncService.Result result = service.syncFull();
 
-        assertThat(result.inserted()).isEqualTo(1);
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<Media>> captor = ArgumentCaptor.forClass(List.class);
-        verify(mediaRepository).saveAll(captor.capture());
-        assertThat(captor.getValue().get(0).getTab()).isEqualTo("shorts");
+        assertThat(result.inserted()).isZero();
+        verify(mediaRepository, never()).saveAll(any());
     }
 
     @Test
@@ -1026,7 +1033,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "musicshow01", "Girls Never Die - tripleS - Music Bank", "2024-05-17", "3:12", "PT3M12S",
-                        10L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank")));
+                        10L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank #트리플에스 #tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of());
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -1100,13 +1107,13 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "chaeNewVid1", "오늘도 빛나는 김채연", "2026-11-29", "1:14", "PT1M14S",
-                        26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#채연"),
+                        26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#채연 #트리플에스 #tripleS"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "chaeNoTag01", "다른 김채연 영상", "2026-11-29", "1:14", "PT1M14S",
                         26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
                 new YoutubeDataApiClient.ChannelVideo(
                         "chaeOldVid1", "채연 쇼츠", "2026-10-03", "0:27", "PT27S",
-                        80000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS")));
+                        80000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS #트리플에스")));
         Media existing = Media.builder().youtubeId("chaeOldVid1").tab("external").subsection("chaeyeon").mediaTitle("채연 쇼츠").mediaDur("0:27").build();
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of(existing));
         when(artistRepository.findAll()).thenReturn(List.of());
@@ -1142,7 +1149,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "Gf0GALvv4k0", "김채연 안정 연하와 햇살 연상", "2026-12-04", "0:11", "PT11S",
-                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS"),
+                        14923L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#tripleS #트리플에스"),
                 new YoutubeDataApiClient.ChannelVideo(
                         "c00s9INkQ44", "누가 언니지", "2026-12-04", "0:16", "PT16S",
                         100L, "none", MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
@@ -1180,7 +1187,7 @@ class MediaChannelSyncServiceTest {
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "musicshow01", "Girls Never Die - tripleS - Music Bank", "2024-05-17", "3:12", "PT3M12S",
-                        10L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank")));
+                        10L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank #트리플에스 #tripleS")));
         when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
         when(artistRepository.findAll()).thenReturn(List.of());
         when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));

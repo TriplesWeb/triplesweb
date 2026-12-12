@@ -8,6 +8,7 @@ import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.repository.ArtistRepository;
+import com.example.triplesweb.repository.MediaFancamChannelRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import org.junit.jupiter.api.Test;
@@ -88,12 +89,15 @@ class ExternalMediaReviewTest {
         var youtube = mock(YoutubeDataApiClient.class);
         when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
                 "channel", new YoutubeDataApiClient.ChannelAudience(15_000, ""),
+                "UCqq-ovGE01ErlXakPihhKDA", new YoutubeDataApiClient.ChannelAudience(15_000, ""),
                 "official", new YoutubeDataApiClient.ChannelAudience(20_000, ""),
                 "small", new YoutubeDataApiClient.ChannelAudience(10_000, ""),
                 "hidden", new YoutubeDataApiClient.ChannelAudience(100_000, "", false)));
         when(youtube.fetchChannelVideos(any())).thenReturn(
                 List.of(api(tagged, "#카미모토코토네"), api(unrelated, "#코토네팬 #S1"),
-                        api(shortTagged, "#TRIPLES"), api(shortWrong, "IVE Official", "#tripleS"), api(shortNoGroup, ""),
+                        api(broadcast, "#트리플에스 #tripleS"),
+                        original(shortTagged, "UCqq-ovGE01ErlXakPihhKDA", "#트리플에스 #tripleS"),
+                        api(shortWrong, "IVE Official", "#tripleS"), api(shortNoGroup, ""),
                         original(shortSmall, "small", "#tripleS"), original(shortKorean, "small", "#트리플에스"),
                         original(smallLong, "small", "tripleS official", "#트리플에스"), original(unknownLong, "hidden", "")),
                 List.of(api(unavailable, ""), api(shortMissing, ""), original(unknownLong, "hidden", "")));
@@ -103,24 +107,27 @@ class ExternalMediaReviewTest {
         ReflectionTestUtils.setField(policy, "officialChannelId", "official");
         var localCatalog = mock(LocalMediaCatalog.class);
         when(localCatalog.findOne(smallLong.getYoutubeId())).thenReturn(Optional.of(MediaDto.builder().build()));
-        var review = new ExternalMediaReview(jdbc, media, artists, youtube, transactions, cache, policy, localCatalog, removals);
+        var fancam = mock(MediaFancamChannelRepository.class);
+        when(fancam.findAll()).thenReturn(List.of());
+        var review = new ExternalMediaReview(jdbc, media, artists, youtube, transactions, cache, policy, localCatalog, removals, fancam);
         String makeReviewDue = "UPDATE media_external_review SET retry_at = TIMESTAMP '2000-01-01 00:00:00'";
 
         jdbc.update(makeReviewDue);
         review.reviewBatch();
         assertThat(cache.revision()).isNotEqualTo(initialRevision);
         assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder(
-                title.getYoutubeId(), tagged.getYoutubeId(), unavailable.getYoutubeId(),
+                title.getYoutubeId(), unavailable.getYoutubeId(),
                 broadcast.getYoutubeId(), laterManual.getYoutubeId(), officialShort.getYoutubeId(),
                 shortTagged.getYoutubeId(), shortMissing.getYoutubeId(), unknownLong.getYoutubeId());
         assertThat(jdbc.queryForList("SELECT media_id FROM media_external_review", Long.class))
-                .containsExactlyInAnyOrder(unavailable.getId(), shortMissing.getId(), unknownLong.getId());
+                .containsExactlyInAnyOrder(title.getId(), unavailable.getId(), shortMissing.getId(), unknownLong.getId());
         assertThat(removals.findRemovedYoutubeIds()).containsExactly(smallLong.getYoutubeId());
 
         jdbc.update(makeReviewDue);
         review.reviewBatch();
         assertThat(media.findAllYoutubeIds()).doesNotContain(unavailable.getYoutubeId(), shortMissing.getYoutubeId());
-        assertThat(jdbc.queryForList("SELECT media_id FROM media_external_review", Long.class)).containsExactly(unknownLong.getId());
+        assertThat(jdbc.queryForList("SELECT media_id FROM media_external_review", Long.class))
+                .containsExactlyInAnyOrder(title.getId(), unknownLong.getId());
     }
 
     @Test

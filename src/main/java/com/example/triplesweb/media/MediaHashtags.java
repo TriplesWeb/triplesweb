@@ -315,6 +315,10 @@ public final class MediaHashtags {
         return channelId != null && REVIEWED_FAN_CHANNELS.contains(channelId);
     }
 
+    public static boolean reviewedOriginalChannel(String channelId) {
+        return channelId != null && REVIEWED_ORIGINAL_CHANNELS.contains(channelId);
+    }
+
     public static boolean hasPublisherEvidence(String channelId, String channelDescription, String videoDescription) {
         return channelId != null && (REVIEWED_ORIGINAL_CHANNELS.contains(channelId)
                 || PRODUCER_CREDIT.matcher(safe(channelDescription) + " " + safe(videoDescription)).find());

@@ -5,6 +5,8 @@ import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
 import com.example.triplesweb.media.MediaHashtags;
+import com.example.triplesweb.media.MediaSubsection;
+import com.example.triplesweb.media.OtherIdolNames;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,18 @@ public class MediaShortsPolicy {
             "(?<![a-z0-9])fan(?![a-z0-9])|fan[\\s_-]*(?:cam|made|edit)|팬[\\s_-]*(?:캠|메이드|에디트)");
     private static final Pattern NEGATIVE_TITLE = Pattern.compile(
             "논란|열애설|추측|사망|자살|악플|루머|스캔들|불화설|왕따|폭로");
+    private static final Pattern SEXUAL = Pattern.compile(
+            "섹시|글래머|글래머러스|야한|야릇|에로틱|에로|노출|비키니|란제리|속옷|슴가|밑가슴|가슴골|탈의|벗방|19금|음란|야동|야설|섹드립"
+                    + "|sexy|glamour|glamorous|lingerie|bikini|cleavage");
+    private static final Pattern HASHTAG = Pattern.compile("#([\\p{L}\\p{M}\\p{N}_]+)");
+    private static final Pattern FANCAM_UPLOAD = Pattern.compile("(?i)(?<![a-z0-9])fan[\\s_-]*cam(?![a-z0-9])|팬캠");
+    private static final Set<String> BROADCAST_CHANNELS = Set.of(
+            MediaSubsection.THE_SHOW_CHANNEL,
+            MediaSubsection.SHOW_CHAMP_CHANNEL,
+            MediaSubsection.MCOUNTDOWN_CHANNEL,
+            MediaSubsection.MUSIC_BANK_CHANNEL,
+            MediaSubsection.MUSIC_CORE_CHANNEL,
+            MediaSubsection.INKIGAYO_CHANNEL);
     private static final Pattern UNRELATED_IDENTITY = Pattern.compile(
             "(?:티아라|t[\\s-]*ara)[\\s·_#-]*(?:박)?(?:지연|jiyeon)"
             + "|(?:아나운서[\\s·_#-]*김수민|김수민[\\s·_-]*아나운서)"
@@ -57,6 +71,11 @@ public class MediaShortsPolicy {
         UNRELATED,
         FAN_CONTENT,
         NEGATIVE_CONTENT,
+        SEXUAL_CONTENT,
+        OTHER_IDOL,
+        FANCAM_CHANNEL,
+        UNDESIGNATED_SHORT,
+        GROUP_TAG_REQUIRED,
         LOW_SUBSCRIBERS;
 
         boolean needsRetry() {
@@ -75,11 +94,17 @@ public class MediaShortsPolicy {
 
     Map<String, Decision> evaluate(List<ChannelVideo> videos, Set<String> officialUploads, Set<String> memberNames,
                                    Map<String, ChannelAudience> knownAudiences) {
+        return evaluate(videos, officialUploads, memberNames, knownAudiences, Set.of(), Set.of());
+    }
+
+    Map<String, Decision> evaluate(List<ChannelVideo> videos, Set<String> officialUploads, Set<String> memberNames,
+                                   Map<String, ChannelAudience> knownAudiences, Set<String> allowedChannels,
+                                   Set<String> fancamChannels) {
         Map<String, Decision> decisions = new LinkedHashMap<>();
         Map<String, String> channelsToCheck = new LinkedHashMap<>();
         for (ChannelVideo video : videos) {
             if (video == null || video.id() == null) continue;
-            Decision decision = metadataDecision(video, officialUploads, memberNames);
+            Decision decision = admit(video, true, officialUploads, memberNames, allowedChannels, fancamChannels);
             if (decision == Decision.ACCEPTED) channelsToCheck.put(video.id(), video.channelId());
             else decisions.put(video.id(), decision);
         }
@@ -90,21 +115,57 @@ public class MediaShortsPolicy {
         return decisions;
     }
 
-    private Decision metadataDecision(ChannelVideo video, Set<String> officialUploads, Set<String> memberNames) {
-        if (video.channelId() == null || video.channelId().isBlank()) return Decision.VIDEO_UNAVAILABLE;
-        if (officialUploads.contains(video.id()) || officialChannel(video.channelId())) return Decision.ACCEPTED;
+    /**
+     * 상위 조건은 제목·설명 해시태그의 #트리플에스와 #tripleS다.
+     * 공식 채널은 그 조건 없이 두고, 구독자 수 등 기존 조건은 호출하는 쪽에서 이어서 본다.
+     */
+    Decision admit(ChannelVideo video, boolean shorts, Set<String> officialUploads, Set<String> memberNames,
+                   Set<String> allowedChannels, Set<String> fancamChannels) {
+        if (video == null || video.channelId() == null || video.channelId().isBlank()) return Decision.VIDEO_UNAVAILABLE;
+        if ((officialUploads != null && video.id() != null && officialUploads.contains(video.id()))
+                || officialChannel(video.channelId())) return Decision.ACCEPTED;
         if (video.title() == null || video.title().isBlank() || video.description() == null) return Decision.VIDEO_UNAVAILABLE;
+        if (!hasBothGroupHashtags(video.title(), video.description())) return Decision.GROUP_TAG_REQUIRED;
         String title = normalized(video.title());
         String description = normalized(video.description());
-        if (!hasGroupName(video.title(), video.description())) return Decision.GROUP_REQUIRED;
-        if (UNRELATED_IDENTITY.matcher(title).find() || UNRELATED_IDENTITY.matcher(normalized(video.channelTitle())).find()) {
-            return Decision.UNRELATED;
+        String channel = normalized(video.channelTitle());
+        String copy = title + "\n" + description;
+        if (SEXUAL.matcher(copy).find()) return Decision.SEXUAL_CONTENT;
+        if (UNRELATED_IDENTITY.matcher(title).find() || UNRELATED_IDENTITY.matcher(description).find()
+                || UNRELATED_IDENTITY.matcher(channel).find()) return Decision.UNRELATED;
+        if (MediaHashtags.reviewedFanChannel(video.channelId()) || FAN_MARKER.matcher(copy).find()
+                || hasFanTag(description) || hasFanTag(title)) return Decision.FAN_CONTENT;
+        if (NEGATIVE_TITLE.matcher(copy).find()) return Decision.NEGATIVE_CONTENT;
+        if (fancamUpload(video.title(), video.description())
+                || (fancamChannels != null && fancamChannels.contains(video.channelId()))) {
+            return Decision.FANCAM_CHANNEL;
         }
-        if (MediaHashtags.reviewedFanChannel(video.channelId()) || FAN_MARKER.matcher(title).find()
-                || hasFanTag(description)) return Decision.FAN_CONTENT;
-        if (NEGATIVE_TITLE.matcher(title).find()) return Decision.NEGATIVE_CONTENT;
-        if (!hasMemberInTitle(title, memberNames)) return Decision.MEMBER_REQUIRED;
+        if (!shorts) {
+            if (OtherIdolNames.inTitle(video.title())) return Decision.OTHER_IDOL;
+            return Decision.ACCEPTED;
+        }
+        if (!designatedShortChannel(video.channelId(), allowedChannels)) return Decision.UNDESIGNATED_SHORT;
+        Set<String> names = memberNames == null ? Set.of() : memberNames;
+        if (!hasMemberInTitle(title, names) && !hasMemberInTitle(description, names)) return Decision.MEMBER_REQUIRED;
         return Decision.ACCEPTED;
+    }
+
+    boolean designatedShortChannel(String channelId, Set<String> allowedChannels) {
+        if (channelId == null || channelId.isBlank()) return false;
+        if (officialChannel(channelId) || MediaHashtags.reviewedOriginalChannel(channelId)
+                || BROADCAST_CHANNELS.contains(channelId)) return true;
+        return allowedChannels != null && allowedChannels.contains(channelId);
+    }
+
+    static boolean hasBothGroupHashtags(String title, String description) {
+        java.util.Set<String> tags = new java.util.HashSet<>();
+        java.util.regex.Matcher matcher = HASHTAG.matcher(normalized(title) + " " + normalized(description));
+        while (matcher.find()) tags.add(matcher.group(1));
+        return tags.contains("트리플에스") && tags.contains("triples");
+    }
+
+    static boolean fancamUpload(String title, String description) {
+        return FANCAM_UPLOAD.matcher(normalized(title) + "\n" + normalized(description)).find();
     }
 
     static boolean hasGroupName(String title, String description) {
@@ -118,11 +179,16 @@ public class MediaShortsPolicy {
         String title = normalized(video.title());
         String description = normalized(video.description());
         String channel = normalized(video.channelTitle());
-        return UNRELATED_IDENTITY.matcher(title).find()
+        String copy = title + "\n" + description;
+        return SEXUAL.matcher(copy).find()
+                || UNRELATED_IDENTITY.matcher(title).find()
+                || UNRELATED_IDENTITY.matcher(description).find()
                 || UNRELATED_IDENTITY.matcher(channel).find()
-                || FAN_MARKER.matcher(title).find()
+                || FAN_MARKER.matcher(copy).find()
                 || hasFanTag(description)
-                || NEGATIVE_TITLE.matcher(title).find()
+                || hasFanTag(title)
+                || NEGATIVE_TITLE.matcher(copy).find()
+                || fancamUpload(video.title(), video.description())
                 || MediaHashtags.reviewedFanChannel(video.channelId());
     }
 
@@ -156,9 +222,16 @@ public class MediaShortsPolicy {
 
     Set<String> eligible(List<ChannelVideo> videos, Set<String> officialUploads,
                          Set<String> memberNames, Map<String, ChannelAudience> knownAudiences) {
+        return eligible(videos, officialUploads, memberNames, knownAudiences, Set.of(), Set.of());
+    }
+
+    Set<String> eligible(List<ChannelVideo> videos, Set<String> officialUploads,
+                         Set<String> memberNames, Map<String, ChannelAudience> knownAudiences,
+                         Set<String> allowedChannels, Set<String> fancamChannels) {
         Set<String> accepted = new LinkedHashSet<>();
         List<ChannelVideo> published = videos.stream().filter(video -> video != null && !video.liveOrUpcoming()).toList();
-        evaluate(published, officialUploads, memberNames, knownAudiences).forEach((id, decision) -> {
+        evaluate(published, officialUploads, memberNames, knownAudiences, allowedChannels, fancamChannels)
+                .forEach((id, decision) -> {
             if (decision == Decision.ACCEPTED) accepted.add(id);
         });
         return accepted;
