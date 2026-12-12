@@ -26,10 +26,10 @@
         {{#hasSignalEra}}<input type="hidden" name="era" value="{{signalEra}}">{{/hasSignalEra}}
         {{#hasShortsCategory}}<input type="hidden" name="shortsCategory" value="{{shortsCategory}}">{{/hasShortsCategory}}
         {{#hasSubsection}}<input type="hidden" name="sub" value="{{subsection}}">{{/hasSubsection}}
-        <span class="ar-page-jump-meta">{{mediaPageDisplay}}<span aria-hidden="true">/</span>{{mediaTotalPages}}</span>
+        <span class="ar-page-jump-meta">{{mediaPageDisplay}}{{#mediaPastEnd}}페이지{{/mediaPastEnd}}{{^mediaPastEnd}}<span aria-hidden="true">/</span>{{mediaTotalPages}}{{/mediaPastEnd}}</span>
         <label class="ar-page-jump-field">
             <span class="visually-hidden">이동할 페이지</span>
-            <input type="number" name="go" min="1"{{#mediaTotalPages}} max="{{mediaTotalPages}}"{{/mediaTotalPages}} value="{{mediaPageDisplay}}" aria-label="이동할 페이지">
+            <input type="number" name="go" min="1"{{#mediaTotalPages}} max="{{mediaTotalPages}}"{{/mediaTotalPages}} value="{{mediaPageJumpValue}}" aria-label="이동할 페이지">
         </label>
         <button type="submit">이동</button>
     </form>

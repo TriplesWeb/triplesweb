@@ -35,38 +35,29 @@
                         <path d="M10 9.15v5.7l5.4-2.85L10 9.15z" fill="#fff"></path>
                     </svg>
                 </a>
-                <button type="button" class="ar-submit" id="mediaAddOpen" data-admin-only>미디어 추가</button>
-                <button type="button" class="ar-submit" id="mediaNavOpen" data-admin-only>탭 관리</button>
+                <button type="button" class="ar-submit site-btn site-btn--primary" id="mediaAddOpen" data-admin-only>미디어 추가</button>
+                <button type="button" class="ar-submit site-btn" id="mediaNavOpen" data-admin-only>탭 관리</button>
             </div>
         </div>
     </header>
 
     <section class="media-filters" aria-label="미디어 분류">
-        <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
-            {{#navItems}}
-            <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-            {{#openSubs}}
-            <span class="{{spanClass}}" role="group" aria-label="{{groupLabel}}">
+        <div class="media-tab-bar">
+            <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
+                {{#navItems}}
+                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}{{#hasSubs}} data-media-subtab-trigger aria-expanded="false"{{#active}} aria-controls="mediaSubtabMenu"{{/active}}{{/hasSubs}}>
+                    {{label}}
+                </a>
+                {{/navItems}}
+            </nav>
+            {{#subtabMenu}}
+            <div class="header-dropdown {{spanClass}}" id="mediaSubtabMenu" role="group" aria-label="{{groupLabel}}" hidden>
                 {{#subs}}
                 <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}>{{label}}</a>
                 {{/subs}}
-            </span>
-            {{/openSubs}}
-            {{/navItems}}
-        </nav>
-        {{#subtabPicker}}
-        <div class="media-subtab-picker">
-            <button type="button" class="media-subtab-picker__toggle" aria-expanded="false" aria-haspopup="listbox" aria-controls="mediaSubtabMenu">
-                <span>{{currentLabel}}</span>
-                <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-            </button>
-            <div class="media-subtab-picker__menu" id="mediaSubtabMenu" role="listbox" hidden>
-                {{#subs}}
-                <a role="option" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}>{{label}}</a>
-                {{/subs}}
             </div>
+            {{/subtabMenu}}
         </div>
-        {{/subtabPicker}}
 
         <section class="ar-panel ar-toolbar media-toolbar">
             <form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">
@@ -81,35 +72,40 @@
                     <input type="hidden" name="members" value="{{.}}">
                     {{/selectedMembers}}
                 </div>
-                <div class="ar-filter-tools media-filter-tools">
-                    <div class="media-filter-cluster">
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label" id="mediaSortLabel">정렬</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaSort" name="sort" aria-labelledby="mediaSortLabel">
-                                    {{#sortOptions}}
-                                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
-                                    {{/sortOptions}}
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
-                        </div>
-                        {{>partials/date-range-filter}}
-                        <div class="objekt-filter ar-member-filter relative{{#hasSelectedMembers}} is-filtered{{/hasSelectedMembers}}">
-                            <span class="objekt-filter-label">멤버</span>
-                            <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaMemberToggle" aria-expanded="false" aria-controls="mediaMemberPanel">
-                                <span class="truncate" data-member-toggle-label>{{memberToggleLabel}}</span>
-                                <span class="ar-member-count" id="mediaMemberCount"{{^hasSelectedMembers}} hidden{{/hasSelectedMembers}}>{{selectedMemberCount}}</span>
-                                <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
-                            </button>
-                        </div>
+                <div class="ar-filter-tools objekt-filter-bar">
+                    <div class="objekt-filter ar-sort relative">
+                        <span class="objekt-filter-label" id="mediaSortLabel">정렬</span>
+                        <span class="ar-sort-control objekt-filter-control objekt-filter-select-wrap">
+                            <select id="mediaSort" name="sort" aria-labelledby="mediaSortLabel">
+                                {{#sortOptions}}
+                                <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                                {{/sortOptions}}
+                            </select>
+                            <span class="material-symbols-outlined objekt-filter-caret" aria-hidden="true">arrow_drop_down</span>
+                        </span>
+                    </div>
+                    {{>partials/date-range-filter}}
+                    <div class="objekt-filter ar-member-filter relative{{#hasSelectedMembers}} is-filtered{{/hasSelectedMembers}}">
+                        <span class="objekt-filter-label">멤버</span>
+                        <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaMemberToggle" aria-expanded="false" aria-controls="mediaMemberPanel">
+                            <span class="truncate" data-member-toggle-label>{{memberToggleLabel}}</span>
+                            <span class="ar-member-count" id="mediaMemberCount"{{^hasSelectedMembers}} hidden{{/hasSelectedMembers}}>{{selectedMemberCount}}</span>
+                            <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
+                        </button>
                     </div>
                     <div class="ar-search-row media-filter-search">
-                        {{<partials/ui/search-control}}
-                            {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
-                        {{/partials/ui/search-control}}
-                    </div>
-                    <div class="media-filter-end">
+                        <details class="media-search-disclosure"{{#hasSearchQuery}} open{{/hasSearchQuery}}>
+                            <summary class="site-btn">
+                                {{>partials/ui/search-glyph}}
+                                <span>영상 검색</span>
+                                <svg class="media-search-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                                    <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                            </summary>
+                            {{<partials/ui/search-control}}
+                                {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
+                            {{/partials/ui/search-control}}
+                        </details>
                         <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
                     </div>
                 </div>
@@ -123,11 +119,11 @@
     </section>
 
     {{#isAll}}{{^shortsOnly}}
-    <section class="media-feature is-collapsed" aria-label="재생목록">
-        <div class="media-feature__head">
+    <section class="ar-panel media-feature is-collapsed" aria-label="재생목록">
+        <div class="ar-section-title media-feature__head">
             <h2>재생목록</h2>
-            <span>FEATURED</span>
-            <button type="button" class="media-feature__toggle" aria-expanded="false" aria-controls="mediaFeatureBody" aria-label="재생목록 펼치기">+</button>
+            <span class="media-feature__label">FEATURED</span>
+            <button type="button" class="site-btn site-btn--icon media-feature__toggle" aria-expanded="false" aria-controls="mediaFeatureBody" aria-label="재생목록 펼치기">+</button>
         </div>
         <div class="media-feature__layout" id="mediaFeatureBody">
             <a class="media-feature__hero is-empty" href="/media/official">
@@ -164,7 +160,7 @@
 
     {{^shortsOnly}}
     <section class="media-archive" aria-label="유튜브 및 미디어 아카이브">
-        <div class="media-archive__head">
+        <div class="ar-section-title media-archive__head">
             <h2>유튜브 아카이브</h2>
             <div class="media-cols" data-media-cols-filter>
                 <button type="button" class="media-cols-toggle" data-media-cols-toggle
@@ -202,23 +198,26 @@
                         <span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
                         {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
                     </span>
-                    <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit data-admin-only
-                            data-ytid="{{youtubeId}}"
-                            data-tab="{{tab}}"
-                            data-kind="{{tabLabel}}"
-                            data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
-                            data-title="{{title}}"
-                            data-duration="{{duration}}"
-                            data-views="{{viewCountFmt}}"
-                            data-published="{{publishedLabel}}"
-                            aria-label="영상 정보 수정">수정</button>
+                    <div class="ar-actions media-card__actions" data-admin-only>
+                        <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit
+                                data-ytid="{{youtubeId}}"
+                                data-tab="{{tab}}"
+                                data-kind="{{tabLabel}}"
+                                data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
+                                data-title="{{title}}"
+                                data-duration="{{duration}}"
+                                data-views="{{viewCountFmt}}"
+                                data-published="{{publishedLabel}}"
+                                aria-label="영상 정보 수정">수정</button>
+                        {{>partials/media-card-delete}}
+                    </div>
                 </div>
             </article>
             {{/videos}}
         </div>
         {{^videos}}
         <div class="media-empty">
-            <p>등록된 영상이 없습니다.</p>
+            <p>{{#mediaPastEnd}}현재 페이지에 영상이 없습니다.{{/mediaPastEnd}}{{^mediaPastEnd}}등록된 영상이 없습니다.{{/mediaPastEnd}}</p>
         </div>
         {{/videos}}
         {{>partials/media-pager}}
@@ -227,7 +226,7 @@
 
     {{#hasShorts}}
     <section class="media-shorts{{#shortsPreview}} is-preview{{/shortsPreview}}" aria-label="Shorts와 릴스">
-        <div class="media-shorts__head">
+        <div class="ar-section-title media-shorts__head">
             <h2>Shorts &amp; 릴스</h2>
         </div>
         <div class="media-shorts__grid">
@@ -268,14 +267,9 @@
                             data-published="{{publishedLabel}}"
                             aria-label="영상 정보 수정">수정</button>
                     {{#isShorts}}
-                    <form action="/media/official/{{youtubeId}}/delete" method="post" data-media-delete
-                          data-confirm="이 쇼츠를 삭제하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
-                        <input type="hidden" name="tab" value="{{tab}}">
-                        <input type="hidden" name="returnTo" value="{{mediaEditReturnTo}}">
-                        {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
-                        <button type="submit" class="site-btn site-btn--danger site-btn--sm"
-                                aria-label="{{title}} 삭제">삭제</button>
-                    </form>
+                    {{<partials/media-card-delete}}
+                        {{$confirmation}}이 쇼츠를 삭제하시겠습니까?{{/confirmation}}
+                    {{/partials/media-card-delete}}
                     {{/isShorts}}
                 </div>
             </article>
@@ -286,7 +280,7 @@
         {{/shorts}}
         {{#shortsPreview}}
         <div class="media-shorts__more">
-            <a href="{{shortsTabHref}}">더보기</a>
+            <a class="site-btn site-btn--sm" href="{{shortsTabHref}}" aria-label="Shorts와 릴스 전체 보기">전체 보기</a>
         </div>
         {{/shortsPreview}}
         {{#shortsOnly}}
@@ -306,7 +300,19 @@
             </div>
             <div class="site-modal-body">
                 <div class="ar-toolbar media-toolbar media-pick-toolbar">
-                    <form class="ar-filter-tools media-filter-tools media-pick-mini" id="mediaPickMini">
+                    <form class="ar-filter-tools media-pick-mini" id="mediaPickMini">
+                        <div class="objekt-filter ar-sort">
+                            <span class="objekt-filter-label">분류</span>
+                            <span class="ar-sort-control">
+                                <select id="mediaPickTab" aria-label="분류">
+                                    <option value="">전체</option>
+                                    {{#formTabs}}
+                                    <option value="{{key}}">{{label}}</option>
+                                    {{/formTabs}}
+                                </select>
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                            </span>
+                        </div>
                         <div class="objekt-filter ar-sort">
                             <span class="objekt-filter-label">정렬</span>
                             <span class="ar-sort-control">
@@ -331,18 +337,6 @@
                             {{$controlClass}} search-control--compact media-pick-search{{/controlClass}}
                             {{$inputAttributes}}id="mediaPickSearch" placeholder="영상 제목 검색" aria-label="재생목록 영상 검색" autocomplete="off" autocapitalize="off" spellcheck="false"{{/inputAttributes}}
                         {{/partials/ui/search-control}}
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label">분류</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaPickTab" aria-label="분류">
-                                    <option value="">전체</option>
-                                    {{#formTabs}}
-                                    <option value="{{key}}">{{label}}</option>
-                                    {{/formTabs}}
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
-                        </div>
                     </form>
                 </div>
                 <div class="media-pick-grid" id="mediaPickGrid"></div>
@@ -399,17 +393,20 @@
                     </div>
                 </div>
                 <aside class="media-player-detail" aria-label="영상 상세">
-                    <p class="media-player-kicker" id="ytModalKind"></p>
-                    <h6 id="ytModalHeading"></h6>
-                    <p class="media-player-meta" id="ytModalMeta"></p>
-                    <section class="ar-detail-cast" id="ytModalCast" hidden>
-                        <p class="ar-detail-kicker">출연 멤버</p>
-                        <div class="ar-unit-badge" id="ytModalUnit" hidden></div>
-                        <div class="ar-detail-members" id="ytModalMembers"></div>
-                    </section>
+                    <div class="media-player-summary">
+                        <p class="media-player-kicker" id="ytModalKind"></p>
+                        <h6 id="ytModalHeading"></h6>
+                        <p class="media-player-meta" id="ytModalMeta"></p>
+                        <div class="media-player-summary__foot">
+                            <section class="ar-detail-cast" id="ytModalCast" aria-label="출연 멤버" hidden>
+                                <p class="ar-detail-kicker">출연 멤버</p>
+                                <div class="ar-detail-members" id="ytModalMembers"></div>
+                                <div class="media-player-units" id="ytModalUnit" role="group" aria-label="유닛" hidden></div>
+                            </section>
+                            <time class="ar-card-date media-player-date" id="ytModalDate" hidden></time>
+                        </div>
+                    </div>
                     <div class="media-player-copy" id="ytModalDesc"></div>
-                    <a class="media-player-album" id="ytModalAlbum" hidden></a>
-                    <a class="media-player-source" id="ytModalSource" target="_blank" rel="noopener noreferrer" hidden>YouTube에서 보기</a>
                 </aside>
             </div>
             <div class="site-modal-footer ar-detail-actions media-player-actions" data-admin-only>

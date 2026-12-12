@@ -34,7 +34,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -220,7 +223,7 @@ class MediaArchiveControllerTest {
                 .andExpect(content().string(not(containsString("채널 동기화"))))
                 .andExpect(content().string(containsString("ar-page-jump")))
                 .andExpect(content().string(containsString("name=\"go\"")))
-                .andExpect(content().string(containsString("더보기")))
+                .andExpect(content().string(containsString("Shorts와 릴스 전체 보기")))
                 .andExpect(content().string(containsString("추천 동영상")))
                 .andExpect(content().string(not(containsString("쇼츠 추가"))))
                 .andExpect(content().string(containsString("Shorts &amp; 릴스")))
@@ -231,8 +234,9 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(first);
         assertThat(document.select("article.media-card")).hasSize(24);
         assertThat(document.select(".media-playlist__head .media-playlist-add")).hasSize(1);
-        assertThat(document.select("article.media-card .media-card__edit.site-btn--primary[data-admin-only]")).hasSize(24);
-        assertThat(document.select("article.media-card .media-card__delete")).isEmpty();
+        assertThat(document.select("article.media-card [data-admin-only] .media-card__edit.site-btn--primary")).hasSize(24);
+        assertThat(document.select("article.media-card .media-card__actions[data-admin-only] form[data-media-delete]"))
+                .hasSize(24);
         assertThat(document.select("[data-short-add]")).isEmpty();
         assertThat(document.select(".media-short__actions [data-media-edit]")).hasSize(5);
         assertThat(document.select(".media-short__actions [data-media-edit]").eachAttr("data-tab"))
@@ -243,7 +247,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select("#mediaPickMini")).hasSize(1);
         assertThat(document.select("#mediaMemberPanel")).hasSize(1);
         assertThat(document.select("#mediaPickPager")).hasSize(1);
-        assertThat(document.select("#ytModalUnit.ar-unit-badge")).hasSize(1);
+        assertThat(document.select("#ytModalUnit.media-player-units")).hasSize(1);
         assertThat(document.select("#ytModalDelete[data-confirm-compact]")).hasSize(1);
         assertThat(document.select("#ytModalDelete").attr("data-confirm-accept")).isEqualTo("삭제");
         assertThat(document.select("#mediaEditTab option")).hasSize(9);
@@ -266,6 +270,34 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document secondPage = Jsoup.parse(second);
         assertThat(secondPage.select("article.media-card")).hasSize(1);
         assertThat(secondPage.select(".ar-page-jump-meta").text()).isEqualTo("2/2");
+    }
+
+    @Test
+    void longFormDeleteRefreshKeepsAnEmptyPageAndOffersAnExplicitReturn() throws Exception {
+        MediaDto clip = video(43, "contents", "테스트 영상", "4:00", "2026-10-24");
+        List<MediaDto> clips = new ArrayList<>();
+        for (int i = 0; i < 24; i++) clips.add(video(i, "contents", "테스트 " + i, "4:00", "2026-10-23"));
+        clips.add(clip);
+        when(media.allByTab("contents")).thenReturn(clips);
+        when(media.remove(clip.getYoutubeId())).thenAnswer(invocation -> clips.remove(clip));
+        String listPath = "/media/official?tab=contents&q=테스트&sort=oldest&page=2";
+        mvc.perform(post("/media/official/{id}/delete", clip.getYoutubeId())
+                        .param("tab", "contents").param("returnTo", listPath)
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        verify(aboutAdminAuth).requireAdmin(any(), any());
+        verify(media).remove(clip.getYoutubeId());
+        var kept = mvc.perform(get("/media/official").param("tab", "contents").param("q", "테스트")
+                        .param("sort", "oldest").param("page", "2").param("partial", "1")
+                        .header("X-Media-Keep-Page", "1"))
+                .andExpect(status().isOk()).andReturn();
+        var document = Jsoup.parse(kept.getResponse().getContentAsString());
+        assertThat(document.select("main.media-shell").attr("data-current-page")).isEqualTo("2");
+        assertThat(document.select("article.media-card")).isEmpty();
+        assertThat(document.select(".media-empty").text()).isEqualTo("현재 페이지에 영상이 없습니다.");
+        assertThat(document.select(".ar-pager-step[href]").attr("href"))
+                .startsWith("/media/official?page=1&tab=contents&sort=oldest").contains("&q=");
+        assertThat(document.select(".ar-page-jump-field input").val()).isEqualTo("1");
     }
 
     @Test
@@ -372,9 +404,11 @@ class MediaArchiveControllerTest {
         MediaDto shortClip = video(20, "shorts",
                 "트리플에스가 말아주는 폭풍 칼군무 퍼포먼스 #MCOUNTDOWN #엠카운트다운 #tripleS",
                 "1:39", "2026-10-24");
+        shortClip.setYoutubeId("95eQDCrx8jQ");
         shortClip.setArtistNames("코토네");
         MediaDto stage = video(21, "music", "tripleS - Baby Flower 260614 @ INKIGAYO",
                 "0:44", "2026-06-14");
+        stage.setYoutubeId("0RtEjnwfnPI");
         stage.setChannelId(com.example.triplesweb.media.MediaSubsection.INKIGAYO_CHANNEL);
         when(media.listAll()).thenReturn(List.of(shortClip, stage));
         when(media.allByTab("music")).thenReturn(List.of(stage, shortClip));
@@ -395,7 +429,30 @@ class MediaArchiveControllerTest {
                 });
         String preview = mvc.perform(get("/media/official"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(preview).select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
+        var previewPage = Jsoup.parse(preview);
+        assertThat(previewPage.select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
+        assertThat(previewPage.select(".media-shell .ar-section-title h2").eachText())
+                .containsExactly("재생목록", "유튜브 아카이브", "Shorts & 릴스");
+        assertThat(previewPage.select("#mediaFilterForm .media-filter-search .search-control input[name=q]")).hasSize(1);
+        assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .objekt-filter > .objekt-filter-label").eachText())
+                .containsExactly("정렬", "날짜", "멤버");
+        assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .ar-member-filter + .media-filter-search")).hasSize(1);
+        assertThat(previewPage.select("#mediaPickMini select, #mediaPickMini #mediaPickSearch").eachAttr("id"))
+                .containsExactly("mediaPickTab", "mediaPickSort", "mediaPickSearch");
+        assertThat(previewPage.select("#ytModalMembers + #ytModalUnit, #ytModalAlbum").eachAttr("id"))
+                .containsExactly("ytModalUnit");
+        assertThat(previewPage.select("#mediaFilterForm details.media-search-disclosure[open]")).isEmpty();
+        assertThat(previewPage.select("details.media-search-disclosure summary").text()).contains("영상 검색");
+        assertThat(previewPage.select("#mediaFilterForm .media-filter-search .site-btn--reset")).hasSize(1);
+        assertThat(previewPage.select("#ytModal .media-player-summary #ytModalDate[hidden]")).hasSize(1);
+        assertThat(previewPage.select(".media-shorts__more a.site-btn").attr("href"))
+                .startsWith("/media/official?tab=shorts");
+        String layoutFixture = System.getenv("MEDIA_LAYOUT_FIXTURE_DIR");
+        if (layoutFixture != null && !layoutFixture.isBlank()) {
+            Path directory = Files.createDirectories(Path.of(layoutFixture));
+            Files.writeString(directory.resolve("all.html"), preview);
+            Files.writeString(directory.resolve("shorts.html"), shorts);
+        }
         assertThat(shortsPage.select(".media-short__thumb .media-card__time").text()).isEqualTo("1:39");
         assertThat(shortsPage.select(".media-short__meta").text()).contains("조회수 10", "2026.10.24").doesNotContain("1:39");
         assertThat(shortsPage.select(".media-short__meta time").attr("datetime")).isEqualTo("2026-10-24");
@@ -404,6 +461,8 @@ class MediaArchiveControllerTest {
         String searched = mvc.perform(get("/media/official").param("tab", "shorts").param("q", "말아주는"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(Jsoup.parse(searched).select(".ar-reset:not([hidden])")).hasSize(1);
+        assertThat(Jsoup.parse(searched).select("details.media-search-disclosure[open] input[name=q]").val())
+                .isEqualTo("말아주는");
         assertThat(shortsPage.select(".media-short__caption strong").eachText())
                 .anyMatch(title -> title.contains("말아주는"));
         assertThat(shortsPage.select(".media-short__caption strong").eachText())
@@ -417,7 +476,7 @@ class MediaArchiveControllerTest {
                 .anyMatch(title -> title.contains("Baby Flower"))
                 .noneMatch(title -> title.contains("말아주는"));
         assertThat(musicPage.select(".media-card__kind").eachText()).contains("음방 · 인가");
-        assertThat(musicPage.select("a[href=/media/official?tab=music] + .media-subtabs .site-section-tab").eachText())
+        assertThat(musicPage.select("#mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가", "기타");
         assertThat(musicPage.select(".media-shorts")).isEmpty();
     }
@@ -435,7 +494,7 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document contentsPage = Jsoup.parse(contents);
-        assertThat(contentsPage.select("a[href=/media/official?tab=contents] + .media-subtabs .site-section-tab").eachText())
+        assertThat(contentsPage.select("#mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "티저", "클립", "라이브", "커버곡", "기타");
         assertThat(contentsPage.select(".media-card__kind").eachText()).contains("기타 컨텐츠 · 기타", "기타 컨텐츠 · 티저");
 
@@ -465,7 +524,7 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select(".media-era-tabs .site-section-tab").eachText())
                 .containsExactly("전체", "가평 HAUS", "도쿄 HAUS", "성수/여의도/남산", "모두 HAUS", "24명 데뷔 이후");
-        assertThat(document.select(".media-tabs > a[href*=tab=signal] + .media-era-tabs")).hasSize(1);
+        assertThat(document.select(".media-tabs + #mediaSubtabMenu.media-era-tabs[hidden]")).hasSize(1);
         assertThat(document.select(".media-era-tabs a[aria-current=page]").text()).isEqualTo("가평 HAUS");
         assertThat(document.select("input[name=era]").attr("value")).isEqualTo("gapyeong");
         assertThat(document.select(".media-archive .media-card__title").eachText())
@@ -648,11 +707,35 @@ class MediaArchiveControllerTest {
     }
 
     @Test
-    void secretSubtabsSitBesideTheParentTab() throws Exception {
+    void secretSubtabsStartClosedAndAreControlledByTheActiveTab() throws Exception {
         String html = mvc.perform(get("/media/official").param("tab", "secret"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(Jsoup.parse(html).select("a[href=/media/official?tab=secret] + .media-subtabs .site-section-tab").eachText())
+        var page = Jsoup.parse(html);
+        assertThat(page.select(".media-tabs a[href=/media/official?tab=secret][aria-controls=mediaSubtabMenu][aria-expanded=false]"))
+                .hasSize(1);
+        assertThat(page.select(".media-tabs .header-chevron")).isEmpty();
+        assertThat(page.select(".media-tabs + #mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "시즌1", "시즌2");
+    }
+
+    @Test
+    void modalCatalogKeepsEveryMemberInNumberOrderWithoutAlbumData() throws Exception {
+        var clip = video(4, "mv", "All members", "3:11", "2024-05-06");
+        var roster = MemberPortraitOptions.koreanOrder();
+        var cast = new ArrayList<>(roster);
+        Collections.reverse(cast);
+        cast.add("S1");
+        clip.setArtistNames(String.join(",", cast));
+        when(media.allByTab("mv")).thenReturn(List.of(clip));
+
+        String json = Jsoup.parse(page("mv", null)).selectFirst("#mediaCatalog").data();
+        var row = objectMapper.readTree(json).get(0);
+        List<String> names = new ArrayList<>();
+        row.get("memberBadges").forEach(badge -> names.add(badge.get("name").asText()));
+
+        assertThat(names).containsExactlyElementsOf(roster);
+        assertThat(row.has("albumId")).isFalse();
+        verifyNoInteractions(albumRepository);
     }
 
     @Test

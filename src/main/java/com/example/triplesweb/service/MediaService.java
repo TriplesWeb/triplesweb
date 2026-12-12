@@ -683,10 +683,10 @@ public class MediaService {
         Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(youtubeId.trim());
         if (existing.isEmpty()) return false;
         Media media = existing.get();
+        String nextTab = mediaTab(tab);
         media.setDescription(storeAdminDescription(description));
         media.setPublishedOn(parseDate(publishedOn));
         replaceArtists(media, artistNames);
-        String nextTab = mediaTab(tab);
         if (nextTab != null) {
             media.setTab(visibleTab(nextTab, media.getMediaTitle(), true));
             media.setAdminClassified(true);
