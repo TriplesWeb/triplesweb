@@ -81,6 +81,9 @@ public class MediaNavService {
 
     void forgetCache() {
         cache = new CachedNav();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        CachedNav local = (CachedNav) TransactionSynchronizationManager.getResource(this);
+        if (local != null) local.state = null;
     }
 
     private void navigationChanged() {
