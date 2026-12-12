@@ -482,7 +482,7 @@ public class MediaChannelSyncService {
                                                   YoutubeDataApiClient.ChannelAudience audience,
                                                   Set<String> allowedIds) {
         if (MediaShortsPolicy.audienceDecision(audience) != MediaShortsPolicy.Decision.ACCEPTED) return false;
-        if (!MediaShortsPolicy.hasBothGroupHashtags(video.title(), video.description())) return false;
+        if (!MediaShortsPolicy.hasBothGroupMarks(video.title(), video.description())) return false;
         if (OtherIdolNames.inTitle(video.title())) return false;
         if (MediaHashtags.reviewedFanChannel(video.channelId())
                 || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())

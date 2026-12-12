@@ -39,7 +39,6 @@ public class MediaShortsPolicy {
     private static final Pattern SEXUAL = Pattern.compile(
             "섹시|글래머|글래머러스|야한|야릇|에로틱|에로|노출|비키니|란제리|속옷|슴가|밑가슴|가슴골|탈의|벗방|19금|음란|야동|야설|섹드립"
                     + "|sexy|glamour|glamorous|lingerie|bikini|cleavage");
-    private static final Pattern HASHTAG = Pattern.compile("#([\\p{L}\\p{M}\\p{N}_]+)");
     private static final Pattern FANCAM_UPLOAD = Pattern.compile("(?i)(?<![a-z0-9])fan[\\s_-]*cam(?![a-z0-9])|팬캠");
     private static final Set<String> BROADCAST_CHANNELS = Set.of(
             MediaSubsection.THE_SHOW_CHANNEL,
@@ -116,7 +115,8 @@ public class MediaShortsPolicy {
     }
 
     /**
-     * 상위 조건은 제목·설명 해시태그의 #트리플에스와 #tripleS다.
+     * 상위 조건은 제목·설명에 트리플에스와 tripleS가 모두 있는 것이다.
+     * 해시태그(#트리플에스, #tripleS)와 본문 표기를 같이 본다.
      * 공식 채널은 그 조건 없이 두고, 구독자 수 등 기존 조건은 호출하는 쪽에서 이어서 본다.
      */
     Decision admit(ChannelVideo video, boolean shorts, Set<String> officialUploads, Set<String> memberNames,
@@ -125,7 +125,7 @@ public class MediaShortsPolicy {
         if ((officialUploads != null && video.id() != null && officialUploads.contains(video.id()))
                 || officialChannel(video.channelId())) return Decision.ACCEPTED;
         if (video.title() == null || video.title().isBlank() || video.description() == null) return Decision.VIDEO_UNAVAILABLE;
-        if (!hasBothGroupHashtags(video.title(), video.description())) return Decision.GROUP_TAG_REQUIRED;
+        if (!hasBothGroupMarks(video.title(), video.description())) return Decision.GROUP_TAG_REQUIRED;
         String title = normalized(video.title());
         String description = normalized(video.description());
         String channel = normalized(video.channelTitle());
@@ -157,11 +157,9 @@ public class MediaShortsPolicy {
         return allowedChannels != null && allowedChannels.contains(channelId);
     }
 
-    static boolean hasBothGroupHashtags(String title, String description) {
-        java.util.Set<String> tags = new java.util.HashSet<>();
-        java.util.regex.Matcher matcher = HASHTAG.matcher(normalized(title) + " " + normalized(description));
-        while (matcher.find()) tags.add(matcher.group(1));
-        return tags.contains("트리플에스") && tags.contains("triples");
+    static boolean hasBothGroupMarks(String title, String description) {
+        String raw = (title == null ? "" : title) + "\n" + (description == null ? "" : description);
+        return mentionsKoreanGroup(normalized(raw)) && mentionsEnglishGroup(raw);
     }
 
     static boolean fancamUpload(String title, String description) {

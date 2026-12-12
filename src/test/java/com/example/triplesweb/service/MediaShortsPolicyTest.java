@@ -106,6 +106,14 @@ class MediaShortsPolicyTest {
                 .isEqualTo(MediaShortsPolicy.Decision.UNDESIGNATED_SHORT);
         assertThat(policy.admit(video("official-free", "official", "하이라이트", ""), true, Set.of(), names, Set.of(), Set.of()))
                 .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(policy.admit(video("plain-long", "large", "트리플에스 코토네 tripleS 무대", "본문 표기"), false, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(policy.admit(video("plain-split", "large", "트리플에스 무대", "tripleS 코토네"), false, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(policy.admit(video("plain-lower", "large", "트리플에스 코토네", "triples와 함께"), false, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED);
+        assertThat(policy.admit(video("plain-short", show, "코토네 트리플에스 tripleS 챌린지", "본문"), true, Set.of(), names, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
     }
 
     @Test
@@ -129,6 +137,7 @@ class MediaShortsPolicyTest {
                 video("korean", "large", "코토네의 챌린지", "트리플에스의 코토네"),
                 video("attached", "large", "코토네", "tripleS와 함께"),
                 video("short-ok", show, "코토네 챌린지 " + both, both),
+                video("plain-short", show, "코토네 트리플에스 tripleS 챌린지", "본문"),
                 video("short-open", "large", "코토네 챌린지 " + both, both));
         var showAudience = Map.of("large", new ChannelAudience(10_001, ""), show, new ChannelAudience(10_001, ""));
         for (int run = 1; run <= 5; run++) {
@@ -136,8 +145,10 @@ class MediaShortsPolicyTest {
                     .as("run %s unrelated", run).isEmpty();
             assertThat(policy.eligible(related, Set.of(), names, showAudience))
                     .as("run %s related", run)
-                    .containsExactly("short-ok");
+                    .containsExactlyInAnyOrder("short-ok", "plain-short");
             assertThat(policy.admit(video("long-ok", "large", "코토네 무대 " + both, both), false, Set.of(), names, Set.of(), Set.of()))
+                    .as("run %s long", run).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+            assertThat(policy.admit(video("plain-long", "large", "트리플에스 코토네 tripleS 무대", "본문"), false, Set.of(), names, Set.of(), Set.of()))
                     .as("run %s long", run).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         }
     }

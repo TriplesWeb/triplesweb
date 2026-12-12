@@ -198,7 +198,9 @@ class MediaChannelSyncServiceTest {
         String fancamChannel = "UCfancamchannel0000000001";
         List<YoutubeDataApiClient.ChannelVideo> videos = List.of(
                 clip("okshort0001", "코토네 챌린지 #트리플에스 #tripleS", "무대", show, "1theK", true, 12_000),
+                clip("okplainsh1", "코토네 트리플에스 tripleS 챌린지", "본문 표기", show, "1theK", true, 12_000),
                 clip("oklong00001", "방송 무대", "#트리플에스 #tripleS #서연", big, "방송", false, 20_000),
+                clip("okplain0001", "트리플에스 코토네 tripleS 무대", "#코토네", big, "방송", false, 20_000),
                 clip("okofficial1", "논란이 생긴 Fanmade", "공식 채널", official, "tripleS", false, 20_000),
                 clip("badopen0001", "코토네 챌린지 #트리플에스 #tripleS", "무대", big, "방송", true, 12_000),
                 clip("badsexy0001", "코토네 섹시 무대", "#트리플에스 #tripleS #코토네", big, "방송", false, 20_000),
@@ -259,7 +261,7 @@ class MediaChannelSyncServiceTest {
             }
             return audiences;
         });
-        Set<String> expected = Set.of("okshort0001", "oklong00001", "okofficial1");
+        Set<String> expected = Set.of("okshort0001", "okplainsh1", "oklong00001", "okplain0001", "okofficial1");
 
         for (int run = 1; run <= 3; run++) {
             clearInvocations(mediaRepository);
