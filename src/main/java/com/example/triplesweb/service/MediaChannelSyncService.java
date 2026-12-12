@@ -7,6 +7,7 @@ import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
+import com.example.triplesweb.media.MediaKeywordPlacement;
 import com.example.triplesweb.media.OtherIdolNames;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
@@ -639,10 +640,13 @@ public class MediaChannelSyncService {
             }
             boolean musicShow = !official && MediaTabClassifier.isMusicShow(video.title())
                     && !MediaTabClassifier.isFancam(video.title());
-            String targetTab = MediaTabClassifier.tabFor(video.title(), video.duration(), official, musicShow,
+            MediaKeywordPlacement.Destination keyword = keywordDestination(video, official, platformShort);
+            String targetTab = keyword != null
+                    ? (keyword.tab() == null ? MediaNavService.POOL : keyword.tab())
+                    : MediaTabClassifier.tabFor(video.title(), video.duration(), official, musicShow,
                     containsId(mvIds, video.id()), fromNamuExternal, platformShort);
             String external = MediaTab.EXTERNAL.getKey();
-            if ((memberChannel || fromHashtag) && !platformShort) targetTab = external;
+            if (keyword == null && (memberChannel || fromHashtag) && !platformShort) targetTab = external;
             boolean qualifiesExternal = !external.equals(targetTab)
                     || MediaHashtags.qualifiesExternal(video.title(), video.description(), externalMemberTags);
             Media current = existing.get(video.id().toLowerCase(Locale.ROOT));
@@ -682,9 +686,13 @@ public class MediaChannelSyncService {
                 continue;
             }
             Media created = newMedia(video, artists, official, placeTab(targetTab));
-            if (memberChannel && platformShort) assignMemberShort(created);
-            else if (memberChannel) assignMemberChannel(created, video);
-            assignAutomaticSubsection(created);
+            if (keyword != null) {
+                created.setSubsection(MediaNavService.POOL.equals(created.getTab()) ? null : keyword.storedSubsection());
+            } else {
+                if (memberChannel && platformShort) assignMemberShort(created);
+                else if (memberChannel) assignMemberChannel(created, video);
+                assignAutomaticSubsection(created);
+            }
             if (fromHashtag || collaborationShort) {
                 created.setCuratedTab(true);
                 Set<Artist> tagged = resolveTaggedMembers(video, artists);
@@ -880,6 +888,26 @@ public class MediaChannelSyncService {
                 .build();
         media.setArtists(matchArtists(video.title(), artists));
         return media;
+    }
+
+    private MediaKeywordPlacement.Destination keywordDestination(
+            YoutubeDataApiClient.ChannelVideo video, boolean official, boolean platformShort) {
+        if (mediaNav == null || video == null || !mediaNav.state().ready()) return null;
+        List<MediaKeywordPlacement.Tab> view = new ArrayList<>();
+        for (MediaNavService.TabDef tab : mediaNav.state().tabs()) {
+            List<MediaKeywordPlacement.Sub> subs = new ArrayList<>();
+            for (MediaNavService.SubDef sub : tab.subsections()) {
+                subs.add(new MediaKeywordPlacement.Sub(sub.key(), sub.label()));
+            }
+            view.add(new MediaKeywordPlacement.Tab(tab.key(), tab.label(), subs));
+        }
+        MediaKeywordPlacement.Destination dest = MediaKeywordPlacement.place(new MediaKeywordPlacement.Facts(
+                video.title(), video.channelId(), official, platformShort, parseDate(video.publishedOn())), view);
+        if (dest.newSubsectionLabel() != null && dest.tab() != null) {
+            String created = mediaNav.ensureSubsectionLabel(dest.tab(), dest.newSubsectionLabel());
+            return MediaKeywordPlacement.Destination.of(dest.tab(), created);
+        }
+        return dest;
     }
 
     /** 속탭이 비어 있으면 그 탭의 분류 규칙을 저장한다. 전체로 둔 영상은 그대로 둔다. */
