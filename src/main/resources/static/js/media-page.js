@@ -1689,16 +1689,23 @@
     function editedKind() {
         const form = document.getElementById('mediaEditForm');
         const tabSelect = form?.querySelector('[name=tab]');
-        const subSelect = form?.querySelector('[name=subsection]');
+        const hidden = form?.querySelector('[data-subsection-control] input[name=subsection]');
+        const keys = subsectionKeys(hidden?.value);
+        const labels = keys.map((key) => {
+            const option = form?.querySelector('[data-subsection-menu] [data-value="' + CSS.escape(key) + '"] .media-sub-multi__label');
+            return option?.textContent.trim() || '';
+        }).filter(Boolean);
+        const first = keys.length
+            ? form?.querySelector('[data-subsection-menu] [data-value="' + CSS.escape(keys[0]) + '"]')
+            : null;
         const tabLabel = tabSelect?.selectedOptions?.[0]?.textContent.trim() || '';
-        const showSub = subSelect && !subSelect.disabled && subSelect.value;
         return {
             tab: tabSelect?.value || '',
             tabLabel,
             tabColor: tabSelect?.selectedOptions?.[0]?.dataset.mediaColor,
-            subsection: showSub ? subSelect.value : '',
-            subsectionColor: showSub ? subSelect.selectedOptions[0]?.dataset.mediaColor : null,
-            subsectionLabel: showSub ? (subSelect.selectedOptions[0]?.textContent.trim() || '') : ''
+            subsection: keys.join(','),
+            subsectionColor: first?.dataset.mediaColor || null,
+            subsectionLabel: labels.join(' · ')
         };
     }
 
@@ -2502,30 +2509,128 @@
         syncSubsectionField(form, preserveSection ? previousSubsection : '');
     }
 
+    function subsectionKeys(value) {
+        return String(value || '').split(',').map((key) => key.trim()).filter((key) => key && key.toLowerCase() !== 'all');
+    }
+
+    function bindSubsectionControl(select) {
+        const field = select.closest('[data-subsection-field]');
+        if (!field) return null;
+        const ready = field.querySelector('[data-subsection-control]');
+        if (ready) return ready;
+        const root = document.createElement('div');
+        root.className = 'media-sub-multi';
+        root.dataset.subsectionControl = '';
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'media-sub-multi__trigger';
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.textContent = '전체';
+        const menu = document.createElement('div');
+        menu.className = 'media-sub-multi__menu';
+        menu.hidden = true;
+        menu.dataset.subsectionMenu = '';
+        menu.setAttribute('role', 'listbox');
+        menu.setAttribute('aria-multiselectable', 'true');
+        const hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = 'subsection';
+        select.removeAttribute('name');
+        select.setAttribute('aria-hidden', 'true');
+        select.tabIndex = -1;
+        select.before(root);
+        root.append(trigger, select, menu, hidden);
+        const setOpen = (open) => {
+            menu.hidden = !open;
+            trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (!open) return;
+            const box = trigger.getBoundingClientRect();
+            const spaceBelow = window.innerHeight - box.bottom - 8;
+            const spaceAbove = box.top - 8;
+            const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+            menu.style.position = 'fixed';
+            menu.style.maxHeight = Math.max(96, Math.min(256, openUp ? spaceAbove : spaceBelow)) + 'px';
+            menu.style.left = box.left + 'px';
+            menu.style.width = box.width + 'px';
+            if (openUp) {
+                menu.style.top = 'auto';
+                menu.style.bottom = (window.innerHeight - box.top + 6) + 'px';
+            } else {
+                menu.style.bottom = 'auto';
+                menu.style.top = (box.bottom + 6) + 'px';
+            }
+        };
+        trigger.addEventListener('click', () => setOpen(menu.hidden));
+        document.addEventListener('click', (event) => {
+            if (!root.contains(event.target)) setOpen(false);
+        });
+        root.closest('.ar-dialog-panel')?.addEventListener('scroll', () => setOpen(false), { passive: true });
+        return root;
+    }
+
     function syncSubsectionField(form, selected) {
         if (!form) return;
         const field = form.querySelector('[data-subsection-field]');
-        const select = form.querySelector('[name=subsection]');
+        const select = form.querySelector('#mediaAddSub, #mediaEditSub');
         const tab = form.querySelector('[name=tab]');
-        if (!field || !select || !tab) return;
+        if (!field || !select || !tab || !field.contains(select)) return;
+        const root = bindSubsectionControl(select);
+        const hidden = root?.querySelector('input[name=subsection]');
+        const trigger = root?.querySelector('.media-sub-multi__trigger');
+        const menu = root?.querySelector('[data-subsection-menu]');
         const choices = subsectionChoicesFor(tab.value);
         const show = choices.length > 0;
         field.hidden = !show;
         select.disabled = !show;
+        if (hidden) hidden.disabled = !show;
         select.replaceChildren();
-        if (!show) return;
-        const auto = document.createElement('option');
-        auto.value = '';
-        auto.textContent = '전체';
-        select.append(auto);
-        choices.forEach((choice) => {
+        if (menu) menu.replaceChildren();
+        if (!show) {
+            if (hidden) hidden.value = '';
+            return;
+        }
+        const wanted = new Set(subsectionKeys(selected));
+        const picked = choices.filter((choice) => wanted.has(choice.key));
+        const addItem = (value, label, color, on) => {
             const option = document.createElement('option');
-            option.value = choice.key;
-            option.textContent = choice.label;
-            if (choice.color) option.dataset.mediaColor = choice.color;
+            option.value = value;
+            option.textContent = label;
+            if (color) option.dataset.mediaColor = color;
+            option.selected = on;
             select.append(option);
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'media-sub-multi__option';
+            item.setAttribute('role', 'option');
+            item.dataset.value = value;
+            if (color) item.dataset.mediaColor = color;
+            item.setAttribute('aria-selected', on ? 'true' : 'false');
+            const mark = document.createElement('span');
+            mark.className = 'media-sub-multi__mark';
+            mark.setAttribute('aria-hidden', 'true');
+            const text = document.createElement('span');
+            text.className = 'media-sub-multi__label';
+            text.textContent = label;
+            item.append(mark, text);
+            item.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const current = new Set(subsectionKeys(hidden?.value));
+                if (!value) current.clear();
+                else if (current.has(value)) current.delete(value);
+                else current.add(value);
+                const next = choices.filter((choice) => current.has(choice.key)).map((choice) => choice.key);
+                syncSubsectionField(form, next.join(','));
+                if (form.id === 'mediaEditForm') paintEditedKind();
+            });
+            menu?.append(item);
+        };
+        addItem('', '전체', '', picked.length === 0);
+        choices.forEach((choice) => {
+            addItem(choice.key, choice.label, choice.color || '', picked.some((item) => item.key === choice.key));
         });
-        select.value = choices.some((choice) => choice.key === selected) ? selected : '';
+        if (hidden && !hidden.disabled) hidden.value = picked.map((choice) => choice.key).join(',');
+        if (trigger) trigger.textContent = picked.length ? picked.map((choice) => choice.label).join(', ') : '전체';
     }
 
     document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {

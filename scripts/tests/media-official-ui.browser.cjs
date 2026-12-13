@@ -761,7 +761,23 @@ async function verifyMediaManagement(browser, artifactDir) {
     const form = page.locator('#mediaAddForm');
     await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
     await form.locator('#mediaAddTab').selectOption('shorts');
-    await form.locator('#mediaAddSub').selectOption('challenge');
+    const subTrigger = form.locator('.media-sub-multi__trigger');
+    const subMenu = form.locator('[data-subsection-menu]');
+    await subTrigger.click();
+    await subMenu.getByRole('option', { name: '챌린지' }).click();
+    await subMenu.getByRole('option', { name: '미리보기' }).click();
+    assert.deepEqual((await form.locator('input[name=subsection]').inputValue()).split(',').sort(), ['challenge', 'preview']);
+    const subTriggerText = await subTrigger.textContent();
+    assert.ok(subTriggerText.includes('챌린지') && subTriggerText.includes('미리보기'));
+    await subMenu.screenshot({ path: path.join(artifactDir, 'media-subsection-multi-mobile.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await subTrigger.click();
+    await subTrigger.click();
+    await subMenu.screenshot({ path: path.join(artifactDir, 'media-subsection-multi.png') });
+    await subMenu.getByRole('option', { name: '전체', exact: true }).click();
+    assert.equal(await form.locator('input[name=subsection]').inputValue(), '');
+    await subMenu.getByRole('option', { name: '챌린지' }).click();
+    await page.setViewportSize({ width: 390, height: 760 });
     for (const [id, title] of [['aaaaaaaaaaa', '첫 등록'], ['bbbbbbbbbbb', '두 번째 등록']]) {
       await form.locator('#mediaAddUrl').fill(id);
       await form.locator('#mediaAddTitle').fill(title);
@@ -770,7 +786,7 @@ async function verifyMediaManagement(browser, artifactDir) {
       await page.waitForFunction(() => !document.querySelector('#mediaAddForm button[type=submit]').disabled);
       assert.ok(await form.isVisible());
       assert.equal(await form.locator('#mediaAddTab').inputValue(), 'shorts');
-      assert.equal(await form.locator('#mediaAddSub').inputValue(), 'challenge');
+      assert.equal(await form.locator('input[name=subsection]').inputValue(), 'challenge');
       assert.equal(await form.locator('#mediaAddUrl').inputValue(), '');
       assert.equal(await form.locator('#mediaAddTitle').inputValue(), '');
     }
