@@ -1396,6 +1396,17 @@ ${read('css/media-page.css')}
 
     await toolbar.getByRole('searchbox').click();
     assert.equal(await subMenu.isVisible(), true, 'search should keep the open subtab menu');
+    const searchBox = toolbar.getByRole('searchbox');
+    await searchBox.fill('응원');
+    const keptFilter = subtabPage.waitForRequest((request) => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('partial') === '1' && params.get('tab') === 'fancam' && params.get('q') === '응원' && params.get('sort') === 'latest';
+    });
+    await subtabPage.getByRole('link', { name: '직캠', exact: true }).click();
+    await keptFilter;
+    await subtabPage.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
+    assert.equal(await searchBox.inputValue(), '응원');
+    assert.equal(await subtabPage.locator('#mediaSort').inputValue(), 'latest');
     await toolbar.getByRole('searchbox').waitFor();
     const linkPreview = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await linkPreview.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">

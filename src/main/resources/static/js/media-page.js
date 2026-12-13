@@ -436,6 +436,18 @@
             return query ? action + (action.includes('?') ? '&' : '?') + query : action;
         }
 
+        function withLiveFilters(href) {
+            const url = new URL(href, location.href);
+            const live = new URL(filterUrl(), location.href);
+            ['q', 'sort', 'from', 'to', 'members'].forEach((name) => {
+                url.searchParams.delete(name);
+                live.searchParams.getAll(name).forEach((value) => {
+                    if (String(value).trim() !== '') url.searchParams.append(name, value);
+                });
+            });
+            return url.pathname + url.search;
+        }
+
         function swapSection(currentShell, nextShell, className) {
             const current = currentShell.querySelector('section.' + className);
             const next = nextShell.querySelector('section.' + className);
@@ -497,7 +509,7 @@
 
         async function applyResults(nextHref, { pager = false, replace = false, preserve = false,
                 fromHistory = false, scrollY = null, background = false, focusTabs = false, listingOnly = false,
-                openSubtabs = false, keepSubtabs = false } = {}) {
+                openSubtabs = false, keepSubtabs = false, keepFilters = false } = {}) {
             window.clearTimeout(filterTimer);
             filterTimer = 0;
             const pinnedTab = keepSubtabs ? openSubtabTab() : '';
@@ -571,7 +583,7 @@
                     const nextChoices = doc.getElementById('mediaNavChoices');
                     if (choices && nextChoices) choices.textContent = nextChoices.textContent;
                     syncFormTabs();
-                    syncFilters(nextForm, !!nextHref && !preserve && (focusTabs || fromHistory));
+                    syncFilters(nextForm, !!nextHref && !preserve && !keepFilters && (focusTabs || fromHistory));
                 }
                 placeMediaLayout();
                 const tabNow = nextUrl.searchParams.get('tab') || 'all';
@@ -853,7 +865,7 @@
                     selected.forEach((value) => current.searchParams.append(param, value));
                 }
             }
-            applyResults(current.pathname + current.search, { focusTabs: true, openSubtabs: true });
+            applyResults(withLiveFilters(current.pathname + current.search), { focusTabs: true, openSubtabs: true, keepFilters: true });
             return true;
         }
 
@@ -877,10 +889,12 @@
                 return;
             }
             if (!hasSubtabs && !fromSubtab) setSubtabMenu(false);
-            applyResults(link.href, {
+            const keepFilters = (focusTabs || fromSubtab) && !link.matches('.ar-reset');
+            applyResults(keepFilters ? withLiveFilters(link.href) : link.href, {
                 pager,
                 focusTabs: focusTabs || link.matches('.ar-reset'),
-                openSubtabs: hasSubtabs || fromSubtab
+                openSubtabs: hasSubtabs || fromSubtab,
+                keepFilters
             });
         });
         document.addEventListener('submit', (event) => {
