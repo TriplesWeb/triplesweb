@@ -493,7 +493,23 @@ public class MediaService {
     }
 
     private String adminSubsection(String tab, String raw) {
-        return raw != null && raw.isBlank() ? "" : storedSubsection(tab, raw);
+        if (raw == null) return null;
+        if (raw.isBlank()) return "";
+        String[] parts = raw.split(",");
+        LinkedHashSet<String> keys = new LinkedHashSet<>();
+        for (String part : parts) {
+            String stored = storedSubsection(tab, part);
+            if (stored != null && !stored.isBlank()) keys.add(stored);
+        }
+        if (keys.isEmpty()) return parts.length > 1 ? "" : storedSubsection(tab, raw.trim());
+        String joined = String.join(",", keys);
+        while (joined.length() > 255 && keys.size() > 1) {
+            String last = "";
+            for (String key : keys) last = key;
+            keys.remove(last);
+            joined = String.join(",", keys);
+        }
+        return joined.length() > 255 ? joined.substring(0, 255) : joined;
     }
 
     public int reclassifyStoredTabs() {
@@ -712,9 +728,7 @@ public class MediaService {
             Media row = existing.get();
             row.setTab(visibleTab(next, row.getMediaTitle(), true));
             row.setAdminClassified(true);
-            String kept = subsection == null
-                    ? storedSubsection(row.getTab(), row.getSubsection())
-                    : adminSubsection(row.getTab(), subsection);
+            String kept = adminSubsection(row.getTab(), subsection == null ? row.getSubsection() : subsection);
             row.setSubsection(kept == null ? "" : kept);
             changed = true;
         }

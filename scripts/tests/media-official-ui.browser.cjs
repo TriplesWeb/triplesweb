@@ -26,6 +26,8 @@ videos[0].linkedHeading = '<a class="media-member-link" href="/about/members/5">
 videos[0].linkedDescription = '오늘은 <a class="media-member-link" href="/about/members/5">김유연</a>';
 videos[0].albumId = 42;
 videos[0].albumName = 'ASSEMBLE';
+videos[1].subsection = 'teaser';
+videos[1].subsectionLabel = '티저';
 videos[0].memberBadges = [
   { name: '정혜린', artistId: 2 },
   { name: '김유연', artistId: 5, color: '#ffde00', image: '/portrait-a.png', portrait: '/portrait-a.png' },
@@ -47,6 +49,7 @@ ${read('css/site-header.css')}
 ${read('css/archive-page.css')}
 ${read('css/date-calendar.css')}
 ${read('css/member-portrait-picker.css')}
+${read('css/objekt-filter.css')}
 ${read('css/media-page.css')}
 </style></head>
 <body class="site-page media-page site-admin-enabled">
@@ -143,7 +146,10 @@ ${read('css/media-page.css')}
           <span class="media-card__time" aria-label="재생시간 0:57">0:57</span>
         </span>
         <span class="media-short__caption">
-          <strong>'ANDLESS' in Chicago</strong>
+          <span class="media-short__title-row">
+            <strong>'ANDLESS' in Chicago</strong>
+            <small class="media-short__kind"><span>Shorts &amp; 릴스</span> · <span>챌린지</span></small>
+          </span>
           <span class="media-short__meta">
             <span>조회수 123</span>
             <time datetime="2026-11-22" aria-label="유튜브 등록일 2026.11.22">2026.11.22</time>
@@ -156,37 +162,61 @@ ${read('css/media-page.css')}
 <div class="site-modal" id="mediaPickModal" tabindex="-1" aria-hidden="true">
   <div class="site-modal-dialog media-pick-dialog">
     <div class="site-modal-panel">
+      <div class="site-modal-header">
+        <h5 class="site-modal-title">재생목록에 담기</h5>
+        <div class="media-pick-header-actions">
+          <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaPickAll">전체 선택</button>
+          <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaPickClear">전체 해제</button>
+          <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기">×</button>
+        </div>
+      </div>
       <div class="site-modal-body">
         <div class="ar-toolbar media-toolbar media-pick-toolbar">
           <form class="ar-filter-tools media-pick-mini" id="mediaPickMini">
-            <div class="objekt-filter ar-sort">
-              <span class="objekt-filter-label">분류</span>
-              <span class="ar-sort-control">
-                <select id="mediaPickTab" aria-label="분류"><option value="">전체</option><option value="mv">MV</option></select>
-              </span>
+            <div class="media-pick-tabs">
+              <div class="objekt-filter ar-sort">
+                <span class="objekt-filter-label">분류</span>
+                <span class="ar-sort-control">
+                  <select id="mediaPickTab" aria-label="분류"><option value="">전체</option><option value="mv">MV</option></select>
+                </span>
+              </div>
+              <div class="objekt-filter ar-sort" id="mediaPickSubField" hidden>
+                <span class="objekt-filter-label">속탭</span>
+                <span class="ar-sort-control">
+                  <select id="mediaPickSub" aria-label="속탭"><option value="">전체</option></select>
+                </span>
+              </div>
             </div>
-            <div class="objekt-filter ar-sort">
-              <span class="objekt-filter-label">정렬</span>
-              <span class="ar-sort-control">
-                <select id="mediaPickSort" aria-label="정렬">
-                  <option value="latest">최신순</option>
-                  <option value="registered">등록순</option>
-                  <option value="views">조회 많은 순</option>
-                  <option value="viewsAsc">조회 적은 순</option>
-                </select>
-              </span>
+            <div class="media-pick-filters">
+              <div class="objekt-filter ar-sort">
+                <span class="objekt-filter-label">정렬</span>
+                <span class="ar-sort-control">
+                  <select id="mediaPickSort" aria-label="정렬">
+                    <option value="latest">최신순</option>
+                    <option value="registered">등록순</option>
+                    <option value="views">조회 많은 순</option>
+                    <option value="viewsAsc">조회 적은 순</option>
+                  </select>
+                </span>
+              </div>
+              <div class="objekt-filter ar-date-filter">
+                <span class="objekt-filter-label">날짜</span>
+                <button type="button" class="ar-date-toggle objekt-filter-control">
+                  <span class="truncate">전체</span>
+                </button>
+              </div>
+              <div class="objekt-filter ar-member-filter">
+                <span class="objekt-filter-label">멤버</span>
+                <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaPickMemberToggle" aria-controls="mediaPickMemberModal">
+                  <span class="truncate">멤버 선택</span>
+                </button>
+              </div>
             </div>
-            <div class="objekt-filter ar-date-filter">
-              <span class="objekt-filter-label">날짜</span>
-              <button type="button" class="ar-date-toggle objekt-filter-control">전체</button>
+            <div class="media-pick-search-row">
+              <label class="ar-search-wrap">
+                <input class="ar-search" id="mediaPickSearch" type="search" aria-label="재생목록 영상 검색">
+              </label>
             </div>
-            <div class="objekt-filter ar-member-filter">
-              <span class="objekt-filter-label">멤버</span>
-              <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaPickMemberToggle" aria-controls="mediaPickMemberModal">멤버 선택</button>
-            </div>
-            <label class="ar-search-wrap">
-              <input class="ar-search" id="mediaPickSearch" type="search" aria-label="재생목록 영상 검색">
-            </label>
           </form>
         </div>
         <div class="media-pick-grid" id="mediaPickGrid"></div>
@@ -546,6 +576,15 @@ async function verifyShortsDelete(browser, artifactDir) {
     const deleteButton = page.getByRole('button', { name: '테스트 쇼츠 삭제' });
     await deleteButton.waitFor();
     await page.locator('.media-shorts').screenshot({ path: path.join(artifactDir, 'shorts-delete-mobile.png') });
+    const kind = page.locator('.media-short__kind');
+    assert.deepEqual(await kind.locator('span').allTextContents(), ['Shorts & 릴스', '챌린지']);
+    assert.equal(await kind.evaluate((node) => getComputedStyle(node).display), 'block');
+    const titleBox = await page.locator('.media-short__title-row strong').boundingBox();
+    const kindBox = await kind.boundingBox();
+    assert.ok(kindBox.x > titleBox.x && kindBox.y >= titleBox.y - 1, 'shorts tab label sits to the right of the title');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator('.media-short').screenshot({ path: path.join(artifactDir, 'shorts-kind-desktop.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
     await deleteButton.click();
     await page.getByRole('button', { name: '취소', exact: true }).click();
     assert.equal(posts.length, 0);
@@ -560,6 +599,7 @@ async function verifyShortsDelete(browser, artifactDir) {
     await opener.click();
     await player.waitFor();
     assert.equal(await player.evaluate(modal => modal.classList.contains('is-shorts-tab-player')), false);
+    assert.deepEqual(await player.locator('#ytModalKind > span').allTextContents(), ['Shorts & 릴스', '챌린지']);
     await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
     await player.waitFor({ state: 'hidden' });
     await page.evaluate(() => { document.getElementById('mediaFilterForm').elements.tab.value = 'shorts'; });
@@ -725,7 +765,23 @@ async function verifyMediaManagement(browser, artifactDir) {
     const form = page.locator('#mediaAddForm');
     await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
     await form.locator('#mediaAddTab').selectOption('shorts');
-    await form.locator('#mediaAddSub').selectOption('challenge');
+    const subTrigger = form.locator('.media-sub-multi__trigger');
+    const subMenu = form.locator('[data-subsection-menu]');
+    await subTrigger.click();
+    await subMenu.getByRole('option', { name: '챌린지' }).click();
+    await subMenu.getByRole('option', { name: '미리보기' }).click();
+    assert.deepEqual((await form.locator('input[name=subsection]').inputValue()).split(',').sort(), ['challenge', 'preview']);
+    const subTriggerText = await subTrigger.textContent();
+    assert.ok(subTriggerText.includes('챌린지') && subTriggerText.includes('미리보기'));
+    await subMenu.screenshot({ path: path.join(artifactDir, 'media-subsection-multi-mobile.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await subTrigger.click();
+    await subTrigger.click();
+    await subMenu.screenshot({ path: path.join(artifactDir, 'media-subsection-multi.png') });
+    await subMenu.getByRole('option', { name: '전체', exact: true }).click();
+    assert.equal(await form.locator('input[name=subsection]').inputValue(), '');
+    await subMenu.getByRole('option', { name: '챌린지' }).click();
+    await page.setViewportSize({ width: 390, height: 760 });
     for (const [id, title] of [['aaaaaaaaaaa', '첫 등록'], ['bbbbbbbbbbb', '두 번째 등록']]) {
       await form.locator('#mediaAddUrl').fill(id);
       await form.locator('#mediaAddTitle').fill(title);
@@ -734,7 +790,7 @@ async function verifyMediaManagement(browser, artifactDir) {
       await page.waitForFunction(() => !document.querySelector('#mediaAddForm button[type=submit]').disabled);
       assert.ok(await form.isVisible());
       assert.equal(await form.locator('#mediaAddTab').inputValue(), 'shorts');
-      assert.equal(await form.locator('#mediaAddSub').inputValue(), 'challenge');
+      assert.equal(await form.locator('input[name=subsection]').inputValue(), 'challenge');
       assert.equal(await form.locator('#mediaAddUrl').inputValue(), '');
       assert.equal(await form.locator('#mediaAddTitle').inputValue(), '');
     }
@@ -750,6 +806,109 @@ async function verifyMediaManagement(browser, artifactDir) {
   }
 }
 
+async function verifyAdminToolsAndSelectAll(browser, artifactDir) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const body = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+${read('css/site-ui.css')}
+${read('css/archive-page.css')}
+${read('css/site-tab-manager.css')}
+${read('css/media-page.css')}
+</style></head><body class="site-page media-page site-admin-enabled">
+<main class="media-shell" data-media-initial>
+  <header class="media-intro"><div class="media-intro__actions">
+    <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-manage" id="mediaNavOpen">탭 관리</button>
+    <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-bulk" id="mediaTabMove" aria-pressed="false">탭 바꾸기</button>
+    <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaAddOpen">미디어 추가</button>
+  </div></header>
+  <section class="media-filters">
+    <div class="media-tab-bar"><nav class="site-section-tabs media-tabs">
+      <a class="site-section-tab" href="/media/official?tab=all">전체</a>
+      <a class="site-section-tab" href="/media/official?tab=mv" data-media-subtab-trigger>MV</a>
+      <a class="site-section-tab" href="/media/official?tab=signal">SIGNAL</a>
+    </nav></div>
+    <form id="mediaFilterForm"><select id="mediaSort" name="sort"><option value="latest">최신순</option></select></form>
+    <div class="media-tab-move" id="mediaTabMoveBar" hidden>
+      <p id="mediaTabMoveCount">0개 선택</p>
+      <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaTabMoveAll">전체 선택</button>
+      <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaTabMoveClear">전체 해제</button>
+      <select id="mediaTabMoveSelect"></select>
+      <button type="button" id="mediaTabMoveApply" disabled>적용</button>
+      <button type="button" id="mediaTabMoveCancel">취소</button>
+    </div>
+  </section>
+  <section class="media-archive"><div class="media-archive__head"><h2>유튜브 아카이브</h2>
+    <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools>
+      <label class="ar-density media-cols" data-media-cols-filter>
+        <select id="mediaArchiveCols" data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 3줄">
+          <option value="3" selected>3줄</option><option value="4">4줄</option><option value="5">5줄</option>
+        </select>
+      </label>
+    </div></div>
+    <article class="media-card"><a data-ytid="visible-a">보이는 영상</a></article>
+  </section>
+  <section class="media-shorts"><div class="media-shorts__head"><h2>Shorts &amp; 릴스</h2>
+    <div class="ar-source-tools tab-manager-toolbar" data-media-shorts-tools></div></div>
+    <article class="media-short"><a data-ytid="visible-b">보이는 쇼츠</a></article>
+    <article class="media-short" style="display:none"><a data-ytid="hidden-c">숨은 쇼츠</a></article>
+  </section>
+</main>
+<script type="application/json" id="mediaNavChoices">{"mv":[{"key":"teaser","label":"티저"}]}</script>
+<script>${read('js/media-page.js')}</script>
+</body></html>`;
+  await page.route('https://media-admin.test/**', (route) => route.fulfill({
+    contentType: 'text/html',
+    body
+  }));
+  await page.goto('https://media-admin.test/media/official', { waitUntil: 'load' });
+  const tools = page.locator('[data-media-shorts-tools]');
+  await tools.locator('#mediaTabMove').waitFor();
+  assert.equal(await page.locator('[data-media-shorts-tools] #mediaAddOpen').count(), 1);
+  assert.equal(await page.locator('[data-media-archive-tools] #mediaAddOpen').count(), 0);
+  for (const id of ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen']) {
+    assert.equal(await page.locator('[data-media-archive-tools] [data-media-admin-mirror="' + id + '"]').count(), 1);
+  }
+  const archiveTools = page.locator('[data-media-archive-tools]');
+  const archiveBox = await archiveTools.boundingBox();
+  const colsBox = await page.locator('[data-media-archive-tools] [data-media-cols-filter]').boundingBox();
+  const addMirror = await page.locator('[data-media-admin-mirror="mediaAddOpen"]').boundingBox();
+  assert.ok(addMirror.x + addMirror.width <= colsBox.x + 1);
+  assert.ok(colsBox.x + colsBox.width <= archiveBox.x + archiveBox.width + 1);
+  await page.locator('.media-archive__head').screenshot({ path: path.join(artifactDir, 'archive-admin-tools-desktop.png') });
+  await tools.screenshot({ path: path.join(artifactDir, 'shorts-admin-tools-desktop.png') });
+  await page.locator('[data-media-admin-mirror="mediaTabMove"]').click();
+  assert.equal(await page.locator('#mediaTabMove').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-media-admin-mirror="mediaTabMove"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('#mediaTabMoveBar').waitFor();
+  await page.locator('[data-media-admin-mirror="mediaTabMove"]').click();
+  await page.locator('#mediaTabMoveBar').waitFor({ state: 'hidden' });
+  await page.locator('#mediaTabMove').click();
+  await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons.png') });
+  const moveViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-media-admin-mirror]').length === 0);
+  assert.equal(await page.locator('.media-intro__actions #mediaAddOpen').count(), 1);
+  await page.locator('.media-intro').screenshot({ path: path.join(artifactDir, 'archive-admin-tools-mobile.png') });
+  await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons-mobile.png') });
+  if (moveViewport) await page.setViewportSize(moveViewport);
+  await page.locator('#mediaTabMoveAll').click();
+  assert.deepEqual(await page.locator('.is-tab-selected [data-ytid]').allTextContents(), ['보이는 영상', '보이는 쇼츠']);
+  await page.locator('#mediaTabMoveClear').click();
+  assert.equal(await page.locator('.is-tab-selected').count(), 0);
+  const mvTab = page.locator('nav.media-tabs > a[href="/media/official?tab=mv"]');
+  const signalTab = page.locator('nav.media-tabs > a[href="/media/official?tab=signal"]');
+  await mvTab.hover();
+  await page.locator('#mediaSubtabMenu').waitFor();
+  await page.locator('header').click();
+  assert.equal(await page.locator('#mediaSubtabMenu').isVisible(), true);
+  await signalTab.hover();
+  await page.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+  await mvTab.hover();
+  await page.locator('#mediaSubtabMenu').waitFor();
+  await signalTab.click();
+  await page.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   try {
@@ -761,6 +920,7 @@ async function verifyMediaManagement(browser, artifactDir) {
     await verifyMediaSearchDisclosure(browser);
     await verifyLongFormDelete(browser, artifactDir);
     await verifyShortsDelete(browser, artifactDir);
+    await verifyAdminToolsAndSelectAll(browser, artifactDir);
     await verifyMediaManagement(browser, artifactDir);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let releaseMemberLookup;
@@ -858,13 +1018,38 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.equal(await page.locator('.media-card .media-card__members').count(), 0);
     await page.locator('.media-channel').screenshot({ path: path.join(artifactDir, 'media-youtube-icon-button.png') });
     await page.locator('[data-media-cols-filter]').screenshot({ path: path.join(artifactDir, 'media-archive-density-closed.png') });
-    await cols.selectOption('4');
+    const chooseCols = async (label) => {
+      await page.locator('[data-media-cols-toggle]').click();
+      await page.locator('.media-cols-option', { hasText: label }).click();
+    };
+    await page.locator('[data-media-cols-toggle]').click();
+    const colsMenu = page.locator('[data-media-cols-menu]');
+    await colsMenu.waitFor();
+    const colsMenuStyle = await colsMenu.evaluate((node) => {
+      const panel = getComputedStyle(node);
+      const item = getComputedStyle(node.querySelector('.media-cols-option'));
+      const selected = getComputedStyle(node.querySelector('.media-cols-option[aria-selected="true"]'));
+      return {
+        panel: panel.backgroundColor,
+        radius: panel.borderRadius,
+        align: item.textAlign,
+        weight: item.fontWeight,
+        selected: selected.backgroundColor
+      };
+    });
+    assert.equal(colsMenuStyle.panel, 'rgb(23, 26, 36)');
+    assert.equal(colsMenuStyle.radius, '14.4px');
+    assert.equal(colsMenuStyle.align, 'left');
+    assert.equal(colsMenuStyle.weight, '600');
+    assert.equal(colsMenuStyle.selected, 'rgba(0, 245, 212, 0.16)');
+    await colsMenu.screenshot({ path: path.join(artifactDir, 'media-archive-density-menu.png') });
+    await page.locator('.media-cols-option', { hasText: '4줄' }).click();
     assert.equal(await page.locator('.media-grid').getAttribute('data-cols'), '4');
     assert.equal(await cols.inputValue(), '4');
-    await cols.selectOption('5');
+    await chooseCols('5줄');
     await page.waitForURL('**/media/official?**cols=5');
     assert.equal(await page.locator('.media-grid article.media-card').count(), 30);
-    await cols.selectOption('4');
+    await chooseCols('4줄');
     await page.waitForURL((url) => !url.searchParams.has('cols'));
     assert.equal(await page.locator('.media-grid article.media-card').count(), 1);
     await page.locator('#mediaFilterForm .ar-date-toggle').click();
@@ -891,6 +1076,8 @@ async function verifyMediaManagement(browser, artifactDir) {
     const mini = page.locator('#mediaPickMini');
     const pager = page.locator('#mediaPickPager .ar-pager');
     await pager.waitFor();
+    assert.equal(await page.locator('#mediaPickReset').count(), 0);
+    await page.locator('.media-pick-search-row').screenshot({ path: path.join(artifactDir, 'media-pick-reset-absent.png') });
     const boxes = await page.evaluate(() => {
       const filter = document.getElementById('mediaPickMini').getBoundingClientRect();
       const nav = document.querySelector('#mediaPickPager .ar-pager').getBoundingClientRect();
@@ -904,27 +1091,38 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.ok(boxes.miniBottom <= boxes.pagerTop + 1, 'pager should sit below the mini row');
     assert.ok(Math.abs(boxes.miniCenter - boxes.pagerCenter) < 48, 'mini row and pager should stay centered');
     assert.equal(await mini.locator('#mediaPickSearch').count(), 1);
-    assert.equal(await mini.locator(':scope > :first-child select').getAttribute('id'), 'mediaPickTab');
-    assert.equal(await mini.locator(':scope > :last-child #mediaPickSearch').count(), 1);
+    assert.equal(await mini.locator('.media-pick-tabs select').first().getAttribute('id'), 'mediaPickTab');
+    assert.equal(await mini.locator('.media-pick-search-row #mediaPickSearch').count(), 1);
     assert.equal(await page.locator('#mediaPickSort option[value=registered]').count(), 1);
     assert.equal(await page.locator('#mediaPickMemberToggle').count(), 1);
     const sizes = await page.evaluate(() => {
+      const tabs = document.querySelector('.media-pick-tabs').getBoundingClientRect();
+      const filters = document.querySelector('.media-pick-filters').getBoundingClientRect();
+      const search = document.querySelector('.media-pick-search-row').getBoundingClientRect();
       const miniBox = document.getElementById('mediaPickMini').getBoundingClientRect();
       const tab = document.querySelector('#mediaPickMini .ar-sort-control').getBoundingClientRect();
       const pager = document.querySelector('#mediaPickPager .ar-pager');
       const style = getComputedStyle(pager);
       return {
-        miniHeight: miniBox.height,
+        tabsBottom: tabs.bottom,
+        filtersTop: filters.top,
+        filtersBottom: filters.bottom,
+        searchTop: search.top,
         miniWidth: miniBox.width,
         tabWidth: tab.width,
         pagerTop: pager.getBoundingClientRect().top,
         pagerPadLeft: parseFloat(style.paddingLeft)
       };
     });
-    assert.ok(sizes.miniHeight < 80, 'pick mini should stay on one row');
+    assert.ok(sizes.tabsBottom <= sizes.filtersTop + 1, 'tab row should sit above sort and date');
+    assert.ok(sizes.filtersBottom <= sizes.searchTop + 1, 'search row should sit below sort and date');
     assert.ok(sizes.tabWidth <= sizes.miniWidth + 1, 'pick tab dropdown should fit inside mini');
     assert.ok(sizes.pagerPadLeft <= 8, 'pick pager left padding should be tight');
-    await page.locator('.media-pick-toolbar').screenshot({ path: path.join(artifactDir, 'media-pick-mini-one-row.png') });
+    await page.locator('#mediaPickModal .site-modal-panel').screenshot({ path: path.join(artifactDir, 'media-pick-modal.png') });
+    const pickViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#mediaPickModal .site-modal-panel').screenshot({ path: path.join(artifactDir, 'media-pick-modal-mobile.png') });
+    if (pickViewport) await page.setViewportSize(pickViewport);
     await page.locator('#mediaPickMemberToggle').click();
     await page.locator('#mediaPickMemberModal.is-open').waitFor();
     const pagerTopOpen = await page.locator('#mediaPickPager .ar-pager').evaluate((node) => node.getBoundingClientRect().top);
@@ -942,6 +1140,98 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.equal(await page.locator('.media-short__caption .media-card__members').count(), 0);
     assert.equal(await page.locator('.media-short__meta time').getAttribute('datetime'), '2026-11-22');
     assert.equal(await page.locator('.media-short__caption strong').first().textContent(), "'ANDLESS' in Chicago");
+
+    const pickKind = await page.evaluate(() => {
+      const card = [...document.querySelectorAll('.media-pick-card')]
+        .find((node) => node.querySelector('strong')?.textContent === '영상 1');
+      return card?.querySelector('small')?.textContent || '';
+    });
+    assert.equal(pickKind, 'MV · 티저');
+    await page.evaluate(() => {
+      const node = document.createElement('script');
+      node.type = 'application/json';
+      node.id = 'mediaNavChoices';
+      node.textContent = '{"mv":[{"key":"teaser","label":"티저"}]}';
+      document.body.append(node);
+    });
+    await page.evaluate(() => {
+      const tab = document.getElementById('mediaPickTab');
+      if (![...tab.options].some((option) => option.value === 'mv')) {
+        const option = document.createElement('option');
+        option.value = 'mv';
+        option.textContent = 'MV';
+        tab.append(option);
+        tab.dispatchEvent(new Event('media-options'));
+      }
+      tab.value = 'mv';
+      tab.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.locator('#mediaPickSubField').waitFor();
+    assert.equal(await page.locator('#mediaPickSub option[value="teaser"]').textContent(), '티저');
+    assert.match(await page.locator('#mediaPickAll').getAttribute('class'), /site-btn--primary/);
+    assert.match(await page.locator('#mediaPickClear').getAttribute('class'), /site-btn--primary/);
+    const pickLayout = await page.evaluate(() => {
+      const box = (node) => node.getBoundingClientRect();
+      const tabs = box(document.querySelector('.media-pick-tabs'));
+      const filters = box(document.querySelector('.media-pick-filters'));
+      const tabPills = [...document.querySelectorAll('.media-pick-tabs > .objekt-filter')].map(box);
+      const filterPills = [...document.querySelectorAll('.media-pick-filters > .objekt-filter')].map(box);
+      const edge = (pill, control) => {
+        const pad = parseFloat(getComputedStyle(pill).paddingRight);
+        return box(pill).right - box(control).right - pad;
+      };
+      return {
+        tabsWidth: tabs.width,
+        tabWidths: tabPills.map((item) => item.width),
+        filtersWidth: filters.width,
+        filterWidths: filterPills.map((item) => item.width),
+        dateGap: edge(document.querySelector('.media-pick-filters .ar-date-filter'), document.querySelector('.media-pick-filters .ar-date-toggle')),
+        memberGap: edge(document.querySelector('.media-pick-filters .ar-member-filter'), document.querySelector('.media-pick-filters .ar-member-toggle')),
+        sortGap: edge(document.querySelector('.media-pick-filters .ar-sort'), document.querySelector('.media-pick-filters .ar-sort-control')),
+        tabGap: edge(document.querySelector('.media-pick-tabs .ar-sort'), document.querySelector('.media-pick-tabs .ar-sort-control'))
+      };
+    });
+    assert.ok(Math.abs(pickLayout.tabWidths[0] - pickLayout.tabWidths[1]) < 2, '분류 and 속탭 should split the row');
+    assert.ok(pickLayout.tabWidths[0] + pickLayout.tabWidths[1] > pickLayout.tabsWidth - 20);
+    assert.equal(pickLayout.filterWidths.length, 3);
+    assert.ok(Math.max(...pickLayout.filterWidths) - Math.min(...pickLayout.filterWidths) < 4, 'sort, date, and member should share the row');
+    assert.ok(pickLayout.filterWidths.reduce((sum, width) => sum + width, 0) > pickLayout.filtersWidth - 24);
+    assert.ok(pickLayout.dateGap < 3 && pickLayout.memberGap < 3 && pickLayout.sortGap < 3 && pickLayout.tabGap < 3);
+    await page.locator('#mediaPickModal .site-modal-panel').screenshot({ path: path.join(artifactDir, 'media-pick-toolbar.png') });
+    assert.equal(await page.locator('#mediaPickReset').isVisible(), true);
+    await page.locator('#mediaPickSearch').fill('없는영상');
+    await page.locator('#mediaPickReset').click();
+    assert.equal(await page.locator('#mediaPickSearch').inputValue(), '');
+    assert.equal(await page.locator('#mediaPickTab').inputValue(), '');
+    assert.equal(await page.locator('#mediaPickReset').count(), 0);
+    assert.equal(await page.locator('#mediaPickSubField').isVisible(), false);
+    await page.locator('#mediaPickAll').click();
+    assert.equal(await page.locator('#mediaPickGrid input.media-pick-check:checked').count(), 12);
+    await page.locator('#mediaPickPager').getByRole('button', { name: '다음' }).click();
+    assert.equal(await page.locator('#mediaPickGrid input.media-pick-check:checked').count(), 1);
+    await page.locator('#mediaPickClear').click();
+    assert.equal(await page.locator('#mediaPickGrid input.media-pick-check:checked').count(), 0);
+    await page.locator('#mediaPickPager').getByRole('button', { name: '이전' }).click();
+    await page.locator('#mediaPickGrid input.media-pick-check').first().check();
+    await page.locator('#mediaPickModal .site-modal-close').click();
+    await page.getByRole('button', { name: '아니오' }).click();
+    await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item').count(), 0);
+    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
+    await page.locator('#mediaPickModal .site-modal-close').click();
+    await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.site-feedback-dialog[open]').count(), 0);
+    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
+    await page.locator('#mediaPickGrid input.media-pick-check').first().check();
+    await page.locator('#mediaPickModal').press('Escape');
+    await page.getByRole('button', { name: '네' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList .media-playlist__item').length === 1);
+    await page.locator('[data-playlist-remove]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList .media-playlist__item').length === 0);
+    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
 
     await page.locator('#mediaPickGrid input.media-pick-check').first().check();
     await page.locator('#mediaPickConfirm').click();
@@ -1352,6 +1642,8 @@ ${read('css/media-page.css')}
     await subtabPage.locator('.ar-sort-trigger').click();
     assert.equal(await subMenu.isVisible(), true, 'the filter toolbar should keep subtabs open');
     await subtabPage.locator('header').click();
+    assert.equal(await subMenu.isVisible(), true, 'clicks outside a tab keep the subtab menu open');
+    await subtabPage.getByRole('link', { name: 'SIGNAL', exact: true }).hover();
     await subMenu.waitFor({ state: 'hidden' });
     await subtabPage.evaluate(() => {
       document.querySelector('main.media-shell').setAttribute('data-media-initial', '');
@@ -1377,8 +1669,20 @@ ${read('css/media-page.css')}
     await subtabPage.waitForTimeout(250);
     assert.equal(await subtabPage.locator('#mediaSubtabMenu').isVisible(), true);
     await subtabPage.getByRole('link', { name: '비하인드', exact: true }).hover();
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu a').nth(1).textContent(), '티저');
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('aria-label'), 'MV');
+    await subtabPage.evaluate(() => {
+      window.__mediaFetch = window.fetch;
+      window.fetch = () => new Promise(() => {});
+    });
+    await subtabPage.getByRole('link', { name: '비하인드', exact: true }).click({ noWaitAfter: true });
     await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '연습', exact: true }).waitFor();
     assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('aria-label'), '비하인드');
+    await subtabPage.evaluate(() => { window.fetch = window.__mediaFetch; });
+    await subtabPage.getByRole('link', { name: 'SIGNAL', exact: true }).hover();
+    await subtabPage.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+    await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
+    await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '티저', exact: true }).waitFor();
     await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
     await subtabPage.locator('#mediaSubtabMenu').evaluate((node) => { node.dataset.keep = '1'; });
     await subtabPage.unroute('https://media-subtabs.test/**');

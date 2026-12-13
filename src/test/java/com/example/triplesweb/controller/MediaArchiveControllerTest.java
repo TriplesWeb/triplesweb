@@ -258,7 +258,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-feature__head h2").text()).isEqualTo("재생목록");
         assertThat(document.select(".media-channel").attr("aria-label")).isEqualTo("YouTube 채널");
         assertThat(document.select(".media-channel").text().trim()).isEmpty();
-        assertThat(document.select(".media-short__caption small")).isEmpty();
+        assertThat(document.select(".media-short__kind").eachText()).containsOnly("Shorts & 릴스 · 챌린지");
         assertThat(document.select(".media-archive .media-card__title").eachText())
                 .noneMatch(title -> title.equals("영상 0") || title.equals("영상 1"));
         verify(youtubeSync).ensureExternalSearch();
@@ -437,7 +437,7 @@ class MediaArchiveControllerTest {
                 .containsExactly("정렬", "날짜", "멤버");
         assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .ar-member-filter + .media-filter-search")).hasSize(1);
         assertThat(previewPage.select("#mediaPickMini select, #mediaPickMini #mediaPickSearch").eachAttr("id"))
-                .containsExactly("mediaPickTab", "mediaPickSort", "mediaPickSearch");
+                .containsExactly("mediaPickTab", "mediaPickSub", "mediaPickSort", "mediaPickSearch");
         assertThat(previewPage.select("#ytModalMembers + #ytModalUnit, #ytModalAlbum").eachAttr("id"))
                 .containsExactly("ytModalUnit");
         assertThat(previewPage.select("#mediaFilterForm details.media-search-disclosure[open]")).isEmpty();
@@ -586,6 +586,33 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document tripDocument = Jsoup.parse(tripPage);
         assertThat(tripDocument.select(".media-archive .media-card__title").eachText()).containsExactly("강화도 수학여행");
         assertThat(tripDocument.select(".media-card__kind").eachText()).containsExactly("외부 콘텐츠 · 수학여행");
+    }
+
+    @Test
+    void aVideoWithSeveralSubsectionsAppearsInEach() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "sub", "media-subtabs", "외부 콘텐츠 분류",
+                        List.of(new MediaNavService.SubDef("trip", "수학여행"),
+                                new MediaNavService.SubDef("guest", "게스트")))
+        )));
+        MediaDto both = video(70, "external", "둘 다", "4:00", "2024-05-07");
+        both.setSubsection("guest,trip");
+        MediaDto guestOnly = video(71, "external", "게스트만", "4:00", "2024-05-08");
+        guestOnly.setSubsection("guest");
+        when(media.allByTab("external")).thenReturn(List.of(both, guestOnly));
+
+        String guestPage = mvc.perform(get("/media/official").param("tab", "external").param("sub", "guest"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document guest = Jsoup.parse(guestPage);
+        assertThat(guest.select(".media-archive .media-card__title").eachText())
+                .containsExactlyInAnyOrder("둘 다", "게스트만");
+        assertThat(guest.select(".media-card__kind").eachText())
+                .containsExactlyInAnyOrder("외부 콘텐츠 · 게스트 · 수학여행", "외부 콘텐츠 · 게스트");
+
+        String tripPage = mvc.perform(get("/media/official").param("tab", "external").param("sub", "trip"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(tripPage).select(".media-archive .media-card__title").eachText())
+                .containsExactly("둘 다");
     }
 
     @Test

@@ -22,29 +22,61 @@
 
     const compactMediaQuery = window.matchMedia('(max-width: 760px)');
 
+    const adminToolIds = ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'];
+
+    function syncAdminMirrors() {
+        document.querySelectorAll('[data-media-admin-mirror]').forEach((copy) => {
+            const source = document.getElementById(copy.dataset.mediaAdminMirror);
+            if (!source) return;
+            const pressed = source.getAttribute('aria-pressed');
+            if (pressed == null) copy.removeAttribute('aria-pressed');
+            else copy.setAttribute('aria-pressed', pressed);
+        });
+    }
+
+    function mirrorArchiveAdmin(archive) {
+        document.querySelectorAll('[data-media-admin-mirror]').forEach((node) => node.remove());
+        if (!archive) return;
+        const density = archive.querySelector(':scope > .media-cols');
+        adminToolIds.forEach((id) => {
+            const button = document.getElementById(id);
+            if (!button) return;
+            const copy = button.cloneNode(true);
+            copy.removeAttribute('id');
+            copy.dataset.mediaAdminMirror = id;
+            copy.addEventListener('click', () => button.click());
+            if (density) density.before(copy);
+            else archive.append(copy);
+        });
+    }
+
     function placeSearchAdmin() {
         const desktop = !compactMediaQuery.matches;
         if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
-        const slot = document.querySelector('[data-media-archive-tools]');
+        const shorts = document.querySelector('[data-media-shorts-tools]');
+        const archive = document.querySelector('[data-media-archive-tools]');
+        const slot = shorts || archive;
         const home = document.querySelector('.media-intro__actions');
         const target = desktop && slot ? slot : home;
         if (!target) return;
         const density = target.querySelector(':scope > .media-cols');
-        ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'].forEach((id) => {
+        adminToolIds.forEach((id) => {
             const button = document.getElementById(id);
             if (!button || button.parentElement === target) return;
             if (density) density.before(button);
             else target.append(button);
         });
+        mirrorArchiveAdmin(desktop && shorts && archive ? archive : null);
     }
 
     function parkArchiveTools() {
         const home = document.querySelector('.media-intro__actions');
         if (!home) return;
-        ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'].forEach((id) => {
+        adminToolIds.forEach((id) => {
             const button = document.getElementById(id);
             if (button && button.parentElement !== home) home.append(button);
         });
+        document.querySelectorAll('[data-media-admin-mirror]').forEach((node) => node.remove());
     }
 
     searchDisclosure?.addEventListener('toggle', () => {
@@ -78,18 +110,21 @@
         if (!menu || menu.hidden || !trigger) return;
         const bar = menu.parentElement.getBoundingClientRect();
         const tab = trigger.getBoundingClientRect();
-        if (tab.right <= bar.left || tab.left >= bar.right) {
-            setSubtabMenu(false);
-            return;
-        }
-        const left = Math.min(tab.left - bar.left, bar.width - menu.offsetWidth);
-        menu.style.marginInlineStart = Math.max(0, left) + 'px';
+        const left = Math.min(Math.max(0, tab.left - bar.left), Math.max(0, bar.width - menu.offsetWidth));
+        menu.style.marginInlineStart = left + 'px';
     }
 
     function setSubtabMenu(open, returnFocus = false) {
         const menu = document.getElementById('mediaSubtabMenu');
         const trigger = document.querySelector('.media-tabs [aria-controls="mediaSubtabMenu"]');
-        if (!menu || !trigger) return;
+        if (!menu) return;
+        if (!trigger) {
+            if (!open) {
+                menu.classList.remove('is-open');
+                menu.hidden = true;
+            }
+            return;
+        }
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         trigger.setAttribute('aria-expanded', String(open));
         if (open) {
@@ -238,9 +273,18 @@
     }
 
     document.addEventListener('mouseover', (event) => {
-        if (!mediaInitial()) return;
-        const link = event.target.closest?.('nav.media-tabs a[data-media-subtab-trigger]');
+        const link = event.target.closest?.('nav.media-tabs > a.site-section-tab');
         if (!link) return;
+        if (!link.hasAttribute('data-media-subtab-trigger')) {
+            setSubtabMenu(false);
+            return;
+        }
+        if (!mediaInitial()) return;
+        if (subtabMenuIsOpen()) {
+            const openTab = openSubtabTab();
+            const nextTab = new URL(link.getAttribute('href'), location.href).searchParams.get('tab');
+            if (openTab && nextTab && openTab !== nextTab) return;
+        }
         showHoverSubtabs(link);
     });
 
@@ -406,6 +450,75 @@
         control.appendChild(menu);
     }
 
+    function enhanceArchiveCols(select) {
+        const root = select?.closest('[data-media-cols-filter]');
+        if (!select || !root) return;
+        if (root.classList.contains('is-enhanced')) {
+            select.dispatchEvent(new Event('media-cols-sync'));
+            return;
+        }
+        root.classList.add('is-enhanced');
+        select.setAttribute('aria-hidden', 'true');
+        select.tabIndex = -1;
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'media-cols-trigger';
+        trigger.setAttribute('data-media-cols-toggle', '');
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        const menu = document.createElement('div');
+        menu.className = 'media-cols-menu';
+        menu.hidden = true;
+        menu.setAttribute('data-media-cols-menu', '');
+        menu.setAttribute('role', 'listbox');
+        menu.setAttribute('aria-label', '한 줄에 볼 영상 수');
+        function sync() {
+            const selected = [...select.options].find((option) => option.value === select.value) || select.options[0];
+            trigger.textContent = selected ? selected.textContent.trim() : '';
+            trigger.setAttribute('aria-label', select.getAttribute('aria-label') || '한 줄에 볼 영상 수');
+            [...menu.querySelectorAll('.media-cols-option')].forEach((option) => {
+                const on = option.dataset.value === select.value;
+                option.classList.toggle('is-active', on);
+                option.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+        }
+        function setOpen(open) {
+            menu.hidden = !open;
+            root.classList.toggle('is-open', open);
+            trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        function fill() {
+            menu.replaceChildren();
+            [...select.options].forEach((option) => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'media-cols-option';
+                item.setAttribute('role', 'option');
+                item.dataset.value = option.value;
+                item.textContent = option.textContent.trim();
+                item.addEventListener('click', () => {
+                    if (select.value !== option.value) {
+                        select.value = option.value;
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    sync();
+                    setOpen(false);
+                });
+                menu.appendChild(item);
+            });
+            sync();
+        }
+        fill();
+        select.addEventListener('media-cols-sync', sync);
+        trigger.addEventListener('click', () => {
+            const willOpen = menu.hidden;
+            window.closeArchiveOverlays?.(trigger);
+            setOpen(willOpen);
+        });
+        select.after(trigger);
+        root.appendChild(menu);
+    }
+
     const COLS_KEY = 'triples-media-archive-cols';
     const archiveGrid = document.querySelector('.media-grid');
     const serverHasFiveColumns = archiveGrid?.dataset.cols === '5';
@@ -421,6 +534,7 @@
         document.querySelectorAll('[data-media-cols-select]').forEach((select) => {
             if (select.value !== cols) select.value = cols;
             select.setAttribute('aria-label', '한 줄에 볼 영상 수, 현재 ' + cols + '줄');
+            enhanceArchiveCols(select);
         });
     }
     document.addEventListener('change', (event) => {
@@ -607,8 +721,8 @@
                 }
                 parkArchiveTools();
                 swapSection(shell, nextShell, 'media-archive');
-                placeSearchAdmin();
                 swapSection(shell, nextShell, 'media-shorts');
+                placeSearchAdmin();
                 let keptSubtabs = false;
                 if (!sameListing) {
                     const tabBar = shell.querySelector('.media-tab-bar');
@@ -706,6 +820,8 @@
 
         const tabMoveBtn = document.getElementById('mediaTabMove');
         const tabMoveBar = document.getElementById('mediaTabMoveBar');
+        const tabMoveAll = document.getElementById('mediaTabMoveAll');
+        const tabMoveClear = document.getElementById('mediaTabMoveClear');
         const tabMoveCount = document.getElementById('mediaTabMoveCount');
         const tabMoveSelect = document.getElementById('mediaTabMoveSelect');
         const tabMoveApply = document.getElementById('mediaTabMoveApply');
@@ -713,6 +829,11 @@
         const tabMoveSelected = new Set();
         let tabMoveActive = false;
         let tabMoveApplying = false;
+
+        function visibleMoveCards() {
+            return [...document.querySelectorAll('main.media-shell article.media-card, main.media-shell article.media-short')]
+                .filter((card) => card.getClientRects().length > 0);
+        }
 
         function paintTabMove() {
             if (!tabMoveBar) return;
@@ -774,6 +895,7 @@
             tabMoveActive = true;
             tabMoveSelected.clear();
             tabMoveBtn?.setAttribute('aria-pressed', 'true');
+            syncAdminMirrors();
             if (tabMoveBar) tabMoveBar.hidden = false;
             fillTabMoveOptions();
             paintTabMove();
@@ -784,6 +906,7 @@
             tabMoveApplying = false;
             tabMoveSelected.clear();
             tabMoveBtn?.setAttribute('aria-pressed', 'false');
+            syncAdminMirrors();
             if (tabMoveBar) tabMoveBar.hidden = true;
             if (tabMoveSelect) tabMoveSelect.value = '';
             paintMoveSubs();
@@ -792,6 +915,20 @@
 
         tabMoveBtn?.addEventListener('click', () => (tabMoveActive ? exitTabMove() : enterTabMove()));
         tabMoveCancel?.addEventListener('click', exitTabMove);
+        tabMoveAll?.addEventListener('click', () => {
+            visibleMoveCards().forEach((card) => {
+                const id = card.querySelector('[data-ytid]')?.getAttribute('data-ytid');
+                if (id) tabMoveSelected.add(id);
+            });
+            paintTabMove();
+        });
+        tabMoveClear?.addEventListener('click', () => {
+            visibleMoveCards().forEach((card) => {
+                const id = card.querySelector('[data-ytid]')?.getAttribute('data-ytid');
+                if (id) tabMoveSelected.delete(id);
+            });
+            paintTabMove();
+        });
         tabMoveSelect?.addEventListener('change', () => {
             paintMoveSubs();
             paintTabMove();
@@ -913,9 +1050,6 @@
         document.addEventListener('click', (event) => {
             const subLink = event.target.closest('#mediaSubtabMenu a');
             if (subLink && toggleSameTabSubs(event, subLink)) return;
-            const writing = event.target.closest('#mediaAddOpen, #mediaNavOpen, #mediaTabMove, #mediaTabMoveBar, .ar-dialog, .media-player-dialog, [data-media-delete]');
-            const inFilters = event.target.closest('.media-toolbar');
-            if (!writing && !inFilters && !event.target.closest('#mediaSubtabMenu, [data-media-subtab-trigger]')) setSubtabMenu(false);
             const link = event.target.closest('nav.media-tabs a, #mediaSubtabMenu a, ' +
                 'main.media-shell .ar-pager a[href]:not(.is-disabled), .media-filters .ar-reset, .media-shorts__more a');
             if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
@@ -929,7 +1063,8 @@
                 setSubtabMenu(link.getAttribute('aria-expanded') !== 'true');
                 return;
             }
-            if (!hasSubtabs && !fromSubtab) setSubtabMenu(false);
+            if (link.closest('nav.media-tabs > a.site-section-tab') && !hasSubtabs) setSubtabMenu(false);
+            else if (hasSubtabs && mediaInitial()) showHoverSubtabs(link);
             const keepFilters = (focusTabs || fromSubtab) && !link.matches('.ar-reset');
             applyResults(keepFilters ? withLiveFilters(link.href) : link.href, {
                 pager,
@@ -1447,7 +1582,7 @@
         ytPlayer.title = row.title || 'YouTube 영상 재생';
         playMediaVideo(id);
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
-        const kindRow = shortsSummary ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : (shortClip ? null : row);
+        const kindRow = shortClip ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : row;
         paintKindLabels(document.getElementById('ytModalKind'), kindRow, shortsSummary);
         paintRich('ytModalHeading', row.linkedHeading, row.title || '');
         paintPlayerMeta(row);
@@ -1571,29 +1706,39 @@
     let editKindSaved = false;
 
     function paintKind(youtubeId, selected) {
-        document.querySelectorAll('a.media-card__link[data-ytid]').forEach((link) => {
+        document.querySelectorAll('a.media-card__link[data-ytid], a.media-short__open[data-ytid]').forEach((link) => {
             if (link.getAttribute('data-ytid') !== youtubeId) return;
-            paintKindLabels(link.querySelector('.media-card__kind'), selected);
+            paintKindLabels(link.querySelector('.media-card__kind, .media-short__kind'), selected);
         });
         const modal = document.getElementById('ytModal');
         if (currentVideo?.youtubeId === youtubeId && modal && !modal.hidden) {
-            paintKindLabels(document.getElementById('ytModalKind'), selected.tab === 'shorts' ? null : selected);
+            const shortsTab = selected.tab === 'shorts';
+            const kind = shortsTab ? { ...selected, tabLabel: selected.tabLabel || 'Shorts & 릴스' } : selected;
+            paintKindLabels(document.getElementById('ytModalKind'), kind,
+                shortsTab && modal.classList.contains('is-shorts-tab-player'));
         }
     }
 
     function editedKind() {
         const form = document.getElementById('mediaEditForm');
         const tabSelect = form?.querySelector('[name=tab]');
-        const subSelect = form?.querySelector('[name=subsection]');
+        const hidden = form?.querySelector('[data-subsection-control] input[name=subsection]');
+        const keys = subsectionKeys(hidden?.value);
+        const labels = keys.map((key) => {
+            const option = form?.querySelector('[data-subsection-menu] [data-value="' + CSS.escape(key) + '"] .media-sub-multi__label');
+            return option?.textContent.trim() || '';
+        }).filter(Boolean);
+        const first = keys.length
+            ? form?.querySelector('[data-subsection-menu] [data-value="' + CSS.escape(keys[0]) + '"]')
+            : null;
         const tabLabel = tabSelect?.selectedOptions?.[0]?.textContent.trim() || '';
-        const showSub = subSelect && !subSelect.disabled && subSelect.value;
         return {
             tab: tabSelect?.value || '',
             tabLabel,
             tabColor: tabSelect?.selectedOptions?.[0]?.dataset.mediaColor,
-            subsection: showSub ? subSelect.value : '',
-            subsectionColor: showSub ? subSelect.selectedOptions[0]?.dataset.mediaColor : null,
-            subsectionLabel: showSub ? (subSelect.selectedOptions[0]?.textContent.trim() || '') : ''
+            subsection: keys.join(','),
+            subsectionColor: first?.dataset.mediaColor || null,
+            subsectionLabel: labels.join(' · ')
         };
     }
 
@@ -1830,14 +1975,95 @@
         return MemberPortraitPicker.selectedValues(picker);
     }
 
+    function pickFiltersActive() {
+        const tab = document.getElementById('mediaPickTab')?.value || '';
+        const sub = document.getElementById('mediaPickSub')?.value || '';
+        const query = document.getElementById('mediaPickSearch')?.value || '';
+        const sort = document.getElementById('mediaPickSort')?.value || 'latest';
+        const [from, to] = pickDateRange();
+        return Boolean(tab || sub || query.trim() || from || to || pickSelectedMembers().length || (sort && sort !== 'latest'));
+    }
+
+    function resetPickFilters() {
+        const tab = document.getElementById('mediaPickTab');
+        const search = document.getElementById('mediaPickSearch');
+        const sort = document.getElementById('mediaPickSort');
+        if (tab) {
+            tab.value = '';
+            tab.dispatchEvent(new Event('media-options'));
+        }
+        paintPickSubs();
+        if (search) search.value = '';
+        if (sort) {
+            sort.value = 'latest';
+            sort.dispatchEvent(new Event('media-options'));
+        }
+        pickDateFilter?.querySelectorAll('input[type="date"]').forEach((input) => {
+            input.value = '';
+            input.dispatchEvent(new Event('input'));
+        });
+        const picker = document.getElementById('media-pick-picker');
+        if (window.MemberPortraitPicker && picker) MemberPortraitPicker.setValues(picker, []);
+        const toggle = document.getElementById('mediaPickMemberToggle');
+        const count = document.getElementById('mediaPickMemberCount');
+        window.MemberSelectionSummary?.paintToggle(toggle, count, [], '멤버 선택');
+        toggle?.closest('.ar-member-filter')?.classList.remove('is-filtered');
+        if (pickDateFilter) applyPickDates();
+        else resetPickPage();
+    }
+
+    function paintPickReset() {
+        const row = document.querySelector('#mediaPickMini .media-pick-search-row');
+        const existing = document.getElementById('mediaPickReset');
+        if (!row || !pickFiltersActive()) {
+            existing?.remove();
+            return;
+        }
+        if (existing) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'site-btn site-btn--reset';
+        button.id = 'mediaPickReset';
+        button.textContent = '초기화';
+        button.addEventListener('click', resetPickFilters);
+        row.append(button);
+    }
+
+    function paintPickSubs() {
+        const field = document.getElementById('mediaPickSubField');
+        const sub = document.getElementById('mediaPickSub');
+        if (!field || !sub) return;
+        const choices = subsectionChoicesFor(document.getElementById('mediaPickTab')?.value || '');
+        const current = sub.value;
+        sub.replaceChildren();
+        const all = document.createElement('option');
+        all.value = '';
+        all.textContent = '전체';
+        sub.append(all);
+        choices.forEach((choice) => {
+            const option = document.createElement('option');
+            option.value = choice.key;
+            option.textContent = choice.label;
+            sub.append(option);
+        });
+        const show = choices.length > 0;
+        field.hidden = !show;
+        sub.hidden = !show;
+        sub.disabled = !show;
+        sub.value = choices.some((choice) => choice.key === current) ? current : '';
+        sub.dispatchEvent(new Event('media-options'));
+    }
+
     function pickFiltered() {
         const tab = document.getElementById('mediaPickTab')?.value || '';
+        const sub = document.getElementById('mediaPickSub')?.value || '';
         const query = foldPickTitle(document.getElementById('mediaPickSearch')?.value);
         const sort = document.getElementById('mediaPickSort')?.value || 'latest';
         const [from, to] = pickDateRange();
         const members = pickSelectedMembers().map((name) => String(name).trim().toLowerCase().replace(/\s+/g, ''));
         const rows = pickCatalog().filter((row) => {
             if (tab && row.tab !== tab) return false;
+            if (sub && row.subsection !== sub) return false;
             if (query && !foldPickTitle(row.title).includes(query)) return false;
             if (from || to) {
                 const day = String(row.publishedOn || '').slice(0, 10);
@@ -1915,7 +2141,9 @@
             const copy = document.createElement('span');
             copy.className = 'media-pick-copy';
             const kind = document.createElement('small');
-            kind.textContent = item.tabLabel || '';
+            const tabText = item.tabLabel || '';
+            const subText = item.subsectionLabel || '';
+            kind.textContent = subText ? tabText + ' · ' + subText : tabText;
             const title = document.createElement('strong');
             title.textContent = item.title || '';
             copy.append(kind, title);
@@ -1987,17 +2215,34 @@
         if (!modal) return;
         pickPage = 1;
         pickChecked.clear();
+        paintPickSubs();
+        paintPickReset();
         showModal(modal);
         loadPickCatalog().then(() => paintPickPage());
     }
 
     function resetPickPage() {
         pickPage = 1;
+        paintPickReset();
         paintPickPage();
     }
     document.getElementById('mediaPickSearch')?.addEventListener('input', resetPickPage);
-    document.getElementById('mediaPickTab')?.addEventListener('change', resetPickPage);
+    document.getElementById('mediaPickTab')?.addEventListener('change', () => {
+        paintPickSubs();
+        resetPickPage();
+    });
+    document.getElementById('mediaPickSub')?.addEventListener('change', resetPickPage);
     document.getElementById('mediaPickSort')?.addEventListener('change', resetPickPage);
+    document.getElementById('mediaPickAll')?.addEventListener('click', () => {
+        pickFiltered().forEach((row) => {
+            if (row.youtubeId) pickChecked.add(row.youtubeId);
+        });
+        paintPickPage();
+    });
+    document.getElementById('mediaPickClear')?.addEventListener('click', () => {
+        pickFiltered().forEach((row) => pickChecked.delete(row.youtubeId));
+        paintPickPage();
+    });
     function applyPickDates() {
         if (!pickDateFilter) return;
         const [from, to] = pickDateRange();
@@ -2014,7 +2259,9 @@
     });
     pickDateFilter?.addEventListener('archive-date-close', applyPickDates);
     enhanceSort(document.getElementById('mediaPickTab'), '분류');
+    enhanceSort(document.getElementById('mediaPickSub'), '속탭');
     enhanceSort(document.getElementById('mediaPickSort'), '정렬');
+    paintPickSubs();
     (function bindPickMembers() {
         const toggle = document.getElementById('mediaPickMemberToggle');
         const count = document.getElementById('mediaPickMemberCount');
@@ -2061,6 +2308,48 @@
         if (modal && window.SiteUi) window.SiteUi.modal(modal).hide();
         renderPlaylist();
     }
+
+    let pickAsking = false;
+    function pickNestedOpen() {
+        const member = document.getElementById('mediaPickMemberModal');
+        if (member?.classList.contains('is-open')) return true;
+        const popover = pickDateFilter?.querySelector('[data-date-popover]');
+        return Boolean(popover && !popover.hidden);
+    }
+    async function askSavePicks() {
+        const modal = document.getElementById('mediaPickModal');
+        if (pickAsking || !modal?.classList.contains('is-open')) return;
+        if (pickChecked.size === 0) {
+            if (window.SiteUi) window.SiteUi.modal(modal).hide();
+            return;
+        }
+        pickAsking = true;
+        try {
+            const save = window.SiteFeedback
+                ? await window.SiteFeedback.confirm('영상을 재생목록에 담겠습니까?', { accept: '네', cancel: '아니오' })
+                : false;
+            if (!modal.classList.contains('is-open')) return;
+            if (save) confirmPicks();
+            else if (window.SiteUi) window.SiteUi.modal(modal).hide();
+        } finally {
+            pickAsking = false;
+        }
+    }
+    const pickModal = document.getElementById('mediaPickModal');
+    pickModal?.addEventListener('click', (event) => {
+        const dismiss = event.target.closest?.('[data-site-dismiss="modal"]');
+        if (!dismiss || !pickModal.contains(dismiss)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        askSavePicks();
+    }, true);
+    pickModal?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !pickModal.classList.contains('is-open') || pickNestedOpen()) return;
+        if (document.querySelector('.site-feedback-dialog[open]')) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        askSavePicks();
+    }, true);
 
     document.getElementById('ytModalEdit')?.addEventListener('click', () => {
         if (!currentVideo || !editModal) return;
@@ -2270,30 +2559,128 @@
         syncSubsectionField(form, preserveSection ? previousSubsection : '');
     }
 
+    function subsectionKeys(value) {
+        return String(value || '').split(',').map((key) => key.trim()).filter((key) => key && key.toLowerCase() !== 'all');
+    }
+
+    function bindSubsectionControl(select) {
+        const field = select.closest('[data-subsection-field]');
+        if (!field) return null;
+        const ready = field.querySelector('[data-subsection-control]');
+        if (ready) return ready;
+        const root = document.createElement('div');
+        root.className = 'media-sub-multi';
+        root.dataset.subsectionControl = '';
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'media-sub-multi__trigger';
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.textContent = '전체';
+        const menu = document.createElement('div');
+        menu.className = 'media-sub-multi__menu';
+        menu.hidden = true;
+        menu.dataset.subsectionMenu = '';
+        menu.setAttribute('role', 'listbox');
+        menu.setAttribute('aria-multiselectable', 'true');
+        const hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = 'subsection';
+        select.removeAttribute('name');
+        select.setAttribute('aria-hidden', 'true');
+        select.tabIndex = -1;
+        select.before(root);
+        root.append(trigger, select, menu, hidden);
+        const setOpen = (open) => {
+            menu.hidden = !open;
+            trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (!open) return;
+            const box = trigger.getBoundingClientRect();
+            const spaceBelow = window.innerHeight - box.bottom - 8;
+            const spaceAbove = box.top - 8;
+            const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+            menu.style.position = 'fixed';
+            menu.style.maxHeight = Math.max(96, Math.min(256, openUp ? spaceAbove : spaceBelow)) + 'px';
+            menu.style.left = box.left + 'px';
+            menu.style.width = box.width + 'px';
+            if (openUp) {
+                menu.style.top = 'auto';
+                menu.style.bottom = (window.innerHeight - box.top + 6) + 'px';
+            } else {
+                menu.style.bottom = 'auto';
+                menu.style.top = (box.bottom + 6) + 'px';
+            }
+        };
+        trigger.addEventListener('click', () => setOpen(menu.hidden));
+        document.addEventListener('click', (event) => {
+            if (!root.contains(event.target)) setOpen(false);
+        });
+        root.closest('.ar-dialog-panel')?.addEventListener('scroll', () => setOpen(false), { passive: true });
+        return root;
+    }
+
     function syncSubsectionField(form, selected) {
         if (!form) return;
         const field = form.querySelector('[data-subsection-field]');
-        const select = form.querySelector('[name=subsection]');
+        const select = form.querySelector('#mediaAddSub, #mediaEditSub');
         const tab = form.querySelector('[name=tab]');
-        if (!field || !select || !tab) return;
+        if (!field || !select || !tab || !field.contains(select)) return;
+        const root = bindSubsectionControl(select);
+        const hidden = root?.querySelector('input[name=subsection]');
+        const trigger = root?.querySelector('.media-sub-multi__trigger');
+        const menu = root?.querySelector('[data-subsection-menu]');
         const choices = subsectionChoicesFor(tab.value);
         const show = choices.length > 0;
         field.hidden = !show;
         select.disabled = !show;
+        if (hidden) hidden.disabled = !show;
         select.replaceChildren();
-        if (!show) return;
-        const auto = document.createElement('option');
-        auto.value = '';
-        auto.textContent = '전체';
-        select.append(auto);
-        choices.forEach((choice) => {
+        if (menu) menu.replaceChildren();
+        if (!show) {
+            if (hidden) hidden.value = '';
+            return;
+        }
+        const wanted = new Set(subsectionKeys(selected));
+        const picked = choices.filter((choice) => wanted.has(choice.key));
+        const addItem = (value, label, color, on) => {
             const option = document.createElement('option');
-            option.value = choice.key;
-            option.textContent = choice.label;
-            if (choice.color) option.dataset.mediaColor = choice.color;
+            option.value = value;
+            option.textContent = label;
+            if (color) option.dataset.mediaColor = color;
+            option.selected = on;
             select.append(option);
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'media-sub-multi__option';
+            item.setAttribute('role', 'option');
+            item.dataset.value = value;
+            if (color) item.dataset.mediaColor = color;
+            item.setAttribute('aria-selected', on ? 'true' : 'false');
+            const mark = document.createElement('span');
+            mark.className = 'media-sub-multi__mark';
+            mark.setAttribute('aria-hidden', 'true');
+            const text = document.createElement('span');
+            text.className = 'media-sub-multi__label';
+            text.textContent = label;
+            item.append(mark, text);
+            item.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const current = new Set(subsectionKeys(hidden?.value));
+                if (!value) current.clear();
+                else if (current.has(value)) current.delete(value);
+                else current.add(value);
+                const next = choices.filter((choice) => current.has(choice.key)).map((choice) => choice.key);
+                syncSubsectionField(form, next.join(','));
+                if (form.id === 'mediaEditForm') paintEditedKind();
+            });
+            menu?.append(item);
+        };
+        addItem('', '전체', '', picked.length === 0);
+        choices.forEach((choice) => {
+            addItem(choice.key, choice.label, choice.color || '', picked.some((item) => item.key === choice.key));
         });
-        select.value = choices.some((choice) => choice.key === selected) ? selected : '';
+        if (hidden && !hidden.disabled) hidden.value = picked.map((choice) => choice.key).join(',');
+        if (trigger) trigger.textContent = picked.length ? picked.map((choice) => choice.label).join(', ') : '전체';
     }
 
     document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {

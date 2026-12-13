@@ -58,8 +58,8 @@ public class Media {
     @Column(name = "channel_id", length = 64)
     private String channelId;
 
-    /** 관리자가 지정한 속탭. null이면 제목·채널로 가른다. 빈 문자열은 전체라 속탭 이름을 붙이지 않는다. */
-    @Column(length = 32)
+    /** 관리자가 지정한 속탭. 여러 개면 쉼표로 잇는다. null이면 제목·채널로 가른다. 빈 문자열은 전체라 속탭 이름을 붙이지 않는다. */
+    @Column(length = 255)
     private String subsection;
 
     @Column(name = "curated_external", nullable = false)

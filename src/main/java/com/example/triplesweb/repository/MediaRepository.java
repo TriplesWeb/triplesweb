@@ -57,6 +57,10 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
 
     List<Media> findByYoutubeIdIn(Collection<String> youtubeIds);
 
+    @EntityGraph(attributePaths = "artists")
+    @Query("select m from Media m where m.youtubeId in :ids")
+    List<Media> findCastBackfillRows(@Param("ids") Collection<String> ids);
+
     long countByTab(String tab);
 
     Optional<Media> findByTabAndYoutubeIdIgnoreCase(String tab, String youtubeId);

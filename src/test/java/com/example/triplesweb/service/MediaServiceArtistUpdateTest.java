@@ -78,6 +78,11 @@ class MediaServiceArtistUpdateTest {
         assertThat(media.updateDetails("aaaaaaaaaaa", "", "", "", "external", "")).isTrue();
         assertThat(row.getSubsection()).isEmpty();
 
+        assertThat(media.updateDetails("aaaaaaaaaaa", "", "", "", "external", "guest,chaeyeon")).isTrue();
+        assertThat(row.getSubsection()).isEqualTo("guest,chaeyeon");
+        assertThat(media.updateDetails("aaaaaaaaaaa", "", "", "", "external", "nope,guest")).isTrue();
+        assertThat(row.getSubsection()).isEqualTo("guest");
+
         assertThat(media.updateDetails("aaaaaaaaaaa", "", "", "", "external", null)).isTrue();
         assertThat(row.getSubsection()).isNull();
     }

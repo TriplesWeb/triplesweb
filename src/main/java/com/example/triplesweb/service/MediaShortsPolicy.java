@@ -157,12 +157,12 @@ public class MediaShortsPolicy {
         return allowedChannels != null && allowedChannels.contains(channelId);
     }
 
-    static boolean hasBothGroupMarks(String title, String description) {
+    public static boolean hasBothGroupMarks(String title, String description) {
         String raw = (title == null ? "" : title) + "\n" + (description == null ? "" : description);
         return mentionsKoreanGroup(normalized(raw)) && mentionsEnglishGroup(raw);
     }
 
-    static boolean fancamUpload(String title, String description) {
+    public static boolean fancamUpload(String title, String description) {
         return FANCAM_UPLOAD.matcher(normalized(title) + "\n" + normalized(description)).find();
     }
 
