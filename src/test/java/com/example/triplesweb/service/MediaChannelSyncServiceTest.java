@@ -1026,6 +1026,41 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
+    void shortsTabInsertsANewOfficialShortAndLeavesStoredRowsAlone() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.listUploadFormatVideoIds("UCJnL-TBcsYrF2SLs7tmiC8Q", true, 1))
+                .thenReturn(List.of("newshort111", "oldshort111"));
+        Media existing = Media.builder().youtubeId("oldshort111").tab("mv").mediaTitle("기존 제목")
+                .mediaDur("0:11").viewCount(42L).subsection("challenge").build();
+        when(mediaRepository.findByYoutubeIdIn(any())).thenAnswer(call -> {
+            java.util.Collection<String> requested = call.getArgument(0);
+            return requested.contains("oldshort111") ? List.of(existing) : List.of();
+        });
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                video("newshort111", "새 쇼츠", "PT30S", "none")));
+        when(artistRepository.findAll()).thenReturn(List.of());
+        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.importFreshShorts();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> requested = ArgumentCaptor.forClass(List.class);
+        verify(youtube).fetchChannelVideos(requested.capture());
+        assertThat(requested.getValue()).containsExactly("newshort111");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactly(tuple("newshort111", "shorts"));
+        assertThat(existing.getMediaTitle()).isEqualTo("기존 제목");
+        assertThat(existing.getTab()).isEqualTo("mv");
+        assertThat(existing.getViewCount()).isEqualTo(42L);
+        assertThat(existing.getSubsection()).isEqualTo("challenge");
+        verify(mediaRepository, never()).findAllWithArtists();
+    }
+
+    @Test
     void searchSyncPutsNamuMusicBankOnMusicTab() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);
