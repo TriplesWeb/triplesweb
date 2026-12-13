@@ -171,6 +171,11 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     background: var(--color-surface-container-high, #fff);
 }
 
+.media-page .media-tab-bar > .media-subtabs .site-section-tab:is(.is-active, [aria-current="page"], [aria-pressed="true"]) {
+    color: var(--media-nav-color, #00f5d4);
+    border-bottom-color: var(--media-nav-color, #00f5d4);
+}
+
 .media-page .media-filters .site-section-tab[data-media-color]:is([aria-current="page"], [aria-pressed="true"]) {
     border-bottom-color: var(--media-nav-color);
 }

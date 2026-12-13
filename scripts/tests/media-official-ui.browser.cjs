@@ -1377,9 +1377,21 @@ ${read('css/media-page.css')}
     await subtabPage.unroute('https://media-subtabs.test/**');
     await subtabPage.route('https://media-subtabs.test/**', (route) => {
       const url = new URL(route.request().url());
-      const body = url.searchParams.get('sub') === 'teaser'
-        ? subtabFixture.replace('</main>', '<section class="media-archive"><p id="subtab-result">티저</p></section></main>')
-        : subtabFixture;
+      const params = url.searchParams;
+      if (params.get('tab') !== 'mv') return route.fulfill({ contentType: 'text/html', body: subtabFixture });
+      const sub = params.get('sub');
+      const hidden = '<input type="hidden" name="tab" value="mv">' +
+        (sub ? `<input type="hidden" name="sub" value="${sub}">` : '');
+      let body = subtabFixture.replace(
+        '<form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">',
+        '<form class="ar-filters" id="mediaFilterForm" method="get" action="/media/official">' + hidden
+      );
+      body = body.replace(/id="mediaSubtabMenu"[^>]*>[\s\S]*?<\/div>/,
+        `id="mediaSubtabMenu" role="group" aria-label="MV">
+          <a class="site-section-tab" href="/media/official?tab=mv">전체</a>
+          <a class="site-section-tab" href="/media/official?tab=mv&amp;sub=teaser" data-media-color="#3C68FE" style="--media-nav-color: #3C68FE">티저</a>
+        </div>`);
+      if (sub === 'teaser') body = body.replace('</main>', '<section class="media-archive"><p id="subtab-result">티저</p></section></main>');
       return route.fulfill({ contentType: 'text/html', body });
     });
     const subtabRequest = subtabPage.waitForRequest((request) => {
@@ -1393,6 +1405,23 @@ ${read('css/media-page.css')}
     assert.equal(await subtabPage.locator('#mediaSubtabMenu').isVisible(), true);
     assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('data-keep'), '1');
     assert.equal(await subtabPage.locator('main.media-shell').getAttribute('data-media-initial'), '');
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu a[aria-current="page"]').textContent(), '티저');
+    const filteredSub = subtabPage.waitForRequest((request) => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('partial') === '1' && params.get('tab') === 'mv' && params.get('sub') === 'teaser' && params.get('q') === '유지';
+    });
+    await toolbar.getByRole('searchbox').fill('유지');
+    await filteredSub;
+    await subtabPage.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu a[aria-current="page"]').textContent(), '티저');
+    const cancelSub = subtabPage.waitForRequest((request) => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('partial') === '1' && params.get('tab') === 'mv' && !params.has('sub');
+    });
+    await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '티저', exact: true }).click();
+    await cancelSub;
+    await subtabPage.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu a[aria-current="page"]').textContent(), '전체');
 
     await toolbar.getByRole('searchbox').click();
     assert.equal(await subMenu.isVisible(), true, 'search should keep the open subtab menu');

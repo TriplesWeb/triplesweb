@@ -151,7 +151,10 @@
             bar.append(menu);
         }
         if (link.getAttribute('aria-expanded') === 'true' && link.hasAttribute('aria-controls') &&
-            menu.querySelector('a')) return;
+            menu.querySelector('a')) {
+            paintSubtabSelection();
+            return;
+        }
         document.querySelectorAll('.media-tabs [aria-controls="mediaSubtabMenu"]').forEach((node) => {
             if (node !== link) node.removeAttribute('aria-controls');
         });
@@ -179,6 +182,34 @@
             menu.append(item);
         });
         setSubtabMenu(true);
+        paintSubtabSelection();
+    }
+
+    function paintSubtabSelection(href) {
+        const menu = document.getElementById('mediaSubtabMenu');
+        if (!menu) return;
+        const current = new URL(href || location.href, location.href);
+        const tab = current.searchParams.get('tab') || 'all';
+        const names = ['sub', 'era', 'shortsCategory'];
+        const selected = new Map(names.map((name) => [name, new Set(current.searchParams.getAll(name))]));
+        const any = [...selected.values()].some((set) => set.size > 0);
+        menu.querySelectorAll('a').forEach((link) => {
+            const url = new URL(link.getAttribute('href'), location.href);
+            if ((url.searchParams.get('tab') || 'all') !== tab) {
+                link.classList.remove('is-active');
+                link.removeAttribute('aria-current');
+                link.removeAttribute('aria-pressed');
+                return;
+            }
+            const param = names.find((name) => url.searchParams.has(name));
+            const key = param ? url.searchParams.get(param) : '';
+            const on = param ? selected.get(param).has(key) : !any;
+            link.classList.toggle('is-active', on);
+            if (on && (!param || selected.get(param).size === 1)) link.setAttribute('aria-current', 'page');
+            else link.removeAttribute('aria-current');
+            if (on && param && selected.get(param).size > 1) link.setAttribute('aria-pressed', 'true');
+            else link.removeAttribute('aria-pressed');
+        });
     }
 
     function openSubtabTab() {
@@ -517,6 +548,13 @@
             const request = new AbortController();
             resultsRequest = request;
             const nextUrl = new URL(nextHref || filterUrl(), location.href);
+            if (!nextHref) {
+                const live = new URL(location.href);
+                ['tab', 'sub', 'era', 'shortsCategory'].forEach((name) => {
+                    if (nextUrl.searchParams.has(name) || !live.searchParams.has(name)) return;
+                    live.searchParams.getAll(name).forEach((value) => nextUrl.searchParams.append(name, value));
+                });
+            }
             if (!preserve && !fromHistory) {
                 if (nextUrl.searchParams.get('tab') !== 'shorts' && selectedCols === '5') nextUrl.searchParams.set('cols', '5');
                 else nextUrl.searchParams.delete('cols');
@@ -621,6 +659,7 @@
                 }
                 paintMediaCols();
                 paintTabMove();
+                paintSubtabSelection(nextUrl.href);
                 if (focusTabs) {
                     const active = shell.querySelector('nav.media-tabs > [aria-current="page"]');
                     active?.focus({ preventScroll: true });
@@ -865,7 +904,9 @@
                     selected.forEach((value) => current.searchParams.append(param, value));
                 }
             }
-            applyResults(withLiveFilters(current.pathname + current.search), { focusTabs: true, openSubtabs: true, keepFilters: true });
+            const nextListing = withLiveFilters(current.pathname + current.search);
+            paintSubtabSelection(nextListing);
+            applyResults(nextListing, { focusTabs: true, openSubtabs: true, keepFilters: true });
             return true;
         }
 
