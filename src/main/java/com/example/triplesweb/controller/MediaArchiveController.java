@@ -169,6 +169,7 @@ public class MediaArchiveController {
         boolean memberFiltered = !selectedMembers.isEmpty();
         String query = q == null ? "" : q.trim();
         boolean dateFiltered = rangeStart != null || rangeEnd != null;
+        if (shortsTab && !resultsPartial) youtubeSync.importFreshShorts();
         List<Artist> artists = loadArtists();
         List<MediaDto> source = all ? media.listAll() : media.allByTab(tab);
         final String activeTab = tab;

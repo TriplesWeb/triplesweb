@@ -276,11 +276,65 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
-    void qualifyingHashtagVideosImportOnStartupAndAgainEveryTwelveHours() throws Exception {
+    void qualifyingHashtagVideosImportOnStartupAndAgainEverySixHours() throws Exception {
         Scheduled scheduled = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
-        assertThat(scheduled.fixedDelayString()).isEqualTo("${media.sync.hashtag-ms:43200000}");
-        assertThat(scheduled.initialDelayString()).isEqualTo("${media.sync.hashtag-initial-ms:43200000}");
+        assertThat(scheduled.fixedDelayString()).isEqualTo("${media.sync.hashtag-ms:21600000}");
+        assertThat(scheduled.initialDelayString()).isEqualTo("${media.sync.hashtag-initial-ms:21600000}");
         assertThat(scheduled.cron()).isEmpty();
+    }
+
+    @Test
+    void officialLongFormRepeatsEveryMinuteAndExternalLongFormEverySixHours() throws Exception {
+        Scheduled latest = MediaChannelSyncService.class.getMethod("scheduledLatest").getAnnotation(Scheduled.class);
+        assertThat(latest.fixedDelayString()).isEqualTo("${media.sync.latest-ms:60000}");
+        assertThat(latest.initialDelayString()).isEqualTo("${media.sync.initial-delay-ms:5000}");
+        assertThat(Long.parseLong(latest.fixedDelayString().substring(latest.fixedDelayString().lastIndexOf(':') + 1,
+                latest.fixedDelayString().length() - 1))).isEqualTo(60_000L);
+        Scheduled search = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
+        assertThat(Long.parseLong(search.fixedDelayString().substring(search.fixedDelayString().lastIndexOf(':') + 1,
+                search.fixedDelayString().length() - 1))).isEqualTo(6L * 60 * 60 * 1000);
+
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 3)).thenReturn(List.of("longform001"));
+        YoutubeDataApiClient.ChannelVideo officialLong = clip(
+                "longform001", "tripleS 연습실", "", "UCJnL-TBcsYrF2SLs7tmiC8Q", "tripleS official", false, 1_000L);
+        YoutubeDataApiClient.ChannelVideo externalLong = new YoutubeDataApiClient.ChannelVideo(
+                "externallong", "Girls Never Die - tripleS - Music Bank", "2024-05-17", "8:00", "PT8M",
+                20_000L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank #트리플에스 #tripleS");
+        when(youtube.fetchChannelVideos(any())).thenAnswer(call -> {
+            java.util.Collection<String> ids = call.getArgument(0);
+            java.util.List<YoutubeDataApiClient.ChannelVideo> found = new java.util.ArrayList<>();
+            if (ids.contains("longform001")) found.add(officialLong);
+            if (ids.contains("externallong")) found.add(externalLong);
+            return found;
+        });
+        when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
+        when(artistRepository.findAll()).thenReturn(List.of());
+        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        MediaChannelSyncService.Result minute = service.syncLatest();
+
+        assertThat(minute.inserted()).isEqualTo(1);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> first = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(first.capture());
+        assertThat(first.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactly(tuple("longform001", "contents"));
+        verify(namu, never()).videoIds();
+
+        when(namu.videoIds()).thenReturn(List.of("externallong"));
+        clearInvocations(mediaRepository);
+        MediaChannelSyncService.Result hourly = service.syncSearch();
+
+        assertThat(hourly.inserted()).isEqualTo(2);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> second = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(second.capture());
+        assertThat(second.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactlyInAnyOrder(tuple("longform001", "contents"), tuple("externallong", "music"));
+        assertThat(second.getValue()).noneMatch(row -> "shorts".equals(row.getTab()));
     }
 
     private static YoutubeDataApiClient.ChannelVideo clip(String id, String title, String description, String channel,
@@ -1023,6 +1077,41 @@ class MediaChannelSyncServiceTest {
         verify(namu, never()).videoIds();
         verify(youtube, never()).searchVideoIds(any(), any(), anyInt());
         verify(youtube, never()).resolveChannelId(any());
+    }
+
+    @Test
+    void shortsTabInsertsANewOfficialShortAndLeavesStoredRowsAlone() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.listUploadFormatVideoIds("UCJnL-TBcsYrF2SLs7tmiC8Q", true, 1))
+                .thenReturn(List.of("newshort111", "oldshort111"));
+        Media existing = Media.builder().youtubeId("oldshort111").tab("mv").mediaTitle("기존 제목")
+                .mediaDur("0:11").viewCount(42L).subsection("challenge").build();
+        when(mediaRepository.findByYoutubeIdIn(any())).thenAnswer(call -> {
+            java.util.Collection<String> requested = call.getArgument(0);
+            return requested.contains("oldshort111") ? List.of(existing) : List.of();
+        });
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                video("newshort111", "새 쇼츠", "PT30S", "none")));
+        when(artistRepository.findAll()).thenReturn(List.of());
+        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.importFreshShorts();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> requested = ArgumentCaptor.forClass(List.class);
+        verify(youtube).fetchChannelVideos(requested.capture());
+        assertThat(requested.getValue()).containsExactly("newshort111");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactly(tuple("newshort111", "shorts"));
+        assertThat(existing.getMediaTitle()).isEqualTo("기존 제목");
+        assertThat(existing.getTab()).isEqualTo("mv");
+        assertThat(existing.getViewCount()).isEqualTo(42L);
+        assertThat(existing.getSubsection()).isEqualTo("challenge");
+        verify(mediaRepository, never()).findAllWithArtists();
     }
 
     @Test

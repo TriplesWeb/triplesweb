@@ -19,6 +19,8 @@ import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -53,6 +55,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class MediaChannelSyncService {
+    private static final Logger log = LoggerFactory.getLogger(MediaChannelSyncService.class);
+
     public record Result(int scanned, int inserted, int updated, int skipped) {}
 
     private static final int SAVE_BATCH = 50;
@@ -70,6 +74,8 @@ public class MediaChannelSyncService {
     private final MediaShortsPolicy shortsPolicy;
     private final MediaFancamChannelRepository fancamChannels;
     private final ReentrantLock lock = new ReentrantLock();
+    /** 쇼츠 탭이 여는 최신 쇼츠 수집. 6시간 검색과 겹쳐도 페이지를 그 검색이 끝날 때까지 붙잡지 않는다. */
+    private final ReentrantLock freshShortsLock = new ReentrantLock();
 
     @Autowired(required = false)
     private MediaNavService mediaNav;
@@ -145,8 +151,59 @@ public class MediaChannelSyncService {
         runQuietly(() -> searchedOnce.get() ? syncLatest() : searchAndMark());
     }
 
-    /** 기동 때 한 번 저장한 뒤, 12시간마다 새 업로드를 다시 받는다. */
-    @Scheduled(fixedDelayString = "${media.sync.hashtag-ms:43200000}", initialDelayString = "${media.sync.hashtag-initial-ms:43200000}")
+    /**
+     * 쇼츠 탭을 열 때 공식 채널과 멤버 채널의 최신 쇼츠 한 페이지를 바로 넣는다.
+     * 이미 저장된 영상은 제목, 설명, 탭, 속탭, 조회수, 출연, 공개일을 바꾸지 않는다.
+     */
+    public void importFreshShorts() {
+        if (!enabled || !youtube.hasApiKey()) return;
+        freshShortsLock.lock();
+        try {
+            importFreshShortsLocked();
+        } catch (RuntimeException error) {
+            log.warn("새 쇼츠를 쇼츠 탭에 넣지 못했습니다.", error);
+        } finally {
+            freshShortsLock.unlock();
+        }
+    }
+
+    private void importFreshShortsLocked() {
+        String official = channelId;
+        LinkedHashSet<String> officialShorts = listedIds(youtube.listUploadFormatVideoIds(official, true, 1));
+        LinkedHashSet<String> memberShorts = new LinkedHashSet<>();
+        for (String channel : List.of(MediaSubsection.CHAEYEON_CHANNEL, MediaSubsection.HAYEON_CHANNEL)) {
+            memberShorts.addAll(listedIds(youtube.listUploadFormatVideoIds(channel, true, 1)));
+        }
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        ids.addAll(officialShorts);
+        ids.addAll(memberShorts);
+        if (ids.isEmpty()) return;
+        Set<String> known = mediaRepository.findByYoutubeIdIn(ids).stream()
+                .map(Media::getYoutubeId)
+                .filter(id -> id != null && !id.isBlank())
+                .map(id -> id.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        List<String> freshIds = ids.stream().filter(id -> !known.contains(id.toLowerCase(Locale.ROOT))).toList();
+        if (freshIds.isEmpty()) return;
+        List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(freshIds);
+        if (videos == null || videos.isEmpty()) return;
+        Map<String, ChannelAudience> audiences = new HashMap<>();
+        loadAudiences(videos, audiences);
+        UploadFormats formats = new UploadFormats(new LinkedHashSet<>(freshIds), Set.of());
+        Set<String> fancam = rememberFancamChannels(videos);
+        Set<String> approved = approvedShorts(videos, formats, officialShorts, audiences, allowedChannelIds(), fancam);
+        UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
+                upsert(freshIds.size(), videos, officialShorts, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
+                        List.of(), false, formats, Set.of(), memberShorts, Set.of(), approved, audiences, fancam, true));
+        refreshCatalog(outcome);
+    }
+
+    private static LinkedHashSet<String> listedIds(List<String> ids) {
+        return ids == null ? new LinkedHashSet<>() : new LinkedHashSet<>(ids);
+    }
+
+    /** 기동 때 한 번 저장한 뒤, 6시간마다 외부 계정과 해시태그 업로드를 다시 받는다. */
+    @Scheduled(fixedDelayString = "${media.sync.hashtag-ms:21600000}", initialDelayString = "${media.sync.hashtag-initial-ms:21600000}")
     public void scheduledSearch() {
         runQuietly(this::syncSearch);
     }
@@ -217,7 +274,7 @@ public class MediaChannelSyncService {
             UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                     upsert(candidateIds.size(), videos, officialSet, namuIds, namuExternalIds, mvIds,
                             fallbackIds, allowedIds, handles, externalPages > 0, formats, hashtagUploads,
-                            memberIds, popularIds, approvedShorts, audiences, fancam));
+                            memberIds, popularIds, approvedShorts, audiences, fancam, false));
             refreshCatalog(outcome);
             return outcome == null ? new Result(candidateIds.size(), 0, 0, 0) : outcome.result();
         } finally {
@@ -413,7 +470,7 @@ public class MediaChannelSyncService {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                 upsert(accepted.size(), accepted, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
-                        List.of(), false, formats, ids, Set.of(), Set.of(), approvedShorts, audiences, fancam));
+                        List.of(), false, formats, ids, Set.of(), Set.of(), approvedShorts, audiences, fancam, false));
         refreshCatalog(outcome);
     }
 
@@ -575,9 +632,14 @@ public class MediaChannelSyncService {
             Set<String> popularIds,
             Set<String> approvedShorts,
             Map<String, ChannelAudience> audiences,
-            Set<String> fancamChannels
+            Set<String> fancamChannels,
+            boolean insertOnly
     ) {
-        Map<String, Media> existing = mediaRepository.findAllWithArtists().stream()
+        Map<String, Media> existing = (insertOnly
+                ? mediaRepository.findByYoutubeIdIn(videos.stream()
+                        .filter(video -> video != null && video.id() != null)
+                        .map(YoutubeDataApiClient.ChannelVideo::id).toList())
+                : mediaRepository.findAllWithArtists()).stream()
                 .filter(media -> media.getYoutubeId() != null)
                 .collect(Collectors.toMap(
                         media -> media.getYoutubeId().toLowerCase(Locale.ROOT),
@@ -651,6 +713,10 @@ public class MediaChannelSyncService {
                     || MediaHashtags.qualifiesExternal(video.title(), video.description(), externalMemberTags);
             Media current = existing.get(video.id().toLowerCase(Locale.ROOT));
             if (current != null) {
+                if (insertOnly) {
+                    skipped++;
+                    continue;
+                }
                 if (!memberChannel && fromHashtag && !platformShort) {
                     skipped++;
                     continue;

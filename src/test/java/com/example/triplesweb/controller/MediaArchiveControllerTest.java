@@ -45,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -111,6 +112,7 @@ class MediaArchiveControllerTest {
                 .andExpect(content().string(containsString("data-catalog-revision=\"" + catalogCache.revision() + "\"")))
                 .andExpect(content().string(containsString("data-current-page=\"2\"")));
         verify(youtubeSync, never()).ensureExternalSearch();
+        verify(youtubeSync, never()).importFreshShorts();
         verifyNoInteractions(youtubeCast);
     }
 
@@ -478,6 +480,7 @@ class MediaArchiveControllerTest {
         assertThat(musicPage.select("#mediaSubtabMenu[hidden] .site-section-tab").eachText())
                 .containsExactly("전체", "더쇼", "쇼챔", "엠카", "뮤뱅", "음중", "인가", "기타");
         assertThat(musicPage.select(".media-shorts")).isEmpty();
+        verify(youtubeSync, atLeastOnce()).importFreshShorts();
     }
 
     @Test
