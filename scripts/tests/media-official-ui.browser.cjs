@@ -146,10 +146,8 @@ ${read('css/media-page.css')}
           <span class="media-card__time" aria-label="재생시간 0:57">0:57</span>
         </span>
         <span class="media-short__caption">
-          <span class="media-short__title-row">
-            <strong>'ANDLESS' in Chicago</strong>
-            <small class="media-short__kind"><span>Shorts &amp; 릴스</span> · <span>챌린지</span></small>
-          </span>
+          <small class="media-card__kind media-short__kind"><span>Shorts &amp; 릴스</span> · <span>챌린지</span></small>
+          <strong>'ANDLESS' in Chicago</strong>
           <span class="media-short__meta">
             <span>조회수 123</span>
             <time datetime="2026-11-22" aria-label="유튜브 등록일 2026.11.22">2026.11.22</time>
@@ -579,9 +577,19 @@ async function verifyShortsDelete(browser, artifactDir) {
     const kind = page.locator('.media-short__kind');
     assert.deepEqual(await kind.locator('span').allTextContents(), ['Shorts & 릴스', '챌린지']);
     assert.equal(await kind.evaluate((node) => getComputedStyle(node).display), 'block');
-    const titleBox = await page.locator('.media-short__title-row strong').boundingBox();
+    const titleBox = await page.locator('.media-short__caption strong').boundingBox();
     const kindBox = await kind.boundingBox();
-    assert.ok(kindBox.x > titleBox.x && kindBox.y >= titleBox.y - 1, 'shorts tab label sits to the right of the title');
+    const cardKind = await page.locator('.media-card .media-card__kind').evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { color: style.color, size: style.fontSize, weight: style.fontWeight, align: style.textAlign };
+    });
+    const shortKind = await kind.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { color: style.color, size: style.fontSize, weight: style.fontWeight, align: style.textAlign };
+    });
+    assert.deepEqual(shortKind, cardKind);
+    assert.ok(kindBox.y + kindBox.height <= titleBox.y + 2, 'shorts tab label sits above the title');
+    assert.ok(Math.abs(kindBox.x - titleBox.x) < 2, 'shorts tab label lines up with the title');
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator('.media-short').screenshot({ path: path.join(artifactDir, 'shorts-kind-desktop.png') });
     await page.setViewportSize({ width: 390, height: 844 });
