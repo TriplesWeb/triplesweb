@@ -143,8 +143,10 @@ ${read('css/media-page.css')}
           <span class="media-card__time" aria-label="재생시간 0:57">0:57</span>
         </span>
         <span class="media-short__caption">
-          <small class="media-short__kind"><span>Shorts &amp; 릴스</span> · <span>챌린지</span></small>
-          <strong>'ANDLESS' in Chicago</strong>
+          <span class="media-short__title-row">
+            <strong>'ANDLESS' in Chicago</strong>
+            <small class="media-short__kind"><span>Shorts &amp; 릴스</span> · <span>챌린지</span></small>
+          </span>
           <span class="media-short__meta">
             <span>조회수 123</span>
             <time datetime="2026-11-22" aria-label="유튜브 등록일 2026.11.22">2026.11.22</time>
@@ -550,6 +552,12 @@ async function verifyShortsDelete(browser, artifactDir) {
     const kind = page.locator('.media-short__kind');
     assert.deepEqual(await kind.locator('span').allTextContents(), ['Shorts & 릴스', '챌린지']);
     assert.equal(await kind.evaluate((node) => getComputedStyle(node).display), 'block');
+    const titleBox = await page.locator('.media-short__title-row strong').boundingBox();
+    const kindBox = await kind.boundingBox();
+    assert.ok(kindBox.x > titleBox.x && kindBox.y >= titleBox.y - 1, 'shorts tab label sits to the right of the title');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator('.media-short').screenshot({ path: path.join(artifactDir, 'shorts-kind-desktop.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
     await deleteButton.click();
     await page.getByRole('button', { name: '취소', exact: true }).click();
     assert.equal(posts.length, 0);
@@ -755,6 +763,70 @@ async function verifyMediaManagement(browser, artifactDir) {
   }
 }
 
+async function verifyAdminToolsAndSelectAll(browser, artifactDir) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const body = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+${read('css/site-ui.css')}
+${read('css/archive-page.css')}
+${read('css/site-tab-manager.css')}
+${read('css/media-page.css')}
+</style></head><body class="site-page media-page site-admin-enabled">
+<main class="media-shell" data-media-initial>
+  <header class="media-intro"><div class="media-intro__actions">
+    <button type="button" id="mediaNavOpen">탭 관리</button>
+    <button type="button" id="mediaTabMove" aria-pressed="false">탭 바꾸기</button>
+    <button type="button" id="mediaAddOpen">미디어 추가</button>
+  </div></header>
+  <section class="media-filters">
+    <div class="media-tab-bar"><nav class="site-section-tabs media-tabs">
+      <a class="site-section-tab" href="/media/official?tab=all">전체</a>
+      <a class="site-section-tab" href="/media/official?tab=mv" data-media-subtab-trigger>MV</a>
+      <a class="site-section-tab" href="/media/official?tab=signal">SIGNAL</a>
+    </nav></div>
+    <form id="mediaFilterForm"><select id="mediaSort" name="sort"><option value="latest">최신순</option></select></form>
+    <div class="media-tab-move" id="mediaTabMoveBar" hidden>
+      <p id="mediaTabMoveCount">0개 선택</p>
+      <button type="button" class="ar-text-btn" id="mediaTabMoveAll">전체 선택</button>
+      <button type="button" class="ar-text-btn" id="mediaTabMoveClear">전체 해제</button>
+      <select id="mediaTabMoveSelect"></select>
+      <button type="button" id="mediaTabMoveApply" disabled>적용</button>
+      <button type="button" id="mediaTabMoveCancel">취소</button>
+    </div>
+  </section>
+  <section class="media-archive"><div class="media-archive__head"><h2>유튜브 아카이브</h2>
+    <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools></div></div>
+    <article class="media-card"><a data-ytid="visible-a">보이는 영상</a></article>
+  </section>
+  <section class="media-shorts"><div class="media-shorts__head"><h2>Shorts &amp; 릴스</h2>
+    <div class="ar-source-tools tab-manager-toolbar" data-media-shorts-tools></div></div>
+    <article class="media-short"><a data-ytid="visible-b">보이는 쇼츠</a></article>
+    <article class="media-short" style="display:none"><a data-ytid="hidden-c">숨은 쇼츠</a></article>
+  </section>
+</main>
+<script type="application/json" id="mediaNavChoices">{"mv":[{"key":"teaser","label":"티저"}]}</script>
+<script>${read('js/media-page.js')}</script>
+</body></html>`;
+  await page.route('https://media-admin.test/**', (route) => route.fulfill({
+    contentType: 'text/html',
+    body
+  }));
+  await page.goto('https://media-admin.test/media/official', { waitUntil: 'load' });
+  const tools = page.locator('[data-media-shorts-tools]');
+  await tools.locator('#mediaTabMove').waitFor();
+  assert.equal(await page.locator('[data-media-archive-tools] #mediaAddOpen').count(), 0);
+  await tools.screenshot({ path: path.join(artifactDir, 'shorts-admin-tools-desktop.png') });
+  await page.locator('#mediaTabMove').click();
+  await page.locator('#mediaTabMoveAll').click();
+  assert.deepEqual(await page.locator('.is-tab-selected [data-ytid]').allTextContents(), ['보이는 영상', '보이는 쇼츠']);
+  await page.locator('#mediaTabMoveClear').click();
+  assert.equal(await page.locator('.is-tab-selected').count(), 0);
+  await page.locator('a[href="/media/official?tab=mv"]').hover();
+  await page.locator('#mediaSubtabMenu').waitFor();
+  await page.locator('a[href="/media/official?tab=signal"]').hover();
+  await page.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   try {
@@ -766,6 +838,7 @@ async function verifyMediaManagement(browser, artifactDir) {
     await verifyMediaSearchDisclosure(browser);
     await verifyLongFormDelete(browser, artifactDir);
     await verifyShortsDelete(browser, artifactDir);
+    await verifyAdminToolsAndSelectAll(browser, artifactDir);
     await verifyMediaManagement(browser, artifactDir);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let releaseMemberLookup;
@@ -1384,6 +1457,10 @@ ${read('css/media-page.css')}
     await subtabPage.getByRole('link', { name: '비하인드', exact: true }).hover();
     await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '연습', exact: true }).waitFor();
     assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('aria-label'), '비하인드');
+    await subtabPage.getByRole('link', { name: 'SIGNAL', exact: true }).hover();
+    await subtabPage.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+    await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
+    await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '티저', exact: true }).waitFor();
     await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
     await subtabPage.locator('#mediaSubtabMenu').evaluate((node) => { node.dataset.keep = '1'; });
     await subtabPage.unroute('https://media-subtabs.test/**');

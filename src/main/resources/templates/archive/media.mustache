@@ -113,6 +113,8 @@
             </form>
             <div class="media-tab-move" id="mediaTabMoveBar" hidden>
                 <p class="media-tab-move__count" id="mediaTabMoveCount" aria-live="polite">0개 선택</p>
+                <button type="button" class="ar-text-btn" id="mediaTabMoveAll">전체 선택</button>
+                <button type="button" class="ar-text-btn" id="mediaTabMoveClear">전체 해제</button>
                 <label class="media-tab-move__field" for="mediaTabMoveSelect">옮길 탭</label>
                 <select id="mediaTabMoveSelect"></select>
                 <label class="media-tab-move__field" id="mediaTabMoveSubField" for="mediaTabMoveSub" hidden>옮길 속탭</label>
@@ -234,6 +236,7 @@
     <section class="media-shorts{{#shortsPreview}} is-preview{{/shortsPreview}}" aria-label="Shorts와 릴스">
         <div class="ar-section-title media-shorts__head">
             <h2>Shorts &amp; 릴스</h2>
+            <div class="ar-source-tools tab-manager-toolbar" data-media-shorts-tools></div>
         </div>
         <div class="media-shorts__grid">
             {{#shorts}}
@@ -254,8 +257,10 @@
                         {{#duration}}<span class="media-card__time" aria-label="재생시간 {{duration}}">{{duration}}</span>{{/duration}}
                     </span>
                     <span class="media-short__caption">
-                        <small class="media-short__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
-                        <strong>{{{linkedTitle}}}</strong>
+                        <span class="media-short__title-row">
+                            <strong>{{{linkedTitle}}}</strong>
+                            <small class="media-short__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
+                        </span>
                         <span class="media-short__meta">
                             <span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
                             {{#publishedLabel}}<time datetime="{{publishedOn}}" aria-label="유튜브 등록일 {{publishedLabel}}">{{publishedLabel}}</time>{{/publishedLabel}}

@@ -25,7 +25,8 @@
     function placeSearchAdmin() {
         const desktop = !compactMediaQuery.matches;
         if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
-        const slot = document.querySelector('[data-media-archive-tools]');
+        const slot = document.querySelector('[data-media-shorts-tools]')
+            || document.querySelector('[data-media-archive-tools]');
         const home = document.querySelector('.media-intro__actions');
         const target = desktop && slot ? slot : home;
         if (!target) return;
@@ -238,9 +239,13 @@
     }
 
     document.addEventListener('mouseover', (event) => {
-        if (!mediaInitial()) return;
-        const link = event.target.closest?.('nav.media-tabs a[data-media-subtab-trigger]');
+        const link = event.target.closest?.('nav.media-tabs > a.site-section-tab');
         if (!link) return;
+        if (!link.hasAttribute('data-media-subtab-trigger')) {
+            setSubtabMenu(false);
+            return;
+        }
+        if (!mediaInitial()) return;
         showHoverSubtabs(link);
     });
 
@@ -607,8 +612,8 @@
                 }
                 parkArchiveTools();
                 swapSection(shell, nextShell, 'media-archive');
-                placeSearchAdmin();
                 swapSection(shell, nextShell, 'media-shorts');
+                placeSearchAdmin();
                 let keptSubtabs = false;
                 if (!sameListing) {
                     const tabBar = shell.querySelector('.media-tab-bar');
@@ -706,6 +711,8 @@
 
         const tabMoveBtn = document.getElementById('mediaTabMove');
         const tabMoveBar = document.getElementById('mediaTabMoveBar');
+        const tabMoveAll = document.getElementById('mediaTabMoveAll');
+        const tabMoveClear = document.getElementById('mediaTabMoveClear');
         const tabMoveCount = document.getElementById('mediaTabMoveCount');
         const tabMoveSelect = document.getElementById('mediaTabMoveSelect');
         const tabMoveApply = document.getElementById('mediaTabMoveApply');
@@ -713,6 +720,11 @@
         const tabMoveSelected = new Set();
         let tabMoveActive = false;
         let tabMoveApplying = false;
+
+        function visibleMoveCards() {
+            return [...document.querySelectorAll('main.media-shell article.media-card, main.media-shell article.media-short')]
+                .filter((card) => card.getClientRects().length > 0);
+        }
 
         function paintTabMove() {
             if (!tabMoveBar) return;
@@ -792,6 +804,20 @@
 
         tabMoveBtn?.addEventListener('click', () => (tabMoveActive ? exitTabMove() : enterTabMove()));
         tabMoveCancel?.addEventListener('click', exitTabMove);
+        tabMoveAll?.addEventListener('click', () => {
+            visibleMoveCards().forEach((card) => {
+                const id = card.querySelector('[data-ytid]')?.getAttribute('data-ytid');
+                if (id) tabMoveSelected.add(id);
+            });
+            paintTabMove();
+        });
+        tabMoveClear?.addEventListener('click', () => {
+            visibleMoveCards().forEach((card) => {
+                const id = card.querySelector('[data-ytid]')?.getAttribute('data-ytid');
+                if (id) tabMoveSelected.delete(id);
+            });
+            paintTabMove();
+        });
         tabMoveSelect?.addEventListener('change', () => {
             paintMoveSubs();
             paintTabMove();
