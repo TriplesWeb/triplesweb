@@ -258,7 +258,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-feature__head h2").text()).isEqualTo("재생목록");
         assertThat(document.select(".media-channel").attr("aria-label")).isEqualTo("YouTube 채널");
         assertThat(document.select(".media-channel").text().trim()).isEmpty();
-        assertThat(document.select(".media-short__caption small")).isEmpty();
+        assertThat(document.select(".media-short__kind").eachText()).containsOnly("Shorts & 릴스 · 챌린지");
         assertThat(document.select(".media-archive .media-card__title").eachText())
                 .noneMatch(title -> title.equals("영상 0") || title.equals("영상 1"));
         verify(youtubeSync).ensureExternalSearch();
