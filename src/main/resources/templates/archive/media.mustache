@@ -308,47 +308,67 @@
         <div class="site-modal-panel">
             <div class="site-modal-header">
                 <h5 class="site-modal-title">재생목록에 담기</h5>
-                <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기">×</button>
+                <div class="media-pick-header-actions">
+                    <button type="button" class="ar-text-btn" id="mediaPickAll">전체 선택</button>
+                    <button type="button" class="ar-text-btn" id="mediaPickClear">전체 해제</button>
+                    <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기">×</button>
+                </div>
             </div>
             <div class="site-modal-body">
                 <div class="ar-toolbar media-toolbar media-pick-toolbar">
                     <form class="ar-filter-tools media-pick-mini" id="mediaPickMini">
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label">분류</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaPickTab" aria-label="분류">
-                                    <option value="">전체</option>
-                                    {{#formTabs}}
-                                    <option value="{{key}}">{{label}}</option>
-                                    {{/formTabs}}
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
+                        <div class="media-pick-tabs">
+                            <div class="objekt-filter ar-sort">
+                                <span class="objekt-filter-label">분류</span>
+                                <span class="ar-sort-control">
+                                    <select id="mediaPickTab" aria-label="분류">
+                                        <option value="">전체</option>
+                                        {{#formTabs}}
+                                        <option value="{{key}}">{{label}}</option>
+                                        {{/formTabs}}
+                                    </select>
+                                    <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                                </span>
+                            </div>
+                            <div class="objekt-filter ar-sort" id="mediaPickSubField" hidden>
+                                <span class="objekt-filter-label">속탭</span>
+                                <span class="ar-sort-control">
+                                    <select id="mediaPickSub" aria-label="속탭">
+                                        <option value="">전체</option>
+                                    </select>
+                                    <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                                </span>
+                            </div>
                         </div>
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label">정렬</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaPickSort" aria-label="정렬">
-                                    {{#sortOptions}}
-                                    <option value="{{value}}">{{label}}</option>
-                                    {{/sortOptions}}
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
+                        <div class="media-pick-filters">
+                            <div class="objekt-filter ar-sort">
+                                <span class="objekt-filter-label">정렬</span>
+                                <span class="ar-sort-control">
+                                    <select id="mediaPickSort" aria-label="정렬">
+                                        {{#sortOptions}}
+                                        <option value="{{value}}">{{label}}</option>
+                                        {{/sortOptions}}
+                                    </select>
+                                    <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                                </span>
+                            </div>
+                            {{#pickDateFilter}}{{>partials/date-range-filter}}{{/pickDateFilter}}
+                            <div class="objekt-filter ar-member-filter relative">
+                                <span class="objekt-filter-label">멤버</span>
+                                <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaPickMemberToggle" aria-expanded="false" aria-controls="mediaPickMemberModal" aria-haspopup="dialog">
+                                    <span class="truncate" data-member-toggle-label>멤버 선택</span>
+                                    <span class="ar-member-count" id="mediaPickMemberCount" hidden>0</span>
+                                    <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
+                                </button>
+                            </div>
                         </div>
-                        {{#pickDateFilter}}{{>partials/date-range-filter}}{{/pickDateFilter}}
-                        <div class="objekt-filter ar-member-filter relative">
-                            <span class="objekt-filter-label">멤버</span>
-                            <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaPickMemberToggle" aria-expanded="false" aria-controls="mediaPickMemberModal" aria-haspopup="dialog">
-                                <span class="truncate" data-member-toggle-label>멤버 선택</span>
-                                <span class="ar-member-count" id="mediaPickMemberCount" hidden>0</span>
-                                <span class="material-symbols-outlined objekt-filter-caret ar-member-chevron" aria-hidden="true">expand_more</span>
-                            </button>
+                        <div class="media-pick-search-row">
+                            {{<partials/ui/search-control}}
+                                {{$controlClass}} search-control--compact media-pick-search{{/controlClass}}
+                                {{$inputAttributes}}id="mediaPickSearch" placeholder="영상 제목 검색" aria-label="재생목록 영상 검색" autocomplete="off" autocapitalize="off" spellcheck="false"{{/inputAttributes}}
+                            {{/partials/ui/search-control}}
+                            <button type="button" class="site-btn site-btn--reset" id="mediaPickReset" hidden>초기화</button>
                         </div>
-                        {{<partials/ui/search-control}}
-                            {{$controlClass}} search-control--compact media-pick-search{{/controlClass}}
-                            {{$inputAttributes}}id="mediaPickSearch" placeholder="영상 제목 검색" aria-label="재생목록 영상 검색" autocomplete="off" autocapitalize="off" spellcheck="false"{{/inputAttributes}}
-                        {{/partials/ui/search-control}}
                     </form>
                 </div>
                 <div class="media-pick-grid" id="mediaPickGrid"></div>

@@ -356,6 +356,7 @@ public class MediaArchiveController {
             if (isShort) copy.setTab(MediaTab.SHORTS.getKey());
             videos.add(copy);
         }
+        applyNavLabels(videos, visibleTabs());
         List<Map<String, Object>> rows = new ArrayList<>(videos.size());
         for (MediaDto video : videos) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -363,6 +364,8 @@ public class MediaArchiveController {
             row.put("youtubeId", video.getYoutubeId());
             row.put("tab", video.getTab());
             row.put("tabLabel", video.getTabLabel());
+            row.put("subsection", catalogSubsection(video));
+            row.put("subsectionLabel", video.getSubsectionLabel());
             if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
                 MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
                 row.put("signalEra", pinned != null ? pinned.getKey()
