@@ -1,5 +1,5 @@
--- 이미 올라온 영상 중 출연이 비어 있는 행만 한 번 채우기 위한 고정 목록.
--- 기동이 중간에 끊겨도 표는 남고, 다음 기동은 이 목록만 다시 본다.
+-- 빈 출연 채우기 상태만 만든다. 이번 배포는 이미 끝난 것으로 두어
+-- 기존 영상, 멤버 선택, 탭, 속탭은 읽지도 고치지도 않는다.
 CREATE TABLE IF NOT EXISTS media_cast_backfill_state (
     id INT NOT NULL PRIMARY KEY,
     frozen BOOLEAN NOT NULL,
@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS media_cast_backfill_state (
 );
 
 INSERT INTO media_cast_backfill_state (id, frozen, finished)
-SELECT 1, FALSE, FALSE
+SELECT 1, TRUE, TRUE
 WHERE NOT EXISTS (SELECT 1 FROM media_cast_backfill_state WHERE id = 1);
 
 CREATE TABLE IF NOT EXISTS media_cast_backfill_target (

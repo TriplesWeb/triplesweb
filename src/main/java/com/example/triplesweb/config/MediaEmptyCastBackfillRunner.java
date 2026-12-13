@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-/** 배포 직후 이미 올라온 영상의 빈 출연만 한 번 채운다. */
+/** 상태가 끝나 있으면 바로 반환한다. 이번 배포 마이그레이션은 끝난 상태로 넣어 기존 출연을 고치지 않는다. */
 @Slf4j
 @Component
 @Profile("!test")
