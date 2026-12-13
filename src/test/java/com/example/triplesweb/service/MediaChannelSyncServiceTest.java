@@ -283,6 +283,60 @@ class MediaChannelSyncServiceTest {
         assertThat(scheduled.cron()).isEmpty();
     }
 
+    @Test
+    void officialLongFormRepeatsEveryMinuteAndExternalLongFormEveryTwelveHours() throws Exception {
+        Scheduled latest = MediaChannelSyncService.class.getMethod("scheduledLatest").getAnnotation(Scheduled.class);
+        assertThat(latest.fixedDelayString()).isEqualTo("${media.sync.latest-ms:60000}");
+        assertThat(latest.initialDelayString()).isEqualTo("${media.sync.initial-delay-ms:5000}");
+        assertThat(Long.parseLong(latest.fixedDelayString().substring(latest.fixedDelayString().lastIndexOf(':') + 1,
+                latest.fixedDelayString().length() - 1))).isEqualTo(60_000L);
+        Scheduled search = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
+        assertThat(Long.parseLong(search.fixedDelayString().substring(search.fixedDelayString().lastIndexOf(':') + 1,
+                search.fixedDelayString().length() - 1))).isEqualTo(12L * 60 * 60 * 1000);
+
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 3)).thenReturn(List.of("longform001"));
+        YoutubeDataApiClient.ChannelVideo officialLong = clip(
+                "longform001", "tripleS 연습실", "", "UCJnL-TBcsYrF2SLs7tmiC8Q", "tripleS official", false, 1_000L);
+        YoutubeDataApiClient.ChannelVideo externalLong = new YoutubeDataApiClient.ChannelVideo(
+                "externallong", "Girls Never Die - tripleS - Music Bank", "2024-05-17", "8:00", "PT8M",
+                20_000L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank #트리플에스 #tripleS");
+        when(youtube.fetchChannelVideos(any())).thenAnswer(call -> {
+            java.util.Collection<String> ids = call.getArgument(0);
+            java.util.List<YoutubeDataApiClient.ChannelVideo> found = new java.util.ArrayList<>();
+            if (ids.contains("longform001")) found.add(officialLong);
+            if (ids.contains("externallong")) found.add(externalLong);
+            return found;
+        });
+        when(mediaRepository.findAllWithArtists()).thenReturn(List.of());
+        when(artistRepository.findAll()).thenReturn(List.of());
+        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        MediaChannelSyncService.Result minute = service.syncLatest();
+
+        assertThat(minute.inserted()).isEqualTo(1);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> first = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(first.capture());
+        assertThat(first.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactly(tuple("longform001", "contents"));
+        verify(namu, never()).videoIds();
+
+        when(namu.videoIds()).thenReturn(List.of("externallong"));
+        clearInvocations(mediaRepository);
+        MediaChannelSyncService.Result hourly = service.syncSearch();
+
+        assertThat(hourly.inserted()).isEqualTo(2);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> second = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(second.capture());
+        assertThat(second.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactlyInAnyOrder(tuple("longform001", "contents"), tuple("externallong", "music"));
+        assertThat(second.getValue()).noneMatch(row -> "shorts".equals(row.getTab()));
+    }
+
     private static YoutubeDataApiClient.ChannelVideo clip(String id, String title, String description, String channel,
                                                            String channelTitle, boolean shorts, long views) {
         String clock = shorts ? "0:30" : "8:00";
