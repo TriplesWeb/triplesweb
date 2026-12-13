@@ -517,6 +517,39 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     min-width: 0;
 }
 
+.media-cols.is-enhanced {
+    padding: 0;
+}
+
+.media-cols.is-enhanced > select {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.media-cols-trigger {
+    appearance: none;
+    margin: 0;
+    padding: 0.32rem 1.45rem 0.32rem 0.7rem;
+    border: 0;
+    background: transparent
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%238b93a7' d='M1 1l4 4 4-4'/%3E%3C/svg%3E")
+        right 0.6rem center / 0.55rem no-repeat;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
 .media-cols-toggle {
     display: inline-flex;
     align-items: center;
@@ -564,10 +597,13 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     right: 0;
     left: auto;
     z-index: 90;
+    display: grid;
+    gap: 0.15rem;
     box-sizing: border-box;
     min-width: 7.5rem;
     width: max-content;
     max-width: calc(100vw - 2rem);
+    margin: 0;
     padding: 0.5rem;
     border: 1px solid #343b51;
     border-radius: 0.9rem;
@@ -583,23 +619,26 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 .media-cols-option {
     display: block;
     width: 100%;
-    padding: 0.45rem 0.7rem;
+    padding: 0.5rem 0.7rem;
     border: 0;
-    border-radius: 0.5rem;
+    border-radius: 0.55rem;
     background: transparent;
     color: #e8ebf2;
-    font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    font-family: inherit;
     font-size: 0.82rem;
-    font-weight: 650;
+    font-weight: 600;
+    line-height: 1.2;
     text-align: left;
+    white-space: nowrap;
     cursor: pointer;
 }
 
 .media-cols-option:hover,
 .media-cols-option:focus-visible,
-.media-cols-option.is-active {
-    background: rgba(0, 245, 212, 0.1);
-    color: #7df9e8;
+.media-cols-option.is-active,
+.media-cols-option[aria-selected="true"] {
+    background: rgba(0, 245, 212, 0.16);
+    color: #f3fffb;
 }
 
 .media-feature__head span,

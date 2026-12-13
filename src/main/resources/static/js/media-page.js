@@ -249,6 +249,11 @@
             return;
         }
         if (!mediaInitial()) return;
+        if (subtabMenuIsOpen()) {
+            const openTab = openSubtabTab();
+            const nextTab = new URL(link.getAttribute('href'), location.href).searchParams.get('tab');
+            if (openTab && nextTab && openTab !== nextTab) return;
+        }
         showHoverSubtabs(link);
     });
 
@@ -414,6 +419,75 @@
         control.appendChild(menu);
     }
 
+    function enhanceArchiveCols(select) {
+        const root = select?.closest('[data-media-cols-filter]');
+        if (!select || !root) return;
+        if (root.classList.contains('is-enhanced')) {
+            select.dispatchEvent(new Event('media-cols-sync'));
+            return;
+        }
+        root.classList.add('is-enhanced');
+        select.setAttribute('aria-hidden', 'true');
+        select.tabIndex = -1;
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'media-cols-trigger';
+        trigger.setAttribute('data-media-cols-toggle', '');
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        const menu = document.createElement('div');
+        menu.className = 'media-cols-menu';
+        menu.hidden = true;
+        menu.setAttribute('data-media-cols-menu', '');
+        menu.setAttribute('role', 'listbox');
+        menu.setAttribute('aria-label', '한 줄에 볼 영상 수');
+        function sync() {
+            const selected = [...select.options].find((option) => option.value === select.value) || select.options[0];
+            trigger.textContent = selected ? selected.textContent.trim() : '';
+            trigger.setAttribute('aria-label', select.getAttribute('aria-label') || '한 줄에 볼 영상 수');
+            [...menu.querySelectorAll('.media-cols-option')].forEach((option) => {
+                const on = option.dataset.value === select.value;
+                option.classList.toggle('is-active', on);
+                option.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+        }
+        function setOpen(open) {
+            menu.hidden = !open;
+            root.classList.toggle('is-open', open);
+            trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        function fill() {
+            menu.replaceChildren();
+            [...select.options].forEach((option) => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'media-cols-option';
+                item.setAttribute('role', 'option');
+                item.dataset.value = option.value;
+                item.textContent = option.textContent.trim();
+                item.addEventListener('click', () => {
+                    if (select.value !== option.value) {
+                        select.value = option.value;
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    sync();
+                    setOpen(false);
+                });
+                menu.appendChild(item);
+            });
+            sync();
+        }
+        fill();
+        select.addEventListener('media-cols-sync', sync);
+        trigger.addEventListener('click', () => {
+            const willOpen = menu.hidden;
+            window.closeArchiveOverlays?.(trigger);
+            setOpen(willOpen);
+        });
+        select.after(trigger);
+        root.appendChild(menu);
+    }
+
     const COLS_KEY = 'triples-media-archive-cols';
     const archiveGrid = document.querySelector('.media-grid');
     const serverHasFiveColumns = archiveGrid?.dataset.cols === '5';
@@ -429,6 +503,7 @@
         document.querySelectorAll('[data-media-cols-select]').forEach((select) => {
             if (select.value !== cols) select.value = cols;
             select.setAttribute('aria-label', '한 줄에 볼 영상 수, 현재 ' + cols + '줄');
+            enhanceArchiveCols(select);
         });
     }
     document.addEventListener('change', (event) => {
@@ -956,6 +1031,7 @@
                 return;
             }
             if (link.closest('nav.media-tabs > a.site-section-tab') && !hasSubtabs) setSubtabMenu(false);
+            else if (hasSubtabs && mediaInitial()) showHoverSubtabs(link);
             const keepFilters = (focusTabs || fromSubtab) && !link.matches('.ar-reset');
             applyResults(keepFilters ? withLiveFilters(link.href) : link.href, {
                 pager,

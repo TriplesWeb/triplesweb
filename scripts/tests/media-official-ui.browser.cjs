@@ -972,13 +972,38 @@ ${read('css/media-page.css')}
     assert.equal(await page.locator('.media-card .media-card__members').count(), 0);
     await page.locator('.media-channel').screenshot({ path: path.join(artifactDir, 'media-youtube-icon-button.png') });
     await page.locator('[data-media-cols-filter]').screenshot({ path: path.join(artifactDir, 'media-archive-density-closed.png') });
-    await cols.selectOption('4');
+    const chooseCols = async (label) => {
+      await page.locator('[data-media-cols-toggle]').click();
+      await page.locator('.media-cols-option', { hasText: label }).click();
+    };
+    await page.locator('[data-media-cols-toggle]').click();
+    const colsMenu = page.locator('[data-media-cols-menu]');
+    await colsMenu.waitFor();
+    const colsMenuStyle = await colsMenu.evaluate((node) => {
+      const panel = getComputedStyle(node);
+      const item = getComputedStyle(node.querySelector('.media-cols-option'));
+      const selected = getComputedStyle(node.querySelector('.media-cols-option[aria-selected="true"]'));
+      return {
+        panel: panel.backgroundColor,
+        radius: panel.borderRadius,
+        align: item.textAlign,
+        weight: item.fontWeight,
+        selected: selected.backgroundColor
+      };
+    });
+    assert.equal(colsMenuStyle.panel, 'rgb(23, 26, 36)');
+    assert.equal(colsMenuStyle.radius, '14.4px');
+    assert.equal(colsMenuStyle.align, 'left');
+    assert.equal(colsMenuStyle.weight, '600');
+    assert.equal(colsMenuStyle.selected, 'rgba(0, 245, 212, 0.16)');
+    await colsMenu.screenshot({ path: path.join(artifactDir, 'media-archive-density-menu.png') });
+    await page.locator('.media-cols-option', { hasText: '4줄' }).click();
     assert.equal(await page.locator('.media-grid').getAttribute('data-cols'), '4');
     assert.equal(await cols.inputValue(), '4');
-    await cols.selectOption('5');
+    await chooseCols('5줄');
     await page.waitForURL('**/media/official?**cols=5');
     assert.equal(await page.locator('.media-grid article.media-card').count(), 30);
-    await cols.selectOption('4');
+    await chooseCols('4줄');
     await page.waitForURL((url) => !url.searchParams.has('cols'));
     assert.equal(await page.locator('.media-grid article.media-card').count(), 1);
     await page.locator('#mediaFilterForm .ar-date-toggle').click();
@@ -1561,8 +1586,16 @@ ${read('css/media-page.css')}
     await subtabPage.waitForTimeout(250);
     assert.equal(await subtabPage.locator('#mediaSubtabMenu').isVisible(), true);
     await subtabPage.getByRole('link', { name: '비하인드', exact: true }).hover();
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu a').nth(1).textContent(), '티저');
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('aria-label'), 'MV');
+    await subtabPage.evaluate(() => {
+      window.__mediaFetch = window.fetch;
+      window.fetch = () => new Promise(() => {});
+    });
+    await subtabPage.getByRole('link', { name: '비하인드', exact: true }).click({ noWaitAfter: true });
     await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '연습', exact: true }).waitFor();
     assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('aria-label'), '비하인드');
+    await subtabPage.evaluate(() => { window.fetch = window.__mediaFetch; });
     await subtabPage.getByRole('link', { name: 'SIGNAL', exact: true }).hover();
     await subtabPage.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
     await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
