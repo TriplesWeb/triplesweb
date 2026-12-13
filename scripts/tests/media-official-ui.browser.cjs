@@ -49,6 +49,7 @@ ${read('css/site-header.css')}
 ${read('css/archive-page.css')}
 ${read('css/date-calendar.css')}
 ${read('css/member-portrait-picker.css')}
+${read('css/objekt-filter.css')}
 ${read('css/media-page.css')}
 </style></head>
 <body class="site-page media-page site-admin-enabled">
@@ -164,8 +165,8 @@ ${read('css/media-page.css')}
       <div class="site-modal-header">
         <h5 class="site-modal-title">재생목록에 담기</h5>
         <div class="media-pick-header-actions">
-          <button type="button" class="ar-text-btn" id="mediaPickAll">전체 선택</button>
-          <button type="button" class="ar-text-btn" id="mediaPickClear">전체 해제</button>
+          <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaPickAll">전체 선택</button>
+          <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaPickClear">전체 해제</button>
           <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기">×</button>
         </div>
       </div>
@@ -200,11 +201,15 @@ ${read('css/media-page.css')}
               </div>
               <div class="objekt-filter ar-date-filter">
                 <span class="objekt-filter-label">날짜</span>
-                <button type="button" class="ar-date-toggle objekt-filter-control">전체</button>
+                <button type="button" class="ar-date-toggle objekt-filter-control">
+                  <span class="truncate">전체</span>
+                </button>
               </div>
               <div class="objekt-filter ar-member-filter">
                 <span class="objekt-filter-label">멤버</span>
-                <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaPickMemberToggle" aria-controls="mediaPickMemberModal">멤버 선택</button>
+                <button type="button" class="ar-member-toggle objekt-filter-control" id="mediaPickMemberToggle" aria-controls="mediaPickMemberModal">
+                  <span class="truncate">멤버 선택</span>
+                </button>
               </div>
             </div>
             <div class="media-pick-search-row">
@@ -1162,6 +1167,36 @@ ${read('css/media-page.css')}
     });
     await page.locator('#mediaPickSubField').waitFor();
     assert.equal(await page.locator('#mediaPickSub option[value="teaser"]').textContent(), '티저');
+    assert.match(await page.locator('#mediaPickAll').getAttribute('class'), /site-btn--primary/);
+    assert.match(await page.locator('#mediaPickClear').getAttribute('class'), /site-btn--primary/);
+    const pickLayout = await page.evaluate(() => {
+      const box = (node) => node.getBoundingClientRect();
+      const tabs = box(document.querySelector('.media-pick-tabs'));
+      const filters = box(document.querySelector('.media-pick-filters'));
+      const tabPills = [...document.querySelectorAll('.media-pick-tabs > .objekt-filter')].map(box);
+      const filterPills = [...document.querySelectorAll('.media-pick-filters > .objekt-filter')].map(box);
+      const edge = (pill, control) => {
+        const pad = parseFloat(getComputedStyle(pill).paddingRight);
+        return box(pill).right - box(control).right - pad;
+      };
+      return {
+        tabsWidth: tabs.width,
+        tabWidths: tabPills.map((item) => item.width),
+        filtersWidth: filters.width,
+        filterWidths: filterPills.map((item) => item.width),
+        dateGap: edge(document.querySelector('.media-pick-filters .ar-date-filter'), document.querySelector('.media-pick-filters .ar-date-toggle')),
+        memberGap: edge(document.querySelector('.media-pick-filters .ar-member-filter'), document.querySelector('.media-pick-filters .ar-member-toggle')),
+        sortGap: edge(document.querySelector('.media-pick-filters .ar-sort'), document.querySelector('.media-pick-filters .ar-sort-control')),
+        tabGap: edge(document.querySelector('.media-pick-tabs .ar-sort'), document.querySelector('.media-pick-tabs .ar-sort-control'))
+      };
+    });
+    assert.ok(Math.abs(pickLayout.tabWidths[0] - pickLayout.tabWidths[1]) < 2, '분류 and 속탭 should split the row');
+    assert.ok(pickLayout.tabWidths[0] + pickLayout.tabWidths[1] > pickLayout.tabsWidth - 20);
+    assert.equal(pickLayout.filterWidths.length, 3);
+    assert.ok(Math.max(...pickLayout.filterWidths) - Math.min(...pickLayout.filterWidths) < 4, 'sort, date, and member should share the row');
+    assert.ok(pickLayout.filterWidths.reduce((sum, width) => sum + width, 0) > pickLayout.filtersWidth - 24);
+    assert.ok(pickLayout.dateGap < 3 && pickLayout.memberGap < 3 && pickLayout.sortGap < 3 && pickLayout.tabGap < 3);
+    await page.locator('#mediaPickModal .site-modal-panel').screenshot({ path: path.join(artifactDir, 'media-pick-toolbar.png') });
     assert.equal(await page.locator('#mediaPickReset').isVisible(), true);
     await page.locator('#mediaPickSearch').fill('없는영상');
     await page.locator('#mediaPickReset').click();
