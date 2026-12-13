@@ -696,8 +696,12 @@ public class MediaService {
         return true;
     }
 
-    /** 설명·출연·날짜는 그대로 두고 탭만 옮긴다. 새 탭에 없는 속탭은 비운다. */
+    /** 설명·출연·날짜는 그대로 두고 탭만 옮긴다. 속탭을 비우면 전체로 둔다. */
     public boolean assignTabs(List<String> youtubeIds, String tab) {
+        return assignTabs(youtubeIds, tab, null);
+    }
+
+    public boolean assignTabs(List<String> youtubeIds, String tab, String subsection) {
         String next = mediaTab(tab);
         if (next == null || youtubeIds == null || youtubeIds.isEmpty()) return false;
         boolean changed = false;
@@ -708,7 +712,9 @@ public class MediaService {
             Media row = existing.get();
             row.setTab(visibleTab(next, row.getMediaTitle(), true));
             row.setAdminClassified(true);
-            String kept = storedSubsection(row.getTab(), row.getSubsection());
+            String kept = subsection == null
+                    ? storedSubsection(row.getTab(), row.getSubsection())
+                    : adminSubsection(row.getTab(), subsection);
             row.setSubsection(kept == null ? "" : kept);
             changed = true;
         }

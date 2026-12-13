@@ -21,7 +21,7 @@
 {{>layout/header}}
 {{/resultsPartial}}
 
-<main class="media-shell" data-catalog-revision="{{mediaCatalogRevision}}" data-current-page="{{mediaCurrentPage}}">
+<main class="media-shell" data-catalog-revision="{{mediaCatalogRevision}}" data-current-page="{{mediaCurrentPage}}"{{#isAll}} data-media-initial{{/isAll}}>
     <header class="media-intro">
         <p class="media-crumb">미디어  /  공식 미디어</p>
         <div class="media-intro__row">
@@ -35,9 +35,9 @@
                         <path d="M10 9.15v5.7l5.4-2.85L10 9.15z" fill="#fff"></path>
                     </svg>
                 </a>
-                <button type="button" class="ar-submit site-btn site-btn--primary" id="mediaAddOpen" data-admin-only>미디어 추가</button>
-                <button type="button" class="ar-submit site-btn" id="mediaNavOpen" data-admin-only>탭 관리</button>
-                <button type="button" class="ar-submit site-btn" id="mediaTabMove" data-admin-only aria-pressed="false">탭 바꾸기</button>
+                <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaAddOpen" data-admin-only>미디어 추가</button>
+                <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaNavOpen" data-admin-only>탭 관리</button>
+                <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaTabMove" data-admin-only aria-pressed="false">탭 바꾸기</button>
             </div>
         </div>
     </header>
@@ -46,7 +46,7 @@
         <div class="media-tab-bar">
             <nav class="site-section-tabs media-tabs" aria-label="미디어 카테고리">
                 {{#navItems}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}{{#hasSubs}} data-media-subtab-trigger aria-expanded="false"{{#active}} aria-controls="mediaSubtabMenu"{{/active}}{{/hasSubs}}>
+                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#current}}aria-current="page"{{/current}}{{#hasSubs}} data-media-subtab-trigger aria-expanded="false"{{#subParam}} data-media-sub-param="{{subParam}}"{{/subParam}}{{#active}} aria-controls="mediaSubtabMenu"{{/active}}{{/hasSubs}}>
                     {{label}}
                 </a>
                 {{/navItems}}
@@ -54,7 +54,7 @@
             {{#subtabMenu}}
             <div class="header-dropdown {{spanClass}}" id="mediaSubtabMenu" role="group" aria-label="{{groupLabel}}" hidden>
                 {{#subs}}
-                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#active}}aria-current="page"{{/active}}>{{label}}</a>
+                <a class="site-section-tab{{#active}} is-active{{/active}}" href="{{href}}" {{#color}}data-media-color="{{color}}" style="--media-nav-color: {{color}}"{{/color}} {{#current}}aria-current="page"{{/current}}{{#pressed}} aria-pressed="true"{{/pressed}}>{{label}}</a>
                 {{/subs}}
             </div>
             {{/subtabMenu}}
@@ -65,9 +65,9 @@
                 <input type="hidden" name="tab" value="{{currentTab}}">
                 {{#fiveMediaColumns}}<input type="hidden" name="cols" value="5">{{/fiveMediaColumns}}
                 {{#legacyShortsFilter}}<input type="hidden" name="kind" value="shorts">{{/legacyShortsFilter}}
-                {{#hasSignalEra}}<input type="hidden" name="era" value="{{signalEra}}">{{/hasSignalEra}}
-                {{#hasShortsCategory}}<input type="hidden" name="shortsCategory" value="{{shortsCategory}}">{{/hasShortsCategory}}
-                {{#hasSubsection}}<input type="hidden" name="sub" value="{{subsection}}">{{/hasSubsection}}
+                {{#selectedEras}}<input type="hidden" name="era" value="{{.}}">{{/selectedEras}}
+                {{#selectedShorts}}<input type="hidden" name="shortsCategory" value="{{.}}">{{/selectedShorts}}
+                {{#selectedSubs}}<input type="hidden" name="sub" value="{{.}}">{{/selectedSubs}}
                 <div id="mediaMemberInputs">
                     {{#selectedMembers}}
                     <input type="hidden" name="members" value="{{.}}">
@@ -107,8 +107,15 @@
                                 {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
                             {{/partials/ui/search-control}}
                         </details>
-                        <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
+                        <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{subsectionQuery}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
                         <div class="media-search-actions" data-media-search-actions></div>
+                        <label class="ar-density media-cols" data-media-cols-filter>
+                            <select id="mediaArchiveCols" data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 {{mediaArchiveColumns}}줄">
+                                <option value="3"{{^fiveMediaColumns}} selected{{/fiveMediaColumns}}>3줄</option>
+                                <option value="4">4줄</option>
+                                <option value="5"{{#fiveMediaColumns}} selected{{/fiveMediaColumns}}>5줄</option>
+                            </select>
+                        </label>
                     </div>
                 </div>
             </form>
@@ -116,6 +123,8 @@
                 <p class="media-tab-move__count" id="mediaTabMoveCount" aria-live="polite">0개 선택</p>
                 <label class="media-tab-move__field" for="mediaTabMoveSelect">옮길 탭</label>
                 <select id="mediaTabMoveSelect"></select>
+                <label class="media-tab-move__field" id="mediaTabMoveSubField" for="mediaTabMoveSub" hidden>옮길 속탭</label>
+                <select id="mediaTabMoveSub" hidden disabled></select>
                 <button type="button" class="site-btn site-btn--primary site-btn--sm" id="mediaTabMoveApply" disabled>적용</button>
                 <button type="button" class="site-btn site-btn--sm" id="mediaTabMoveCancel">취소</button>
             </div>
@@ -171,19 +180,6 @@
     <section class="media-archive" aria-label="유튜브 및 미디어 아카이브">
         <div class="ar-section-title media-archive__head">
             <h2>유튜브 아카이브</h2>
-            <div class="media-cols" data-media-cols-filter>
-                <button type="button" class="media-cols-toggle" data-media-cols-toggle
-                        aria-label="한 줄에 볼 영상 수" aria-expanded="false" aria-haspopup="listbox"
-                        aria-controls="mediaArchiveColsMenu">
-                    <span class="media-cols-icon" aria-hidden="true"><span></span><span></span><span></span></span>
-                    <span class="media-sr" data-media-cols-label>{{mediaArchiveColumns}}줄</span>
-                </button>
-                <div id="mediaArchiveColsMenu" class="media-cols-menu" data-media-cols-menu hidden role="listbox" aria-label="한 줄에 볼 영상 수">
-                    <button type="button" class="media-cols-option" data-media-cols-option="3" role="option">3줄</button>
-                    <button type="button" class="media-cols-option" data-media-cols-option="4" role="option">4줄</button>
-                    <button type="button" class="media-cols-option" data-media-cols-option="5" role="option">5줄</button>
-                </div>
-            </div>
         </div>
         <div class="media-grid" data-cols="{{mediaArchiveColumns}}">
             {{#videos}}

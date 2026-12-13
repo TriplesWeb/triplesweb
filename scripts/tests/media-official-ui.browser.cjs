@@ -110,17 +110,13 @@ ${read('css/media-page.css')}
   <section class="media-archive">
     <div class="media-archive__head">
       <h2>유튜브 아카이브</h2>
-      <div class="media-cols" data-media-cols-filter>
-        <button type="button" class="media-cols-toggle" data-media-cols-toggle aria-label="한 줄에 볼 영상 수" aria-expanded="false" aria-haspopup="listbox" aria-controls="mediaArchiveColsMenu">
-          <span class="media-cols-icon" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span class="media-sr" data-media-cols-label>3줄</span>
-        </button>
-        <div id="mediaArchiveColsMenu" class="media-cols-menu" data-media-cols-menu hidden role="listbox" aria-label="한 줄에 볼 영상 수">
-          <button type="button" class="media-cols-option" data-media-cols-option="3" role="option">3줄</button>
-          <button type="button" class="media-cols-option" data-media-cols-option="4" role="option">4줄</button>
-          <button type="button" class="media-cols-option" data-media-cols-option="5" role="option">5줄</button>
-        </div>
-      </div>
+      <label class="ar-density media-cols" data-media-cols-filter>
+        <select data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 3줄">
+          <option value="3" selected>3줄</option>
+          <option value="4">4줄</option>
+          <option value="5">5줄</option>
+        </select>
+      </label>
     </div>
     <div class="media-grid" data-cols="3">
       <article class="media-card">
@@ -327,7 +323,7 @@ async function verifyLiveListing(browser) {
     releaseSlow();
     await admin.getByRole('link', { name: '도쿄 HAUS' }).click();
     await admin.getByRole('heading', { name: '도쿄 HAUS 목록' }).waitFor();
-    assert.equal(await admin.locator('#mediaSubtabMenu[hidden]').count(), 1);
+    assert.equal(await admin.locator('#mediaSubtabMenu:not([hidden])').count(), 1);
     await admin.goBack();
     await admin.getByRole('heading', { name: 'SIGNAL 전체' }).waitFor();
     await admin.goForward();
@@ -855,37 +851,20 @@ async function verifyMediaManagement(browser, artifactDir) {
     assert.equal(await still.evaluate((img) => img.src.includes('image-upload-pending')), false);
     assert.equal(await page.locator('.media-channel').getAttribute('aria-label'), 'YouTube 채널');
     assert.equal(await page.locator('.media-channel').evaluate(link => getComputedStyle(link).borderTopWidth), '0px');
-    assert.equal(await page.locator('.media-cols-icon span').count(), 3);
-    assert.equal(await page.locator('[data-media-cols-option]').count(), 3);
-    assert.deepEqual(await page.locator('[data-media-cols-option]').allTextContents(), ['3줄', '4줄', '5줄']);
+    const cols = page.locator('[data-media-cols-select]');
+    assert.deepEqual(await cols.locator('option').allTextContents(), ['3줄', '4줄', '5줄']);
+    assert.equal(await cols.inputValue(), '3');
     assert.equal(await page.locator('.media-grid').getAttribute('data-cols'), '3');
     assert.equal(await page.locator('.media-card .media-card__members').count(), 0);
     await page.locator('.media-channel').screenshot({ path: path.join(artifactDir, 'media-youtube-icon-button.png') });
-    await page.locator('.media-archive__head').screenshot({ path: path.join(artifactDir, 'media-archive-density-closed.png') });
-    await page.locator('[data-media-cols-toggle]').click();
-    await page.locator('[data-media-cols-menu]:not([hidden])').waitFor();
-    const density = await page.locator('[data-media-cols-filter]').boundingBox();
-    assert.ok(density, 'density control should be visible');
-    await page.screenshot({
-      path: path.join(artifactDir, 'media-archive-cols-open-clip.png'),
-      clip: {
-        x: Math.max(0, density.x - 90),
-        y: Math.max(0, density.y - 12),
-        width: 200,
-        height: 180
-      }
-    });
-    await page.locator('[data-media-cols-menu]').screenshot({ path: path.join(artifactDir, 'media-archive-cols-menu.png') });
-    await page.locator('[data-media-cols-option="4"]').click();
+    await page.locator('[data-media-cols-filter]').screenshot({ path: path.join(artifactDir, 'media-archive-density-closed.png') });
+    await cols.selectOption('4');
     assert.equal(await page.locator('.media-grid').getAttribute('data-cols'), '4');
-    assert.equal(await page.locator('[data-media-cols-label]').textContent(), '4줄');
-    assert.equal(await page.locator('[data-media-cols-menu]').evaluate((node) => node.hidden), true);
-    await page.locator('[data-media-cols-toggle]').click();
-    await page.locator('[data-media-cols-option="5"]').click();
+    assert.equal(await cols.inputValue(), '4');
+    await cols.selectOption('5');
     await page.waitForURL('**/media/official?**cols=5');
     assert.equal(await page.locator('.media-grid article.media-card').count(), 30);
-    await page.locator('[data-media-cols-toggle]').click();
-    await page.locator('[data-media-cols-option="4"]').click();
+    await cols.selectOption('4');
     await page.waitForURL((url) => !url.searchParams.has('cols'));
     assert.equal(await page.locator('.media-grid article.media-card').count(), 1);
     await page.locator('#mediaFilterForm .ar-date-toggle').click();
@@ -1339,6 +1318,47 @@ ${read('css/media-page.css')}
     assert.equal(desktopLayout.border, mobileLayout.subBorder);
     assert.equal(desktopLayout.groupBorder, mobileLayout.groupBorder);
     await subtabPage.locator('.media-filters').screenshot({ path: path.join(artifactDir, 'media-subtabs-desktop.png') });
+
+    const multiRequest = subtabPage.waitForRequest((request) => {
+      const params = new URL(request.url()).searchParams;
+      return params.getAll('sub').includes('inkigayo') && params.getAll('sub').includes('showchamp');
+    });
+    await subtabPage.getByRole('link', { name: '쇼챔', exact: true }).click();
+    await multiRequest;
+    await subtabPage.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
+    await subtabPage.evaluate(() => {
+      const current = new URL('/media/official?tab=music', location.href);
+      ['theshow', 'showchamp', 'mcountdown', 'musicbank', 'musiccore', 'inkigayo', 'other', 'special'].forEach((key) => {
+        current.searchParams.append('sub', key);
+      });
+      history.replaceState({}, '', current.pathname + current.search);
+    });
+    const everyRequest = subtabPage.waitForRequest((request) => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('tab') === 'music' && params.getAll('sub').length === 0;
+    });
+    await subtabPage.getByRole('link', { name: '연말', exact: true }).click();
+    await everyRequest;
+    await subtabPage.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
+
+    await toolbar.getByRole('searchbox').click();
+    await subMenu.waitFor({ state: 'hidden' });
+    await subtabPage.evaluate(() => {
+      document.querySelector('main.media-shell').setAttribute('data-media-initial', '');
+      const node = document.createElement('script');
+      node.id = 'mediaNavChoices';
+      node.type = 'application/json';
+      node.textContent = JSON.stringify({ mv: [{ key: 'teaser', label: '티저', color: '#3C68FE' }] });
+      document.body.append(node);
+      const mv = document.querySelector('a[href="/media/official?tab=mv"]');
+      mv.setAttribute('data-media-subtab-trigger', '');
+      mv.dataset.mediaSubParam = 'sub';
+    });
+    await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
+    await subtabPage.locator('#mediaSubtabMenu').waitFor();
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu a').nth(1).textContent(), '티저');
+    await subtabPage.mouse.move(0, 0);
+    await subtabPage.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
 
     await toolbar.getByRole('searchbox').click();
     await subMenu.waitFor({ state: 'hidden' });

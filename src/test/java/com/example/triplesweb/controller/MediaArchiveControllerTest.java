@@ -253,9 +253,8 @@ class MediaArchiveControllerTest {
         assertThat(document.select("#mediaEditTab option")).hasSize(9);
         assertThat(document.select("#mediaPickMemberToggle")).hasSize(1);
         assertThat(document.select("#mediaPickMemberModal")).hasSize(1);
-        assertThat(document.select(".media-cols-icon span")).hasSize(3);
-        assertThat(document.select("[data-media-cols-option]")).hasSize(3);
-        assertThat(document.select("[data-media-cols-option]").eachText()).containsExactly("3줄", "4줄", "5줄");
+        assertThat(document.select("[data-media-cols-select] option").eachText()).containsExactly("3줄", "4줄", "5줄");
+        assertThat(document.select("[data-media-cols-select] option[selected]").attr("value")).isEqualTo("3");
         assertThat(document.select(".media-feature__head h2").text()).isEqualTo("재생목록");
         assertThat(document.select(".media-channel").attr("aria-label")).isEqualTo("YouTube 채널");
         assertThat(document.select(".media-channel").text().trim()).isEmpty();
@@ -1035,6 +1034,45 @@ class MediaArchiveControllerTest {
         mvc.perform(get("/media/official").param("tab", "signal").param("go", "2").param("q", "코토네"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/media/official?tab=signal&q=%EC%BD%94%ED%86%A0%EB%84%A4&page=2"));
+    }
+
+    @Test
+    void sameTabCanFilterSeveralSubsectionsAndAllOfThemReturnsToTheWholeTab() throws Exception {
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "sub", "media-subtabs", "외부 콘텐츠 분류",
+                        List.of(new MediaNavService.SubDef("trip", "수학여행"),
+                                new MediaNavService.SubDef("guest", "게스트"),
+                                new MediaNavService.SubDef("live", "라이브")))
+        )));
+        MediaDto trip = video(70, "external", "강화도 수학여행", "27:14", "2024-05-07");
+        trip.setSubsection("trip");
+        MediaDto guest = video(71, "external", "게스트 영상", "4:00", "2024-05-08");
+        guest.setSubsection("guest");
+        MediaDto live = video(72, "external", "라이브 영상", "5:00", "2024-05-09");
+        live.setSubsection("live");
+        MediaDto whole = video(73, "external", "전체로 둔 영상", "2:00", "2024-05-10");
+        whole.setSubsection("");
+        when(media.allByTab("external")).thenReturn(List.of(trip, guest, live, whole));
+
+        String two = mvc.perform(get("/media/official").param("tab", "external")
+                        .param("sub", "trip").param("sub", "guest"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document filtered = Jsoup.parse(two);
+        assertThat(filtered.select(".media-archive .media-card__title").eachText())
+                .containsExactlyInAnyOrder("강화도 수학여행", "게스트 영상");
+        assertThat(filtered.select(".media-subtabs a[aria-pressed=true]").eachText())
+                .containsExactlyInAnyOrder("수학여행", "게스트");
+        assertThat(filtered.select(".media-subtabs a[aria-current=page]")).isEmpty();
+        assertThat(filtered.select("input[name=sub]").eachAttr("value")).containsExactlyInAnyOrder("trip", "guest");
+
+        String all = mvc.perform(get("/media/official").param("tab", "external")
+                        .param("sub", "trip").param("sub", "guest").param("sub", "live"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.jsoup.nodes.Document wholePage = Jsoup.parse(all);
+        assertThat(wholePage.select(".media-archive .media-card__title").eachText())
+                .containsExactlyInAnyOrder("강화도 수학여행", "게스트 영상", "라이브 영상", "전체로 둔 영상");
+        assertThat(wholePage.select(".media-subtabs a[aria-current=page]").text()).isEqualTo("전체");
+        assertThat(wholePage.select("input[name=sub]")).isEmpty();
     }
 
     private static MediaDto video(int index, String duration) {

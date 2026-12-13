@@ -23,9 +23,9 @@
         {{#to}}<input type="hidden" name="to" value="{{to}}">{{/to}}
         {{#selectedMembers}}<input type="hidden" name="members" value="{{.}}">{{/selectedMembers}}
         {{#legacyShortsFilter}}<input type="hidden" name="kind" value="shorts">{{/legacyShortsFilter}}
-        {{#hasSignalEra}}<input type="hidden" name="era" value="{{signalEra}}">{{/hasSignalEra}}
-        {{#hasShortsCategory}}<input type="hidden" name="shortsCategory" value="{{shortsCategory}}">{{/hasShortsCategory}}
-        {{#hasSubsection}}<input type="hidden" name="sub" value="{{subsection}}">{{/hasSubsection}}
+        {{#selectedEras}}<input type="hidden" name="era" value="{{.}}">{{/selectedEras}}
+        {{#selectedShorts}}<input type="hidden" name="shortsCategory" value="{{.}}">{{/selectedShorts}}
+        {{#selectedSubs}}<input type="hidden" name="sub" value="{{.}}">{{/selectedSubs}}
         <span class="ar-page-jump-meta">{{mediaPageDisplay}}{{#mediaPastEnd}}페이지{{/mediaPastEnd}}{{^mediaPastEnd}}<span aria-hidden="true">/</span>{{mediaTotalPages}}{{/mediaPastEnd}}</span>
         <label class="ar-page-jump-field">
             <span class="visually-hidden">이동할 페이지</span>
