@@ -1,18 +1,15 @@
 package com.example.triplesweb.service;
 
-import com.example.triplesweb.entity.MediaRemoval;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaTab;
-import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.entity.MediaFancamChannel;
 import com.example.triplesweb.repository.MediaFancamChannelRepository;
 import com.example.triplesweb.repository.MediaRepository;
-import com.example.triplesweb.repository.MediaRemovalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +28,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -52,8 +48,6 @@ public class ExternalMediaReview {
     private final PlatformTransactionManager transactionManager;
     private final MediaCatalogCache catalogCache;
     private final MediaShortsPolicy shortsPolicy;
-    private final LocalMediaCatalog localCatalog;
-    private final MediaRemovalRepository removals;
     private final MediaFancamChannelRepository fancamChannels;
 
     @Value("${media.sync.external-handles:1theKOriginals,SBSKPOP,SBSKPOP_ZOOM,MBCkpop,KBSKpop,Mnet,MnetM2,ALLTHEKPOP,thekpop}")
@@ -126,15 +120,8 @@ public class ExternalMediaReview {
                             Timestamp.from(now.plus(UNAVAILABLE_RETRY)), candidate.id());
                     counts.deferred++;
                     continue;
-                } else if (keep) {
-                    counts.kept++;
-                } else {
-                    if (localCatalog.findOne(row.getYoutubeId()).isPresent()) {
-                        removals.save(new MediaRemoval(row.getYoutubeId().toLowerCase(Locale.ROOT)));
-                    }
-                    media.delete(row);
-                    counts.deleted++;
                 }
+                counts.kept++;
                 finish(candidate.id());
             }
             if (totals.values().stream().anyMatch(counts -> counts.deleted > 0)) catalogCache.evictAfterCommit();

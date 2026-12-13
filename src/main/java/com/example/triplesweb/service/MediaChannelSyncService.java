@@ -793,7 +793,8 @@ public class MediaChannelSyncService {
             YoutubeDataApiClient.ChannelVideo video = live.get(media.getYoutubeId().toLowerCase(Locale.ROOT));
             if (video == null) continue;
             boolean storedOfficial = !blank(media.getChannelId()) && media.getChannelId().equalsIgnoreCase(channelId);
-            boolean liveOfficial = shortsPolicy.officialChannel(video.channelId());
+            boolean liveOfficial = shortsPolicy.officialChannel(video.channelId())
+                    || MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId);
             if (storedOfficial || liveOfficial) continue;
             if (MediaHashtags.reviewedFanChannel(video.channelId())
                     || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), null)) {

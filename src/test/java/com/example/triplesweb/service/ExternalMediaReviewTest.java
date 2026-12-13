@@ -1,10 +1,8 @@
 package com.example.triplesweb.service;
 
-import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
-import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.repository.ArtistRepository;
@@ -26,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import javax.sql.DataSource;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -105,30 +102,28 @@ class ExternalMediaReviewTest {
                         original(smallLong, "small", "tripleS official", "#트리플에스"), original(unknownLong, "hidden", "")),
                 List.of(api(unavailable, ""), api(shortMissing, ""), original(unknownLong, "hidden", "")));
         var cache = new MediaCatalogCache();
-        String initialRevision = cache.revision();
         var policy = new MediaShortsPolicy(youtube);
         ReflectionTestUtils.setField(policy, "officialChannelId", "official");
-        var localCatalog = mock(LocalMediaCatalog.class);
-        when(localCatalog.findOne(smallLong.getYoutubeId())).thenReturn(Optional.of(MediaDto.builder().build()));
         var fancam = mock(MediaFancamChannelRepository.class);
         when(fancam.findAll()).thenReturn(List.of());
-        var review = new ExternalMediaReview(jdbc, media, artists, youtube, transactions, cache, policy, localCatalog, removals, fancam);
+        var review = new ExternalMediaReview(jdbc, media, artists, youtube, transactions, cache, policy, fancam);
         String makeReviewDue = "UPDATE media_external_review SET retry_at = TIMESTAMP '2000-01-01 00:00:00'";
 
         jdbc.update(makeReviewDue);
         review.reviewBatch();
-        assertThat(cache.revision()).isNotEqualTo(initialRevision);
-        assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder(
-                title.getYoutubeId(), unavailable.getYoutubeId(),
+        assertThat(media.findAllYoutubeIds()).contains(
+                title.getYoutubeId(), tagged.getYoutubeId(), unrelated.getYoutubeId(), unavailable.getYoutubeId(),
                 broadcast.getYoutubeId(), laterManual.getYoutubeId(), officialShort.getYoutubeId(),
-                shortTagged.getYoutubeId(), shortMissing.getYoutubeId(), unknownLong.getYoutubeId());
+                shortTagged.getYoutubeId(), shortWrong.getYoutubeId(), shortNoGroup.getYoutubeId(),
+                shortMissing.getYoutubeId(), shortSmall.getYoutubeId(), shortKorean.getYoutubeId(),
+                smallLong.getYoutubeId(), unknownLong.getYoutubeId());
         assertThat(jdbc.queryForList("SELECT media_id FROM media_external_review", Long.class))
                 .containsExactlyInAnyOrder(title.getId(), unavailable.getId(), shortMissing.getId(), unknownLong.getId());
-        assertThat(removals.findRemovedYoutubeIds()).containsExactly(smallLong.getYoutubeId());
+        assertThat(removals.findRemovedYoutubeIds()).isEmpty();
 
         jdbc.update(makeReviewDue);
         review.reviewBatch();
-        assertThat(media.findAllYoutubeIds()).doesNotContain(unavailable.getYoutubeId(), shortMissing.getYoutubeId());
+        assertThat(media.findAllYoutubeIds()).contains(unavailable.getYoutubeId(), shortMissing.getYoutubeId());
         assertThat(jdbc.queryForList("SELECT media_id FROM media_external_review", Long.class))
                 .containsExactlyInAnyOrder(title.getId(), unknownLong.getId());
     }
