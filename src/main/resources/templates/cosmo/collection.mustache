@@ -40,7 +40,6 @@
     {{#hasCollection}}
     <section class="gv-panel gv-headline">
         <div class="cosmo-account-profile">
-            {{#hasProfileImage}}<img src="{{profileImageUrl}}" alt="" referrerpolicy="no-referrer">{{/hasProfileImage}}
             <div>
                 <h1>{{nickname}}</h1>
                 <p>보유 오브젝트 <strong>{{ownedCount}}</strong>개{{#hasActiveFilters}} · 필터 결과 <strong id="collection-filtered-count">{{filteredCount}}</strong>개{{/hasActiveFilters}}</p>
@@ -179,6 +178,12 @@
         </form>
     </section>
     <div class="objekt-result-bar collection-result-bar">
+        <p id="collection-result-summary" class="collection-result-summary text-sm text-slate-400 min-w-0"
+           data-result-count="{{filteredCount}}" data-all-count="{{ownedCount}}" data-loaded="{{loadedCount}}">
+            <span>검색 결과</span>
+            <strong class="text-[#00f5d4]">{{filteredCount}}</strong>
+            <span>개</span>
+        </p>
         <div class="objekt-cols-control" id="collection-cols-dropdown" data-objekt-cols-filter>
             <button type="button" class="objekt-cols-toggle" data-objekt-cols-toggle aria-label="열 수" aria-expanded="false" aria-haspopup="listbox" aria-controls="collection-cols-menu">
                 <span class="objekt-cols-icon" aria-hidden="true"><span></span><span></span><span></span></span>
@@ -256,6 +261,7 @@
   const statusEl = document.getElementById('collection-scroll-status');
   const spinner = document.getElementById('collection-scroll-spinner');
   const filteredCountEl = document.getElementById('collection-filtered-count');
+  const resultSummaryEl = document.getElementById('collection-result-summary');
   let filtersReady = false;
   let filterTimer;
   let listAbort;
@@ -558,6 +564,13 @@
   function updateStatus() {
     if (empty) empty.classList.toggle('is-hidden', loadedCount > 0 || pending);
     if (filteredCountEl) filteredCountEl.textContent = String(filteredCount);
+    if (resultSummaryEl) {
+      resultSummaryEl.dataset.loaded = String(loadedCount);
+      resultSummaryEl.dataset.resultCount = String(filteredCount);
+      resultSummaryEl.dataset.allCount = String(ownedCount);
+      const strong = resultSummaryEl.querySelector('strong');
+      if (strong) strong.textContent = String(filteredCount);
+    }
     if (!statusEl) return;
     if (loadError) statusEl.textContent = loadError;
     else if (loading || pending) statusEl.textContent = '불러오는 중…';

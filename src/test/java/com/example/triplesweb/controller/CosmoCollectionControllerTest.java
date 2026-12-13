@@ -50,7 +50,8 @@ class CosmoCollectionControllerTest {
     @Test void cardsRenderCollectionSerialAndMenuIsSecondOnBothLayouts() throws Exception {
         var view = new java.util.LinkedHashMap<String, Object>();
         view.put("nickname", "테스트");
-        view.put("hasProfileImage", false);
+        view.put("hasProfileImage", true);
+        view.put("profileImageUrl", "https://example.com/profile-avatar.png");
         view.put("ownedCount", 1);
         view.put("filteredCount", 1);
         view.put("hasCards", true);
@@ -118,6 +119,9 @@ class CosmoCollectionControllerTest {
                 .andExpect(content().string(containsString("firstPageKey")))
                 .andExpect(content().string(containsString("id=\"collection-kind-select\"")))
                 .andExpect(content().string(containsString("id=\"collection-kind-by-class\"")))
+                .andExpect(content().string(containsString("id=\"collection-result-summary\"")))
+                .andExpect(content().string(containsString("data-result-count=\"1\"")))
+                .andExpect(content().string(not(containsString("https://example.com/profile-avatar.png"))))
                 .andExpect(content().string(containsString("\"Double\":[\"367Z\"]")))
                 .andExpect(content().string(containsString("value=\"전체\"")))
                 .andExpect(content().string(not(containsString("오브젝트 상세 보기"))))
