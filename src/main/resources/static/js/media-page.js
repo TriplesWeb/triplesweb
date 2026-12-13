@@ -206,24 +206,28 @@
         if (current === tab) setSubtabMenu(true);
     }
 
-    let hoverCloseTimer = 0;
     document.addEventListener('mouseover', (event) => {
         if (!mediaInitial()) return;
         const link = event.target.closest?.('nav.media-tabs a[data-media-subtab-trigger]');
         if (!link) return;
-        window.clearTimeout(hoverCloseTimer);
         showHoverSubtabs(link);
     });
-    document.addEventListener('mouseout', (event) => {
-        if (!mediaInitial()) return;
-        const bar = event.target.closest?.('.media-tab-bar');
-        if (!bar) return;
-        const next = event.relatedTarget;
-        if (next && bar.contains(next)) return;
-        hoverCloseTimer = window.setTimeout(() => {
-            if (mediaInitial()) setSubtabMenu(false);
-        }, 160);
-    });
+
+    function keepOpenSubtabMenu(tabBar, nextTabBar) {
+        const liveMenu = tabBar.querySelector('#mediaSubtabMenu');
+        const nextMenu = nextTabBar.querySelector('#mediaSubtabMenu');
+        const liveNav = tabBar.querySelector('nav.media-tabs');
+        const nextNav = nextTabBar.querySelector('nav.media-tabs');
+        if (!liveMenu || liveMenu.hidden || !nextMenu || !liveNav || !nextNav) return false;
+        liveNav.replaceWith(document.importNode(nextNav, true));
+        liveMenu.className = nextMenu.className;
+        liveMenu.classList.add('is-open');
+        liveMenu.hidden = false;
+        liveMenu.setAttribute('aria-label', nextMenu.getAttribute('aria-label') || '');
+        liveMenu.replaceChildren(...[...nextMenu.childNodes].map((node) => document.importNode(node, true)));
+        tabBar.querySelector('nav.media-tabs [aria-controls="mediaSubtabMenu"]')?.setAttribute('aria-expanded', 'true');
+        return true;
+    }
 
     function placeMediaLayout() {
         const nav = document.querySelector('nav.media-tabs');
@@ -541,10 +545,14 @@
                 swapSection(shell, nextShell, 'media-archive');
                 placeSearchAdmin();
                 swapSection(shell, nextShell, 'media-shorts');
+                let keptSubtabs = false;
                 if (!sameListing) {
                     const tabBar = shell.querySelector('.media-tab-bar');
                     const nextTabBar = nextShell.querySelector('.media-tab-bar');
-                    if (tabBar && nextTabBar) tabBar.replaceWith(document.importNode(nextTabBar, true));
+                    if (tabBar && nextTabBar) {
+                        keptSubtabs = openSubtabs && keepOpenSubtabMenu(tabBar, nextTabBar);
+                        if (!keptSubtabs) tabBar.replaceWith(document.importNode(nextTabBar, true));
+                    }
                     const choices = document.getElementById('mediaNavChoices');
                     const nextChoices = doc.getElementById('mediaNavChoices');
                     if (choices && nextChoices) choices.textContent = nextChoices.textContent;
@@ -553,9 +561,12 @@
                 }
                 placeMediaLayout();
                 const tabNow = nextUrl.searchParams.get('tab') || 'all';
-                if (tabNow === 'all') shell.setAttribute('data-media-initial', '');
+                const keepInitialHover = shell.hasAttribute('data-media-initial') &&
+                    (tabNow === 'all' || openSubtabs || keepSubtabs);
+                if (keepInitialHover) shell.setAttribute('data-media-initial', '');
                 else shell.removeAttribute('data-media-initial');
-                if (openSubtabs) setSubtabMenu(true);
+                if (openSubtabs && !keptSubtabs) setSubtabMenu(true);
+                else if (keptSubtabs) positionSubtabMenu();
                 else if (pinnedTab) restoreSubtabs(pinnedTab);
                 const catalog = document.getElementById('mediaCatalog');
                 const nextCatalog = doc.getElementById('mediaCatalog');
@@ -844,13 +855,18 @@
             const pager = !!link.closest('.ar-pager');
             const focusTabs = !!link.closest('nav.media-tabs, #mediaSubtabMenu');
             const hasSubtabs = link.hasAttribute('data-media-subtab-trigger');
+            const fromSubtab = !!link.closest('#mediaSubtabMenu');
             event.preventDefault();
             if (hasSubtabs && link.getAttribute('aria-current') === 'page') {
                 setSubtabMenu(link.getAttribute('aria-expanded') !== 'true');
                 return;
             }
-            setSubtabMenu(false);
-            applyResults(link.href, { pager, focusTabs: focusTabs || link.matches('.ar-reset'), openSubtabs: hasSubtabs });
+            if (!hasSubtabs && !fromSubtab) setSubtabMenu(false);
+            applyResults(link.href, {
+                pager,
+                focusTabs: focusTabs || link.matches('.ar-reset'),
+                openSubtabs: hasSubtabs || fromSubtab
+            });
         });
         document.addEventListener('submit', (event) => {
             const jump = event.target.closest('form.ar-page-jump');

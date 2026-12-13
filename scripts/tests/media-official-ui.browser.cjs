@@ -1348,17 +1348,48 @@ ${read('css/media-page.css')}
       const node = document.createElement('script');
       node.id = 'mediaNavChoices';
       node.type = 'application/json';
-      node.textContent = JSON.stringify({ mv: [{ key: 'teaser', label: '티저', color: '#3C68FE' }] });
+      node.textContent = JSON.stringify({
+        mv: [{ key: 'teaser', label: '티저', color: '#3C68FE' }],
+        behind: [{ key: 'practice', label: '연습', color: '#FF4623' }]
+      });
       document.body.append(node);
       const mv = document.querySelector('a[href="/media/official?tab=mv"]');
       mv.setAttribute('data-media-subtab-trigger', '');
       mv.dataset.mediaSubParam = 'sub';
+      const behind = document.querySelector('a[href="/media/official?tab=behind"]');
+      behind.setAttribute('data-media-subtab-trigger', '');
+      behind.dataset.mediaSubParam = 'sub';
     });
     await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
     await subtabPage.locator('#mediaSubtabMenu').waitFor();
     assert.equal(await subtabPage.locator('#mediaSubtabMenu a').nth(1).textContent(), '티저');
     await subtabPage.mouse.move(0, 0);
-    await subtabPage.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+    await subtabPage.waitForTimeout(250);
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu').isVisible(), true);
+    await subtabPage.getByRole('link', { name: '비하인드', exact: true }).hover();
+    await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '연습', exact: true }).waitFor();
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('aria-label'), '비하인드');
+    await subtabPage.getByRole('link', { name: 'MV', exact: true }).hover();
+    await subtabPage.locator('#mediaSubtabMenu').evaluate((node) => { node.dataset.keep = '1'; });
+    await subtabPage.unroute('https://media-subtabs.test/**');
+    await subtabPage.route('https://media-subtabs.test/**', (route) => {
+      const url = new URL(route.request().url());
+      const body = url.searchParams.get('sub') === 'teaser'
+        ? subtabFixture.replace('</main>', '<section class="media-archive"><p id="subtab-result">티저</p></section></main>')
+        : subtabFixture;
+      return route.fulfill({ contentType: 'text/html', body });
+    });
+    const subtabRequest = subtabPage.waitForRequest((request) => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('partial') === '1' && params.get('tab') === 'mv' && params.get('sub') === 'teaser';
+    });
+    await subtabPage.locator('#mediaSubtabMenu').getByRole('link', { name: '티저', exact: true }).click();
+    await subtabRequest;
+    await subtabPage.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
+    assert.equal(await subtabPage.locator('#subtab-result').textContent(), '티저');
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu').isVisible(), true);
+    assert.equal(await subtabPage.locator('#mediaSubtabMenu').getAttribute('data-keep'), '1');
+    assert.equal(await subtabPage.locator('main.media-shell').getAttribute('data-media-initial'), '');
 
     await toolbar.getByRole('searchbox').click();
     await subMenu.waitFor({ state: 'hidden' });
