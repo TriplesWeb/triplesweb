@@ -25,15 +25,26 @@
     function placeSearchAdmin() {
         const desktop = !compactMediaQuery.matches;
         if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
-        const slot = document.querySelector('[data-media-search-actions]');
+        const slot = document.querySelector('[data-media-archive-tools]');
         const home = document.querySelector('.media-intro__actions');
-        if (!slot || !home) return;
-        const target = desktop ? slot : home;
+        const target = desktop && slot ? slot : home;
+        if (!target) return;
+        const density = target.querySelector(':scope > .media-cols');
         ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'].forEach((id) => {
             const button = document.getElementById(id);
-            if (button && button.parentElement !== target) target.append(button);
+            if (!button || button.parentElement === target) return;
+            if (density) density.before(button);
+            else target.append(button);
         });
-        if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
+    }
+
+    function parkArchiveTools() {
+        const home = document.querySelector('.media-intro__actions');
+        if (!home) return;
+        ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'].forEach((id) => {
+            const button = document.getElementById(id);
+            if (button && button.parentElement !== home) home.append(button);
+        });
     }
 
     searchDisclosure?.addEventListener('toggle', () => {
@@ -526,7 +537,9 @@
                     capturePlaylist();
                     renderPlaylist();
                 }
+                parkArchiveTools();
                 swapSection(shell, nextShell, 'media-archive');
+                placeSearchAdmin();
                 swapSection(shell, nextShell, 'media-shorts');
                 if (!sameListing) {
                     const tabBar = shell.querySelector('.media-tab-bar');
