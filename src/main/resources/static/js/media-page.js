@@ -1984,9 +1984,49 @@
         return Boolean(tab || sub || query.trim() || from || to || pickSelectedMembers().length || (sort && sort !== 'latest'));
     }
 
+    function resetPickFilters() {
+        const tab = document.getElementById('mediaPickTab');
+        const search = document.getElementById('mediaPickSearch');
+        const sort = document.getElementById('mediaPickSort');
+        if (tab) {
+            tab.value = '';
+            tab.dispatchEvent(new Event('media-options'));
+        }
+        paintPickSubs();
+        if (search) search.value = '';
+        if (sort) {
+            sort.value = 'latest';
+            sort.dispatchEvent(new Event('media-options'));
+        }
+        pickDateFilter?.querySelectorAll('input[type="date"]').forEach((input) => {
+            input.value = '';
+            input.dispatchEvent(new Event('input'));
+        });
+        const picker = document.getElementById('media-pick-picker');
+        if (window.MemberPortraitPicker && picker) MemberPortraitPicker.setValues(picker, []);
+        const toggle = document.getElementById('mediaPickMemberToggle');
+        const count = document.getElementById('mediaPickMemberCount');
+        window.MemberSelectionSummary?.paintToggle(toggle, count, [], '멤버 선택');
+        toggle?.closest('.ar-member-filter')?.classList.remove('is-filtered');
+        if (pickDateFilter) applyPickDates();
+        else resetPickPage();
+    }
+
     function paintPickReset() {
-        const reset = document.getElementById('mediaPickReset');
-        if (reset) reset.hidden = !pickFiltersActive();
+        const row = document.querySelector('#mediaPickMini .media-pick-search-row');
+        const existing = document.getElementById('mediaPickReset');
+        if (!row || !pickFiltersActive()) {
+            existing?.remove();
+            return;
+        }
+        if (existing) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'site-btn site-btn--reset';
+        button.id = 'mediaPickReset';
+        button.textContent = '초기화';
+        button.addEventListener('click', resetPickFilters);
+        row.append(button);
     }
 
     function paintPickSubs() {
@@ -2203,33 +2243,6 @@
         pickFiltered().forEach((row) => pickChecked.delete(row.youtubeId));
         paintPickPage();
     });
-    document.getElementById('mediaPickReset')?.addEventListener('click', () => {
-        const tab = document.getElementById('mediaPickTab');
-        const search = document.getElementById('mediaPickSearch');
-        const sort = document.getElementById('mediaPickSort');
-        if (tab) {
-            tab.value = '';
-            tab.dispatchEvent(new Event('media-options'));
-        }
-        paintPickSubs();
-        if (search) search.value = '';
-        if (sort) {
-            sort.value = 'latest';
-            sort.dispatchEvent(new Event('media-options'));
-        }
-        pickDateFilter?.querySelectorAll('input[type="date"]').forEach((input) => {
-            input.value = '';
-            input.dispatchEvent(new Event('input'));
-        });
-        const picker = document.getElementById('media-pick-picker');
-        if (window.MemberPortraitPicker && picker) MemberPortraitPicker.setValues(picker, []);
-        const toggle = document.getElementById('mediaPickMemberToggle');
-        const count = document.getElementById('mediaPickMemberCount');
-        window.MemberSelectionSummary?.paintToggle(toggle, count, [], '멤버 선택');
-        toggle?.closest('.ar-member-filter')?.classList.remove('is-filtered');
-        if (pickDateFilter) applyPickDates();
-        else resetPickPage();
-    });
     function applyPickDates() {
         if (!pickDateFilter) return;
         const [from, to] = pickDateRange();
@@ -2306,6 +2319,10 @@
     async function askSavePicks() {
         const modal = document.getElementById('mediaPickModal');
         if (pickAsking || !modal?.classList.contains('is-open')) return;
+        if (pickChecked.size === 0) {
+            if (window.SiteUi) window.SiteUi.modal(modal).hide();
+            return;
+        }
         pickAsking = true;
         try {
             const save = window.SiteFeedback

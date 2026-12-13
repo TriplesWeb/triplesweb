@@ -216,7 +216,6 @@ ${read('css/media-page.css')}
               <label class="ar-search-wrap">
                 <input class="ar-search" id="mediaPickSearch" type="search" aria-label="재생목록 영상 검색">
               </label>
-              <button type="button" class="site-btn site-btn--reset" id="mediaPickReset" hidden>초기화</button>
             </div>
           </form>
         </div>
@@ -1077,6 +1076,8 @@ ${read('css/media-page.css')}
     const mini = page.locator('#mediaPickMini');
     const pager = page.locator('#mediaPickPager .ar-pager');
     await pager.waitFor();
+    assert.equal(await page.locator('#mediaPickReset').count(), 0);
+    await page.locator('.media-pick-search-row').screenshot({ path: path.join(artifactDir, 'media-pick-reset-absent.png') });
     const boxes = await page.evaluate(() => {
       const filter = document.getElementById('mediaPickMini').getBoundingClientRect();
       const nav = document.querySelector('#mediaPickPager .ar-pager').getBoundingClientRect();
@@ -1202,7 +1203,7 @@ ${read('css/media-page.css')}
     await page.locator('#mediaPickReset').click();
     assert.equal(await page.locator('#mediaPickSearch').inputValue(), '');
     assert.equal(await page.locator('#mediaPickTab').inputValue(), '');
-    assert.equal(await page.locator('#mediaPickReset').isVisible(), false);
+    assert.equal(await page.locator('#mediaPickReset').count(), 0);
     assert.equal(await page.locator('#mediaPickSubField').isVisible(), false);
     await page.locator('#mediaPickAll').click();
     assert.equal(await page.locator('#mediaPickGrid input.media-pick-check:checked').count(), 12);
@@ -1216,6 +1217,11 @@ ${read('css/media-page.css')}
     await page.getByRole('button', { name: '아니오' }).click();
     await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item').count(), 0);
+    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
+    await page.locator('#mediaPickModal .site-modal-close').click();
+    await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.site-feedback-dialog[open]').count(), 0);
     await page.getByRole('button', { name: '재생목록 추가' }).click();
     await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
     await page.locator('#mediaPickGrid input.media-pick-check').first().check();
