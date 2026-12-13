@@ -1,19 +1,24 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.repository.ArtistRepository;
+import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MediaServiceArtistUpdateTest {
@@ -75,6 +80,34 @@ class MediaServiceArtistUpdateTest {
 
         assertThat(media.updateDetails("aaaaaaaaaaa", "", "", "", "external", null)).isTrue();
         assertThat(row.getSubsection()).isNull();
+    }
+
+    @Test
+    void updatesExistingShortsWithoutRecheckingTheOriginalForGroupTags() {
+        String youtubeId = "aaaaaaaaaaa";
+        Media existing = Media.builder().youtubeId(youtubeId).tab("shorts").channelId("external")
+                .mediaTitle("기존 영상").description("기존 설명").build();
+        when(mediaRepository.findByYoutubeIdIgnoreCase(youtubeId)).thenReturn(Optional.of(existing));
+
+        assertThat(media.updateDetails(youtubeId, "수정 설명", null, "", "shorts", null)).isTrue();
+
+        assertThat(existing.getTab()).isEqualTo("shorts");
+        assertThat(existing.getChannelId()).isEqualTo("external");
+        assertThat(existing.getDescription()).endsWith("수정 설명");
+    }
+
+    @Test
+    void registersManuallyEnteredShortsWithoutGroupTags() {
+        String youtubeId = "bbbbbbbbbbb";
+        ReflectionTestUtils.setField(media, "removals", mock(MediaRemovalRepository.class));
+        var form = MediaDto.builder().youtubeId(youtubeId).title("직접 등록한 영상").description("직접 입력한 설명")
+                .duration("0:30").publishedOn("2026-12-10").views(50L).build();
+
+        media.registerMedia("shorts", form, "");
+
+        verify(mediaRepository).save(argThat(row -> row.getYoutubeId().equals(youtubeId)
+                && row.getTab().equals("shorts") && row.isAdminClassified()
+                && row.getMediaTitle().equals("직접 등록한 영상") && row.getDescription().endsWith("직접 입력한 설명")));
     }
 
     private static Artist artist(long id, String name) {

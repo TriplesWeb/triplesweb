@@ -1,5 +1,6 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.entity.MediaNavMeta;
 import com.example.triplesweb.entity.MediaNavSubsection;
 import com.example.triplesweb.entity.MediaNavSubsectionId;
@@ -78,7 +79,8 @@ class MediaNavServiceTest {
 
         service.deleteTab("fancam");
 
-        verify(media).moveTabToPool("fancam", MediaNavService.POOL);
+        verify(media, never()).moveTabToPool(any(), any());
+        verify(media).findAll();
         verify(subsections).deleteByIdTabKey("fancam");
         verify(tabs).deleteById("fancam");
         verify(cache).evictAndWarm();
@@ -95,9 +97,36 @@ class MediaNavServiceTest {
 
         service.deleteSubsection("fancam", "solo");
 
-        verify(media).clearSubsection("fancam", "solo");
+        verify(media, never()).clearSubsection(any(), any());
+        verify(media).findAll();
         verify(media, never()).moveTabToPool(any(), any());
         verify(subsections).deleteById(new MediaNavSubsectionId("fancam", "solo"));
+    }
+
+    @Test
+    void anExactDuplicateTabNameIsRejected() {
+        ready();
+        when(tabs.findAll()).thenReturn(List.of(tab("mv", "MV")));
+
+        assertThatThrownBy(() -> service.createTab("mv"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("같은 이름");
+        verify(tabs, never()).save(any());
+    }
+
+    @Test
+    void deletingATabRehomesVideosByTheRemainingKeywords() {
+        ready();
+        when(tabs.findById("fancam")).thenReturn(Optional.of(tab("fancam", "직캠")));
+        when(tabs.findAllByOrderBySortOrderAsc()).thenReturn(List.of(tab("mv", "뮤비")));
+        when(subsections.findByIdTabKeyOrderBySortOrderAsc("mv")).thenReturn(List.of());
+        Media video = Media.builder().youtubeId("abc").tab("fancam").mediaTitle("Rising MV").channelId("UCfan").build();
+        when(media.findAll()).thenReturn(List.of(video));
+
+        service.deleteTab("fancam");
+
+        assertThat(video.getTab()).isEqualTo("mv");
+        verify(media).saveAll(List.of(video));
     }
 
     @Test

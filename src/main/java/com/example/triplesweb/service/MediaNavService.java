@@ -1,15 +1,19 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.entity.MediaNavMeta;
 import com.example.triplesweb.entity.MediaNavSubsection;
 import com.example.triplesweb.entity.MediaNavSubsectionId;
 import com.example.triplesweb.entity.MediaNavTab;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaKeywordPlacement;
+import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.repository.MediaNavMetaRepository;
 import com.example.triplesweb.repository.MediaNavSubsectionRepository;
 import com.example.triplesweb.repository.MediaNavTabRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -20,12 +24,15 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.text.Normalizer;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 /**
  * 공식 미디어 탭과 속탭 이름. 속탭 '전체'는 행이 아니라 탭을 연 상태다.
- * 탭을 지우면 영상은 pool로 가 전체 목록에만 남고, 속탭을 지우면 상위 탭의 전체로 돌아간다.
+ * 탭이나 속탭 제목이 바뀌거나 사라지면 자동 수집 영상은 키워드로 다시 나눈다.
+ * 맞는 탭이 없으면 pool에 두고, 관리자가 직접 분류한 영상은 그대로 둔다.
  */
 @Service
 @RequiredArgsConstructor
@@ -64,6 +71,9 @@ public class MediaNavService {
     private final MediaNavMetaRepository meta;
     private final MediaRepository mediaRepository;
     private final MediaCatalogCache catalogCache;
+
+    @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
+    private String officialChannelId = "UCJnL-TBcsYrF2SLs7tmiC8Q";
     private static final class CachedNav {
         private volatile NavState state;
     }
@@ -71,6 +81,9 @@ public class MediaNavService {
 
     void forgetCache() {
         cache = new CachedNav();
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        CachedNav local = (CachedNav) TransactionSynchronizationManager.getResource(this);
+        if (local != null) local.state = null;
     }
 
     private void navigationChanged() {
@@ -187,6 +200,7 @@ public class MediaNavService {
         String name = requireLabel(label);
         String badgeColor = color == null ? DEFAULT_COLOR : requireColor(color);
         ensureReady();
+        rejectDuplicateLabel(name, null, null);
         String key = nextKey(slug(name), usedTabKeys());
         MediaNavTab row = new MediaNavTab();
         row.setTabKey(key);
@@ -195,6 +209,7 @@ public class MediaNavService {
         row.setSortOrder(nextTabOrder());
         tabs.save(row);
         navigationChanged();
+        rehomeAutomatic();
         return new TabDef(key, name, badgeColor, null, null, null, List.of());
     }
 
@@ -207,20 +222,29 @@ public class MediaNavService {
     public void updateTab(String key, String label, String color) {
         ensureReady();
         MediaNavTab row = requireTab(key);
-        if (label != null) row.setLabel(requireLabel(label));
+        boolean renamed = false;
+        if (label != null) {
+            String name = requireLabel(label);
+            if (!fold(row.getLabel()).equals(fold(name))) {
+                rejectDuplicateLabel(name, key, null);
+                row.setLabel(name);
+                renamed = true;
+            }
+        }
         if (color != null) row.setColor(requireColor(color));
         tabs.save(row);
         navigationChanged();
+        if (renamed) rehomeAutomatic();
     }
 
     @Transactional
     public void deleteTab(String key) {
         ensureReady();
         requireTab(key);
-        mediaRepository.moveTabToPool(key, POOL);
         subsections.deleteByIdTabKey(key);
         tabs.deleteById(key);
         navigationChanged();
+        rehomeAutomatic();
     }
 
     @Transactional
@@ -233,6 +257,7 @@ public class MediaNavService {
         String name = requireLabel(label);
         String badgeColor = color == null ? DEFAULT_COLOR : requireColor(color);
         ensureReady();
+        rejectDuplicateLabel(name, null, null);
         MediaNavTab tab = requireTab(tabKey);
         if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
             tab.setSubParam("sub");
@@ -248,7 +273,37 @@ public class MediaNavService {
         row.setSortOrder(nextSubOrder(tabKey));
         subsections.save(row);
         navigationChanged();
+        rehomeAutomatic();
         return new SubDef(key, name, badgeColor);
+    }
+
+    /** 배지전쟁 회차처럼 영상 제목에서 나온 속탭이 없으면 만든다. */
+    @Transactional
+    public String ensureSubsectionLabel(String tabKey, String label) {
+        String name = requireLabel(label);
+        ensureReady();
+        requireTab(tabKey);
+        String folded = fold(name);
+        for (MediaNavSubsection sub : orderedSubsections(tabKey)) {
+            if (sub.getLabel() != null && fold(sub.getLabel()).equals(folded)) return sub.getId().getSubKey();
+        }
+        rejectDuplicateLabel(name, null, null);
+        MediaNavTab tab = requireTab(tabKey);
+        if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
+            tab.setSubParam("sub");
+            tab.setSpanClass("media-subtabs");
+            tab.setGroupLabel(tab.getLabel());
+            tabs.save(tab);
+        }
+        String key = nextKey(badgeKey(name), usedSubKeys(tabKey));
+        MediaNavSubsection row = new MediaNavSubsection();
+        row.setId(new MediaNavSubsectionId(tabKey, key));
+        row.setLabel(name);
+        row.setColor(DEFAULT_COLOR);
+        row.setSortOrder(nextSubOrder(tabKey));
+        subsections.save(row);
+        navigationChanged();
+        return key;
     }
 
     @Transactional
@@ -261,10 +316,19 @@ public class MediaNavService {
         rejectWhole(subKey);
         ensureReady();
         MediaNavSubsection row = requireSub(tabKey, subKey);
-        if (label != null) row.setLabel(requireLabel(label));
+        boolean renamed = false;
+        if (label != null) {
+            String name = requireLabel(label);
+            if (!fold(row.getLabel()).equals(fold(name))) {
+                rejectDuplicateLabel(name, tabKey, subKey);
+                row.setLabel(name);
+                renamed = true;
+            }
+        }
         if (color != null) row.setColor(requireColor(color));
         subsections.save(row);
         navigationChanged();
+        if (renamed) rehomeAutomatic();
     }
 
     @Transactional
@@ -305,9 +369,9 @@ public class MediaNavService {
         rejectWhole(subKey);
         ensureReady();
         requireSub(tabKey, subKey);
-        mediaRepository.clearSubsection(tabKey, subKey);
         subsections.deleteById(new MediaNavSubsectionId(tabKey, subKey));
         navigationChanged();
+        rehomeAutomatic();
     }
 
     public static List<TabDef> defaults() {
@@ -352,6 +416,72 @@ public class MediaNavService {
                     blankToNull(tab.getSpanClass()), blankToNull(tab.getGroupLabel()), List.copyOf(subs)));
         }
         return List.copyOf(rows);
+    }
+
+    private void rejectDuplicateLabel(String label, String ignoreTabKey, String ignoreSubKey) {
+        String folded = fold(label);
+        for (MediaNavTab tab : tabs.findAll()) {
+            if (ignoreSubKey == null && tab.getTabKey().equals(ignoreTabKey)) continue;
+            if (tab.getLabel() != null && fold(tab.getLabel()).equals(folded)) {
+                throw new IllegalArgumentException("같은 이름의 탭이나 속탭이 이미 있습니다.");
+            }
+        }
+        for (MediaNavSubsection sub : subsections.findAll()) {
+            if (sub.getId() == null) continue;
+            if (ignoreSubKey != null && ignoreTabKey.equals(sub.getId().getTabKey())
+                    && ignoreSubKey.equals(sub.getId().getSubKey())) continue;
+            if (sub.getLabel() != null && fold(sub.getLabel()).equals(folded)) {
+                throw new IllegalArgumentException("같은 이름의 탭이나 속탭이 이미 있습니다.");
+            }
+        }
+    }
+
+    private void rehomeAutomatic() {
+        NavState current = state();
+        if (!current.ready()) return;
+        List<MediaKeywordPlacement.Tab> view = new ArrayList<>();
+        for (TabDef tab : current.tabs()) {
+            List<MediaKeywordPlacement.Sub> subs = new ArrayList<>();
+            for (SubDef sub : tab.subsections()) subs.add(new MediaKeywordPlacement.Sub(sub.key(), sub.label()));
+            view.add(new MediaKeywordPlacement.Tab(tab.key(), tab.label(), List.copyOf(subs)));
+        }
+        List<Media> changed = new ArrayList<>();
+        for (Media media : mediaRepository.findAll()) {
+            if (media.isAdminClassified()) continue;
+            boolean official = officialChannelId != null && officialChannelId.equals(media.getChannelId());
+            boolean shorts = MediaTab.SHORTS.getKey().equals(media.getTab());
+            MediaKeywordPlacement.Destination dest = MediaKeywordPlacement.place(
+                    new MediaKeywordPlacement.Facts(media.getMediaTitle(), media.getChannelId(), official, shorts,
+                            media.getPublishedOn()), view);
+            if (dest.newSubsectionLabel() != null && dest.tab() != null) {
+                String created = ensureSubsectionLabel(dest.tab(), dest.newSubsectionLabel());
+                dest = MediaKeywordPlacement.Destination.of(dest.tab(), created);
+                forgetCache();
+            }
+            String tab = dest.tab() == null ? POOL : dest.tab();
+            String subsection = POOL.equals(tab) ? null : dest.storedSubsection();
+            if (tab.equals(media.getTab()) && sameSubsection(subsection, media.getSubsection())) continue;
+            media.setTab(tab);
+            media.setSubsection(subsection);
+            changed.add(media);
+        }
+        if (changed.isEmpty()) return;
+        mediaRepository.saveAll(changed);
+        catalogCache.evictAndWarm();
+    }
+
+    private static boolean sameSubsection(String left, String right) {
+        return Objects.equals(blankToNull(left), blankToNull(right));
+    }
+
+    private static String badgeKey(String label) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("배지전쟁\\s*(\\d+)").matcher(label);
+        if (matcher.find()) return "badge" + matcher.group(1);
+        return slug(label);
+    }
+
+    private static String fold(String label) {
+        return Normalizer.normalize(label, Normalizer.Form.NFC).trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     }
 
     private List<MediaNavTab> orderedTabs() {

@@ -175,23 +175,6 @@ public final class MediaHashtags {
         return OFFICIAL_COLLABORATION_CHANNELS;
     }
 
-    public static boolean hasTripleSGroupHashtag(String title, String description) {
-        Set<String> hashtags = exactHashtags(title, description);
-        return hashtags.contains("triples") || hashtags.contains("트리플에스");
-    }
-
-    public static boolean unrelatedOfficialShort(String title, String description, String channelTitle,
-                                                 Set<String> memberNames) {
-        String heading = TAG.matcher(safe(title)).replaceAll(" ");
-        String copy = TAG.matcher(safe(description)).replaceAll(" ");
-        if (!channelNameEndsWithOfficial(channelTitle) || !mentionsOtherKpopAct(channelTitle)
-                || !mentionsOtherKpopAct(heading) || mentionsTripleS(heading, copy)) return false;
-        for (String word : (heading + " " + copy).toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{M}\\p{N}]+")) {
-            if (word.length() >= 2 && memberNames.contains(word)) return false;
-        }
-        return true;
-    }
-
     private static final Set<String> REVIEWED_FAN_CHANNELS = Set.of(
             "UCkECc47iN5okSKWtJkPeHmA", // 30초 인물소개
             "UCNudC2C7RuymoUJ37fE-pag", // 걸그룹갤러리
@@ -330,6 +313,10 @@ public final class MediaHashtags {
 
     public static boolean reviewedFanChannel(String channelId) {
         return channelId != null && REVIEWED_FAN_CHANNELS.contains(channelId);
+    }
+
+    public static boolean reviewedOriginalChannel(String channelId) {
+        return channelId != null && REVIEWED_ORIGINAL_CHANNELS.contains(channelId);
     }
 
     public static boolean hasPublisherEvidence(String channelId, String channelDescription, String videoDescription) {
