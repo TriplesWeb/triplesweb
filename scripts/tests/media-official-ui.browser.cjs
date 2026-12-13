@@ -1342,6 +1342,9 @@ ${read('css/media-page.css')}
     await subtabPage.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
 
     await toolbar.getByRole('searchbox').click();
+    await subtabPage.locator('.ar-sort-trigger').click();
+    assert.equal(await subMenu.isVisible(), true, 'the filter toolbar should keep subtabs open');
+    await subtabPage.locator('header').click();
     await subMenu.waitFor({ state: 'hidden' });
     await subtabPage.evaluate(() => {
       document.querySelector('main.media-shell').setAttribute('data-media-initial', '');
@@ -1392,7 +1395,7 @@ ${read('css/media-page.css')}
     assert.equal(await subtabPage.locator('main.media-shell').getAttribute('data-media-initial'), '');
 
     await toolbar.getByRole('searchbox').click();
-    await subMenu.waitFor({ state: 'hidden' });
+    assert.equal(await subMenu.isVisible(), true, 'search should keep the open subtab menu');
     await toolbar.getByRole('searchbox').waitFor();
     const linkPreview = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await linkPreview.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8">

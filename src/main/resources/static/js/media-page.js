@@ -213,18 +213,32 @@
         showHoverSubtabs(link);
     });
 
+    function subtabMenuIsOpen() {
+        const menu = document.getElementById('mediaSubtabMenu');
+        return !!(menu && !menu.hidden && menu.classList.contains('is-open'));
+    }
+
     function keepOpenSubtabMenu(tabBar, nextTabBar) {
         const liveMenu = tabBar.querySelector('#mediaSubtabMenu');
         const nextMenu = nextTabBar.querySelector('#mediaSubtabMenu');
         const liveNav = tabBar.querySelector('nav.media-tabs');
         const nextNav = nextTabBar.querySelector('nav.media-tabs');
-        if (!liveMenu || liveMenu.hidden || !nextMenu || !liveNav || !nextNav) return false;
+        if (!liveMenu || liveMenu.hidden || !liveNav || !nextNav) return false;
+        const pinned = openSubtabTab();
+        if (!nextMenu && !pinned) return false;
         liveNav.replaceWith(document.importNode(nextNav, true));
-        liveMenu.className = nextMenu.className;
+        if (nextMenu) {
+            liveMenu.className = nextMenu.className;
+            liveMenu.setAttribute('aria-label', nextMenu.getAttribute('aria-label') || '');
+            liveMenu.replaceChildren(...[...nextMenu.childNodes].map((node) => document.importNode(node, true)));
+        } else {
+            const link = [...tabBar.querySelectorAll('nav.media-tabs a[data-media-subtab-trigger]')].find((item) =>
+                new URL(item.getAttribute('href'), location.href).searchParams.get('tab') === pinned);
+            if (!link) return false;
+            link.setAttribute('aria-controls', 'mediaSubtabMenu');
+        }
         liveMenu.classList.add('is-open');
         liveMenu.hidden = false;
-        liveMenu.setAttribute('aria-label', nextMenu.getAttribute('aria-label') || '');
-        liveMenu.replaceChildren(...[...nextMenu.childNodes].map((node) => document.importNode(node, true)));
         tabBar.querySelector('nav.media-tabs [aria-controls="mediaSubtabMenu"]')?.setAttribute('aria-expanded', 'true');
         return true;
     }
@@ -847,7 +861,8 @@
             const subLink = event.target.closest('#mediaSubtabMenu a');
             if (subLink && toggleSameTabSubs(event, subLink)) return;
             const writing = event.target.closest('#mediaAddOpen, #mediaNavOpen, #mediaTabMove, #mediaTabMoveBar, .ar-dialog, .media-player-dialog, [data-media-delete]');
-            if (!writing && !event.target.closest('#mediaSubtabMenu, [data-media-subtab-trigger]')) setSubtabMenu(false);
+            const inFilters = event.target.closest('.media-toolbar');
+            if (!writing && !inFilters && !event.target.closest('#mediaSubtabMenu, [data-media-subtab-trigger]')) setSubtabMenu(false);
             const link = event.target.closest('nav.media-tabs a, #mediaSubtabMenu a, ' +
                 'main.media-shell .ar-pager a[href]:not(.is-disabled), .media-filters .ar-reset, .media-shorts__more a');
             if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
@@ -890,7 +905,7 @@
             filterTimer = window.setTimeout(() => {
                 filterTimer = 0;
                 if (composing) return;
-                applyResults();
+                applyResults(undefined, { openSubtabs: subtabMenuIsOpen() });
             }, 180);
         }
 
