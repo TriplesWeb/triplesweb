@@ -437,7 +437,7 @@ class MediaArchiveControllerTest {
                 .containsExactly("정렬", "날짜", "멤버");
         assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .ar-member-filter + .media-filter-search")).hasSize(1);
         assertThat(previewPage.select("#mediaPickMini select, #mediaPickMini #mediaPickSearch").eachAttr("id"))
-                .containsExactly("mediaPickTab", "mediaPickSort", "mediaPickSearch");
+                .containsExactly("mediaPickTab", "mediaPickSub", "mediaPickSort", "mediaPickSearch");
         assertThat(previewPage.select("#ytModalMembers + #ytModalUnit, #ytModalAlbum").eachAttr("id"))
                 .containsExactly("ytModalUnit");
         assertThat(previewPage.select("#mediaFilterForm details.media-search-disclosure[open]")).isEmpty();
