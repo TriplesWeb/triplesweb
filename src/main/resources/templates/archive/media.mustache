@@ -257,10 +257,8 @@
                         {{#duration}}<span class="media-card__time" aria-label="재생시간 {{duration}}">{{duration}}</span>{{/duration}}
                     </span>
                     <span class="media-short__caption">
-                        <span class="media-short__title-row">
-                            <strong>{{{linkedTitle}}}</strong>
-                            <small class="media-short__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
-                        </span>
+                        <small class="media-card__kind media-short__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
+                        <strong>{{{linkedTitle}}}</strong>
                         <span class="media-short__meta">
                             <span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
                             {{#publishedLabel}}<time datetime="{{publishedOn}}" aria-label="유튜브 등록일 {{publishedLabel}}">{{publishedLabel}}</time>{{/publishedLabel}}

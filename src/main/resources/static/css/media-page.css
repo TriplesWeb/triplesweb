@@ -1145,7 +1145,8 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 .media-playlist__copy small,
-.media-card__kind {
+.media-card__kind,
+.media-short__kind {
     color: #00dfc5;
     font-size: 10px;
     font-weight: 700;
@@ -1418,31 +1419,6 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     margin-inline-end: 0.6rem;
 }
 
-.media-short__title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    column-gap: 0.45rem;
-    row-gap: 0.15rem;
-}
-
-.media-short__title-row strong {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.media-short__kind {
-    display: block;
-    flex: 0 0 auto;
-    margin: 0 0 0 auto;
-    color: #00dfc5;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1.35;
-    text-align: right;
-    white-space: nowrap;
-}
 
 .media-tab-move > .site-btn {
     flex: 0 0 auto;
