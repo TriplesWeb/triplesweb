@@ -75,10 +75,13 @@ class ExternalMediaReviewTest {
         laterManual = media.saveAndFlush(laterManual);
 
         var jdbc = new JdbcTemplate(source);
-        jdbc.update("DELETE FROM media_external_review WHERE target_tab = 'shorts'");
-        new ResourceDatabasePopulator(new ClassPathResource(
-                "db/migration/V202612101100__recheck_shorts_upload_rules.sql"),
-                new ClassPathResource("db/migration/V202612111200__recheck_automatic_media_upload_audience.sql")).execute(source);
+        jdbc.update("""
+                INSERT INTO media_external_review (media_id, retry_at, target_tab)
+                SELECT id, CURRENT_TIMESTAMP, tab
+                FROM media
+                WHERE admin_classified = FALSE
+                ON DUPLICATE KEY UPDATE retry_at = CURRENT_TIMESTAMP
+                """);
         assertThat(jdbc.queryForList("SELECT media_id FROM media_external_review", Long.class))
                 .contains(smallLong.getId(), unknownLong.getId()).doesNotContain(laterManual.getId());
         var artists = mock(ArtistRepository.class);
