@@ -22,30 +22,61 @@
 
     const compactMediaQuery = window.matchMedia('(max-width: 760px)');
 
+    const adminToolIds = ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'];
+
+    function syncAdminMirrors() {
+        document.querySelectorAll('[data-media-admin-mirror]').forEach((copy) => {
+            const source = document.getElementById(copy.dataset.mediaAdminMirror);
+            if (!source) return;
+            const pressed = source.getAttribute('aria-pressed');
+            if (pressed == null) copy.removeAttribute('aria-pressed');
+            else copy.setAttribute('aria-pressed', pressed);
+        });
+    }
+
+    function mirrorArchiveAdmin(archive) {
+        document.querySelectorAll('[data-media-admin-mirror]').forEach((node) => node.remove());
+        if (!archive) return;
+        const density = archive.querySelector(':scope > .media-cols');
+        adminToolIds.forEach((id) => {
+            const button = document.getElementById(id);
+            if (!button) return;
+            const copy = button.cloneNode(true);
+            copy.removeAttribute('id');
+            copy.dataset.mediaAdminMirror = id;
+            copy.addEventListener('click', () => button.click());
+            if (density) density.before(copy);
+            else archive.append(copy);
+        });
+    }
+
     function placeSearchAdmin() {
         const desktop = !compactMediaQuery.matches;
         if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
-        const slot = document.querySelector('[data-media-shorts-tools]')
-            || document.querySelector('[data-media-archive-tools]');
+        const shorts = document.querySelector('[data-media-shorts-tools]');
+        const archive = document.querySelector('[data-media-archive-tools]');
+        const slot = shorts || archive;
         const home = document.querySelector('.media-intro__actions');
         const target = desktop && slot ? slot : home;
         if (!target) return;
         const density = target.querySelector(':scope > .media-cols');
-        ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'].forEach((id) => {
+        adminToolIds.forEach((id) => {
             const button = document.getElementById(id);
             if (!button || button.parentElement === target) return;
             if (density) density.before(button);
             else target.append(button);
         });
+        mirrorArchiveAdmin(desktop && shorts && archive ? archive : null);
     }
 
     function parkArchiveTools() {
         const home = document.querySelector('.media-intro__actions');
         if (!home) return;
-        ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen'].forEach((id) => {
+        adminToolIds.forEach((id) => {
             const button = document.getElementById(id);
             if (button && button.parentElement !== home) home.append(button);
         });
+        document.querySelectorAll('[data-media-admin-mirror]').forEach((node) => node.remove());
     }
 
     searchDisclosure?.addEventListener('toggle', () => {
@@ -864,6 +895,7 @@
             tabMoveActive = true;
             tabMoveSelected.clear();
             tabMoveBtn?.setAttribute('aria-pressed', 'true');
+            syncAdminMirrors();
             if (tabMoveBar) tabMoveBar.hidden = false;
             fillTabMoveOptions();
             paintTabMove();
@@ -874,6 +906,7 @@
             tabMoveApplying = false;
             tabMoveSelected.clear();
             tabMoveBtn?.setAttribute('aria-pressed', 'false');
+            syncAdminMirrors();
             if (tabMoveBar) tabMoveBar.hidden = true;
             if (tabMoveSelect) tabMoveSelect.value = '';
             paintMoveSubs();

@@ -812,9 +812,9 @@ ${read('css/media-page.css')}
 </style></head><body class="site-page media-page site-admin-enabled">
 <main class="media-shell" data-media-initial>
   <header class="media-intro"><div class="media-intro__actions">
-    <button type="button" id="mediaNavOpen">탭 관리</button>
-    <button type="button" id="mediaTabMove" aria-pressed="false">탭 바꾸기</button>
-    <button type="button" id="mediaAddOpen">미디어 추가</button>
+    <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-manage" id="mediaNavOpen">탭 관리</button>
+    <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-bulk" id="mediaTabMove" aria-pressed="false">탭 바꾸기</button>
+    <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaAddOpen">미디어 추가</button>
   </div></header>
   <section class="media-filters">
     <div class="media-tab-bar"><nav class="site-section-tabs media-tabs">
@@ -833,7 +833,13 @@ ${read('css/media-page.css')}
     </div>
   </section>
   <section class="media-archive"><div class="media-archive__head"><h2>유튜브 아카이브</h2>
-    <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools></div></div>
+    <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools>
+      <label class="ar-density media-cols" data-media-cols-filter>
+        <select id="mediaArchiveCols" data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 3줄">
+          <option value="3" selected>3줄</option><option value="4">4줄</option><option value="5">5줄</option>
+        </select>
+      </label>
+    </div></div>
     <article class="media-card"><a data-ytid="visible-a">보이는 영상</a></article>
   </section>
   <section class="media-shorts"><div class="media-shorts__head"><h2>Shorts &amp; 릴스</h2>
@@ -852,12 +858,32 @@ ${read('css/media-page.css')}
   await page.goto('https://media-admin.test/media/official', { waitUntil: 'load' });
   const tools = page.locator('[data-media-shorts-tools]');
   await tools.locator('#mediaTabMove').waitFor();
+  assert.equal(await page.locator('[data-media-shorts-tools] #mediaAddOpen').count(), 1);
   assert.equal(await page.locator('[data-media-archive-tools] #mediaAddOpen').count(), 0);
+  for (const id of ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen']) {
+    assert.equal(await page.locator('[data-media-archive-tools] [data-media-admin-mirror="' + id + '"]').count(), 1);
+  }
+  const archiveTools = page.locator('[data-media-archive-tools]');
+  const archiveBox = await archiveTools.boundingBox();
+  const colsBox = await page.locator('[data-media-archive-tools] [data-media-cols-filter]').boundingBox();
+  const addMirror = await page.locator('[data-media-admin-mirror="mediaAddOpen"]').boundingBox();
+  assert.ok(addMirror.x + addMirror.width <= colsBox.x + 1);
+  assert.ok(colsBox.x + colsBox.width <= archiveBox.x + archiveBox.width + 1);
+  await page.locator('.media-archive__head').screenshot({ path: path.join(artifactDir, 'archive-admin-tools-desktop.png') });
   await tools.screenshot({ path: path.join(artifactDir, 'shorts-admin-tools-desktop.png') });
+  await page.locator('[data-media-admin-mirror="mediaTabMove"]').click();
+  assert.equal(await page.locator('#mediaTabMove').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-media-admin-mirror="mediaTabMove"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('#mediaTabMoveBar').waitFor();
+  await page.locator('[data-media-admin-mirror="mediaTabMove"]').click();
+  await page.locator('#mediaTabMoveBar').waitFor({ state: 'hidden' });
   await page.locator('#mediaTabMove').click();
   await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons.png') });
   const moveViewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-media-admin-mirror]').length === 0);
+  assert.equal(await page.locator('.media-intro__actions #mediaAddOpen').count(), 1);
+  await page.locator('.media-intro').screenshot({ path: path.join(artifactDir, 'archive-admin-tools-mobile.png') });
   await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons-mobile.png') });
   if (moveViewport) await page.setViewportSize(moveViewport);
   await page.locator('#mediaTabMoveAll').click();
