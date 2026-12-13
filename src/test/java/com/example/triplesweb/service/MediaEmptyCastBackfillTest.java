@@ -41,7 +41,8 @@ class MediaEmptyCastBackfillTest {
     @BeforeEach
     void setUp() {
         backfill = new MediaEmptyCastBackfill(
-                jdbc, mediaRepository, artistRepository, youtube, catalogCache, transactionManager);
+                jdbc, mediaRepository, artistRepository, youtube, catalogCache, transactionManager,
+                "UCJnL-TBcsYrF2SLs7tmiC8Q");
     }
 
     @Test

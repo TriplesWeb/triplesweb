@@ -8,6 +8,7 @@ import com.example.triplesweb.media.MediaStoredCast;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -37,6 +38,7 @@ public class MediaEmptyCastBackfill {
     private final YoutubeDataApiClient youtube;
     private final MediaCatalogCache catalogCache;
     private final TransactionTemplate transactions;
+    private final String officialChannelId;
 
     public MediaEmptyCastBackfill(
             JdbcTemplate jdbc,
@@ -44,7 +46,8 @@ public class MediaEmptyCastBackfill {
             ArtistRepository artistRepository,
             YoutubeDataApiClient youtube,
             MediaCatalogCache catalogCache,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}") String officialChannelId
     ) {
         this.jdbc = jdbc;
         this.mediaRepository = mediaRepository;
@@ -52,6 +55,7 @@ public class MediaEmptyCastBackfill {
         this.youtube = youtube;
         this.catalogCache = catalogCache;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.officialChannelId = officialChannelId;
     }
 
     public int fillOnce() {
@@ -90,8 +94,9 @@ public class MediaEmptyCastBackfill {
             int changed = 0;
             for (Media media : mediaRepository.findCastBackfillRows(ids)) {
                 if (!openCast(media)) continue;
-                Set<Artist> matched = MediaStoredCast.match(
-                        media.getMediaTitle(), description(media, live), artists);
+                Set<Artist> matched = MediaStoredCast.assign(
+                        media.getMediaTitle(), description(media, live), media.getChannelId(),
+                        media.getTab(), media.getSubsection(), officialChannelId, artists);
                 if (matched.isEmpty()) continue;
                 Set<Artist> current = media.getArtists();
                 if (current == null) {
