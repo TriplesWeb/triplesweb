@@ -1083,17 +1083,24 @@ async function verifyMediaManagement(browser, artifactDir) {
     });
     await page.locator('#ytModalDelete button').click();
     await deleted;
+    await page.waitForFunction(() => {
+      const button = document.querySelector('#ytModalDelete button');
+      return button && !button.disabled && !document.querySelector('.media-shell')?.hasAttribute('aria-busy');
+    });
     assert.equal(page.url(), kept);
     assert.equal(deletes.at(-1).requested, 'XMLHttpRequest');
     assert.match(decodeURIComponent(deletes.at(-1).body), /tab=signal/);
     assert.match(decodeURIComponent(deletes.at(-1).body), /sort=oldest/);
 
-    await page.evaluate(() => {
+    const openedAt = await page.evaluate(() => {
       document.querySelectorAll('.site-modal.is-open').forEach((modal) => modal.classList.remove('is-open', 'show'));
       document.body.classList.remove('site-modal-open');
+      document.body.style.overflow = '';
       document.body.style.minHeight = '2400px';
       window.scrollTo(0, 800);
+      return window.scrollY;
     });
+    assert.equal(openedAt, 800);
     await page.evaluate(() => document.getElementById('mediaAddOpen').click());
     const moved = await page.evaluate(() => {
       document.body.style.overflow = '';
