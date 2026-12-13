@@ -276,15 +276,15 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
-    void qualifyingHashtagVideosImportOnStartupAndAgainEveryTwelveHours() throws Exception {
+    void qualifyingHashtagVideosImportOnStartupAndAgainEverySixHours() throws Exception {
         Scheduled scheduled = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
-        assertThat(scheduled.fixedDelayString()).isEqualTo("${media.sync.hashtag-ms:43200000}");
-        assertThat(scheduled.initialDelayString()).isEqualTo("${media.sync.hashtag-initial-ms:43200000}");
+        assertThat(scheduled.fixedDelayString()).isEqualTo("${media.sync.hashtag-ms:21600000}");
+        assertThat(scheduled.initialDelayString()).isEqualTo("${media.sync.hashtag-initial-ms:21600000}");
         assertThat(scheduled.cron()).isEmpty();
     }
 
     @Test
-    void officialLongFormRepeatsEveryMinuteAndExternalLongFormEveryTwelveHours() throws Exception {
+    void officialLongFormRepeatsEveryMinuteAndExternalLongFormEverySixHours() throws Exception {
         Scheduled latest = MediaChannelSyncService.class.getMethod("scheduledLatest").getAnnotation(Scheduled.class);
         assertThat(latest.fixedDelayString()).isEqualTo("${media.sync.latest-ms:60000}");
         assertThat(latest.initialDelayString()).isEqualTo("${media.sync.initial-delay-ms:5000}");
@@ -292,7 +292,7 @@ class MediaChannelSyncServiceTest {
                 latest.fixedDelayString().length() - 1))).isEqualTo(60_000L);
         Scheduled search = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
         assertThat(Long.parseLong(search.fixedDelayString().substring(search.fixedDelayString().lastIndexOf(':') + 1,
-                search.fixedDelayString().length() - 1))).isEqualTo(12L * 60 * 60 * 1000);
+                search.fixedDelayString().length() - 1))).isEqualTo(6L * 60 * 60 * 1000);
 
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);

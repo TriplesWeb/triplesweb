@@ -74,7 +74,7 @@ public class MediaChannelSyncService {
     private final MediaShortsPolicy shortsPolicy;
     private final MediaFancamChannelRepository fancamChannels;
     private final ReentrantLock lock = new ReentrantLock();
-    /** 쇼츠 탭이 여는 최신 쇼츠 수집. 12시간 검색과 겹쳐도 페이지를 그 검색이 끝날 때까지 붙잡지 않는다. */
+    /** 쇼츠 탭이 여는 최신 쇼츠 수집. 6시간 검색과 겹쳐도 페이지를 그 검색이 끝날 때까지 붙잡지 않는다. */
     private final ReentrantLock freshShortsLock = new ReentrantLock();
 
     @Autowired(required = false)
@@ -202,8 +202,8 @@ public class MediaChannelSyncService {
         return ids == null ? new LinkedHashSet<>() : new LinkedHashSet<>(ids);
     }
 
-    /** 기동 때 한 번 저장한 뒤, 12시간마다 새 업로드를 다시 받는다. */
-    @Scheduled(fixedDelayString = "${media.sync.hashtag-ms:43200000}", initialDelayString = "${media.sync.hashtag-initial-ms:43200000}")
+    /** 기동 때 한 번 저장한 뒤, 6시간마다 외부 계정과 해시태그 업로드를 다시 받는다. */
+    @Scheduled(fixedDelayString = "${media.sync.hashtag-ms:21600000}", initialDelayString = "${media.sync.hashtag-initial-ms:21600000}")
     public void scheduledSearch() {
         runQuietly(this::syncSearch);
     }
