@@ -1447,7 +1447,7 @@
         ytPlayer.title = row.title || 'YouTube 영상 재생';
         playMediaVideo(id);
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
-        const kindRow = shortsSummary ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : (shortClip ? null : row);
+        const kindRow = shortClip ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : row;
         paintKindLabels(document.getElementById('ytModalKind'), kindRow, shortsSummary);
         paintRich('ytModalHeading', row.linkedHeading, row.title || '');
         paintPlayerMeta(row);
@@ -1571,13 +1571,16 @@
     let editKindSaved = false;
 
     function paintKind(youtubeId, selected) {
-        document.querySelectorAll('a.media-card__link[data-ytid]').forEach((link) => {
+        document.querySelectorAll('a.media-card__link[data-ytid], a.media-short__open[data-ytid]').forEach((link) => {
             if (link.getAttribute('data-ytid') !== youtubeId) return;
-            paintKindLabels(link.querySelector('.media-card__kind'), selected);
+            paintKindLabels(link.querySelector('.media-card__kind, .media-short__kind'), selected);
         });
         const modal = document.getElementById('ytModal');
         if (currentVideo?.youtubeId === youtubeId && modal && !modal.hidden) {
-            paintKindLabels(document.getElementById('ytModalKind'), selected.tab === 'shorts' ? null : selected);
+            const shortsTab = selected.tab === 'shorts';
+            const kind = shortsTab ? { ...selected, tabLabel: selected.tabLabel || 'Shorts & 릴스' } : selected;
+            paintKindLabels(document.getElementById('ytModalKind'), kind,
+                shortsTab && modal.classList.contains('is-shorts-tab-player'));
         }
     }
 

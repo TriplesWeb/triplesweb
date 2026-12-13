@@ -243,7 +243,7 @@
                    data-site-target="#ytModal"
                    data-ytid="{{youtubeId}}"
                    data-tab="{{tab}}"
-                   data-kind=""
+                   data-kind="{{tabLabel}}"
                    data-title="{{title}}"
                    data-duration="{{duration}}"
                    data-views="{{viewCountFmt}}"
@@ -254,6 +254,7 @@
                         {{#duration}}<span class="media-card__time" aria-label="재생시간 {{duration}}">{{duration}}</span>{{/duration}}
                     </span>
                     <span class="media-short__caption">
+                        <small class="media-short__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
                         <strong>{{{linkedTitle}}}</strong>
                         <span class="media-short__meta">
                             <span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>

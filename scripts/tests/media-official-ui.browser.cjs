@@ -143,6 +143,7 @@ ${read('css/media-page.css')}
           <span class="media-card__time" aria-label="재생시간 0:57">0:57</span>
         </span>
         <span class="media-short__caption">
+          <small class="media-short__kind"><span>Shorts &amp; 릴스</span> · <span>챌린지</span></small>
           <strong>'ANDLESS' in Chicago</strong>
           <span class="media-short__meta">
             <span>조회수 123</span>
@@ -546,6 +547,9 @@ async function verifyShortsDelete(browser, artifactDir) {
     const deleteButton = page.getByRole('button', { name: '테스트 쇼츠 삭제' });
     await deleteButton.waitFor();
     await page.locator('.media-shorts').screenshot({ path: path.join(artifactDir, 'shorts-delete-mobile.png') });
+    const kind = page.locator('.media-short__kind');
+    assert.deepEqual(await kind.locator('span').allTextContents(), ['Shorts & 릴스', '챌린지']);
+    assert.equal(await kind.evaluate((node) => getComputedStyle(node).display), 'block');
     await deleteButton.click();
     await page.getByRole('button', { name: '취소', exact: true }).click();
     assert.equal(posts.length, 0);
@@ -560,6 +564,7 @@ async function verifyShortsDelete(browser, artifactDir) {
     await opener.click();
     await player.waitFor();
     assert.equal(await player.evaluate(modal => modal.classList.contains('is-shorts-tab-player')), false);
+    assert.deepEqual(await player.locator('#ytModalKind > span').allTextContents(), ['Shorts & 릴스', '챌린지']);
     await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
     await player.waitFor({ state: 'hidden' });
     await page.evaluate(() => { document.getElementById('mediaFilterForm').elements.tab.value = 'shorts'; });
