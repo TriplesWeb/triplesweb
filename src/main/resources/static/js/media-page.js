@@ -79,18 +79,21 @@
         if (!menu || menu.hidden || !trigger) return;
         const bar = menu.parentElement.getBoundingClientRect();
         const tab = trigger.getBoundingClientRect();
-        if (tab.right <= bar.left || tab.left >= bar.right) {
-            setSubtabMenu(false);
-            return;
-        }
-        const left = Math.min(tab.left - bar.left, bar.width - menu.offsetWidth);
-        menu.style.marginInlineStart = Math.max(0, left) + 'px';
+        const left = Math.min(Math.max(0, tab.left - bar.left), Math.max(0, bar.width - menu.offsetWidth));
+        menu.style.marginInlineStart = left + 'px';
     }
 
     function setSubtabMenu(open, returnFocus = false) {
         const menu = document.getElementById('mediaSubtabMenu');
         const trigger = document.querySelector('.media-tabs [aria-controls="mediaSubtabMenu"]');
-        if (!menu || !trigger) return;
+        if (!menu) return;
+        if (!trigger) {
+            if (!open) {
+                menu.classList.remove('is-open');
+                menu.hidden = true;
+            }
+            return;
+        }
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         trigger.setAttribute('aria-expanded', String(open));
         if (open) {
@@ -939,9 +942,6 @@
         document.addEventListener('click', (event) => {
             const subLink = event.target.closest('#mediaSubtabMenu a');
             if (subLink && toggleSameTabSubs(event, subLink)) return;
-            const writing = event.target.closest('#mediaAddOpen, #mediaNavOpen, #mediaTabMove, #mediaTabMoveBar, .ar-dialog, .media-player-dialog, [data-media-delete]');
-            const inFilters = event.target.closest('.media-toolbar');
-            if (!writing && !inFilters && !event.target.closest('#mediaSubtabMenu, [data-media-subtab-trigger]')) setSubtabMenu(false);
             const link = event.target.closest('nav.media-tabs a, #mediaSubtabMenu a, ' +
                 'main.media-shell .ar-pager a[href]:not(.is-disabled), .media-filters .ar-reset, .media-shorts__more a');
             if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
@@ -955,7 +955,7 @@
                 setSubtabMenu(link.getAttribute('aria-expanded') !== 'true');
                 return;
             }
-            if (!hasSubtabs && !fromSubtab) setSubtabMenu(false);
+            if (link.closest('nav.media-tabs > a.site-section-tab') && !hasSubtabs) setSubtabMenu(false);
             const keepFilters = (focusTabs || fromSubtab) && !link.matches('.ar-reset');
             applyResults(keepFilters ? withLiveFilters(link.href) : link.href, {
                 pager,

@@ -809,8 +809,8 @@ ${read('css/media-page.css')}
     <form id="mediaFilterForm"><select id="mediaSort" name="sort"><option value="latest">최신순</option></select></form>
     <div class="media-tab-move" id="mediaTabMoveBar" hidden>
       <p id="mediaTabMoveCount">0개 선택</p>
-      <button type="button" class="ar-text-btn" id="mediaTabMoveAll">전체 선택</button>
-      <button type="button" class="ar-text-btn" id="mediaTabMoveClear">전체 해제</button>
+      <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaTabMoveAll">전체 선택</button>
+      <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaTabMoveClear">전체 해제</button>
       <select id="mediaTabMoveSelect"></select>
       <button type="button" id="mediaTabMoveApply" disabled>적용</button>
       <button type="button" id="mediaTabMoveCancel">취소</button>
@@ -839,13 +839,26 @@ ${read('css/media-page.css')}
   assert.equal(await page.locator('[data-media-archive-tools] #mediaAddOpen').count(), 0);
   await tools.screenshot({ path: path.join(artifactDir, 'shorts-admin-tools-desktop.png') });
   await page.locator('#mediaTabMove').click();
+  await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons.png') });
+  const moveViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons-mobile.png') });
+  if (moveViewport) await page.setViewportSize(moveViewport);
   await page.locator('#mediaTabMoveAll').click();
   assert.deepEqual(await page.locator('.is-tab-selected [data-ytid]').allTextContents(), ['보이는 영상', '보이는 쇼츠']);
   await page.locator('#mediaTabMoveClear').click();
   assert.equal(await page.locator('.is-tab-selected').count(), 0);
-  await page.locator('a[href="/media/official?tab=mv"]').hover();
+  const mvTab = page.locator('nav.media-tabs > a[href="/media/official?tab=mv"]');
+  const signalTab = page.locator('nav.media-tabs > a[href="/media/official?tab=signal"]');
+  await mvTab.hover();
   await page.locator('#mediaSubtabMenu').waitFor();
-  await page.locator('a[href="/media/official?tab=signal"]').hover();
+  await page.locator('header').click();
+  assert.equal(await page.locator('#mediaSubtabMenu').isVisible(), true);
+  await signalTab.hover();
+  await page.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+  await mvTab.hover();
+  await page.locator('#mediaSubtabMenu').waitFor();
+  await signalTab.click();
   await page.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
   await page.close();
 }
@@ -1521,6 +1534,8 @@ ${read('css/media-page.css')}
     await subtabPage.locator('.ar-sort-trigger').click();
     assert.equal(await subMenu.isVisible(), true, 'the filter toolbar should keep subtabs open');
     await subtabPage.locator('header').click();
+    assert.equal(await subMenu.isVisible(), true, 'clicks outside a tab keep the subtab menu open');
+    await subtabPage.getByRole('link', { name: 'SIGNAL', exact: true }).hover();
     await subMenu.waitFor({ state: 'hidden' });
     await subtabPage.evaluate(() => {
       document.querySelector('main.media-shell').setAttribute('data-media-initial', '');
