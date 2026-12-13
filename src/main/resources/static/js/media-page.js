@@ -22,13 +22,31 @@
 
     const compactMediaQuery = window.matchMedia('(max-width: 760px)');
 
+    function placeSearchAdmin() {
+        const desktop = !compactMediaQuery.matches;
+        if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
+        const slot = document.querySelector('[data-media-search-actions]');
+        const home = document.querySelector('.media-intro__actions');
+        if (!slot || !home) return;
+        const target = desktop ? slot : home;
+        ['mediaAddOpen', 'mediaNavOpen', 'mediaTabMove'].forEach((id) => {
+            const button = document.getElementById(id);
+            if (button && button.parentElement !== target) target.append(button);
+        });
+        if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
+    }
+
     searchDisclosure?.addEventListener('toggle', () => {
-        if (searchDisclosure.open && !compactMediaQuery.matches && document.activeElement === searchSummary) {
+        if (!compactMediaQuery.matches) {
+            if (!searchDisclosure.open) searchDisclosure.open = true;
+            return;
+        }
+        if (searchDisclosure.open && document.activeElement === searchSummary) {
             search.focus({ preventScroll: true });
         }
     });
     searchDisclosure?.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape' || !searchDisclosure.open) return;
+        if (event.key !== 'Escape' || !searchDisclosure.open || !compactMediaQuery.matches) return;
         event.stopPropagation();
         searchDisclosure.open = false;
         searchSummary.focus();
@@ -61,11 +79,31 @@
         const menu = document.getElementById('mediaSubtabMenu');
         const trigger = document.querySelector('.media-tabs [aria-controls="mediaSubtabMenu"]');
         if (!menu || !trigger) return;
-        menu.hidden = !open;
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         trigger.setAttribute('aria-expanded', String(open));
         if (open) {
+            menu.hidden = false;
             positionSubtabMenu();
             revealMediaTab(menu);
+            if (reduce) menu.classList.add('is-open');
+            else {
+                menu.classList.remove('is-open');
+                void menu.offsetHeight;
+                menu.classList.add('is-open');
+            }
+        } else if (reduce || menu.hidden) {
+            menu.classList.remove('is-open');
+            menu.hidden = true;
+        } else {
+            menu.classList.remove('is-open');
+            const finish = (event) => {
+                if (event && (event.target !== menu || event.propertyName !== 'max-height')) return;
+                if (menu.classList.contains('is-open')) return;
+                menu.hidden = true;
+                menu.removeEventListener('transitionend', finish);
+            };
+            menu.addEventListener('transitionend', finish);
+            window.setTimeout(finish, 240);
         }
         if (returnFocus) trigger.focus({ preventScroll: true });
     }
@@ -87,7 +125,11 @@
     }
 
     placeMediaLayout();
-    compactMediaQuery.addEventListener('change', placeMediaLayout);
+    placeSearchAdmin();
+    compactMediaQuery.addEventListener('change', () => {
+        placeSearchAdmin();
+        placeMediaLayout();
+    });
     window.addEventListener('resize', positionSubtabMenu);
     document.addEventListener('scroll', (event) => {
         if (event.target.matches?.('nav.media-tabs')) positionSubtabMenu();
@@ -439,6 +481,7 @@
                     selectedCols = nextUrl.searchParams.get('cols') === '5' ? '5' : (storedCols === '4' ? '4' : '3');
                 }
                 paintMediaCols();
+                paintTabMove();
                 if (focusTabs) {
                     const active = shell.querySelector('nav.media-tabs > [aria-current="page"]');
                     active?.focus({ preventScroll: true });
@@ -479,6 +522,109 @@
             }
             return url.pathname + url.search;
         }
+
+        const tabMoveBtn = document.getElementById('mediaTabMove');
+        const tabMoveBar = document.getElementById('mediaTabMoveBar');
+        const tabMoveCount = document.getElementById('mediaTabMoveCount');
+        const tabMoveSelect = document.getElementById('mediaTabMoveSelect');
+        const tabMoveApply = document.getElementById('mediaTabMoveApply');
+        const tabMoveCancel = document.getElementById('mediaTabMoveCancel');
+        const tabMoveSelected = new Set();
+        let tabMoveActive = false;
+        let tabMoveApplying = false;
+
+        function paintTabMove() {
+            if (!tabMoveBar) return;
+            document.querySelector('main.media-shell')?.classList.toggle('is-tab-move', tabMoveActive);
+            document.querySelectorAll('article.media-card, article.media-short').forEach((card) => {
+                const id = card.querySelector('[data-ytid]')?.getAttribute('data-ytid') || '';
+                card.classList.toggle('is-tab-selected', !!(id && tabMoveSelected.has(id)));
+            });
+            if (tabMoveCount) tabMoveCount.textContent = tabMoveSelected.size + '개 선택';
+            if (tabMoveApply) tabMoveApply.disabled = tabMoveApplying || tabMoveSelected.size === 0 || !tabMoveSelect?.value;
+        }
+
+        function fillTabMoveOptions() {
+            if (!tabMoveSelect) return;
+            const current = tabMoveSelect.value;
+            tabMoveSelect.replaceChildren();
+            const blank = document.createElement('option');
+            blank.value = '';
+            blank.textContent = '탭 선택';
+            tabMoveSelect.append(blank);
+            document.querySelectorAll('nav.media-tabs > a.site-section-tab').forEach((link) => {
+                const key = new URL(link.getAttribute('href'), location.href).searchParams.get('tab') || '';
+                if (!key || key === 'all') return;
+                const option = document.createElement('option');
+                option.value = key;
+                option.textContent = link.textContent.trim();
+                tabMoveSelect.append(option);
+            });
+            const values = [...tabMoveSelect.options].map((option) => option.value);
+            tabMoveSelect.value = values.includes(current) ? current : '';
+        }
+
+        function enterTabMove() {
+            tabMoveActive = true;
+            tabMoveSelected.clear();
+            tabMoveBtn?.setAttribute('aria-pressed', 'true');
+            if (tabMoveBar) tabMoveBar.hidden = false;
+            fillTabMoveOptions();
+            paintTabMove();
+        }
+
+        function exitTabMove() {
+            tabMoveActive = false;
+            tabMoveApplying = false;
+            tabMoveSelected.clear();
+            tabMoveBtn?.setAttribute('aria-pressed', 'false');
+            if (tabMoveBar) tabMoveBar.hidden = true;
+            if (tabMoveSelect) tabMoveSelect.value = '';
+            paintTabMove();
+        }
+
+        tabMoveBtn?.addEventListener('click', () => (tabMoveActive ? exitTabMove() : enterTabMove()));
+        tabMoveCancel?.addEventListener('click', exitTabMove);
+        tabMoveSelect?.addEventListener('change', paintTabMove);
+        document.addEventListener('click', (event) => {
+            if (!tabMoveActive || tabMoveApplying) return;
+            const card = event.target.closest?.('article.media-card, article.media-short');
+            if (!card || !card.closest('main.media-shell')) return;
+            const id = card.querySelector('[data-ytid]')?.getAttribute('data-ytid');
+            if (!id) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (tabMoveSelected.has(id)) tabMoveSelected.delete(id);
+            else tabMoveSelected.add(id);
+            paintTabMove();
+        }, true);
+        tabMoveApply?.addEventListener('click', async () => {
+            if (tabMoveApplying || !tabMoveSelect?.value || tabMoveSelected.size === 0) return;
+            tabMoveApplying = true;
+            paintTabMove();
+            const body = new FormData();
+            body.set('tab', tabMoveSelect.value);
+            tabMoveSelected.forEach((id) => body.append('youtubeId', id));
+            try {
+                const response = await fetch('/api/media/official/bulk-tab', {
+                    method: 'POST',
+                    body,
+                    credentials: 'same-origin',
+                    headers: authHeaders({ 'X-Requested-With': 'XMLHttpRequest' })
+                });
+                if (!response.ok) {
+                    window.SiteFeedback?.alert('탭을 바꾸지 못했습니다.');
+                    return;
+                }
+                exitTabMove();
+                await refreshSavedMedia?.();
+            } catch (_) {
+                window.SiteFeedback?.alert('요청에 실패했습니다. 네트워크 연결을 확인해 주세요.');
+            } finally {
+                tabMoveApplying = false;
+                paintTabMove();
+            }
+        });
 
         function syncFormTabs() {
             const tabs = [...document.querySelectorAll('nav.media-tabs > a.site-section-tab')].flatMap((link) => {

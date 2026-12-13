@@ -391,24 +391,24 @@ async function verifyMediaSearchDisclosure(browser) {
     await page.setViewportSize({ width: 1195, height: 678 });
     const searchRow = page.locator('.media-filter-search');
     const searchControl = searchRow.locator('.search-control');
+    await search.waitFor();
     await page.waitForFunction(() => {
-      const row = document.querySelector('.media-filter-search').getBoundingClientRect();
-      const control = document.querySelector('.media-filter-search .search-control').getBoundingClientRect();
-      return Math.abs(row.right - control.right) <= 6;
+      const summary = document.querySelector('.media-search-disclosure summary');
+      return summary && getComputedStyle(summary).display === 'none';
     });
-    const button = await summary.boundingBox();
-    const field = await search.boundingBox();
+    const rowBox = await searchRow.boundingBox();
+    const field = await searchControl.boundingBox();
     const centerY = (box) => box.y + box.height / 2;
-    assert.ok(field.x >= button.x + button.width && Math.abs(centerY(field) - centerY(button)) < 5,
-      `desktop search input should open alongside its button (${JSON.stringify({ button, field })})`);
+    assert.ok(Math.abs(field.x - rowBox.x) < 8 && Math.abs(centerY(field) - centerY(rowBox)) < 8,
+      `desktop search input should fill the row without a toggle (${JSON.stringify({ rowBox, field })})`);
     const reset = searchRow.locator('.ar-reset');
     await reset.evaluate(node => { node.hidden = false; });
-    const [rowBox, controlBox, resetBox] = await Promise.all([searchRow, searchControl, reset].map(node => node.boundingBox()));
-    assert.ok(Math.abs(rowBox.x + rowBox.width - resetBox.x - resetBox.width) < 1);
+    const [controlBox, resetBox] = await Promise.all([searchControl, reset].map(node => node.boundingBox()));
     assert.ok(controlBox.x + controlBox.width <= resetBox.x && resetBox.x - controlBox.x - controlBox.width < 16);
+    assert.ok(Math.abs(centerY(resetBox) - centerY(field)) < 8);
     await search.press('Escape');
-    await search.waitFor({ state: 'hidden' });
-    assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
+    await search.waitFor();
+    assert.equal(await search.evaluate((node) => getComputedStyle(node).display !== 'none'), true);
   } finally {
     await page.close();
   }
@@ -1251,7 +1251,9 @@ ${read('css/media-page.css')}
       assert.ok(Math.abs(sortBox.x - gridBox.x) <= 1 && Math.abs(memberBox.x + memberBox.width - gridBox.x - gridBox.width) <= 1);
       assert.ok(Math.abs(sortBox.width - dateBox.width) <= 1 && Math.abs(dateBox.width - memberBox.width) <= 1);
       assert.equal(sortBox.y, memberBox.y);
-      assert.ok((await searchToggle.boundingBox()).y >= memberBox.y + memberBox.height);
+      const summaryBox = await searchToggle.boundingBox();
+      const searchBox = summaryBox || await toolbar.getByRole('searchbox').boundingBox();
+      assert.ok(searchBox.y >= memberBox.y + memberBox.height - 1);
     };
     await verifyToolbarLayout();
 
@@ -1338,7 +1340,7 @@ ${read('css/media-page.css')}
     assert.equal(desktopLayout.groupBorder, mobileLayout.groupBorder);
     await subtabPage.locator('.media-filters').screenshot({ path: path.join(artifactDir, 'media-subtabs-desktop.png') });
 
-    await searchToggle.click();
+    await toolbar.getByRole('searchbox').click();
     await subMenu.waitFor({ state: 'hidden' });
     await toolbar.getByRole('searchbox').waitFor();
     const linkPreview = await browser.newPage({ viewport: { width: 390, height: 844 } });

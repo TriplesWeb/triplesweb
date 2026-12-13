@@ -696,6 +696,26 @@ public class MediaService {
         return true;
     }
 
+    /** 설명·출연·날짜는 그대로 두고 탭만 옮긴다. 새 탭에 없는 속탭은 비운다. */
+    public boolean assignTabs(List<String> youtubeIds, String tab) {
+        String next = mediaTab(tab);
+        if (next == null || youtubeIds == null || youtubeIds.isEmpty()) return false;
+        boolean changed = false;
+        for (String raw : youtubeIds) {
+            if (raw == null || raw.isBlank()) continue;
+            Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(raw.trim());
+            if (existing.isEmpty()) continue;
+            Media row = existing.get();
+            row.setTab(visibleTab(next, row.getMediaTitle(), true));
+            row.setAdminClassified(true);
+            String kept = storedSubsection(row.getTab(), row.getSubsection());
+            row.setSubsection(kept == null ? "" : kept);
+            changed = true;
+        }
+        if (changed) evictCatalog();
+        return changed;
+    }
+
     private String mediaTab(String tab) {
         if (tab == null || tab.isBlank()) return null;
         String key = tab.trim().toLowerCase(Locale.ROOT);

@@ -585,6 +585,22 @@ public class MediaArchiveController {
         return "redirect:/media/official?tab=" + video.normalizedTab() + "&edit=" + video.getYoutubeId();
     }
 
+    @PostMapping("/api/media/official/bulk-tab")
+    @ResponseBody
+    public ResponseEntity<Void> assignTabs(@RequestParam String tab,
+                                           @RequestParam(name = "youtubeId") List<String> youtubeIds,
+                                           HttpServletRequest request,
+                                           HttpSession session) {
+        aboutAdminAuth.requireAdmin(request, session);
+        if (youtubeIds == null || youtubeIds.isEmpty() || youtubeIds.size() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "옮길 영상을 확인해 주세요.");
+        }
+        if (!media.assignTabs(youtubeIds, tab)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "옮길 탭을 확인해 주세요.");
+        }
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping({"/media/official/{youtubeId}/edit", "/media_update"})
     public Object updateMedia(@PathVariable(required = false) String youtubeId,
                               @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,

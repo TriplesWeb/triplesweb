@@ -37,6 +37,7 @@
                 </a>
                 <button type="button" class="ar-submit site-btn site-btn--primary" id="mediaAddOpen" data-admin-only>미디어 추가</button>
                 <button type="button" class="ar-submit site-btn" id="mediaNavOpen" data-admin-only>탭 관리</button>
+                <button type="button" class="ar-submit site-btn" id="mediaTabMove" data-admin-only aria-pressed="false">탭 바꾸기</button>
             </div>
         </div>
     </header>
@@ -107,9 +108,17 @@
                             {{/partials/ui/search-control}}
                         </details>
                         <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{#hasSignalEra}}&amp;era={{signalEra}}{{/hasSignalEra}}{{#hasShortsCategory}}&amp;shortsCategory={{shortsCategory}}{{/hasShortsCategory}}{{#hasSubsection}}&amp;sub={{subsection}}{{/hasSubsection}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
+                        <div class="media-search-actions" data-media-search-actions></div>
                     </div>
                 </div>
             </form>
+            <div class="media-tab-move" id="mediaTabMoveBar" hidden>
+                <p class="media-tab-move__count" id="mediaTabMoveCount" aria-live="polite">0개 선택</p>
+                <label class="media-tab-move__field" for="mediaTabMoveSelect">옮길 탭</label>
+                <select id="mediaTabMoveSelect"></select>
+                <button type="button" class="site-btn site-btn--primary site-btn--sm" id="mediaTabMoveApply" disabled>적용</button>
+                <button type="button" class="site-btn site-btn--sm" id="mediaTabMoveCancel">취소</button>
+            </div>
             <div class="ar-member-panel" id="mediaMemberPanel" hidden>
                 <div class="member-portrait-picker" id="media-member-picker" role="group" aria-label="출연 멤버">
                     {{>partials/member-portrait-picker}}
