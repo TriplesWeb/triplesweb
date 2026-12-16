@@ -1523,21 +1523,27 @@ ${read('css/media-page.css')}
     await subMenu.waitFor();
     assert.equal(await parentTab.getAttribute('aria-expanded'), 'true');
     const toolbar = subtabPage.locator('.media-filters .media-toolbar');
-    const searchToggle = toolbar.locator('summary');
     const verifyToolbarLayout = async () => {
-      const menuBox = await subMenu.boundingBox();
-      const filterGrid = toolbar.locator('.objekt-filter-bar');
-      const gridBox = await filterGrid.boundingBox();
-      const [sortBox, dateBox, memberBox] = await Promise.all(
-        (await filterGrid.locator(':scope > .objekt-filter').all()).map(filter => filter.boundingBox())
-      );
-      assert.ok(menuBox.y + menuBox.height <= (await toolbar.boundingBox()).y, 'subtabs must leave room for the toolbar');
+      // Read the layout in one frame while the expanding subtabs move the toolbar.
+      const { menuBox, toolbarBox, gridBox, filterBoxes, searchBox } = await toolbar.evaluate(element => {
+        const box = node => node.getBoundingClientRect().toJSON();
+        const grid = element.querySelector('.objekt-filter-bar');
+        const summary = grid.querySelector('summary');
+        return {
+          menuBox: box(document.getElementById('mediaSubtabMenu')),
+          toolbarBox: box(element),
+          gridBox: box(grid),
+          filterBoxes: Array.from(grid.querySelectorAll(':scope > .objekt-filter'), box),
+          searchBox: box(summary?.getClientRects().length ? summary : grid.querySelector('input[type="search"]'))
+        };
+      });
+      const [sortBox, dateBox, memberBox] = filterBoxes;
+      assert.ok(menuBox.bottom <= toolbarBox.top, 'subtabs must leave room for the toolbar');
       assert.ok(Math.abs(sortBox.x - gridBox.x) <= 1 && Math.abs(memberBox.x + memberBox.width - gridBox.x - gridBox.width) <= 1);
       assert.ok(Math.abs(sortBox.width - dateBox.width) <= 1 && Math.abs(dateBox.width - memberBox.width) <= 1);
-      assert.equal(sortBox.y, memberBox.y);
-      const summaryBox = await searchToggle.boundingBox();
-      const searchBox = summaryBox || await toolbar.getByRole('searchbox').boundingBox();
-      assert.ok(searchBox.y >= memberBox.y + memberBox.height - 1);
+      assert.equal(sortBox.y, dateBox.y);
+      assert.equal(dateBox.y, memberBox.y);
+      assert.ok(searchBox.y >= memberBox.bottom - 1);
     };
     await verifyToolbarLayout();
 
