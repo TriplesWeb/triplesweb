@@ -200,19 +200,21 @@ class ObjektFeaturesTest {
             .andExpect(jsonPath("$.items[3].id").value("unknown"));
     }
 
-    @Test void latestSortPutsLaterSeasonAheadOfBinary01WithoutCreatedAt() throws Exception {
+    @Test void latestSortPutsMissingCreatedAtLastWhenFilteredBySeason() throws Exception {
         var items = List.<Map<String, Object>>of(
                 Map.of("id", "binary", "season", "Binary01", "collectionNo", "201Z"),
-                Map.of("id", "cream", "season", "Cream02", "collectionNo", "101Z"));
+                Map.of("id", "cream", "season", "Cream02", "collectionNo", "101Z"),
+                Map.of("id", "atom", "season", "Atom01", "createdAt", "2024-01-01T00:00:00Z", "collectionNo", "001Z"));
         stubCatalog(items);
         when(market.withMintCounts(anyList())).thenAnswer(call -> call.getArgument(0));
         mvc.perform(get("/cosmo/objekts/more").param("page", "0").param("sort", "latest")
-                        .param("season", "Binary01").param("season", "Cream02"))
-                .andExpect(jsonPath("$.items[0].id").value("cream"))
-                .andExpect(jsonPath("$.items[1].id").value("binary"));
+                        .param("season", "Binary01").param("season", "Cream02").param("season", "Atom01"))
+                .andExpect(jsonPath("$.items[0].id").value("atom"))
+                .andExpect(jsonPath("$.items[1].id").value("binary"))
+                .andExpect(jsonPath("$.items[2].id").value("cream"));
     }
 
-    @Test void latestSortKeepsLaterSeasonFirstEvenIfBinary01CreatedAtIsNewer() throws Exception {
+    @Test void latestSortOrdersByCreatedAtOnlyAcrossSeasons() throws Exception {
         var items = List.<Map<String, Object>>of(
                 Map.of("id", "binary", "season", "Binary01", "createdAt", "2026-05-22T02:36:12.000Z", "collectionNo", "118A"),
                 Map.of("id", "cream", "season", "Cream01", "createdAt", "2024-05-07T06:15:27.000Z", "collectionNo", "332Z"),
@@ -221,12 +223,12 @@ class ObjektFeaturesTest {
         when(market.withMintCounts(anyList())).thenAnswer(call -> call.getArgument(0));
         mvc.perform(get("/cosmo/objekts/more").param("page", "0").param("sort", "latest")
                         .param("season", "Binary01").param("season", "Cream01").param("season", "Divine01"))
-                .andExpect(jsonPath("$.items[0].id").value("divine"))
-                .andExpect(jsonPath("$.items[1].id").value("cream"))
-                .andExpect(jsonPath("$.items[2].id").value("binary"));
+                .andExpect(jsonPath("$.items[0].id").value("binary"))
+                .andExpect(jsonPath("$.items[1].id").value("divine"))
+                .andExpect(jsonPath("$.items[2].id").value("cream"));
     }
 
-    @Test void latestSortKeepsBinary01ContiguousAcrossPages() throws Exception {
+    @Test void latestSortPaginatesByCreatedAtAcrossPages() throws Exception {
         List<Map<String, Object>> items = new ArrayList<>();
         Map<String, Object> titled = new LinkedHashMap<>();
         titled.put("id", "binary-title");
@@ -253,15 +255,11 @@ class ObjektFeaturesTest {
             for (var item : mapper.readTree(json).path("items")) ids.add(item.path("id").asText());
         }
         org.assertj.core.api.Assertions.assertThat(ids.stream().filter(id -> id.startsWith("cream-")).toList()).hasSize(25);
-        int lastCream = -1;
-        int firstBinary = -1;
-        for (int i = 0; i < ids.size(); i++) {
-            if (ids.get(i).startsWith("cream-")) lastCream = i;
-            if (ids.get(i).startsWith("binary") && firstBinary < 0) firstBinary = i;
-        }
-        org.assertj.core.api.Assertions.assertThat(firstBinary).isGreaterThan(lastCream);
-        org.assertj.core.api.Assertions.assertThat(ids.subList(firstBinary, ids.size()))
-                .containsExactly("binary-title", "binary-suffix", "binary");
+        org.assertj.core.api.Assertions.assertThat(ids).containsExactly(
+                "binary-title", "binary-suffix", "binary",
+                "cream-0", "cream-1", "cream-2", "cream-3", "cream-4", "cream-5", "cream-6", "cream-7", "cream-8", "cream-9",
+                "cream-10", "cream-11", "cream-12", "cream-13", "cream-14", "cream-15", "cream-16",
+                "cream-17", "cream-18", "cream-19", "cream-20", "cream-21", "cream-22", "cream-23", "cream-24");
     }
 
     @Test void firstMemberSortsSameMemberByNewestCreatedAt() throws Exception {
