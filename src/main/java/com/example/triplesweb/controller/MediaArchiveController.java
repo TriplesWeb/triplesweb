@@ -8,7 +8,6 @@ import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaCastNames;
 import com.example.triplesweb.media.MediaRecommendations;
-import com.example.triplesweb.media.MediaShortsCategory;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
@@ -58,6 +57,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Arrays;
@@ -111,9 +111,9 @@ public class MediaArchiveController {
                             @RequestParam(required = false) String kind,
                             @RequestParam(required = false) Integer go,
                             @RequestParam(required = false) String add,
-                            @RequestParam(required = false) String era,
-                            @RequestParam(required = false) String shortsCategory,
-                            @RequestParam(required = false) String sub,
+                            @RequestParam(required = false) List<String> era,
+                            @RequestParam(required = false) List<String> shortsCategory,
+                            @RequestParam(required = false) List<String> sub,
                             @RequestParam(required = false) String partial,
                             @RequestParam(required = false) String cols,
                             @RequestParam(name = "video", required = false) String openVideo,
@@ -169,22 +169,19 @@ public class MediaArchiveController {
         boolean memberFiltered = !selectedMembers.isEmpty();
         String query = q == null ? "" : q.trim();
         boolean dateFiltered = rangeStart != null || rangeEnd != null;
+        if (shortsTab && !resultsPartial) youtubeSync.importFreshShorts();
         List<Artist> artists = loadArtists();
         List<MediaDto> source = all ? media.listAll() : media.allByTab(tab);
-        MediaSignalEra eraFilter = "signal".equals(tab) ? MediaSignalEra.fromKey(era) : null;
-        if (eraFilter != null && knownSub(navDefs, "signal", eraFilter.getKey()) == null) eraFilter = null;
-        final MediaSignalEra selectedEra = eraFilter;
         final String activeTab = tab;
-        final String subKey = knownSub(navDefs, activeTab, sub);
-        MediaShortsCategory shortsFilter = shortsTab ? MediaShortsCategory.fromKey(shortsCategory) : null;
-        if (shortsFilter != null && knownSub(navDefs, "shorts", shortsFilter.getKey()) == null) shortsFilter = null;
-        final MediaShortsCategory selectedShortsCategory = shortsFilter;
-        final String customEra = "signal".equals(tab) && selectedEra == null ? knownSub(navDefs, "signal", era) : null;
-        final String customShorts = shortsTab && selectedShortsCategory == null
-                ? knownSub(navDefs, "shorts", shortsCategory) : null;
-        boolean unfiltered = !memberFiltered && query.isEmpty() && !dateFiltered
-                && selectedEra == null && customEra == null && subKey == null
-                && selectedShortsCategory == null && customShorts == null;
+        final List<String> eraKeys = "signal".equals(tab) ? knownSubList(navDefs, "signal", era) : List.of();
+        final List<String> shortsKeys = shortsTab ? knownSubList(navDefs, "shorts", shortsCategory) : List.of();
+        final List<String> subKeys = !"signal".equals(tab) && !shortsTab
+                ? knownSubList(navDefs, activeTab, sub) : List.of();
+        final Set<String> activeSubs = new LinkedHashSet<>();
+        activeSubs.addAll(eraKeys);
+        activeSubs.addAll(shortsKeys);
+        activeSubs.addAll(subKeys);
+        boolean unfiltered = !memberFiltered && query.isEmpty() && !dateFiltered && activeSubs.isEmpty();
         List<MediaDto> longForm;
         List<MediaDto> shortForm;
         if (unfiltered && isImmutableList(source)) {
@@ -206,18 +203,8 @@ public class MediaArchiveController {
             if (dateFiltered) {
                 filtered.removeIf(v -> !matchesPublished(v.getPublishedOn(), rangeStart, rangeEnd));
             }
-            if (selectedEra != null) {
-                filtered.removeIf(v -> !selectedEra.getKey().equals(resolvedSubKey(v, navDefs)));
-            } else if (customEra != null) {
-                filtered.removeIf(v -> !customEra.equals(resolvedSubKey(v, navDefs)));
-            }
-            if (subKey != null) {
-                filtered.removeIf(video -> !subKey.equals(resolvedSubKey(video, navDefs)));
-            }
-            if (selectedShortsCategory != null) {
-                filtered.removeIf(video -> !selectedShortsCategory.getKey().equals(resolvedSubKey(video, navDefs)));
-            } else if (customShorts != null) {
-                filtered.removeIf(video -> !customShorts.equals(resolvedSubKey(video, navDefs)));
+            if (!activeSubs.isEmpty()) {
+                filtered.removeIf(video -> !matchesActiveSub(video, activeSubs, navDefs));
             }
             MediaOrdering.sort(filtered, sortKey);
             longForm = new ArrayList<>();
@@ -233,11 +220,13 @@ public class MediaArchiveController {
         List<MediaDto> suggestions = List.of();
         int total = archive.size();
         int totalPages = Math.max(1, (int) Math.ceil(total / (double) pageSize));
-        int current = Math.min(totalPages, Math.max(1, page));
+        int requestedPage = Math.max(1, page);
+        boolean keepPage = resultsPartial && !shortsOnly && "1".equals(request.getHeader("X-Media-Keep-Page"));
+        int current = keepPage ? requestedPage : Math.min(totalPages, requestedPage);
         model.addAttribute("mediaCurrentPage", current);
-        int fromIdx = (current - 1) * pageSize;
+        int fromIdx = (Math.min(current, totalPages) - 1) * pageSize;
         int toIdx = Math.min(fromIdx + pageSize, total);
-        List<MediaDto> pageItems = total == 0 ? List.of() : archive.subList(fromIdx, toIdx);
+        List<MediaDto> pageItems = total == 0 || current > totalPages ? List.of() : archive.subList(fromIdx, toIdx);
         List<MediaDto> videos = shortsOnly ? List.of() : media.detach(pageItems);
         List<MediaDto> shorts = List.of();
         if (shortsOnly) {
@@ -278,7 +267,6 @@ public class MediaArchiveController {
         }
         List<MemberTextLinks.Alias> nameAliases = MemberTextLinks.aliases(artists);
         for (MediaDto item : catalog) MemberTextLinks.apply(item, nameAliases);
-        attachAlbumLinks(catalog);
         if (openVideoId != null && catalog.stream().anyMatch(item -> openVideoId.equals(item.getYoutubeId()))) {
             model.addAttribute("openMediaVideo", openVideoId);
         }
@@ -295,26 +283,24 @@ public class MediaArchiveController {
         model.addAttribute("unitRosterJson", MemberSetCatalogJson.units(unitOptions));
         model.addAttribute("openMediaAdd", add != null && (add.equals("1") || add.equalsIgnoreCase("true")));
         bindPager(model, total, shortsOnly ? shorts.size() : videos.size(), current, totalPages);
-        String eraKey = selectedEra != null ? selectedEra.getKey() : customEra;
-        String shortsKey = selectedShortsCategory != null ? selectedShortsCategory.getKey()
-                : (customShorts == null ? "" : customShorts);
-        String filterQuery = mediaQuery(tab, sortKey, query, selectedMembers, rangeStart, rangeEnd, legacyShortsFilter, eraKey);
-        if (!shortsKey.isEmpty()) filterQuery += "&shortsCategory=" + encode(shortsKey);
-        if (subKey != null) filterQuery += "&sub=" + encode(subKey);
+        String filterQuery = mediaQuery(tab, sortKey, query, selectedMembers, rangeStart, rangeEnd, legacyShortsFilter, null);
+        StringBuilder subsectionQuery = new StringBuilder();
+        for (String key : eraKeys) subsectionQuery.append("&era=").append(encode(key));
+        for (String key : shortsKeys) subsectionQuery.append("&shortsCategory=").append(encode(key));
+        for (String key : subKeys) subsectionQuery.append("&sub=").append(encode(key));
+        filterQuery += subsectionQuery;
         model.addAttribute("fiveMediaColumns", fiveColumns);
         model.addAttribute("mediaArchiveColumns", fiveColumns ? 5 : 3);
         model.addAttribute("mediaQuery", fiveColumns ? filterQuery + "&cols=5" : filterQuery);
         String requestQuery = request.getQueryString();
         model.addAttribute("mediaEditReturnTo", requestQuery == null ? "/media/official" : "/media/official?" + requestQuery);
         model.addAttribute("shortsTabHref", "/media/official?tab=shorts" + mediaQuery("", sortKey, query, selectedMembers, rangeStart, rangeEnd, false, null));
-        model.addAttribute("signalEra", eraKey == null ? "" : eraKey);
-        model.addAttribute("hasSignalEra", eraKey != null);
-        model.addAttribute("shortsCategory", shortsKey);
-        model.addAttribute("hasShortsCategory", !shortsKey.isEmpty());
-        model.addAttribute("subsection", subKey == null ? "" : subKey);
-        model.addAttribute("hasSubsection", subKey != null);
+        model.addAttribute("selectedEras", eraKeys);
+        model.addAttribute("selectedShorts", shortsKeys);
+        model.addAttribute("selectedSubs", subKeys);
+        model.addAttribute("subsectionQuery", subsectionQuery.toString());
         bindNavigation(model, navDefs, tab, sortKey, query, selectedMembers, rangeStart, rangeEnd, fiveColumns,
-                eraKey, shortsKey, subKey);
+                activeSubs);
 
         String fromText = rangeStart == null ? "" : rangeStart.toString();
         String toText = rangeEnd == null ? "" : rangeEnd.toString();
@@ -329,9 +315,10 @@ public class MediaArchiveController {
                 MemberSetCatalogJson.chemistrySets(chemistries, chemistryGroups),
                 MemberSetCatalogJson.unitSets(unitOptions)));
         model.addAttribute("query", query);
+        model.addAttribute("hasSearchQuery", !query.isEmpty());
         model.addAttribute("memberPickerOptions", resultsPartial ? List.of() : portraitOptions(artists, selectedMembers));
         model.addAttribute("editMemberOptions", resultsPartial ? List.of() : portraitOptions(artists, List.of()));
-        model.addAttribute("hasActiveFilters", memberFiltered || dateFiltered || !query.isEmpty() || !"latest".equals(sortKey) || legacyShortsFilter || subKey != null);
+        model.addAttribute("hasActiveFilters", memberFiltered || dateFiltered || !query.isEmpty() || !"latest".equals(sortKey) || legacyShortsFilter || !activeSubs.isEmpty());
         model.addAttribute("videos", videos);
         model.addAttribute("hasVideos", total > 0);
         model.addAttribute("total", total);
@@ -370,6 +357,7 @@ public class MediaArchiveController {
             if (isShort) copy.setTab(MediaTab.SHORTS.getKey());
             videos.add(copy);
         }
+        applyNavLabels(videos, visibleTabs());
         List<Map<String, Object>> rows = new ArrayList<>(videos.size());
         for (MediaDto video : videos) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -377,6 +365,8 @@ public class MediaArchiveController {
             row.put("youtubeId", video.getYoutubeId());
             row.put("tab", video.getTab());
             row.put("tabLabel", video.getTabLabel());
+            row.put("subsection", catalogSubsection(video));
+            row.put("subsectionLabel", video.getSubsectionLabel());
             if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
                 MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
                 row.put("signalEra", pinned != null ? pinned.getKey()
@@ -582,6 +572,23 @@ public class MediaArchiveController {
         return "redirect:/media/official?tab=" + video.normalizedTab() + "&edit=" + video.getYoutubeId();
     }
 
+    @PostMapping("/api/media/official/bulk-tab")
+    @ResponseBody
+    public ResponseEntity<Void> assignTabs(@RequestParam String tab,
+                                           @RequestParam(required = false) String subsection,
+                                           @RequestParam(name = "youtubeId") List<String> youtubeIds,
+                                           HttpServletRequest request,
+                                           HttpSession session) {
+        aboutAdminAuth.requireAdmin(request, session);
+        if (youtubeIds == null || youtubeIds.isEmpty() || youtubeIds.size() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "옮길 영상을 확인해 주세요.");
+        }
+        if (!media.assignTabs(youtubeIds, tab, subsection)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "옮길 탭을 확인해 주세요.");
+        }
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping({"/media/official/{youtubeId}/edit", "/media_update"})
     public Object updateMedia(@PathVariable(required = false) String youtubeId,
                               @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,
@@ -736,14 +743,22 @@ public class MediaArchiveController {
     }
 
     private List<Map<String, Object>> memberBadges(String artistNames, List<Artist> artists) {
-        List<String> names = splitNames(artistNames);
-        if (MemberPortraitOptions.coversFullLineup(names)) {
-            return List.of(fullLineupBadge());
-        }
+        List<String> names = splitNames(artistNames).stream()
+                .map(MemberPortraitOptions::memberName)
+                .distinct()
+                .sorted(Comparator.comparingInt(MemberPortraitOptions::memberIndex))
+                .toList();
         List<Map<String, Object>> badges = new ArrayList<>();
         for (String name : names) {
+            int memberIndex = MemberPortraitOptions.memberIndex(name);
             Artist matched = null;
             for (Artist artist : artists) {
+                if (memberIndex < MemberPortraitOptions.koreanOrder().size()
+                        && (MemberPortraitOptions.memberIndex(artist.getName()) == memberIndex
+                        || MemberPortraitOptions.memberIndex(artist.getEngName()) == memberIndex)) {
+                    matched = artist;
+                    break;
+                }
                 if (artist.getName() != null && artist.getName().trim().equalsIgnoreCase(name)) { matched = artist; break; }
                 if (artist.getEngName() != null && artist.getEngName().trim().equalsIgnoreCase(name)) { matched = artist; break; }
             }
@@ -767,10 +782,6 @@ public class MediaArchiveController {
         return badges;
     }
 
-    private static Map<String, Object> fullLineupBadge() {
-        return Map.of("name", MemberSetCatalogJson.GROUP_LABEL, "fullLineup", true);
-    }
-
     private static String portraitUrl(Artist artist) {
         return artist == null ? "" : usableImage(artist.getProfileImage());
     }
@@ -785,17 +796,21 @@ public class MediaArchiveController {
     }
 
     private void bindPager(Model model, int total, int pageCount, int current, int totalPages) {
-        model.addAttribute("hasMediaPager", totalPages > 1);
+        boolean pastEnd = current > totalPages;
+        int lastValidPage = Math.min(current, totalPages);
+        model.addAttribute("hasMediaPager", totalPages > 1 || pastEnd);
+        model.addAttribute("mediaPastEnd", pastEnd);
         model.addAttribute("mediaTotal", total);
         model.addAttribute("mediaPageCount", pageCount);
         model.addAttribute("mediaPageDisplay", current);
+        model.addAttribute("mediaPageJumpValue", lastValidPage);
         model.addAttribute("mediaTotalPages", totalPages);
         model.addAttribute("hasMediaPrev", current > 1);
         model.addAttribute("hasMediaNext", current < totalPages);
-        model.addAttribute("mediaPrevPage", Math.max(1, current - 1));
-        model.addAttribute("mediaNextPage", current + 1);
+        model.addAttribute("mediaPrevPage", Math.min(totalPages, Math.max(1, current - 1)));
+        model.addAttribute("mediaNextPage", current < totalPages ? current + 1 : totalPages);
         List<Map<String, Object>> pages = new ArrayList<>();
-        int start = Math.max(1, current - 2);
+        int start = Math.max(1, lastValidPage - 2);
         int end = Math.min(totalPages, start + 4);
         start = Math.max(1, end - 4);
         for (int i = start; i <= end; i++) {
@@ -884,10 +899,6 @@ public class MediaArchiveController {
             row.put("memberBadges", video.getMemberBadges() == null ? List.of() : video.getMemberBadges());
             row.put("linkedHeading", video.getLinkedHeading() == null ? "" : video.getLinkedHeading());
             row.put("linkedDescription", video.getLinkedDescription() == null ? "" : video.getLinkedDescription());
-            if (video.getAlbumId() != null) {
-                row.put("albumId", video.getAlbumId());
-                row.put("albumName", video.getAlbumName() == null ? "" : video.getAlbumName());
-            }
             rows.add(row);
         }
         try {
@@ -985,38 +996,32 @@ public class MediaArchiveController {
     private void bindNavigation(Model model, List<MediaNavService.TabDef> defs, String tab,
                                 String sort, String query, List<String> members,
                                 LocalDate from, LocalDate to, boolean fiveColumns,
-                                String eraKey, String shortsKey, String subKey) {
+                                Set<String> selectedSubs) {
         String suffix = mediaQuery("", sort, query, members, from, to, false, null) + (fiveColumns ? "&cols=5" : "");
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(tabLink("전체", "/media/official?tab=all", "all".equals(tab), null));
         List<Map<String, Object>> formTabs = new ArrayList<>();
         Map<String, List<Map<String, String>>> choices = new LinkedHashMap<>();
-        Map<String, Object> picker = null;
         for (MediaNavService.TabDef def : defs) {
             boolean active = def.key().equals(tab);
             Map<String, Object> item = tabLink(def.label(), "/media/official?tab=" + def.key(), active, def.color());
-            String selected = selectedSub(def, eraKey, shortsKey, subKey);
+            item.put("hasSubs", !def.subsections().isEmpty());
+            if (def.subParam() != null) item.put("subParam", def.subParam());
             if (active && !def.subsections().isEmpty()) {
                 List<Map<String, Object>> subs = new ArrayList<>();
-                subs.add(tabLink("전체", "/media/official?tab=" + def.key() + suffix, selected == null, null));
+                boolean whole = selectedSubs.isEmpty();
+                subs.add(tabLink("전체", "/media/official?tab=" + def.key() + suffix, whole, whole, false, null));
                 String param = def.subParam() == null ? "sub" : def.subParam();
                 for (MediaNavService.SubDef sub : def.subsections()) {
+                    boolean on = selectedSubs.contains(sub.key());
                     subs.add(tabLink(sub.label(),
                             "/media/official?tab=" + def.key() + "&" + param + "=" + encode(sub.key()) + suffix,
-                            sub.key().equals(selected), sub.color()));
+                            on, on && selectedSubs.size() == 1, on && selectedSubs.size() > 1, sub.color()));
                 }
-                item.put("openSubs", true);
-                item.put("spanClass", def.spanClass() == null ? "media-subtabs" : def.spanClass());
-                item.put("groupLabel", def.groupLabel() == null ? def.label() : def.groupLabel());
-                item.put("subs", subs);
-                String current = "전체";
-                for (Map<String, Object> sub : subs) {
-                    if (Boolean.TRUE.equals(sub.get("active"))) current = String.valueOf(sub.get("label"));
-                }
-                picker = new LinkedHashMap<>();
-                picker.put("currentLabel", current);
-                picker.put("groupLabel", item.get("groupLabel"));
-                picker.put("subs", subs);
+                model.addAttribute("subtabMenu", Map.of(
+                        "spanClass", def.spanClass() == null ? "media-subtabs" : def.spanClass(),
+                        "groupLabel", def.groupLabel() == null ? def.label() : def.groupLabel(),
+                        "subs", subs));
             }
             if (!def.subsections().isEmpty()) {
                 List<Map<String, String>> rows = new ArrayList<>();
@@ -1036,7 +1041,6 @@ public class MediaArchiveController {
         }
         model.addAttribute("navItems", items);
         model.addAttribute("formTabs", formTabs);
-        if (picker != null) model.addAttribute("subtabPicker", picker);
         try {
             model.addAttribute("mediaNavChoicesJson", objectMapper.writeValueAsString(choices).replace("<", "\\u003c"));
         } catch (JsonProcessingException ex) {
@@ -1044,25 +1048,38 @@ public class MediaArchiveController {
         }
     }
 
-    private static String selectedSub(MediaNavService.TabDef def, String eraKey, String shortsKey, String subKey) {
-        String raw = switch (def.subParam() == null ? "" : def.subParam()) {
-            case "era" -> eraKey;
-            case "shortsCategory" -> shortsKey;
-            case "sub" -> subKey;
-            default -> null;
-        };
-        if (raw == null || raw.isBlank()) return null;
-        for (MediaNavService.SubDef sub : def.subsections()) {
-            if (sub.key().equals(raw)) return sub.key();
+    private static List<String> knownSubList(List<MediaNavService.TabDef> defs, String tab, List<String> raws) {
+        if (raws == null || raws.isEmpty()) return List.of();
+        List<String> keys = new ArrayList<>();
+        int total = 0;
+        for (MediaNavService.TabDef def : defs) {
+            if (!def.key().equals(tab)) continue;
+            total = def.subsections().size();
+            for (String raw : raws) {
+                if (raw == null) continue;
+                for (String piece : raw.split(",")) {
+                    String key = knownSub(defs, tab, piece);
+                    if (key != null && !keys.contains(key)) keys.add(key);
+                }
+            }
+            break;
         }
-        return null;
+        if (total > 1 && keys.size() >= total) return List.of();
+        return List.copyOf(keys);
     }
 
     private static Map<String, Object> tabLink(String label, String href, boolean active, String color) {
+        return tabLink(label, href, active, active, false, color);
+    }
+
+    private static Map<String, Object> tabLink(String label, String href, boolean active, boolean current,
+                                              boolean pressed, String color) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("label", label);
         row.put("href", href);
         row.put("active", active);
+        if (current) row.put("current", true);
+        if (pressed) row.put("pressed", true);
         row.put("color", color);
         return row;
     }
@@ -1083,10 +1100,24 @@ public class MediaArchiveController {
                 String original = defaultLabel(video.getTab());
                 if (original != null && !original.equals(def.label())) video.setDisplayTab(def.label());
             }
-            String key = resolvedSubKey(video, defs);
-            String navLabel = null;
             video.setTabColor(def == null ? null : def.color());
             video.setSubsectionColor(null);
+            List<String> chosen = chosenSubKeys(video, defs);
+            if (!chosen.isEmpty() && def != null) {
+                List<String> labels = new ArrayList<>();
+                for (String key : chosen) {
+                    for (MediaNavService.SubDef sub : def.subsections()) {
+                        if (!sub.key().equals(key)) continue;
+                        labels.add(sub.label());
+                        if (video.getSubsectionColor() == null) video.setSubsectionColor(sub.color());
+                    }
+                }
+                video.setDisplaySubsection(String.join(" · ", labels));
+                video.setAppliedSubsection(String.join(",", chosen));
+                continue;
+            }
+            String key = resolvedSubKey(video, defs);
+            String navLabel = null;
             if (def != null && key != null && !key.isBlank()) {
                 for (MediaNavService.SubDef sub : def.subsections()) {
                     if (sub.key().equals(key)) {
@@ -1098,6 +1129,38 @@ public class MediaArchiveController {
             video.setDisplaySubsection(navLabel == null ? "" : navLabel);
             video.setAppliedSubsection(key);
         }
+    }
+
+    /** 관리자가 쉼표로 저장한 속탭 중 이 탭에 아직 있는 키. 없거나 전체면 빈 목록이다. */
+    private static List<String> chosenSubKeys(MediaDto video, List<MediaNavService.TabDef> defs) {
+        String stored = video.getSubsection();
+        if (stored == null || stored.isBlank()) return List.of();
+        MediaNavService.TabDef def = null;
+        for (MediaNavService.TabDef candidate : defs) {
+            if (candidate.key().equals(video.getTab())) def = candidate;
+        }
+        if (def == null) return List.of();
+        List<String> keys = new ArrayList<>();
+        for (String piece : stored.split(",")) {
+            String key = piece.trim();
+            if (key.isEmpty()) continue;
+            for (MediaNavService.SubDef sub : def.subsections()) {
+                if (sub.key().equals(key) && !keys.contains(key)) keys.add(key);
+            }
+        }
+        return keys;
+    }
+
+    private static boolean matchesActiveSub(MediaDto video, Set<String> activeSubs, List<MediaNavService.TabDef> defs) {
+        if (explicitlyWhole(video)) return false;
+        List<String> chosen = chosenSubKeys(video, defs);
+        if (!chosen.isEmpty()) {
+            for (String key : chosen) {
+                if (activeSubs.contains(key)) return true;
+            }
+            return false;
+        }
+        return activeSubs.contains(resolvedSubKey(video, defs));
     }
 
     private String catalogSubsection(MediaDto video) {

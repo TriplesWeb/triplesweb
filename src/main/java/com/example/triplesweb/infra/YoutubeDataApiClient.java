@@ -222,7 +222,11 @@ public class YoutubeDataApiClient {
         return ids;
     }
 
-    public record ChannelAudience(long subscribers, String description) {}
+    public record ChannelAudience(long subscribers, String description, boolean subscriberCountKnown) {
+        public ChannelAudience(long subscribers, String description) {
+            this(subscribers, description, true);
+        }
+    }
 
     public Map<String, ChannelAudience> fetchChannelAudiences(Collection<String> channelIds) {
         if (!hasApiKey() || channelIds == null || channelIds.isEmpty()) return Map.of();
@@ -239,9 +243,10 @@ public class YoutubeDataApiClient {
             for (ChannelsResponse.Item item : response.getItems()) {
                 if (item == null || item.getId() == null || item.getStatistics() == null) continue;
                 ChannelStatistics stats = item.getStatistics();
-                long subscribers = stats.isHiddenSubscriberCount() || stats.getSubscriberCount() == null ? 0 : stats.getSubscriberCount();
+                boolean subscriberCountKnown = !stats.isHiddenSubscriberCount() && stats.getSubscriberCount() != null;
+                long subscribers = subscriberCountKnown ? stats.getSubscriberCount() : 0;
                 String description = item.getSnippet() == null ? "" : item.getSnippet().getDescription();
-                results.put(item.getId(), new ChannelAudience(subscribers, description));
+                results.put(item.getId(), new ChannelAudience(subscribers, description, subscriberCountKnown));
             }
         }
         return results;

@@ -4,16 +4,23 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.NamuWikiYoutubeClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
+import com.example.triplesweb.media.MediaKeywordPlacement;
+import com.example.triplesweb.media.OtherIdolNames;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.repository.ArtistRepository;
+import com.example.triplesweb.entity.MediaFancamChannel;
+import com.example.triplesweb.repository.MediaFancamChannelRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -26,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -47,11 +55,13 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class MediaChannelSyncService {
+    private static final Logger log = LoggerFactory.getLogger(MediaChannelSyncService.class);
+
     public record Result(int scanned, int inserted, int updated, int skipped) {}
 
     private static final int SAVE_BATCH = 50;
     private static final int TITLE_MAX = 255;
-    private static final long MIN_EXTERNAL_AUDIENCE = MediaShortsPolicy.MIN_AUDIENCE;
+    private static final long MIN_EXTERNAL_VIEWS = 10_000;
     private static final Set<String> EXCLUDED_VIDEO_IDS = Set.of("PR6mJ59QMNc", "OYx2SGkx6f0");
 
     private final YoutubeDataApiClient youtube;
@@ -62,7 +72,10 @@ public class MediaChannelSyncService {
     private final MediaCatalogCache catalogCache;
     private final MediaRemovalRepository removals;
     private final MediaShortsPolicy shortsPolicy;
+    private final MediaFancamChannelRepository fancamChannels;
     private final ReentrantLock lock = new ReentrantLock();
+    /** 쇼츠 탭이 여는 최신 쇼츠 수집. 6시간 검색과 겹쳐도 페이지를 그 검색이 끝날 때까지 붙잡지 않는다. */
+    private final ReentrantLock freshShortsLock = new ReentrantLock();
 
     @Autowired(required = false)
     private MediaNavService mediaNav;
@@ -138,8 +151,59 @@ public class MediaChannelSyncService {
         runQuietly(() -> searchedOnce.get() ? syncLatest() : searchAndMark());
     }
 
-    /** 기동 때 한 번 저장한 뒤, 12시간마다 새 업로드를 다시 받는다. */
-    @Scheduled(fixedDelayString = "${media.sync.hashtag-ms:43200000}", initialDelayString = "${media.sync.hashtag-initial-ms:43200000}")
+    /**
+     * 쇼츠 탭을 열 때 공식 채널과 멤버 채널의 최신 쇼츠 한 페이지를 바로 넣는다.
+     * 이미 저장된 영상은 제목, 설명, 탭, 속탭, 조회수, 출연, 공개일을 바꾸지 않는다.
+     */
+    public void importFreshShorts() {
+        if (!enabled || !youtube.hasApiKey()) return;
+        freshShortsLock.lock();
+        try {
+            importFreshShortsLocked();
+        } catch (RuntimeException error) {
+            log.warn("새 쇼츠를 쇼츠 탭에 넣지 못했습니다.", error);
+        } finally {
+            freshShortsLock.unlock();
+        }
+    }
+
+    private void importFreshShortsLocked() {
+        String official = channelId;
+        LinkedHashSet<String> officialShorts = listedIds(youtube.listUploadFormatVideoIds(official, true, 1));
+        LinkedHashSet<String> memberShorts = new LinkedHashSet<>();
+        for (String channel : List.of(MediaSubsection.CHAEYEON_CHANNEL, MediaSubsection.HAYEON_CHANNEL)) {
+            memberShorts.addAll(listedIds(youtube.listUploadFormatVideoIds(channel, true, 1)));
+        }
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        ids.addAll(officialShorts);
+        ids.addAll(memberShorts);
+        if (ids.isEmpty()) return;
+        Set<String> known = mediaRepository.findByYoutubeIdIn(ids).stream()
+                .map(Media::getYoutubeId)
+                .filter(id -> id != null && !id.isBlank())
+                .map(id -> id.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        List<String> freshIds = ids.stream().filter(id -> !known.contains(id.toLowerCase(Locale.ROOT))).toList();
+        if (freshIds.isEmpty()) return;
+        List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(freshIds);
+        if (videos == null || videos.isEmpty()) return;
+        Map<String, ChannelAudience> audiences = new HashMap<>();
+        loadAudiences(videos, audiences);
+        UploadFormats formats = new UploadFormats(new LinkedHashSet<>(freshIds), Set.of());
+        Set<String> fancam = rememberFancamChannels(videos);
+        Set<String> approved = approvedShorts(videos, formats, officialShorts, audiences, allowedChannelIds(), fancam);
+        UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
+                upsert(freshIds.size(), videos, officialShorts, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
+                        List.of(), false, formats, Set.of(), memberShorts, Set.of(), approved, audiences, fancam, true));
+        refreshCatalog(outcome);
+    }
+
+    private static LinkedHashSet<String> listedIds(List<String> ids) {
+        return ids == null ? new LinkedHashSet<>() : new LinkedHashSet<>(ids);
+    }
+
+    /** 기동 때 한 번 저장한 뒤, 6시간마다 외부 계정과 해시태그 업로드를 다시 받는다. */
+    @Scheduled(fixedDelayString = "${media.sync.hashtag-ms:21600000}", initialDelayString = "${media.sync.hashtag-initial-ms:21600000}")
     public void scheduledSearch() {
         runQuietly(this::syncSearch);
     }
@@ -182,7 +246,8 @@ public class MediaChannelSyncService {
             allIds.addAll(fallbackIds);
             if (externalPages > 0) allIds.addAll(officialHashtagSearchIds());
             Set<String> hashtagIds = externalPages > 0 ? hashtagSearchIds(Math.min(externalPages, 2)) : new LinkedHashSet<>();
-            if (externalPages > 0) hashtagIds.addAll(koreanAudienceHashtagIds(allowedIds));
+            Map<String, ChannelAudience> audiences = new HashMap<>();
+            if (externalPages > 0) hashtagIds.addAll(koreanAudienceHashtagIds(audiences));
             allIds.addAll(hashtagIds);
             Set<String> memberIds = discoverNotable || externalPages > 0 ? chaeyeonChannelVideoIds() : Set.of();
             Set<String> popularIds = discoverNotable ? popularVideoIds() : Set.of();
@@ -195,17 +260,21 @@ public class MediaChannelSyncService {
             candidateIds.addAll(artistShorts);
             List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(candidateIds).stream()
                     .filter(video -> video == null || allIds.contains(video.id())
-                            || MediaHashtags.hasTripleSGroupHashtag(video.title(), video.description()))
+                            || MediaShortsPolicy.hasGroupName(video.title(), video.description()))
                     .toList();
-            Set<String> hashtagUploads = eligibleHashtagUploads(videos, hashtagIds, allowedIds);
+            loadAudiences(videos, audiences);
+            List<YoutubeDataApiClient.ChannelVideo> eligible = videos.stream()
+                    .filter(video -> passesAudience(video, audiences)).toList();
+            Set<String> hashtagUploads = eligibleHashtagUploads(eligible, hashtagIds, allowedIds, audiences);
             Set<String> officialSet = new LinkedHashSet<>(officialIds);
             List<String> handles = splitCsv(externalHandles);
-            UploadFormats formats = uploadFormats(videos, officialSet, artistShorts, memberShorts, memberRegular, officialPages);
-            Set<String> approvedShorts = approvedShorts(videos, formats, officialSet, allowedIds, null);
+            UploadFormats formats = uploadFormats(eligible, officialSet, artistShorts, memberShorts, memberRegular, officialPages);
+            Set<String> fancam = rememberFancamChannels(videos);
+            Set<String> approvedShorts = approvedShorts(eligible, formats, officialSet, audiences, allowedIds, fancam);
             UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                     upsert(candidateIds.size(), videos, officialSet, namuIds, namuExternalIds, mvIds,
                             fallbackIds, allowedIds, handles, externalPages > 0, formats, hashtagUploads,
-                            memberIds, popularIds, approvedShorts));
+                            memberIds, popularIds, approvedShorts, audiences, fancam, false));
             refreshCatalog(outcome);
             return outcome == null ? new Result(candidateIds.size(), 0, 0, 0) : outcome.result();
         } finally {
@@ -248,18 +317,42 @@ public class MediaChannelSyncService {
         for (YoutubeDataApiClient.ChannelVideo video : videos) {
             if (video == null || video.liveOrUpcoming() || shortIds.contains(video.id()) || regularIds.contains(video.id())
                     || officialIds.contains(video.id())
-                    || MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId)) continue;
-            if (youtube.hasUploadFormat(video.channelId(), video.id(), true)) shortIds.add(video.id());
-            else if (youtube.hasUploadFormat(video.channelId(), video.id(), false)) regularIds.add(video.id());
-            else if (shortClock(video) && youtube.shortsThumbnail(video.id())) shortIds.add(video.id());
+                    || shortsPolicy.officialChannel(video.channelId())) continue;
+            detectUploadFormat(video, shortIds, regularIds);
         }
         return new UploadFormats(shortIds, regularIds);
     }
 
-    /** 3분 미만만 썸네일로 쇼츠 여부를 확인한다. 더 긴 쇼츠는 쇼츠 목록으로 가른다. */
+    private void detectUploadFormat(YoutubeDataApiClient.ChannelVideo video, Set<String> shortIds, Set<String> regularIds) {
+        if (youtube.hasUploadFormat(video.channelId(), video.id(), true)) shortIds.add(video.id());
+        else if (youtube.hasUploadFormat(video.channelId(), video.id(), false)) regularIds.add(video.id());
+        else if (shortClock(video) && youtube.shortsThumbnail(video.id())) shortIds.add(video.id());
+    }
+
+    private void loadAudiences(List<YoutubeDataApiClient.ChannelVideo> videos, Map<String, ChannelAudience> audiences) {
+        List<String> ids = videos.stream().filter(video -> video != null && !video.liveOrUpcoming())
+                .map(YoutubeDataApiClient.ChannelVideo::channelId).filter(id -> id != null && !id.isBlank())
+                .filter(id -> !audiences.containsKey(id))
+                .distinct().toList();
+        if (ids.isEmpty()) return;
+        Map<String, ChannelAudience> fetched = youtube.fetchChannelAudiences(ids);
+        ids.forEach(id -> audiences.put(id, fetched.get(id)));
+    }
+
+    private static boolean passesAudience(YoutubeDataApiClient.ChannelVideo video, Map<String, ChannelAudience> audiences) {
+        return video != null && video.channelId() != null
+                && MediaShortsPolicy.audienceDecision(audiences.get(video.channelId())) == MediaShortsPolicy.Decision.ACCEPTED;
+    }
+
+    /** 길이가 짧으면 썸네일도 확인한다. 더 긴 쇼츠는 쇼츠 목록으로 가른다. */
     private static boolean shortClock(YoutubeDataApiClient.ChannelVideo video) {
         Integer seconds = MediaOrdering.durationSeconds(video == null ? null : video.duration());
-        return seconds != null && seconds > 0 && seconds < 180;
+        return seconds != null && seconds > 0 && seconds <= 180;
+    }
+
+    private static boolean requiresShortsPolicy(YoutubeDataApiClient.ChannelVideo video, UploadFormats formats) {
+        return formats.shorts().contains(video.id())
+                || (!formats.regular().contains(video.id()) && (shortClock(video) || blank(video.duration())));
     }
 
     /** 채연·하연 채널의 쇼츠 목록과 롱폼 목록. 길이로 가리지 않는다. */
@@ -300,9 +393,9 @@ public class MediaChannelSyncService {
 
     /**
      * 이름·활동명마다 조회수 순으로 모은다.
-     * 한 바퀴에 검색어를 한 페이지씩만 넘기고, 마지막 영상 조회수가 1만 미만이면 그 검색어는 멈춘다.
+     * 한 바퀴에 검색어를 한 페이지씩만 넘기고 총 요청 한도를 지킨다.
      */
-    private Set<String> koreanAudienceHashtagIds(Set<String> allowedIds) {
+    private Set<String> koreanAudienceHashtagIds(Map<String, ChannelAudience> audiences) {
         List<String> queries = MediaHashtags.koreanMemberHashtagSearchQueries();
         List<String> tokens = new ArrayList<>();
         int[] pages = new int[queries.size()];
@@ -326,22 +419,20 @@ public class MediaChannelSyncService {
                     continue;
                 }
                 List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(found.videoIds());
-                Long lastViews = null;
                 List<YoutubeDataApiClient.ChannelVideo> ready = new ArrayList<>();
                 if (videos != null) {
                     for (YoutubeDataApiClient.ChannelVideo video : videos) {
-                        if (video == null || video.id() == null || video.viewCount() == null) continue;
-                        lastViews = video.viewCount();
-                        if (lastViews < MIN_EXTERNAL_AUDIENCE
-                                || !MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) continue;
+                        if (video == null || video.id() == null) continue;
+                        boolean generalMedia = video.viewCount() != null && video.viewCount() >= MIN_EXTERNAL_VIEWS
+                                && MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description());
+                        if (!generalMedia && !MediaShortsPolicy.hasGroupName(video.title(), video.description())) continue;
                         ids.add(video.id());
                         ready.add(video);
                     }
                 }
-                storeReadyHashtagVideos(ready, allowedIds);
+                storeReadyHashtagVideos(ready, audiences);
                 String next = found.nextPageToken();
-                if (lastViews == null || lastViews < MIN_EXTERNAL_AUDIENCE
-                        || next == null || next.isBlank() || pages[i] >= 10) {
+                if (next == null || next.isBlank() || pages[i] >= 10) {
                     active[i] = false;
                 } else {
                     tokens.set(i, next);
@@ -353,33 +444,62 @@ public class MediaChannelSyncService {
     }
 
     /** 검색 페이지에서 조건을 통과한 영상을 그 자리에서 저장하고 목록을 갱신한다. */
-    private void storeReadyHashtagVideos(List<YoutubeDataApiClient.ChannelVideo> ready, Set<String> allowedIds) {
+    private void storeReadyHashtagVideos(List<YoutubeDataApiClient.ChannelVideo> ready, Map<String, ChannelAudience> audiences) {
         if (ready == null || ready.isEmpty()) return;
-        Map<String, YoutubeDataApiClient.ChannelAudience> audiences = youtube.fetchChannelAudiences(
-                ready.stream().map(YoutubeDataApiClient.ChannelVideo::channelId).toList());
+        loadAudiences(ready, audiences);
+        List<YoutubeDataApiClient.ChannelVideo> eligible = ready.stream()
+                .filter(video -> !video.liveOrUpcoming() && passesAudience(video, audiences)).toList();
+        UploadFormats formats = hashtagPageFormats(eligible);
+        Set<String> fancam = rememberFancamChannels(eligible);
+        Set<String> approvedShorts = approvedShorts(eligible, formats, Set.of(), audiences, allowedChannelIds(), fancam);
         List<YoutubeDataApiClient.ChannelVideo> accepted = new ArrayList<>();
-        for (YoutubeDataApiClient.ChannelVideo video : ready) {
-            if (video.liveOrUpcoming() || EXCLUDED_VIDEO_IDS.contains(video.id())) continue;
-            YoutubeDataApiClient.ChannelAudience audience = audiences.get(video.channelId());
-            if (audience != null && audience.subscribers() >= MIN_EXTERNAL_AUDIENCE) accepted.add(video);
+        for (YoutubeDataApiClient.ChannelVideo video : eligible) {
+            if (EXCLUDED_VIDEO_IDS.contains(video.id())) continue;
+            if (formats.shorts().contains(video.id())) {
+                if (approvedShorts.contains(video.id())) accepted.add(video);
+                continue;
+            }
+            if (video.viewCount() != null && video.viewCount() >= MIN_EXTERNAL_VIEWS
+                    && MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())
+                    && qualifiedHashtagUpload(video, audiences.get(video.channelId()), Set.of())) {
+                accepted.add(video);
+            }
         }
         if (accepted.isEmpty()) return;
         Set<String> ids = accepted.stream().map(YoutubeDataApiClient.ChannelVideo::id)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        UploadFormats formats = hashtagPageFormats(accepted);
-        Set<String> approvedShorts = approvedShorts(accepted, formats, Set.of(), allowedIds, audiences);
         UpsertOutcome outcome = new TransactionTemplate(transactionManager).execute(status ->
                 upsert(accepted.size(), accepted, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
-                        List.of(), false, formats, ids, Set.of(), Set.of(), approvedShorts));
+                        List.of(), false, formats, ids, Set.of(), Set.of(), approvedShorts, audiences, fancam, false));
         refreshCatalog(outcome);
     }
 
     private Set<String> approvedShorts(List<YoutubeDataApiClient.ChannelVideo> videos, UploadFormats formats,
-                                       Set<String> official, Set<String> allowed, Map<String, YoutubeDataApiClient.ChannelAudience> audiences) {
-        if (formats.shorts().isEmpty()) return Set.of();
-        var candidates = videos.stream().filter(video -> video != null && formats.shorts().contains(video.id())).toList();
-        return shortsPolicy.eligible(candidates, official, allowed,
-                MediaHashtags.externalMemberTags(artistRepository.findAll()), audiences);
+                                       Set<String> official, Map<String, YoutubeDataApiClient.ChannelAudience> audiences,
+                                       Set<String> allowedChannels, Set<String> fancamChannels) {
+        var candidates = videos.stream().filter(video -> !video.liveOrUpcoming() && requiresShortsPolicy(video, formats)).toList();
+        if (candidates.isEmpty()) return Set.of();
+        return shortsPolicy.eligible(candidates, official,
+                MediaHashtags.externalMemberTags(artistRepository.findAll()), audiences, allowedChannels, fancamChannels);
+    }
+
+    /** 이번 목록과 이미 기록된 채널 중 fancam·팬캠을 올린 채널을 모은다. */
+    private Set<String> rememberFancamChannels(List<YoutubeDataApiClient.ChannelVideo> videos) {
+        Set<String> blocked = new LinkedHashSet<>();
+        for (MediaFancamChannel known : fancamChannels.findAll()) {
+            if (known.getChannelId() != null) blocked.add(known.getChannelId());
+        }
+        List<MediaFancamChannel> fresh = new ArrayList<>();
+        if (videos != null) {
+            for (YoutubeDataApiClient.ChannelVideo video : videos) {
+                if (video == null || video.channelId() == null || video.channelId().isBlank()
+                        || shortsPolicy.officialChannel(video.channelId())) continue;
+                if (!MediaShortsPolicy.fancamUpload(video.title(), video.description())) continue;
+                if (blocked.add(video.channelId())) fresh.add(new MediaFancamChannel(video.channelId()));
+            }
+        }
+        if (!fresh.isEmpty()) fancamChannels.saveAll(fresh);
+        return blocked;
     }
 
     private void refreshCatalog(UpsertOutcome outcome) {
@@ -390,25 +510,23 @@ public class MediaChannelSyncService {
 
     private UploadFormats hashtagPageFormats(List<YoutubeDataApiClient.ChannelVideo> videos) {
         Set<String> shorts = new LinkedHashSet<>();
+        Set<String> regular = new LinkedHashSet<>();
         for (YoutubeDataApiClient.ChannelVideo video : videos) {
-            if (video != null && shortClock(video) && youtube.shortsThumbnail(video.id())) shorts.add(video.id());
+            detectUploadFormat(video, shorts, regular);
         }
-        return new UploadFormats(shorts, new LinkedHashSet<>());
+        return new UploadFormats(shorts, regular);
     }
 
     private Set<String> eligibleHashtagUploads(List<YoutubeDataApiClient.ChannelVideo> videos, Set<String> searched,
-                                               Set<String> allowedIds) {
+                                               Set<String> allowedIds, Map<String, ChannelAudience> audiences) {
         if (searched.isEmpty()) return Set.of();
         List<YoutubeDataApiClient.ChannelVideo> candidates = videos.stream()
                 .filter(video -> video != null && searched.contains(video.id()) && !video.liveOrUpcoming())
-                .filter(video -> video.viewCount() != null && video.viewCount() >= MIN_EXTERNAL_AUDIENCE)
-                .filter(video -> !MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId))
-                .filter(video -> !MediaHashtags.reviewedFanChannel(video.channelId()))
+                .filter(video -> video.viewCount() != null && video.viewCount() >= MIN_EXTERNAL_VIEWS)
+                .filter(video -> !shortsPolicy.officialChannel(video.channelId()))
                 .filter(video -> MediaHashtags.hasDiscoveryHashtag(video.title(), video.description()))
                 .filter(video -> !MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), null))
                 .toList();
-        Map<String, YoutubeDataApiClient.ChannelAudience> audiences = youtube.fetchChannelAudiences(
-                candidates.stream().map(YoutubeDataApiClient.ChannelVideo::channelId).toList());
         Set<String> accepted = new LinkedHashSet<>();
         for (YoutubeDataApiClient.ChannelVideo video : candidates) {
             YoutubeDataApiClient.ChannelAudience audience = audiences.get(video.channelId());
@@ -417,15 +535,20 @@ public class MediaChannelSyncService {
         return accepted;
     }
 
-    /** 조회수·구독자 1만 이상. 한글 멤버 해시태그는 허용 채널 목록 밖이어도 받는다. */
+    /** 구독자 기준을 통과한 채널에서 그룹 표기와 멤버 해시태그, 또는 출처 근거를 확인한다. */
     private static boolean qualifiedHashtagUpload(YoutubeDataApiClient.ChannelVideo video,
                                                   YoutubeDataApiClient.ChannelAudience audience,
                                                   Set<String> allowedIds) {
-        if (audience == null || audience.subscribers() < MIN_EXTERNAL_AUDIENCE) return false;
-        if (MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())) {
+        if (MediaShortsPolicy.audienceDecision(audience) != MediaShortsPolicy.Decision.ACCEPTED) return false;
+        if (!MediaShortsPolicy.hasBothGroupMarks(video.title(), video.description())) return false;
+        if (OtherIdolNames.inTitle(video.title())) return false;
+        if (MediaHashtags.reviewedFanChannel(video.channelId())
+                || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), audience.description())
+                || MediaShortsPolicy.blockedAutoUpload(video)) {
             return false;
         }
-        if (MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())) return true;
+        if (MediaHashtags.hasKoreanMemberHashtag(video.title(), video.description())
+                && MediaShortsPolicy.hasGroupName(video.title(), video.description())) return true;
         return MediaHashtags.hasTripleSDiscoveryTag(video.title(), video.description(), video.channelTitle(), audience.description())
                 && (allowedIds.contains(video.channelId()) || MediaHashtags.channelNameEndsWithOfficial(video.channelTitle())
                     || MediaHashtags.hasPublisherEvidence(video.channelId(), audience.description(), video.description()));
@@ -507,9 +630,16 @@ public class MediaChannelSyncService {
             Set<String> hashtagUploads,
             Set<String> memberIds,
             Set<String> popularIds,
-            Set<String> approvedShorts
+            Set<String> approvedShorts,
+            Map<String, ChannelAudience> audiences,
+            Set<String> fancamChannels,
+            boolean insertOnly
     ) {
-        Map<String, Media> existing = mediaRepository.findAllWithArtists().stream()
+        Map<String, Media> existing = (insertOnly
+                ? mediaRepository.findByYoutubeIdIn(videos.stream()
+                        .filter(video -> video != null && video.id() != null)
+                        .map(YoutubeDataApiClient.ChannelVideo::id).toList())
+                : mediaRepository.findAllWithArtists()).stream()
                 .filter(media -> media.getYoutubeId() != null)
                 .collect(Collectors.toMap(
                         media -> media.getYoutubeId().toLowerCase(Locale.ROOT),
@@ -530,27 +660,29 @@ public class MediaChannelSyncService {
                 skipped++;
                 continue;
             }
-            if (video.liveOrUpcoming()) {
-                skipped++;
-                continue;
-            }
-            boolean fromOfficialPlaylist = officialIds.contains(video.id());
-            boolean official = fromOfficialPlaylist
-                    || MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId);
-            boolean fromHashtag = !official && hashtagUploads.contains(video.id());
-            if (!official && !fromHashtag && (MediaHashtags.reviewedFanChannel(video.channelId())
-                    || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), null))) {
+            if (video.liveOrUpcoming() || !passesAudience(video, audiences)) {
                 skipped++;
                 continue;
             }
             boolean platformShort = formats.shorts().contains(video.id());
-            if (platformShort && !approvedShorts.contains(video.id())) {
+            boolean official = officialIds.contains(video.id()) || shortsPolicy.officialChannel(video.channelId());
+            if (!official && shortsPolicy.admit(video, requiresShortsPolicy(video, formats), officialIds,
+                    externalMemberTags, allowedIds, fancamChannels) != MediaShortsPolicy.Decision.ACCEPTED) {
+                skipped++;
+                continue;
+            }
+            boolean fromHashtag = !official && hashtagUploads.contains(video.id());
+            if (requiresShortsPolicy(video, formats) && !approvedShorts.contains(video.id())) {
+                skipped++;
+                continue;
+            }
+            if (!platformShort && !official && !fromHashtag && (MediaHashtags.reviewedFanChannel(video.channelId())
+                    || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), null))) {
                 skipped++;
                 continue;
             }
             boolean collaborationShort = platformShort && !official && video.channelId() != null
-                    && MediaHashtags.officialCollaborationChannels().contains(video.channelId())
-                    && MediaHashtags.hasTripleSGroupHashtag(video.title(), video.description());
+                    && MediaHashtags.officialCollaborationChannels().contains(video.channelId());
             boolean fromNamu = containsId(namuIds, video.id());
             boolean fromNamuExternal = containsId(namuExternalIds, video.id());
             boolean isBroadcast = MediaTabClassifier.isMusicShow(video.title()) || MediaTabClassifier.isFancam(video.title());
@@ -563,21 +695,28 @@ public class MediaChannelSyncService {
             boolean popular = containsId(popularIds, video.id());
             boolean unofficial = !official && !otherOfficialShorts && !fromNamuExternal
                     && dropUnofficial(video, allowedIds, handles, memberNames);
-            if (!official && !memberChannel && !popular && !collaborationShort && !fromHashtag && !otherOfficialShorts && !fromNamuExternal
+            if (!platformShort && !official && !memberChannel && !popular && !fromHashtag && !otherOfficialShorts && !fromNamuExternal
                     && ((!fromNamu && !fromFallback) || unofficial)) {
                 skipped++;
                 continue;
             }
             boolean musicShow = !official && MediaTabClassifier.isMusicShow(video.title())
                     && !MediaTabClassifier.isFancam(video.title());
-            String targetTab = MediaTabClassifier.tabFor(video.title(), video.duration(), official, musicShow,
+            MediaKeywordPlacement.Destination keyword = keywordDestination(video, official, platformShort);
+            String targetTab = keyword != null
+                    ? (keyword.tab() == null ? MediaNavService.POOL : keyword.tab())
+                    : MediaTabClassifier.tabFor(video.title(), video.duration(), official, musicShow,
                     containsId(mvIds, video.id()), fromNamuExternal, platformShort);
             String external = MediaTab.EXTERNAL.getKey();
-            if ((memberChannel || fromHashtag) && !platformShort) targetTab = external;
+            if (keyword == null && (memberChannel || fromHashtag) && !platformShort) targetTab = external;
             boolean qualifiesExternal = !external.equals(targetTab)
                     || MediaHashtags.qualifiesExternal(video.title(), video.description(), externalMemberTags);
             Media current = existing.get(video.id().toLowerCase(Locale.ROOT));
             if (current != null) {
+                if (insertOnly) {
+                    skipped++;
+                    continue;
+                }
                 if (!memberChannel && fromHashtag && !platformShort) {
                     skipped++;
                     continue;
@@ -608,14 +747,18 @@ public class MediaChannelSyncService {
                 else skipped++;
                 continue;
             }
-            if (!qualifiesExternal) {
+            if (!official && !qualifiesExternal) {
                 skipped++;
                 continue;
             }
             Media created = newMedia(video, artists, official, placeTab(targetTab));
-            if (memberChannel && platformShort) assignMemberShort(created);
-            else if (memberChannel) assignMemberChannel(created, video);
-            assignAutomaticSubsection(created);
+            if (keyword != null) {
+                created.setSubsection(MediaNavService.POOL.equals(created.getTab()) ? null : keyword.storedSubsection());
+            } else {
+                if (memberChannel && platformShort) assignMemberShort(created);
+                else if (memberChannel) assignMemberChannel(created, video);
+                assignAutomaticSubsection(created);
+            }
             if (fromHashtag || collaborationShort) {
                 created.setCuratedTab(true);
                 Set<Artist> tagged = resolveTaggedMembers(video, artists);
@@ -716,8 +859,8 @@ public class MediaChannelSyncService {
             YoutubeDataApiClient.ChannelVideo video = live.get(media.getYoutubeId().toLowerCase(Locale.ROOT));
             if (video == null) continue;
             boolean storedOfficial = !blank(media.getChannelId()) && media.getChannelId().equalsIgnoreCase(channelId);
-            boolean liveOfficial = MediaTabClassifier.isOfficialChannel(
-                    video.channelId(), video.channelTitle(), channelId);
+            boolean liveOfficial = shortsPolicy.officialChannel(video.channelId())
+                    || MediaTabClassifier.isOfficialChannel(video.channelId(), video.channelTitle(), channelId);
             if (storedOfficial || liveOfficial) continue;
             if (MediaHashtags.reviewedFanChannel(video.channelId())
                     || MediaHashtags.looksFanUpload(video.title(), video.description(), video.channelTitle(), null)) {
@@ -812,6 +955,26 @@ public class MediaChannelSyncService {
                 .build();
         media.setArtists(matchArtists(video.title(), artists));
         return media;
+    }
+
+    private MediaKeywordPlacement.Destination keywordDestination(
+            YoutubeDataApiClient.ChannelVideo video, boolean official, boolean platformShort) {
+        if (mediaNav == null || video == null || !mediaNav.state().ready()) return null;
+        List<MediaKeywordPlacement.Tab> view = new ArrayList<>();
+        for (MediaNavService.TabDef tab : mediaNav.state().tabs()) {
+            List<MediaKeywordPlacement.Sub> subs = new ArrayList<>();
+            for (MediaNavService.SubDef sub : tab.subsections()) {
+                subs.add(new MediaKeywordPlacement.Sub(sub.key(), sub.label()));
+            }
+            view.add(new MediaKeywordPlacement.Tab(tab.key(), tab.label(), subs));
+        }
+        MediaKeywordPlacement.Destination dest = MediaKeywordPlacement.place(new MediaKeywordPlacement.Facts(
+                video.title(), video.channelId(), official, platformShort, parseDate(video.publishedOn())), view);
+        if (dest.newSubsectionLabel() != null && dest.tab() != null) {
+            String created = mediaNav.ensureSubsectionLabel(dest.tab(), dest.newSubsectionLabel());
+            return MediaKeywordPlacement.Destination.of(dest.tab(), created);
+        }
+        return dest;
     }
 
     /** 속탭이 비어 있으면 그 탭의 분류 규칙을 저장한다. 전체로 둔 영상은 그대로 둔다. */
