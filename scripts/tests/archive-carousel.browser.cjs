@@ -6,6 +6,8 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '../..');
 const staticRoot = path.join(root, 'src/main/resources/static');
 const css = fs.readFileSync(path.join(staticRoot, 'css', 'archive-page.css'), 'utf8');
+const metadataJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-detail-metadata.js'), 'utf8');
+const detailMetadata = fs.readFileSync(path.join(root, 'src/main/resources/templates/partials/archive-detail-metadata.mustache'), 'utf8');
 const detailJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-detail.js'), 'utf8');
 
 const names = ['윤서연', '정혜린', '이지우', '김채연', '김유연', '김수민', '김나경', '공유빈', '카에데', '서다현', '코토네', '곽연지', '니엔', '박소현', '신위', '마유', '주빈'];
@@ -46,20 +48,7 @@ ${css}
     <div class="ar-detail-photo"><img id="archiveDetailImage" alt=""></div>
     <div class="ar-detail-side">
       <button type="button" class="ar-close ar-detail-close" data-ar-close aria-label="닫기">&times;</button>
-      <div class="ar-detail-body">
-        <p class="ar-detail-desc" id="archiveDetailDescription" hidden></p>
-        <div class="ar-detail-meta" id="archiveDetailMeta" hidden>
-          <p class="ar-detail-date" id="archiveDetailDate" hidden>
-            <span class="ar-detail-kicker" data-detail-date-label></span>
-            <time data-detail-date-value></time>
-          </p>
-          <div class="ar-source-badge" id="archiveDetailSource" hidden></div>
-        </div>
-        <section class="ar-detail-cast" aria-label="출연 멤버" hidden>
-          <p class="ar-detail-kicker">출연 멤버</p>
-          <div class="ar-detail-members" id="archiveDetailMembers"></div>
-        </section>
-      </div>
+      ${detailMetadata}
       <div class="ar-dialog-foot ar-detail-actions" data-admin-only>
         <button type="button" data-archive-edit id="archiveDetailEdit">수정</button>
         <button type="button" data-archive-delete id="archiveDetailDelete">삭제</button>
@@ -67,6 +56,7 @@ ${css}
     </div>
   </div>
 </div>
+<script>${metadataJs}</script>
 <script>${detailJs}</script>
 </body></html>`;
 
@@ -128,22 +118,22 @@ ${css}
     const detail = await page.evaluate(() => ({
       open: !document.getElementById('archiveDetail').hidden,
       hasTitle: Boolean(document.getElementById('archiveDetailTitle')),
-      description: document.getElementById('archiveDetailDescription').textContent,
-      descriptionHidden: document.getElementById('archiveDetailDescription').hidden,
+      description: document.querySelector('#archiveDetail [data-detail-description]').textContent,
+      descriptionHidden: document.querySelector('#archiveDetail [data-detail-description]').hidden,
       blank: document.querySelector('.ar-card [data-archive-open]')?.tagName,
-      original: Boolean(document.getElementById('archiveDetailOriginal')),
-      member: document.querySelector('#archiveDetailMembers .unit-member-chip span')?.textContent || '',
-      portrait: document.querySelector('#archiveDetailMembers .unit-member-chip img')?.getAttribute('src') || '',
-      cols: new Set([...document.querySelectorAll('#archiveDetailMembers .unit-member-chip')].map((el) => Math.round(el.getBoundingClientRect().left))).size,
-      size: Math.round(document.querySelector('#archiveDetailMembers .unit-member-chip img')?.getBoundingClientRect().width || 0),
-      outside: !document.getElementById('archiveDetailMembers').contains(document.getElementById('archiveDetailDate'))
+      original: document.querySelector('#archiveDetail [data-detail-original]').getAttribute('href'),
+      member: document.querySelector('#archiveDetail [data-detail-members] .unit-member-chip span')?.textContent || '',
+      portrait: document.querySelector('#archiveDetail [data-detail-members] .unit-member-chip img')?.getAttribute('src') || '',
+      cols: new Set([...document.querySelectorAll('#archiveDetail [data-detail-members] .unit-member-chip')].map((el) => Math.round(el.getBoundingClientRect().left))).size,
+      size: Math.round(document.querySelector('#archiveDetail [data-detail-members] .unit-member-chip img')?.getBoundingClientRect().width || 0),
+      outside: !document.querySelector('#archiveDetail [data-detail-members]').contains(document.querySelector('#archiveDetail [data-detail-date]'))
     }));
     assert.equal(detail.open, true, '상세 모달이 열리지 않는다');
     assert.equal(detail.hasTitle, false, '불필요한 사진 제목이 남아 있다');
     assert.equal(detail.description, '사진 2');
     assert.equal(detail.descriptionHidden, false);
     assert.equal(detail.blank, 'BUTTON');
-    assert.equal(detail.original, false, '원본 열기가 남아 있다');
+    assert.equal(detail.original, '/portrait.svg');
     assert.equal(detail.member, '지연');
     assert.equal(detail.portrait, '/portrait.svg');
     assert.equal(detail.cols, 1, '한 명일 때도 여러 열이다: ' + detail.cols);
@@ -156,7 +146,7 @@ ${css}
     assert.equal(await opener.evaluate(button => button === document.activeElement), true, '열었던 사진으로 포커스가 돌아오지 않는다');
     await page.locator('#archiveGrid .ar-card').nth(0).locator('[data-archive-open]').click();
     const crowded = await page.evaluate(() => {
-      const box = document.getElementById('archiveDetailMembers');
+      const box = document.querySelector('#archiveDetail [data-detail-members]');
       const chips = [...box.querySelectorAll('.unit-member-chip')];
       const img = box.querySelector('.unit-member-chip img')?.getBoundingClientRect();
       return {

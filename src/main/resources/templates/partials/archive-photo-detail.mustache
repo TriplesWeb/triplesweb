@@ -15,26 +15,7 @@
         </div>
         <div class="ar-detail-side">
             <button type="button" class="ar-close ar-detail-close" data-ar-close aria-label="닫기">&times;</button>
-            <div class="ar-detail-body">
-                <p class="ar-detail-desc" id="archiveDetailDescription" hidden></p>
-                <div class="ar-detail-meta" id="archiveDetailMeta" hidden>
-                    <p class="ar-detail-date" id="archiveDetailDate" hidden>
-                        <span class="ar-detail-kicker" data-detail-date-label></span>
-                        <time data-detail-date-value></time>
-                    </p>
-                    <div class="ar-card-badges ar-detail-badges">
-                        <div class="ar-source-badge" id="archiveDetailSource" hidden></div>
-                        <div class="ar-unit-badges" id="archiveDetailUnit" hidden></div>
-                    </div>
-                </div>
-                <section class="ar-detail-cast" aria-label="출연 멤버" hidden>
-                    <p class="ar-detail-kicker">출연 멤버</p>
-                    <div class="ar-detail-members" id="archiveDetailMembers"></div>
-                </section>
-                <div hidden>
-                    <a class="site-btn site-btn--sm" id="archiveDetailOriginalLink" target="_blank" rel="noopener">원본 보기</a>
-                </div>
-            </div>
+            {{>partials/archive-detail-metadata}}
             <div class="ar-dialog-foot ar-detail-actions" data-admin-only>
                 <button type="button" class="site-btn site-btn--primary" data-archive-edit id="archiveDetailEdit">수정하기</button>
                 <button type="button" class="site-btn site-btn--danger ar-delete" data-archive-delete id="archiveDetailDelete">삭제하기</button>

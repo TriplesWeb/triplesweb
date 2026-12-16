@@ -13,16 +13,7 @@
     const failedPrefetches = new Set();
     const imageStatus = document.getElementById('archiveDetailImageStatus');
     const nearbyImages = new Map();
-    const originalLink = document.getElementById('archiveDetailOriginalLink');
-    const description = document.getElementById('archiveDetailDescription');
-    const meta = document.getElementById('archiveDetailMeta');
-    const date = document.getElementById('archiveDetailDate');
-    const dateLabel = date?.querySelector('[data-detail-date-label]');
-    const dateValue = date?.querySelector('[data-detail-date-value]');
-    const source = document.getElementById('archiveDetailSource');
-    const unit = document.getElementById('archiveDetailUnit');
-    const cast = detail.querySelector('.ar-detail-cast');
-    const members = document.getElementById('archiveDetailMembers');
+    const metadata = window.createArchiveDetailMetadata(detail);
     const edit = document.getElementById('archiveDetailEdit');
     const remove = document.getElementById('archiveDetailDelete');
     const prev = document.getElementById('archiveDetailPrev');
@@ -52,47 +43,8 @@
         return single ? [single] : [];
     }
 
-    function descriptionText(card) {
-        if (!card) return '';
-        return String(card.dataset.description || '').trim();
-    }
-
     function fillMeta(card) {
-        if (!card) return;
-        const desc = descriptionText(card);
-        if (description) {
-            description.hidden = !desc;
-            description.textContent = desc;
-        }
-        const registered = (card.dataset.registered || '').trim();
-        if (date) {
-            date.hidden = !registered;
-            const label = document.querySelector('.archive-page')?.dataset.dateLabel || '날짜';
-            if (dateLabel) dateLabel.textContent = label;
-            if (dateValue) {
-                dateValue.dateTime = registered;
-                dateValue.textContent = registered;
-            }
-        }
-        if (source) {
-            const label = (card.dataset.sourceLabel || '').trim();
-            const color = (card.dataset.sourceColor || '').trim() || '#00f5d4';
-            source.hidden = !label;
-            source.dataset.source = (card.dataset.source || '').toLowerCase();
-            source.style.setProperty('--source-color', color);
-            source.textContent = label;
-        }
-        if (unit) {
-            const badges = [...card.querySelectorAll('.ar-card-badges > .ar-unit-badge')];
-            unit.replaceChildren(...badges.map(badge => badge.cloneNode(true)));
-            unit.hidden = !badges.length;
-        }
-        if (meta) {
-            const unitHidden = !unit || unit.hidden;
-            meta.hidden = Boolean(date?.hidden) && Boolean(source?.hidden) && unitHidden;
-        }
-        if (members) showCast(card);
-        else if (cast) cast.hidden = true;
+        metadata.fill(card);
         const cover = card.dataset.url || parseImages(card)[0] || '';
         [edit, remove].forEach(button => {
             if (!button) return;
@@ -105,101 +57,6 @@
             button.dataset.source = card.dataset.source || '';
             button.dataset.unitIds = card.dataset.unitIds || '';
         });
-    }
-
-    const FULL_LINEUP = [
-        '윤서연', '정혜린', '이지우', '김채연', '김유연', '김수민',
-        '김나경', '공유빈', '카에데', '서다현', '코토네', '곽연지',
-        '니엔', '박소현', '신위', '마유', '린', '주빈',
-        '정하연', '박시온', '김채원', '설린', '서아', '지연'
-    ];
-    let groupPhotoUrl = '';
-    let groupPhotoTask = null;
-
-    function castNames() {
-        return [...members.querySelectorAll('.unit-member-chip')].map((chip) => (
-            chip.getAttribute('title') || chip.querySelector('span')?.textContent || ''
-        ).trim()).filter(Boolean);
-    }
-
-    function isFullLineup(names) {
-        const present = new Set(names);
-        return FULL_LINEUP.every((name) => present.has(name));
-    }
-
-    function ensureGroupPhoto(img) {
-        if (groupPhotoUrl) {
-            img.src = groupPhotoUrl;
-            return;
-        }
-        if (!groupPhotoTask) {
-            groupPhotoTask = fetch('/api/about/members/group', { credentials: 'same-origin' })
-                .then((response) => response.ok ? response.json() : {})
-                .then((data) => data.tabImageUrl || data.imageUrl || '')
-                .catch(() => '');
-        }
-        groupPhotoTask.then((url) => {
-            groupPhotoUrl = url || '';
-            if (url && img.isConnected) img.src = url;
-        });
-    }
-
-    function showFullLineup() {
-        const link = document.createElement('a');
-        link.className = 'ar-detail-lineup';
-        link.href = '/about/members';
-        link.setAttribute('aria-label', 'tripleS 24명');
-        const photo = document.createElement('span');
-        photo.className = 'ar-detail-lineup-photo';
-        const img = document.createElement('img');
-        img.alt = '';
-        img.referrerPolicy = 'no-referrer';
-        photo.append(img);
-        const label = document.createElement('span');
-        label.className = 'ar-detail-lineup-label';
-        label.textContent = 'tripleS';
-        link.append(photo, label);
-        members.replaceChildren(link);
-        members.classList.remove('is-many');
-        members.style.removeProperty('--detail-chip');
-        members.dataset.memberCount = '24';
-        if (cast) cast.hidden = false;
-        ensureGroupPhoto(img);
-    }
-
-    function showCast(card) {
-        if (!members || !card) return;
-        const source = card.querySelector('.ar-card-members');
-        members.innerHTML = source?.innerHTML || '';
-        if (isFullLineup(castNames())) {
-            showFullLineup();
-            window.paintArchiveChemistry?.(members);
-            return;
-        }
-        const countMembers = members.querySelectorAll('.unit-member-chip').length;
-        members.dataset.memberCount = String(countMembers);
-        members.classList.toggle('is-many', countMembers >= 10);
-        fitMembers();
-        if (cast) cast.hidden = countMembers === 0;
-        window.paintArchiveChemistry?.(members);
-    }
-
-    function fitMembers() {
-        if (!members) return;
-        const count = members.querySelectorAll('.unit-member-chip').length;
-        if (!count) {
-            members.style.removeProperty('--detail-chip');
-            return;
-        }
-        const width = members.clientWidth || members.parentElement?.clientWidth || 280;
-        const gap = 8;
-        const columns = count <= 4 ? count : count <= 9 ? 4 : count <= 16 ? 5 : 6;
-        let chip = Math.floor((width - gap * (columns - 1)) / columns);
-        chip = Math.round(chip * (count >= 6 ? 0.88 : 1));
-        const max = count >= 10 ? 52 : count >= 6 ? 58 : 70;
-        const min = count <= 2 ? 64 : 40;
-        chip = Math.max(min, Math.min(max, chip));
-        members.style.setProperty('--detail-chip', chip + 'px');
     }
 
     const PREVIEW_WIDTH = '96';
@@ -359,17 +216,13 @@
 
         const requested = new Image();
         requested.id = image.id;
-        requested.alt = descriptionText(activeCard) || '사진';
+        requested.alt = metadata.descriptionText(activeCard) || '사진';
         requested.hidden = true;
         image.replaceWith(requested);
         image = requested;
         setPreview(smallUrl && smallUrl !== fullUrl ? requestImage(smallUrl, 'high') : null);
         advanceImageQueue();
-        if (originalLink) {
-            originalLink.parentElement.hidden = !variant;
-            if (variant) originalLink.href = url;
-            else originalLink.removeAttribute('href');
-        }
+        metadata.setOriginal(url);
     }
 
     function paintNav() {
@@ -429,13 +282,12 @@
         const coverIndex = cover ? urls.indexOf(cover) : -1;
         index = coverIndex >= 0 ? coverIndex : 0;
         fillMeta(card);
-        showCast(card);
         failedPrefetches.clear();
         detail.hidden = false;
         showImage();
         paintNav();
         document.body.style.overflow = 'hidden';
-        fitMembers();
+        metadata.fitMembers();
         closeButton?.focus();
     }
 
@@ -454,7 +306,6 @@
             const found = urls.indexOf(prevUrl);
             index = found >= 0 ? found : Math.min(index, Math.max(0, urls.length - 1));
             fillMeta(card);
-            showCast(card);
             if (!detail.hidden) showImage();
             paintNav();
         } else {
@@ -523,7 +374,7 @@
 
     window.addEventListener('resize', () => {
         if (detail.hidden) return;
-        fitMembers();
+        metadata.fitMembers();
     });
 
     document.addEventListener('click', event => {

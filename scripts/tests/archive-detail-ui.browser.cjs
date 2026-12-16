@@ -13,6 +13,8 @@ const pickerJs = fs.readFileSync(path.join(staticRoot, 'js', 'member-portrait-pi
 const summaryJs = fs.readFileSync(path.join(staticRoot, 'js', 'member-selection-summary.js'), 'utf8');
 const browseJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-browse.js'), 'utf8');
 const dateJs = fs.readFileSync(path.join(staticRoot, 'js', 'date-range-filter.js'), 'utf8');
+const metadataJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-detail-metadata.js'), 'utf8');
+const detailMetadata = fs.readFileSync(path.join(root, 'src/main/resources/templates/partials/archive-detail-metadata.mustache'), 'utf8');
 const detailJs = fs.readFileSync(path.join(staticRoot, 'js', 'archive-detail.js'), 'utf8');
 const membersJs = fs.readFileSync(path.join(staticRoot, 'js', 'triples-members.js'), 'utf8');
 const sanitizeJs = fs.readFileSync(path.join(staticRoot, 'js', 'chemistry-sanitize.js'), 'utf8');
@@ -116,20 +118,7 @@ ${site}${css}${siteUi}${chemCss}
     </div>
     <div class="ar-detail-side">
       <button type="button" class="ar-close ar-detail-close" data-ar-close>&times;</button>
-      <div class="ar-detail-body">
-        <p class="ar-detail-desc" id="archiveDetailDescription" hidden></p>
-        <div class="ar-detail-meta" id="archiveDetailMeta" hidden>
-          <p class="ar-detail-date" id="archiveDetailDate" hidden>
-            <span class="ar-detail-kicker" data-detail-date-label></span>
-            <time data-detail-date-value></time>
-          </p>
-          <div class="ar-source-badge" id="archiveDetailSource" hidden></div>
-        </div>
-        <section class="ar-detail-cast" aria-label="출연 멤버" hidden>
-          <p class="ar-detail-kicker">출연 멤버</p>
-          <div class="ar-detail-members" id="archiveDetailMembers"></div>
-        </section>
-      </div>
+      ${detailMetadata}
     </div>
   </div>
 </div>
@@ -171,6 +160,7 @@ ${chemistryModals}
 <script>${membersJs}</script>
 <script>${sanitizeJs}</script>
 <script>${chemistryJs}</script>
+<script>${metadataJs}</script>
 <script>${detailJs}</script>
 </body></html>`;
 
@@ -307,12 +297,22 @@ ${chemistryModals}
     });
 
     await page.click('.ar-card[data-id="7"] [data-archive-open]');
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 700 });
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      const side = await page.locator('#archiveDetail .ar-detail-side').boundingBox();
+      assert.ok(side && side.x >= 0 && side.x + side.width <= 390);
+      assert.equal(await page.locator('#archiveDetail').getByRole('link', { name: '원본 보기' }).isVisible(), true);
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await page.setViewportSize(viewport);
     const detail = await page.evaluate(() => {
-      const badge = document.getElementById('archiveDetailSource');
-      const members = document.getElementById('archiveDetailMembers');
-      const date = document.getElementById('archiveDetailDate');
+      const badge = document.querySelector('#archiveDetail [data-detail-source]');
+      const members = document.querySelector('#archiveDetail [data-detail-members]');
+      const date = document.querySelector('#archiveDetail [data-detail-date]');
       const dateValue = date.querySelector('[data-detail-date-value]');
-      const meta = document.getElementById('archiveDetailMeta');
+      const meta = document.querySelector('#archiveDetail [data-detail-meta]');
       const cast = document.querySelector('#archiveDetail .ar-detail-cast');
       const badgeBox = badge.getBoundingClientRect();
       const membersBox = members.getBoundingClientRect();
@@ -330,8 +330,8 @@ ${chemistryModals}
         metaHidden: meta.hidden,
         castHidden: cast.hidden,
         hasTitle: Boolean(document.getElementById('archiveDetailTitle')),
-        description: document.getElementById('archiveDetailDescription').textContent.trim(),
-        descriptionHidden: document.getElementById('archiveDetailDescription').hidden,
+        description: document.querySelector('#archiveDetail [data-detail-description]').textContent.trim(),
+        descriptionHidden: document.querySelector('#archiveDetail [data-detail-description]').hidden,
         count: document.getElementById('archiveDetailCount').textContent.trim(),
         countHidden: document.getElementById('archiveDetailCount').hidden,
         prevHidden: document.getElementById('archiveDetailPrev').hidden,
@@ -369,7 +369,7 @@ ${chemistryModals}
     await page.evaluate(() => { document.getElementById('archiveDetail').hidden = true; });
     await page.click('#album-card [data-archive-open]');
     const album = await page.evaluate(() => ({
-      description: document.getElementById('archiveDetailDescription').textContent.trim(),
+      description: document.querySelector('#archiveDetail [data-detail-description]').textContent.trim(),
       count: document.getElementById('archiveDetailCount').textContent.trim(),
       countHidden: document.getElementById('archiveDetailCount').hidden,
       prevHidden: document.getElementById('archiveDetailPrev').hidden,
@@ -384,11 +384,12 @@ ${chemistryModals}
     assert.equal(album.nextHidden, false);
     assert.equal(album.dots, 3);
     assert.equal(album.src, '/one.svg');
-    const albumCast = page.locator('#archiveDetailMembers .unit-member-chip span');
+    const albumCast = page.locator('#archiveDetail [data-detail-members] .unit-member-chip span');
     assert.deepEqual(await albumCast.allTextContents(), ['지연']);
     await page.click('#archiveDetailNext');
+    assert.equal(await page.locator('#archiveDetail [data-detail-original]').getAttribute('href'), '/two.svg');
     const slid = await page.evaluate(() => ({
-      description: document.getElementById('archiveDetailDescription').textContent.trim(),
+      description: document.querySelector('#archiveDetail [data-detail-description]').textContent.trim(),
       count: document.getElementById('archiveDetailCount').textContent.trim(),
       src: document.getElementById('archiveDetailImage').getAttribute('src') || ''
     }));
@@ -402,7 +403,7 @@ ${chemistryModals}
     await page.click('#pair-card [data-archive-open]');
     const pair = await page.evaluate(() => {
       const chem = document.querySelector('#archiveDetail .ar-detail-chem');
-      const members = document.getElementById('archiveDetailMembers');
+      const members = document.querySelector('#archiveDetail [data-detail-members]');
       const chips = [...members.querySelectorAll('.unit-member-chip span')].map((node) => node.textContent.trim());
       const chemBox = chem?.getBoundingClientRect();
       const membersBox = members.getBoundingClientRect();
@@ -544,14 +545,14 @@ ${chemistryModals}
       document.getElementById('archiveGrid').append(card);
     });
     await page.click('.ar-card[data-id="24"] [data-archive-open]');
-    await page.waitForFunction(() => document.querySelector('#archiveDetailMembers .ar-detail-lineup img')?.getAttribute('src') === '/group.svg');
+    await page.waitForFunction(() => document.querySelector('#archiveDetail [data-detail-members] .ar-detail-lineup img')?.getAttribute('src') === '/group.svg');
     const lineup = await page.evaluate(() => {
-      const link = document.querySelector('#archiveDetailMembers .ar-detail-lineup');
+      const link = document.querySelector('#archiveDetail [data-detail-members] .ar-detail-lineup');
       return {
         label: link?.querySelector('.ar-detail-lineup-label')?.textContent.trim() || '',
         href: link?.getAttribute('href') || '',
         src: link?.querySelector('img')?.getAttribute('src') || '',
-        chips: document.querySelectorAll('#archiveDetailMembers .unit-member-chip').length
+        chips: document.querySelectorAll('#archiveDetail [data-detail-members] .unit-member-chip').length
       };
     });
     assert.equal(lineup.label, 'tripleS');
