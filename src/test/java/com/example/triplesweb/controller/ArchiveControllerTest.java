@@ -508,7 +508,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("id=\"archiveDetail\"")))
                 .andExpect(content().string(not(containsString("더보기"))))
                 .andExpect(content().string(not(containsString("원본 열기"))))
-                .andExpect(content().string(containsString("id=\"archiveDetailOriginalLink\" target=\"_blank\" rel=\"noopener\">원본 보기</a>")))
+                .andExpect(content().string(containsString("data-detail-original target=\"_blank\" rel=\"noopener\">원본 보기</a>")))
                 .andExpect(content().string(not(containsString("class=\"ar-submit\">검색</button>"))))
                 .andExpect(content().string(containsString(">초기화</a>")))
                 .andExpect(content().string(not(containsString("ar-search-go"))))
@@ -545,7 +545,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("name=\"registeredOn\"")))
                 .andExpect(content().string(containsString("archiveEditForm")))
                 .andExpect(content().string(containsString("id=\"uploadModal\" hidden")))
-                .andExpect(content().string(containsString("archive-upload-picker")))
+                .andExpect(content().string(containsString("data-artist-tags")))
                 .andExpect(content().string(containsString("data-upload-url=\"/media/archive/upload/image\"")))
                 .andExpect(content().string(containsString("사진 편집")))
                 .andExpect(content().string(containsString("파일 선택")))
@@ -913,7 +913,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(not(containsString("name=\"title\""))))
                 .andExpect(content().string(containsString("name=\"thumbnail\"")))
                 .andExpect(content().string(containsString("data-upload-url=\"/media/archive/upload/video\"")))
-                .andExpect(content().string(containsString("archive-upload-picker")))
+                .andExpect(content().string(containsString("data-artist-tags")))
                 .andExpect(content().string(containsString("id=\"editModal\" hidden")))
                 .andExpect(content().string(containsString("목록에서 보이는 모습")));
     }

@@ -88,23 +88,7 @@
     </div>
     <div class="ar-detail-side">
         <button type="button" class="ar-close ar-detail-close" id="archiveVideoClose" aria-label="닫기">&times;</button>
-        <div class="ar-detail-body">
-            <p class="ar-detail-desc" id="archiveVideoDescription" hidden></p>
-            <div class="ar-detail-meta" id="archiveVideoMeta" hidden>
-                <p class="ar-detail-date" id="archiveVideoDate" hidden>
-                    <span class="ar-detail-kicker">{{mediaDateLabel}}</span>
-                    <time></time>
-                </p>
-                <div class="ar-card-badges ar-detail-badges">
-                    <div class="ar-source-badge" id="archiveVideoSource" hidden></div>
-                    <div class="ar-unit-badges" id="archiveVideoUnit" hidden></div>
-                </div>
-            </div>
-            <section class="ar-detail-cast" aria-label="출연 멤버" hidden>
-                <p class="ar-detail-kicker">출연 멤버</p>
-                <div class="ar-detail-members" id="archiveVideoMembers"></div>
-            </section>
-        </div>
+        {{>partials/archive-detail-metadata}}
         <div class="ar-dialog-foot ar-detail-actions" data-admin-only>
             <button type="button" class="site-btn site-btn--primary" data-archive-edit id="archiveVideoEdit">수정하기</button>
             <button type="button" class="site-btn site-btn--danger ar-delete" data-archive-delete id="archiveVideoDelete">삭제하기</button>
@@ -130,6 +114,7 @@
 <script src="{{#asset}}/js/triples-members.js{{/asset}}"></script>
 <script src="{{#asset}}/js/chemistry-sanitize.js{{/asset}}"></script>
 <script src="{{#asset}}/js/chemistry.js{{/asset}}"></script>
+<script src="{{#asset}}/js/archive-detail-metadata.js{{/asset}}"></script>
 <script src="{{#asset}}/js/archive-detail.js{{/asset}}"></script>
 <script src="{{#asset}}/js/archive-video-player.js{{/asset}}"></script>
 {{/archiveFolderHome}}

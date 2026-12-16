@@ -3,14 +3,8 @@
     const video = document.getElementById('archiveVideoElement');
     if (!dialog || !video || typeof dialog.showModal !== 'function') return;
     video.volume = 0.3; // HTMLMediaElement volume uses a 0–1 scale.
-    const description = document.getElementById('archiveVideoDescription');
+    const metadata = window.createArchiveDetailMetadata(dialog);
     const status = document.getElementById('archiveVideoStatus');
-    const meta = document.getElementById('archiveVideoMeta');
-    const date = document.getElementById('archiveVideoDate');
-    const dateValue = date?.querySelector('time');
-    const source = document.getElementById('archiveVideoSource');
-    const members = document.getElementById('archiveVideoMembers');
-    const cast = members?.closest('.ar-detail-cast');
     const edit = document.getElementById('archiveVideoEdit');
     const remove = document.getElementById('archiveVideoDelete');
     let trigger = null;
@@ -20,36 +14,6 @@
         if (!status) return;
         status.textContent = text;
         status.hidden = !text;
-    }
-
-    function fitMembers() {
-        if (!members) return;
-        const count = members.querySelectorAll('.unit-member-chip').length;
-        if (!count) {
-            members.style.removeProperty('--detail-chip');
-            return;
-        }
-        const width = members.clientWidth || members.parentElement?.clientWidth || 280;
-        const gap = 8;
-        const columns = count <= 4 ? count : count <= 9 ? 4 : count <= 16 ? 5 : 6;
-        let chip = Math.floor((width - gap * (columns - 1)) / columns);
-        chip = Math.round(chip * (count >= 6 ? 0.88 : 1));
-        const max = count >= 10 ? 52 : count >= 6 ? 58 : 70;
-        const min = count <= 2 ? 64 : 40;
-        chip = Math.max(min, Math.min(max, chip));
-        members.style.setProperty('--detail-chip', chip + 'px');
-    }
-
-    function showCast(card) {
-        if (!members || !card) return;
-        const source = card.querySelector('.ar-card-members');
-        members.innerHTML = source?.innerHTML || '';
-        const countMembers = members.querySelectorAll('.unit-member-chip').length;
-        members.dataset.memberCount = String(countMembers);
-        members.classList.toggle('is-many', countMembers >= 10);
-        if (cast) cast.hidden = countMembers === 0;
-        fitMembers();
-        window.paintArchiveChemistry?.(members);
     }
 
     function closePlayer() {
@@ -70,48 +34,23 @@
         const card = button?.closest('.ar-card');
         if (!card?.dataset.url) return;
         trigger = button;
-        const headline = card.dataset.headline || "";
-        if (description) {
-            description.hidden = !headline;
-            description.textContent = headline;
-        }
-        const { id, url, thumbnailUrl, registered, sourceLabel, source: sourceValue } = card.dataset;
+        const { id, url, thumbnailUrl } = card.dataset;
         video.src = url;
         if (thumbnailUrl) video.poster = thumbnailUrl;
         else video.removeAttribute('poster');
-        if (date && dateValue) {
-            date.hidden = !registered;
-            dateValue.textContent = registered || '';
-            if (registered) dateValue.dateTime = registered;
-            else dateValue.removeAttribute('datetime');
-        }
-        if (source) {
-            const sourceColor = (card.dataset.sourceColor || '').trim() || '#00f5d4';
-            source.hidden = !sourceLabel;
-            source.dataset.source = sourceValue || '';
-            source.style.setProperty('--source-color', sourceColor);
-            source.textContent = sourceLabel || '';
-        }
-        const unit = document.getElementById('archiveVideoUnit');
-        if (unit) {
-            const badges = [...card.querySelectorAll('.ar-card-badges > .ar-unit-badge')];
-            unit.replaceChildren(...badges.map(badge => badge.cloneNode(true)));
-            unit.hidden = !badges.length;
-        }
-        if (meta) meta.hidden = (!date || date.hidden) && (!source || source.hidden) && (!unit || unit.hidden);
-
+        metadata.setOriginal(url);
         if (edit) Object.assign(edit.dataset, card.dataset);
-        if (remove) Object.assign(remove.dataset, { id, description: headline });
+        if (remove) Object.assign(remove.dataset, { id, description: metadata.descriptionText(card) });
         message('');
         if (!dialog.open) {
             previousOverflow = document.body.style.overflow;
             document.body.style.overflow = 'hidden';
             dialog.showModal();
         }
-        showCast(card);
+        metadata.fill(card);
         requestAnimationFrame(() => {
-            fitMembers();
-            requestAnimationFrame(fitMembers);
+            metadata.fitMembers();
+            requestAnimationFrame(metadata.fitMembers);
         });
         document.getElementById('archiveVideoClose')?.focus();
         const playing = video.play();
@@ -123,7 +62,7 @@
     });
 
     window.addEventListener('resize', () => {
-        if (dialog.open) fitMembers();
+        if (dialog.open) metadata.fitMembers();
     });
 
     document.getElementById('archiveVideoClose')?.addEventListener('click', closePlayer);
