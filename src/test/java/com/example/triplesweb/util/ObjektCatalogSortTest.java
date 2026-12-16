@@ -39,29 +39,29 @@ class ObjektCatalogSortTest {
         assertThat(items).extracting(row -> row.get("member")).containsExactly("SeoYeon", "HyeRin", "Jiwoo");
     }
 
-    @Test void latestSortPutsLaterSeasonsFirstWhenDatesAreMissing() {
+    @Test void latestSortPutsMissingCreatedAtLastRegardlessOfSeason() {
         List<Map<String, Object>> items = new ArrayList<>(List.of(
                 Map.of("id", "binary", "season", "Binary01", "collectionNo", "201Z"),
                 Map.of("id", "cream", "season", "Cream02", "collectionNo", "101Z"),
-                Map.of("id", "atom", "season", "Atom01", "collectionNo", "001Z")));
+                Map.of("id", "atom", "season", "Atom01", "createdAt", "2024-01-01T00:00:00Z", "collectionNo", "001Z")));
         items.sort(ObjektCatalogSort.comparator("latest"));
-        assertThat(items).extracting(row -> row.get("id")).containsExactly("cream", "binary", "atom");
+        assertThat(items).extracting(row -> row.get("id")).containsExactly("atom", "binary", "cream");
         items.sort(ObjektCatalogSort.comparator("oldest"));
         assertThat(items).extracting(row -> row.get("id")).containsExactly("atom", "binary", "cream");
     }
 
-    @Test void latestSortPrefersSeasonOverLaterCreatedAt() {
+    @Test void latestSortOrdersByCreatedAtOnly() {
         List<Map<String, Object>> items = new ArrayList<>(List.of(
                 Map.of("id", "binary", "season", "Binary01", "createdAt", "2026-05-22T02:36:12.000Z", "collectionNo", "118A"),
-                Map.of("id", "cream", "season", "Cream01", "createdAt", "2024-05-07T06:15:27.000Z", "collectionNo", "332Z"),
-                Map.of("id", "divine", "season", "Divine01", "createdAt", "2024-11-08T03:00:16.000Z", "collectionNo", "343Z")));
+                Map.of("id", "cream", "season", "Cream02", "createdAt", "2026-12-16T10:00:00.000Z", "collectionNo", "101Z"),
+                Map.of("id", "divine", "season", "Divine02", "createdAt", "2024-11-08T03:00:16.000Z", "collectionNo", "343Z")));
         items.sort(ObjektCatalogSort.comparator("latest"));
-        assertThat(items).extracting(row -> row.get("id")).containsExactly("divine", "cream", "binary");
+        assertThat(items).extracting(row -> row.get("id")).containsExactly("cream", "binary", "divine");
         items.sort(ObjektCatalogSort.comparator("oldest"));
-        assertThat(items).extracting(row -> row.get("id")).containsExactly("binary", "cream", "divine");
+        assertThat(items).extracting(row -> row.get("id")).containsExactly("divine", "binary", "cream");
     }
 
-    @Test void latestSortKeepsMislabeledBinary01InsideBinaryGroup() {
+    @Test void latestSortOrdersMislabeledRowsByCreatedAtOnly() {
         List<Map<String, Object>> items = new ArrayList<>(List.of(
                 Map.of("id", "binary-suffix", "season", "Binary01 First", "createdAt", "2026-10-01T00:00:00Z", "collectionNo", "1Z"),
                 Map.of("id", "binary-title", "collectionId", "Binary01 SeoYeon 118A", "createdAt", "2026-11-01T00:00:00Z", "collectionNo", "118A"),
@@ -70,7 +70,7 @@ class ObjektCatalogSortTest {
                 Map.of("id", "unknown", "season", "Love&Pop", "createdAt", "2026-12-01T00:00:00Z", "collectionNo", "9Z")));
         items.sort(ObjektCatalogSort.comparator("latest"));
         assertThat(items).extracting(row -> row.get("id"))
-                .containsExactly("cream", "binary-title", "binary-suffix", "binary", "unknown");
+                .containsExactly("unknown", "binary-title", "binary-suffix", "binary", "cream");
     }
 
     @Test void collectionLatestSortsByReceivedIndex() {
