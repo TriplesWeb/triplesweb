@@ -13,6 +13,7 @@ import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.entity.Track;
 import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
+import com.example.triplesweb.service.ArchiveLinkService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -46,6 +48,7 @@ class DetachedPageRenderingTest {
     @Autowired ApplicationContext context;
     @Autowired EntityManager entities;
     @Autowired TransactionTemplate transactions;
+    @Autowired ArchiveLinkService archiveLinks;
 
     private Long artistId;
     private Long albumId;
@@ -53,6 +56,7 @@ class DetachedPageRenderingTest {
     private Long unitId;
     private Long eventId;
     private Long articleId;
+    private Long photoId;
     private final LocalDate scheduleDate = LocalDate.now();
 
     @BeforeAll
@@ -125,16 +129,18 @@ class DetachedPageRenderingTest {
             entities.persist(ArticleFile.builder().article(article).file(attachment).build());
             articleId = article.getId();
 
-            Archive photo = new Archive("렌더링 아카이브", attachment);
+            Archive photo = new Archive("렌더링 아카이브\nhttps://x.com/member/status/123", attachment);
             photo.setRegisteredOn(scheduleDate);
             photo.setUnitIds(Set.of(unitId));
             photo.setArtistNames(artist.getName());
             entities.persist(photo);
+            photoId = photo.getId();
         });
         home.refreshHomeSnapshot();
     }
 
     @Test
+    @Sql("/db/migration/V202612171000__archive_media_link.sql")
     void rendersPrimaryPagesWithOpenEntityManagerInViewDisabled() throws Exception {
         assertThat(context.getBeansOfType(OpenEntityManagerInViewInterceptor.class)).isEmpty();
         renders("/", "렌더링 일정");
@@ -144,6 +150,18 @@ class DetachedPageRenderingTest {
         renders("/about/units", "렌더링 하위 유닛", "렌더링 멤버", "렌더링 앨범");
         renders("/media/archive", "<h1>아카이브</h1>");
         renders("/media/archive/all", "렌더링 아카이브");
+        Long videoId = transactions.execute(status -> {
+            var file = new SavedMeta("linked.mp4", "linked.mp4", "/uploads/linked.mp4", 10L,
+                    "video/mp4", MediaType.VIDEO);
+            var video = new Archive("연결 영상\nhttps://x.com/member/status/123", file);
+            entities.persist(video);
+            return video.getId();
+        });
+        archiveLinks.link(photoId, videoId);
+        renders("/media/archive/all", "영상 1", "data-archive-related");
+        renders("/media/archive/" + photoId + "/related", "연결 영상", "사진 1", "data-archive-video");
+        renders("/media/archive/" + videoId + "/related", "렌더링 아카이브", "영상 1", "data-archive-open");
+        mvc.perform(get("/media/archive/" + videoId + "/edit-card")).andExpect(status().isForbidden());
         renders("/schedule?date=" + scheduleDate, "렌더링 일정", "렌더링 멤버");
         renders("/cosmo/gravity", "역대 그래비티");
         renders("/cosmo/objekts", "오브젝트");

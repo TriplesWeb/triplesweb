@@ -68,6 +68,7 @@ import static org.hamcrest.Matchers.not;
 class ArchiveControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean ArchiveService archiveService;
+    @MockitoBean com.example.triplesweb.service.ArchiveLinkService archiveLinks;
     @MockitoBean ArchiveSourceService archiveSourceService;
     @MockitoBean AboutAdminAuth aboutAdminAuth;
     @MockitoBean ArtistSnapshotService artistSnapshot;
@@ -508,7 +509,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("id=\"archiveDetail\"")))
                 .andExpect(content().string(not(containsString("더보기"))))
                 .andExpect(content().string(not(containsString("원본 열기"))))
-                .andExpect(content().string(containsString("id=\"archiveDetailOriginalLink\" target=\"_blank\" rel=\"noopener\">원본 보기</a>")))
+                .andExpect(content().string(containsString("data-detail-original target=\"_blank\" rel=\"noopener\">원본 보기</a>")))
                 .andExpect(content().string(not(containsString("class=\"ar-submit\">검색</button>"))))
                 .andExpect(content().string(containsString(">초기화</a>")))
                 .andExpect(content().string(not(containsString("ar-search-go"))))
@@ -545,7 +546,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(containsString("name=\"registeredOn\"")))
                 .andExpect(content().string(containsString("archiveEditForm")))
                 .andExpect(content().string(containsString("id=\"uploadModal\" hidden")))
-                .andExpect(content().string(containsString("archive-upload-picker")))
+                .andExpect(content().string(containsString("data-artist-tags")))
                 .andExpect(content().string(containsString("data-upload-url=\"/media/archive/upload/image\"")))
                 .andExpect(content().string(containsString("사진 편집")))
                 .andExpect(content().string(containsString("파일 선택")))
@@ -913,7 +914,7 @@ class ArchiveControllerTest {
                 .andExpect(content().string(not(containsString("name=\"title\""))))
                 .andExpect(content().string(containsString("name=\"thumbnail\"")))
                 .andExpect(content().string(containsString("data-upload-url=\"/media/archive/upload/video\"")))
-                .andExpect(content().string(containsString("archive-upload-picker")))
+                .andExpect(content().string(containsString("data-artist-tags")))
                 .andExpect(content().string(containsString("id=\"editModal\" hidden")))
                 .andExpect(content().string(containsString("목록에서 보이는 모습")));
     }
@@ -1251,6 +1252,23 @@ class ArchiveControllerTest {
 
         var result = mvc.perform(get("/media/archive/all")).andExpect(status().isOk()).andReturn();
         org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)).isNull();
+    }
+
+    @Test void editCardReturnsFreshMediaMetadataForAnAdmin() throws Exception {
+        Archive card = photo();
+        card.setDescription("저장한 설명");
+        card.setImagesJson("[\"/uploads/a.jpg\",\"/uploads/saved.jpg\"]");
+        when(artistSnapshot.findAll()).thenReturn(List.of());
+        when(archiveService.findCard(7L)).thenReturn(Optional.of(card));
+        String html = mvc.perform(get("/media/archive/7/edit-card")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+
+        verify(aboutAdminAuth).requireAdmin(any(), any());
+        var rendered = Jsoup.parse(html).selectFirst(".ar-card[data-id=7]");
+        assertThat(rendered).isNotNull();
+        assertThat(rendered.attr("data-description")).isEqualTo("저장한 설명");
+        assertThat(rendered.attr("data-images")).isEqualTo(card.getImagesJson());
+        mvc.perform(get("/media/archive/8/edit-card")).andExpect(status().isNotFound());
     }
 
     private static Archive photo() {

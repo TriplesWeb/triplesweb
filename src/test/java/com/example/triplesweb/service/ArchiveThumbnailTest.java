@@ -28,7 +28,7 @@ class ArchiveThumbnailTest {
     @BeforeEach void setUp() throws Exception {
         archive = new Archive(SavedMeta.builder().url("/uploads/videos/v.mp4").mediaType(MediaType.VIDEO).build());
         archive.setThumbnailUrl("/uploads/images/old.webp");
-        when(repository.findById(7L)).thenReturn(Optional.of(archive));
+        when(repository.findByIdForUpdate(7L)).thenReturn(Optional.of(archive));
         when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(storage.saveWithMeta(video)).thenReturn(archive.getFile());
         when(storage.saveWithMeta(image)).thenReturn(SavedMeta.builder().url("/uploads/images/new.jfif").mediaType(MediaType.IMAGE).build());
@@ -75,6 +75,7 @@ class ArchiveThumbnailTest {
         assertThat(service.update(7L, "영상", null, "서연", null, true).getThumbnailUrl()).isNull();
         verify(storage).deleteFile("/uploads/images/old.webp");
         archive.setThumbnailUrl("/uploads/images/new.jfif");
+        when(repository.findById(7L)).thenReturn(Optional.of(archive));
         assertThat(service.delete(7L)).isTrue();
         verify(storage).deleteFile("/uploads/images/new.jfif");
     }

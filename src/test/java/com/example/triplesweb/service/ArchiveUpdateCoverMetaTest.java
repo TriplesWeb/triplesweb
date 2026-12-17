@@ -41,7 +41,7 @@ class ArchiveUpdateCoverMetaTest {
         Archive existing = imagePost(
                 "/uploads/images/a.jpg",
                 "[\"/uploads/images/a.jpg\",\"/uploads/images/b.jpg\"]");
-        when(archiveRepository.findById(179L)).thenReturn(Optional.of(existing));
+        when(archiveRepository.findByIdForUpdate(179L)).thenReturn(Optional.of(existing));
         when(archiveRepository.save(any(Archive.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         archiveService.update(
@@ -71,7 +71,7 @@ class ArchiveUpdateCoverMetaTest {
         Archive existing = imagePost(
                 "/uploads/images/a.jpg",
                 "[\"/uploads/images/a.jpg\",\"/uploads/images/b.png\"]");
-        when(archiveRepository.findById(180L)).thenReturn(Optional.of(existing));
+        when(archiveRepository.findByIdForUpdate(180L)).thenReturn(Optional.of(existing));
         when(archiveRepository.save(any(Archive.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         archiveService.update(
@@ -103,7 +103,7 @@ class ArchiveUpdateCoverMetaTest {
     void updateClearsPhotoDescription() throws Exception {
         Archive existing = imagePost("/uploads/images/a.jpg", "[\"/uploads/images/a.jpg\"]");
         existing.setDescription("기존 설명");
-        when(archiveRepository.findById(179L)).thenReturn(Optional.of(existing));
+        when(archiveRepository.findByIdForUpdate(179L)).thenReturn(Optional.of(existing));
         when(archiveRepository.save(any(Archive.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         Archive updated = archiveService.update(179L, "", List.of(), "윤서연", null, false,

@@ -8,8 +8,7 @@
     let loading;
     let formsKind;
 
-    async function loadAdmin() {
-        const kind = page.dataset.archiveKind;
+    async function loadAdmin(kind, pageKind) {
         if (formsKind !== kind) {
             const params = new URLSearchParams({
                 type: kind,
@@ -22,7 +21,7 @@
             const parsed = new DOMParser().parseFromString(await response.text(), 'text/html');
             const forms = parsed.getElementById('archiveAdminForms');
             if (!forms) throw new Error('Admin forms missing');
-            if (kind !== page.dataset.archiveKind) return;
+            if (pageKind !== page.dataset.archiveKind) return;
 
             const current = mount.querySelector('#archiveAdminForms');
             if (current) {
@@ -68,8 +67,10 @@
     document.addEventListener('click', async event => {
         const button = event.target.closest(actions);
         if (!button || !document.body.classList.contains('site-admin-enabled')) return;
+        const pageKind = page.dataset.archiveKind;
+        const kind = button.dataset.archiveKind || pageKind;
 
-        if (ready && formsKind === page.dataset.archiveKind) {
+        if (ready && formsKind === kind) {
             if (button.matches('[data-archive-add]')) window.showAddModal();
             return;
         }
@@ -78,10 +79,10 @@
         event.stopImmediatePropagation();
         if (loading) return;
         try {
-            loading = loadAdmin();
+            loading = loadAdmin(kind, pageKind);
             await loading;
             ready = true;
-            if (button.isConnected && formsKind === page.dataset.archiveKind) button.click();
+            if (button.isConnected && formsKind === kind && pageKind === page.dataset.archiveKind) button.click();
         } catch {
             window.SiteFeedback.alert('관리 도구를 불러오지 못했습니다. 다시 시도해 주세요.');
         } finally {

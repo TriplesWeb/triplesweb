@@ -9,6 +9,7 @@ import com.example.triplesweb.dto.ArchiveSourceDto;
 import com.example.triplesweb.dto.ChemistryDto;
 import com.example.triplesweb.dto.ChemistryGroupDto;
 import com.example.triplesweb.service.ArchiveService;
+import com.example.triplesweb.service.ArchiveLinkService;
 import com.example.triplesweb.service.ArchiveSourceService;
 import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.ArtistSnapshotService;
@@ -41,6 +42,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -74,6 +76,25 @@ public class ArchiveController {
     private final ChemistryGroupService chemistryGroupService;
     private final ObjectMapper objectMapper;
     private final IdempotencyService idempotencyService;
+    private final ArchiveLinkService archiveLinks;
+
+    @GetMapping("/{id}/related")
+    public String relatedCards(@PathVariable long id, Model model) {
+        return renderCardFragment(archiveLinks.related(id), model);
+    }
+
+    @GetMapping("/{id}/edit-card")
+    public String editCard(@PathVariable long id, HttpServletRequest request, HttpSession session, Model model) {
+        aboutAdminAuth.requireAdmin(request, session);
+        Archive card = archiveService.findCard(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return renderCardFragment(List.of(card), model);
+    }
+
+    private String renderCardFragment(List<Archive> cards, Model model) {
+        model.addAttribute("relatedCards", cards.isEmpty() ? List.of() : archiveCards(
+                new PageImpl<>(cards), artistSnapshot.findAll(), unitService.listVisibleForArchive()));
+        return "partials/archive-related-cards";
+    }
 
     @GetMapping
     public String showArchive(@RequestParam(defaultValue = "image") String type,
@@ -514,6 +535,7 @@ public class ArchiveController {
     }
 
     private List<Map<String, Object>> archiveCards(Page<Archive> archives, List<Artist> artists, List<Unit> units) {
+        Map<Long, Integer> relatedCounts = archiveLinks.mediaCounts(archives.stream().map(Archive::getId).toList());
         Map<String, ArchiveSource> sourceCatalog = archiveSourceService.byCode();
         Map<String, String> colors = new LinkedHashMap<>();
         for (Artist artist : artists) {
@@ -542,6 +564,11 @@ public class ArchiveController {
             Map<String, Object> card = new LinkedHashMap<>();
             String description = archive.getDescription() == null ? "" : archive.getDescription().trim();
             card.put("id", archive.getId());
+            boolean photo = archive.getType() == MediaType.IMAGE;
+            card.put("relatedPhotoCard", photo);
+            int relatedCount = relatedCounts.getOrDefault(archive.getId(), 0);
+            card.put("hasRelated", relatedCount > 0);
+            if (relatedCount > 0) card.put("relatedBadge", (photo ? "영상 " : "사진 ") + relatedCount);
             card.put("description", description);
             card.put("hasDescription", !description.isEmpty());
             card.put("headline", description);
@@ -600,7 +627,8 @@ public class ArchiveController {
                     .map(unitId -> Map.of("label", unitLabels.getOrDefault(unitId, "유닛"),
                             "color", unitColors.getOrDefault(unitId, "#a78bfa")))
                     .toList());
-            card.put("hasBadgeRow", (sourceCode != null && !sourceCode.isBlank()) || !storedUnitIds.isEmpty());
+            card.put("hasBadgeRow", (sourceCode != null && !sourceCode.isBlank()) || !storedUnitIds.isEmpty()
+                    || relatedCount > 0);
             cards.add(card);
         }
         return cards;

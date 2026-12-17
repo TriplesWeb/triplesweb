@@ -1,11 +1,10 @@
 <div id="archiveAdminForms">
-{{#imageArchive}}
 <div class="ar-dialog" id="uploadModal" hidden>
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
     <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="uploadModalLabel">
-        <form id="archiveUploadForm" enctype="multipart/form-data" data-upload-url="/media/archive/upload/image" novalidate>
+        <form id="archiveUploadForm" enctype="multipart/form-data" data-upload-url="/media/archive/upload/{{#imageArchive}}image{{/imageArchive}}{{#videoArchive}}video{{/videoArchive}}" novalidate>
             <div class="ar-dialog-head">
-                <h2 id="uploadModalLabel">사진 추가</h2>
+                <h2 id="uploadModalLabel">{{#imageArchive}}사진{{/imageArchive}}{{#videoArchive}}영상{{/videoArchive}} 추가</h2>
                 <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
             </div>
             <div class="ar-dialog-body">
@@ -18,19 +17,8 @@
                         {{/archiveSources}}
                     </select>
                 </label>
-                {{>partials/archive-unit-field}}
-                <div class="ar-field">출연 멤버
-                    <div class="member-portrait-picker" id="archive-upload-picker" role="group" aria-label="출연 멤버">
-                        {{>partials/member-portrait-picker}}
-                    </div>
-                    <div class="ar-artist-editor" data-artist-tags>
-                        <div class="ar-picker-meta"><span><span data-picker-count>0</span>명 선택</span><span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전체 선택</button><button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button></span></div>
-                        <div class="ar-artist-chips" data-artist-chips aria-label="선택한 멤버"></div>
-                    </div>
-                </div>
-                <label class="ar-field">설명 (선택)
-                    <textarea name="description" rows="3" placeholder="사진 설명을 입력하세요"></textarea>
-                </label>
+                {{>partials/archive-admin-fields}}
+                {{#imageArchive}}
                 <div class="ar-field">사진 파일
                     <div class="ar-file ar-file--drop">
                         <div class="file-drop" data-file-drop="multi" data-file-list="none" data-file-label="사진">
@@ -61,6 +49,23 @@
                     <div><p>목록에서 보이는 모습</p><div class="ar-preview-card"></div></div>
                     <p class="ar-preview-error" data-preview-error role="alert" hidden></p>
                 </div>
+                {{/imageArchive}}
+                {{#videoArchive}}
+                <div class="ar-field">영상 파일
+                    <div class="file-drop" data-file-drop="single" data-dnd-only data-file-label="영상">
+                        <span class="ar-file">
+                            <input type="file" id="archiveUploadFile" name="file" accept="video/*" required>
+                            <label for="archiveUploadFile" class="ar-file-pick">파일 선택</label>
+                            <span class="ar-file-name" data-file-name>선택된 파일 없음</span>
+                        </span>
+                    </div>
+                </div>
+                {{>partials/archive-cover-picker}}
+                <div class="ar-preview" id="uploadPreview" hidden>
+                    <div><p>원본</p><div class="ar-preview-full"></div></div>
+                    <div><p>목록에서 보이는 모습</p><div class="ar-preview-card"></div></div>
+                </div>
+                {{/videoArchive}}
             </div>
             <div class="ar-dialog-foot">
                 <button type="button" class="ar-text-btn" data-ar-close>취소</button>
@@ -73,26 +78,23 @@
 <div class="ar-dialog" id="editModal" hidden>
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
     <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="editModalLabel">
-        <form id="archiveEditForm" enctype="multipart/form-data" novalidate>
+        <form id="archiveEditForm" data-kind="{{#videoArchive}}video{{/videoArchive}}{{^videoArchive}}image{{/videoArchive}}" enctype="multipart/form-data" novalidate>
             <div class="ar-dialog-head">
-                <h2 id="editModalLabel">사진 수정</h2>
+                <h2 id="editModalLabel">{{#imageArchive}}사진{{/imageArchive}}{{#videoArchive}}영상{{/videoArchive}} 수정</h2>
+                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
             </div>
             <div class="ar-dialog-body">
                 {{>partials/archive-date-field}}
                 {{>partials/archive-source-field}}
-                {{>partials/archive-unit-field}}
-                <div class="ar-field">출연 멤버
-                    <div class="member-portrait-picker" id="archive-edit-picker" role="group" aria-label="출연 멤버">
-                        {{>partials/member-portrait-picker}}
-                    </div>
-                    <div class="ar-artist-editor" data-artist-tags>
-                        <div class="ar-picker-meta"><span><span data-picker-count>0</span>명 선택</span><span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전체 선택</button><button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button></span></div>
-                        <div class="ar-artist-chips" data-artist-chips aria-label="선택한 멤버"></div>
-                    </div>
-                </div>
-                <label class="ar-field">설명 (선택)
-                    <textarea name="description" rows="3" placeholder="사진 설명을 입력하세요"></textarea>
-                </label>
+                {{>partials/archive-admin-fields}}
+                <fieldset class="ar-field ar-link-options" data-link-options>
+                    <legend>같은 게시글 연결</legend>
+                    <p class="ar-field-hint">저장된 날짜와 멤버로 후보를 찾습니다. 부모 X 게시글을 확인한 후 연결해 주세요. 연결은 즉시 반영됩니다.</p>
+                    <p class="ar-field-hint" data-link-parent hidden></p>
+                    <p class="ar-field-hint" data-link-status role="status"></p>
+                    <ul data-link-candidates></ul>
+                </fieldset>
+                {{#imageArchive}}
                 <div class="ar-field">파일 교체 (선택)
                     <div class="ar-file ar-file--drop">
                         <div class="file-drop" data-file-drop="multi" data-file-list="none" data-file-label="사진">
@@ -123,95 +125,8 @@
                     <div><p>목록에서 보이는 모습</p><div class="ar-preview-card"></div></div>
                     <p class="ar-preview-error" data-preview-error role="alert" hidden></p>
                 </div>
-            </div>
-            <div class="ar-dialog-foot">
-                <button type="button" class="ar-text-btn" data-ar-close>닫기</button>
-                <button type="submit" class="ar-submit">저장</button>
-            </div>
-        </form>
-    </div>
-</div>
-{{/archiveFolderHome}}
-{{/imageArchive}}
-
-{{#videoArchive}}
-<div class="ar-dialog" id="uploadModal" hidden>
-    <div class="ar-dialog-backdrop" aria-hidden="true"></div>
-    <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="uploadModalLabel">
-        <form id="archiveUploadForm" enctype="multipart/form-data" data-upload-url="/media/archive/upload/video" novalidate>
-            <div class="ar-dialog-head">
-                <h2 id="uploadModalLabel">영상 추가</h2>
-                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
-            </div>
-            <div class="ar-dialog-body">
-                <label class="ar-field">설명
-                    <textarea name="description" rows="3" placeholder="영상 설명을 입력하세요"></textarea>
-                </label>
-                {{>partials/archive-date-field}}
-                <label class="ar-field">출처
-                    <select name="source" required aria-label="출처">
-                        <option value="">출처를 선택하세요</option>
-                        {{#archiveSources}}
-                        <option value="{{value}}">{{label}}</option>
-                        {{/archiveSources}}
-                    </select>
-                </label>
-                {{>partials/archive-unit-field}}
-                <div class="ar-field">출연 멤버
-                    <div class="member-portrait-picker" id="archive-upload-picker" role="group" aria-label="출연 멤버">
-                        {{>partials/member-portrait-picker}}
-                    </div>
-                    <div class="ar-artist-editor" data-artist-tags>
-                        <div class="ar-picker-meta"><span><span data-picker-count>0</span>명 선택</span><span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전체 선택</button><button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button></span></div>
-                        <div class="ar-artist-chips" data-artist-chips aria-label="선택한 멤버"></div>
-                    </div>
-                </div>
-                <div class="ar-field">영상 파일
-                    <div class="file-drop" data-file-drop="single" data-dnd-only data-file-label="영상">
-                        <span class="ar-file">
-                            <input type="file" id="archiveUploadFile" name="file" accept="video/*" required>
-                            <label for="archiveUploadFile" class="ar-file-pick">파일 선택</label>
-                            <span class="ar-file-name" data-file-name>선택된 파일 없음</span>
-                        </span>
-                    </div>
-                </div>
-                {{>partials/archive-cover-picker}}
-                <div class="ar-preview" id="uploadPreview" hidden>
-                    <div><p>원본</p><div class="ar-preview-full"></div></div>
-                    <div><p>목록에서 보이는 모습</p><div class="ar-preview-card"></div></div>
-                </div>
-            </div>
-            <div class="ar-dialog-foot">
-                <button type="button" class="ar-text-btn" data-ar-close>취소</button>
-                <button type="submit" class="ar-submit">추가하기</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<div class="ar-dialog" id="editModal" hidden>
-    <div class="ar-dialog-backdrop" aria-hidden="true"></div>
-    <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="editModalLabel">
-        <form id="archiveEditForm" enctype="multipart/form-data" novalidate>
-            <div class="ar-dialog-head">
-                <h2 id="editModalLabel">영상 수정</h2>
-            </div>
-            <div class="ar-dialog-body">
-                <label class="ar-field">설명
-                    <textarea name="description" rows="3" placeholder="영상 설명을 입력하세요"></textarea>
-                </label>
-                {{>partials/archive-date-field}}
-                {{>partials/archive-source-field}}
-                {{>partials/archive-unit-field}}
-                <div class="ar-field">출연 멤버
-                    <div class="member-portrait-picker" id="archive-edit-picker" role="group" aria-label="출연 멤버">
-                        {{>partials/member-portrait-picker}}
-                    </div>
-                    <div class="ar-artist-editor" data-artist-tags>
-                        <div class="ar-picker-meta"><span><span data-picker-count>0</span>명 선택</span><span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전체 선택</button><button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button></span></div>
-                        <div class="ar-artist-chips" data-artist-chips aria-label="선택한 멤버"></div>
-                    </div>
-                </div>
+                {{/imageArchive}}
+                {{#videoArchive}}
                 <div class="ar-field">파일 교체 (선택)
                     <div class="file-drop" data-file-drop="single" data-dnd-only data-file-label="영상">
                         <span class="ar-file">
@@ -227,6 +142,7 @@
                     <div><p>현재 영상</p><div class="ar-preview-full"></div></div>
                     <div><p>목록에서 보이는 모습</p><div class="ar-preview-card"></div></div>
                 </div>
+                {{/videoArchive}}
             </div>
             <div class="ar-dialog-foot">
                 <button type="button" class="ar-text-btn" data-ar-close>닫기</button>
@@ -235,8 +151,7 @@
         </form>
     </div>
 </div>
-
-{{/videoArchive}}
+{{/archiveFolderHome}}
 {{^archiveFolderHome}}
         <div class="ar-source-bulk-bar" id="archiveSourceBulkBar" hidden>
             <p class="ar-source-bulk-count" id="archiveSourceBulkCount" aria-live="polite">0개 선택</p>

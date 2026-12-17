@@ -56,14 +56,14 @@ public final class ObjektCatalogSort {
         Comparator<Map<String, Object>> byNumber = Comparator.comparingDouble(ObjektCatalogSort::numberValue);
         String key = sort == null ? "" : sort.trim().toLowerCase(Locale.ROOT);
         return switch (key) {
-            case "oldest" -> bySeasonOldest().thenComparing(byDateOldest()).thenComparing(byCollectionNo());
+            case "oldest" -> byDateOldest();
             case "number_low" -> byNumber;
             case "number_high" -> byNumber.reversed();
             case "mint_low" -> mintComparator(false);
             case "mint_high" -> mintComparator(true);
             case "first_member" -> byMemberOrder(false).thenComparing(byDateNewest()).thenComparing(byCollectionNo());
             case "last_member" -> byMemberOrder(true).thenComparing(byDateNewest()).thenComparing(byCollectionNo());
-            default -> bySeasonNewest().thenComparing(byDateNewest()).thenComparing(byCollectionNo());
+            default -> byDateNewest();
         };
     }
 
@@ -97,26 +97,6 @@ public final class ObjektCatalogSort {
             case "mint_high" -> bySerial.reversed();
             default -> byReceived;
         };
-    }
-
-    static long seasonRank(Map<String, Object> item) {
-        long fromSeason = ObjektFilterOrder.seasonIndex(text(item, "season", "seasonKey"));
-        if (fromSeason >= 0) return fromSeason;
-        return ObjektFilterOrder.seasonIndex(text(item, "collectionId"));
-    }
-
-    private static Comparator<Map<String, Object>> bySeasonNewest() {
-        return Comparator.comparingLong((Map<String, Object> item) -> {
-            long index = seasonRank(item);
-            return index < 0 ? Long.MIN_VALUE : index;
-        }).reversed();
-    }
-
-    private static Comparator<Map<String, Object>> bySeasonOldest() {
-        return Comparator.comparingLong((Map<String, Object> item) -> {
-            long index = seasonRank(item);
-            return index < 0 ? Long.MAX_VALUE : index;
-        });
     }
 
     private static Comparator<Map<String, Object>> byCollectionNo() {

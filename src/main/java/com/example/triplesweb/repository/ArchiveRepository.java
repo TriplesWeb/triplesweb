@@ -11,6 +11,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import com.example.triplesweb.entity.MediaType;
@@ -38,7 +39,43 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Archive a where a.id = :id")
-    Optional<Archive> findByIdForUnitAssignment(@Param("id") long id);
+    Optional<Archive> findByIdForUpdate(@Param("id") long id);
+
+    List<Archive> findByRegisteredOnAndFile_MediaTypeOrderByIdDesc(LocalDate registeredOn, MediaType type);
+
+    interface MediaLink {
+        Long getOriginId();
+        Long getTargetId();
+    }
+
+    @Query(value = """
+            SELECT lower_archive_id AS originId, higher_archive_id AS targetId
+            FROM archive_media_link WHERE lower_archive_id IN (:ids)
+            UNION ALL
+            SELECT higher_archive_id AS originId, lower_archive_id AS targetId
+            FROM archive_media_link WHERE higher_archive_id IN (:ids)
+            """, nativeQuery = true)
+    List<MediaLink> findMediaLinks(@Param("ids") List<Long> ids);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO archive_media_link (lower_archive_id, higher_archive_id, x_post_id)
+            VALUES (:lower, :higher, :postId) ON DUPLICATE KEY UPDATE x_post_id = :postId
+            """, nativeQuery = true)
+    void insertMediaLink(@Param("lower") long lower, @Param("higher") long higher, @Param("postId") String postId);
+
+    @Modifying
+    @Query(value = """
+            DELETE FROM archive_media_link WHERE lower_archive_id = :lower AND higher_archive_id = :higher
+            """, nativeQuery = true)
+    void deleteMediaLink(@Param("lower") long lower, @Param("higher") long higher);
+
+    @Modifying
+    @Query(value = """
+            DELETE FROM archive_media_link
+            WHERE (lower_archive_id = :id OR higher_archive_id = :id) AND x_post_id <> :postId
+            """, nativeQuery = true)
+    void deleteMediaLinksWithDifferentPost(@Param("id") long id, @Param("postId") String postId);
 
     List<Archive> findTop2000ByFile_MediaTypeOrderByIdDesc(MediaType type);
 
