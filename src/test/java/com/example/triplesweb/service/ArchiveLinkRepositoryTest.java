@@ -14,14 +14,27 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 @DataJpaTest(properties = {
@@ -35,6 +48,7 @@ class ArchiveLinkRepositoryTest {
     @Autowired ArchiveRepository archives;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager entities;
+    @Autowired PlatformTransactionManager transactionManager;
 
     @Test
     void linksOnlyMatchingPostsAndCountsBothDirectionsWithoutDuplicates() {
@@ -70,6 +84,61 @@ class ArchiveLinkRepositoryTest {
         archives.delete(video);
         archives.flush();
         assertThat(links.related(photo.getId())).isEmpty();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void simultaneousEditsOfBothLinkedCardsCommitAndRemoveConflictingLink() throws Exception {
+        var mapper = new ObjectMapper();
+        var links = new ArchiveLinkService(archives, mapper);
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        List<Long> ids = transaction.execute(status -> {
+            long photo = save(MediaType.IMAGE, null).getId();
+            long video = save(MediaType.VIDEO, null).getId();
+            links.link(photo, video, true);
+            return List.of(photo, video);
+        });
+
+        var repo = mock(ArchiveRepository.class, delegatesTo(archives));
+        var bothSawLink = new CyclicBarrier(2);
+        var firstRead = ThreadLocal.withInitial(() -> true);
+        doAnswer(invocation -> {
+            List<ArchiveRepository.MediaLink> linked = archives.findMediaLinks(invocation.getArgument(0));
+            if (firstRead.get()) {
+                firstRead.set(false);
+                // 두 요청이 상대 카드를 잠그기 전에 동일한 연결을 보도록 맞춘다.
+                bothSawLink.await(5, TimeUnit.SECONDS);
+            }
+            return linked;
+        }).when(repo).findMediaLinks(anyList());
+        var service = new ArchiveService(repo, mock(FileStorageService.class), mapper, entities);
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            String photoPost = "https://x.com/member/status/123";
+            String videoPost = "https://x.com/member/status/456";
+            var photoEdit = workers.submit(() -> editDescription(transaction, service, ids.get(0), photoPost));
+            var videoEdit = workers.submit(() -> editDescription(transaction, service, ids.get(1), videoPost));
+            photoEdit.get(10, TimeUnit.SECONDS);
+            videoEdit.get(10, TimeUnit.SECONDS);
+
+            assertThat(archives.findById(ids.get(0)).orElseThrow().getDescription()).isEqualTo(photoPost);
+            assertThat(archives.findById(ids.get(1)).orElseThrow().getDescription()).isEqualTo(videoPost);
+            assertThat(links.mediaCounts(ids)).isEmpty();
+        } finally {
+            workers.shutdownNow();
+            archives.deleteAllByIdInBatch(ids);
+        }
+    }
+
+    private static void editDescription(TransactionTemplate transaction, ArchiveService service, long id, String post) {
+        transaction.executeWithoutResult(status -> {
+            try {
+                service.update(id, null, List.of(), null, null, false, null, null, post);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
     }
 
     @Test

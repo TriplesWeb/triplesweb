@@ -10,11 +10,13 @@ import com.example.triplesweb.util.ArchiveSort;
 import com.example.triplesweb.util.MemberPortraitOptions;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -42,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -844,47 +847,47 @@ public class ArchiveService {
      * 제목과 출연 표기를 바꾸고, 새 파일이 있으면 기존 미디어를 교체한다.
      * 파일은 비워 둘 수 있으며, 이때 저장된 미디어는 그대로 둔다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, MultipartFile file, String artistNames) throws IOException {
         return update(id, title, file, artistNames, null, false);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, MultipartFile file, String artistNames, MultipartFile thumbnail, boolean clearThumbnail) throws IOException {
         return update(id, title, file, artistNames, thumbnail, clearThumbnail, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, MultipartFile file, String artistNames, MultipartFile thumbnail, boolean clearThumbnail, LocalDate registeredOn) throws IOException {
         return update(id, title, file, artistNames, thumbnail, clearThumbnail, registeredOn, null, false);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, MultipartFile file, String artistNames, MultipartFile thumbnail, boolean clearThumbnail,
                           LocalDate registeredOn, String source) throws IOException {
         return update(id, title, file, artistNames, thumbnail, clearThumbnail, registeredOn, source, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, MultipartFile file, String artistNames, MultipartFile thumbnail, boolean clearThumbnail,
                           LocalDate registeredOn, String source, String description) throws IOException {
         List<MultipartFile> files = file == null || file.isEmpty() ? List.of() : List.of(file);
         return update(id, title, files, artistNames, thumbnail, clearThumbnail, registeredOn, source, true, description, null, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, List<MultipartFile> files, String artistNames, MultipartFile thumbnail, boolean clearThumbnail,
                           LocalDate registeredOn, String source, String description) throws IOException {
         return update(id, title, files, artistNames, thumbnail, clearThumbnail, registeredOn, source, true, description, null, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, List<MultipartFile> files, String artistNames, MultipartFile thumbnail, boolean clearThumbnail,
                           LocalDate registeredOn, String source, String description, String keepImageUrlsJson) throws IOException {
         return update(id, title, files, artistNames, thumbnail, clearThumbnail, registeredOn, source, true, description, keepImageUrlsJson, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, List<MultipartFile> files, String artistNames, MultipartFile thumbnail, boolean clearThumbnail,
                           LocalDate registeredOn, String source, String description, String keepImageUrlsJson,
                           String imageOrderJson) throws IOException {
@@ -904,7 +907,7 @@ public class ArchiveService {
                 description, keepImageUrlsJson, imageOrderJson, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Archive update(long id, String title, List<MultipartFile> files, String artistNames, MultipartFile thumbnail,
                           boolean clearThumbnail, LocalDate registeredOn, String source,
                           String description, String keepImageUrlsJson, String imageOrderJson, Integer coverIndex) throws IOException {
@@ -915,8 +918,9 @@ public class ArchiveService {
     private Archive update(long id, String title, List<MultipartFile> files, String artistNames, MultipartFile thumbnail,
                            boolean clearThumbnail, LocalDate registeredOn, String source, boolean applySource,
                            String description, String keepImageUrlsJson, String imageOrderJson, Integer coverIndex) throws IOException {
-        Archive archive = archiveRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 아카이브: " + id));
+        Map<Long, Archive> lockedCards = lockEditCards(id);
+        Archive archive = lockedCards.get(id);
+        if (archive == null) throw new IllegalArgumentException("존재하지 않는 아카이브: " + id);
         validateThumbnail(thumbnail);
         if (thumbnail != null && !thumbnail.isEmpty() && archive.getType() != MediaType.VIDEO) {
             throw new IllegalArgumentException("영상 아카이브에만 썸네일을 설정할 수 있습니다.");
@@ -927,7 +931,7 @@ public class ArchiveService {
                 registeredOn != null ? registeredOn : archive.getRegisteredOn(),
                 artistNames != null ? artistNames : archive.getArtistNames(), updatedDescription);
         List<Long> invalidLinks = updatedEvidence.equals(ArchiveLinkEvidence.from(archive))
-                ? List.of() : incompatibleLinkTargets(id, updatedEvidence);
+                ? List.of() : incompatibleLinkTargets(id, updatedEvidence, lockedCards);
         archive.setDescription(updatedDescription);
         if (artistNames != null) {
             archive.setArtistNames(artistNames.trim());
@@ -992,16 +996,33 @@ public class ArchiveService {
         return saved;
     }
 
-    private List<Long> incompatibleLinkTargets(long id, ArchiveLinkEvidence updated) {
-        Map<Long, String> linkedPosts = new LinkedHashMap<>();
+    private Map<Long, Archive> lockEditCards(long id) {
+        Set<Long> ids = new TreeSet<>();
+        ids.add(id);
         for (var link : archiveRepository.findMediaLinks(List.of(id))) {
-            linkedPosts.put(link.getTargetId(), link.getPostId());
+            ids.add(link.getTargetId());
         }
-        if (linkedPosts.isEmpty()) return List.of();
-        // 상대 카드의 증거도 편집 완료 시점까지 고정하고, 파일 교체 전에 잠금을 획득한다.
-        return archiveRepository.findLinkTargetsForUpdate(List.copyOf(linkedPosts.keySet())).stream()
-                .filter(target -> !updated.retainsLinkTo(ArchiveLinkEvidence.from(target), linkedPosts.get(target.getId())))
-                .map(Archive::getId).toList();
+        // 연결 생성과 동일한 순서로 한 행씩 잠근다. 편집 대상도 예외 없이 이 순서를 따른다.
+        Map<Long, Archive> locked = new LinkedHashMap<>();
+        for (long cardId : ids) {
+            archiveRepository.findByIdForUpdate(cardId).ifPresent(card -> locked.put(cardId, card));
+        }
+        return locked;
+    }
+
+    private List<Long> incompatibleLinkTargets(long id, ArchiveLinkEvidence updated, Map<Long, Archive> lockedCards) {
+        List<Long> invalid = new ArrayList<>();
+        // READ_COMMITTED에서 잠금 계획을 세운 뒤 추가된 연결도 확인한다.
+        for (var link : archiveRepository.findMediaLinks(List.of(id))) {
+            long targetId = link.getTargetId();
+            Archive target = lockedCards.get(targetId);
+            if (target == null) {
+                // 순서 밖의 잠금을 추가하지 않고 파일 변경 전 트랜잭션을 종료한다.
+                throw new OptimisticLockingFailureException("아카이브 연결이 편집 중 추가되었습니다.");
+            }
+            if (!updated.retainsLinkTo(ArchiveLinkEvidence.from(target), link.getPostId())) invalid.add(targetId);
+        }
+        return invalid;
     }
 
     /** 수동 소속 유닛. 유효한 ID가 없으면 전체 해제한다. */

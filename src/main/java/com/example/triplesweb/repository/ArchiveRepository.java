@@ -72,10 +72,6 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
             """, nativeQuery = true)
     void deleteMediaLink(@Param("lower") long lower, @Param("higher") long higher);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select a from Archive a where a.id in :ids order by a.id")
-    List<Archive> findLinkTargetsForUpdate(@Param("ids") List<Long> ids);
-
     List<Archive> findTop2000ByFile_MediaTypeOrderByIdDesc(MediaType type);
 
     /** 사진 게시글 중복: 같은 멤버·날짜·출처·설명(빈 설명 포함). */
