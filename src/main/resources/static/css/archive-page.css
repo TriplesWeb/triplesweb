@@ -1,3 +1,36 @@
+.ar-related-badge {
+    --c: #88eddd;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: color-mix(in srgb, var(--c) 14%, transparent);
+    color: var(--c);
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+.ar-related-badge::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+html[data-theme="light"] .ar-related-badge {
+    --c: #006457;
+    background: color-mix(in srgb, var(--c) 14%, white);
+}
+.ar-related { margin-top: .75rem; }
+.ar-related-buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ar-related-buttons button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ar-link-options { min-width: 0; }
+.ar-link-options ul { display: grid; gap: .5rem; margin: 0; padding: 0; }
+.ar-link-options li { list-style: none; overflow-wrap: anywhere; }
+.ar-link-options a { text-decoration: underline; }
+
 .archive-page {
     position: relative;
     z-index: 1;

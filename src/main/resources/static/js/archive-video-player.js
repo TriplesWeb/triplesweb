@@ -8,6 +8,7 @@
     const edit = document.getElementById('archiveVideoEdit');
     const remove = document.getElementById('archiveVideoDelete');
     let trigger = null;
+    let returnFocus = null;
     let previousOverflow = '';
 
     function message(text) {
@@ -29,18 +30,18 @@
         if (image.complete && !image.naturalWidth) image.hidden = true;
     }
 
-    document.addEventListener('click', event => {
-        const button = event.target.closest('[data-archive-video]');
-        const card = button?.closest('.ar-card');
+    function open(card, focusTarget = card?.querySelector('[data-archive-video]')) {
         if (!card?.dataset.url) return;
+        const button = card.querySelector('[data-archive-video]');
         trigger = button;
+        returnFocus = focusTarget;
         const { id, url, thumbnailUrl } = card.dataset;
         video.src = url;
         if (thumbnailUrl) video.poster = thumbnailUrl;
         else video.removeAttribute('poster');
         metadata.setOriginal(url);
-        if (edit) Object.assign(edit.dataset, card.dataset);
-        if (remove) Object.assign(remove.dataset, { id, description: metadata.descriptionText(card) });
+        if (edit) Object.assign(edit.dataset, card.dataset, { archiveKind: 'video' });
+        if (remove) Object.assign(remove.dataset, { id, description: metadata.descriptionText(card), archiveKind: 'video' });
         message('');
         if (!dialog.open) {
             previousOverflow = document.body.style.overflow;
@@ -48,6 +49,10 @@
             dialog.showModal();
         }
         metadata.fill(card);
+        window.fillArchiveRelated?.(dialog, card, (target) => {
+            dialog.addEventListener('close', () => window.openArchivePhotoCard?.(target, returnFocus), { once: true });
+            closePlayer();
+        });
         requestAnimationFrame(() => {
             metadata.fitMembers();
             requestAnimationFrame(metadata.fitMembers);
@@ -59,6 +64,11 @@
                 message('재생 버튼을 눌러 영상을 시작해 주세요.');
             }
         });
+    }
+    window.openArchiveVideoCard = open;
+    document.addEventListener('click', event => {
+        const button = event.target.closest('[data-archive-video]');
+        if (button) open(button.closest('.ar-card'), button);
     });
 
     window.addEventListener('resize', () => {
@@ -78,9 +88,9 @@
         message('');
         if (!document.querySelector('.ar-dialog:not([hidden])')) {
             document.body.style.overflow = previousOverflow;
-            const focus = trigger?.isConnected
-                ? trigger
-                : document.querySelector('#archiveGrid [data-archive-video], .ar-sort-trigger');
+            const focus = returnFocus?.isConnected
+                ? returnFocus
+                : document.querySelector('#archiveGrid [data-archive-video], #archiveGrid [data-archive-open], .ar-sort-trigger');
             focus?.focus();
         }
     });

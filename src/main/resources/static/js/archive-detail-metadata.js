@@ -25,7 +25,9 @@ window.createArchiveDetailMetadata = function (detail) {
         const registered = (card.dataset.registered || '').trim();
         if (date) {
             date.hidden = !registered;
-            const label = document.querySelector('.archive-page')?.dataset.dateLabel || '날짜';
+            const kind = card.dataset.cardKind;
+            const label = kind === 'video' ? '영상 날짜' : kind === 'image' ? '사진 날짜'
+                : document.querySelector('.archive-page')?.dataset.dateLabel || '날짜';
             if (dateLabel) dateLabel.textContent = label;
             if (dateValue) {
                 if (registered) dateValue.dateTime = registered;

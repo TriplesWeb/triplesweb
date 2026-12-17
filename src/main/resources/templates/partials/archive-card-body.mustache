@@ -4,6 +4,7 @@
     <div class="ar-card-badges">
         {{#hasSource}}<div class="ar-source-badge" data-source="{{sourceValue}}" style="--source-color: {{sourceColor}}">{{sourceLabel}}</div>{{/hasSource}}
         {{#unitBadges}}<div class="ar-unit-badge" style="--unit-color: {{color}}" title="{{label}}">{{label}}</div>{{/unitBadges}}
+        {{>partials/archive-related-badge}}
     </div>
     {{/hasBadgeRow}}
     <div class="ar-meta" style="--member-count: {{memberCount}}" title="{{memberNames}}">

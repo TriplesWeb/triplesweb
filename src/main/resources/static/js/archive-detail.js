@@ -21,6 +21,7 @@
     const dots = document.getElementById('archiveDetailDots');
     const count = document.getElementById('archiveDetailCount');
     let activeCard = null;
+    let returnFocus = null;
     let urls = [];
     let index = 0;
     let swipeX = null;
@@ -45,6 +46,10 @@
 
     function fillMeta(card) {
         metadata.fill(card);
+        window.fillArchiveRelated?.(detail, card, (target) => {
+            closeDetail();
+            window.openArchiveVideoCard?.(target, returnFocus);
+        });
         const cover = card.dataset.url || parseImages(card)[0] || '';
         [edit, remove].forEach(button => {
             if (!button) return;
@@ -56,6 +61,7 @@
             button.dataset.registered = card.dataset.registered || '';
             button.dataset.source = card.dataset.source || '';
             button.dataset.unitIds = card.dataset.unitIds || '';
+            button.dataset.archiveKind = 'image';
         });
     }
 
@@ -275,8 +281,9 @@
         paintNav();
     }
 
-    function open(card) {
+    function open(card, focusTarget = card.querySelector('[data-archive-open]')) {
         activeCard = card;
+        returnFocus = focusTarget;
         urls = parseImages(card);
         const cover = (card.dataset.url || '').trim();
         const coverIndex = cover ? urls.indexOf(cover) : -1;
@@ -290,6 +297,7 @@
         metadata.fitMembers();
         closeButton?.focus();
     }
+    window.openArchivePhotoCard = open;
 
     /** 그리드 soft-refresh 후 같은 게시글 카드로 상세·수정 버튼 메타를 맞춘다. */
     window.syncArchiveDetailCard = function (card) {
@@ -325,9 +333,14 @@
 
     closeButton?.addEventListener('click', () => {
         closeDetail();
-        activeCard?.querySelector('[data-archive-open]')?.focus({ preventScroll: true });
+        const focus = returnFocus?.isConnected ? returnFocus
+            : document.querySelector('#archiveGrid [data-archive-open], #archiveGrid [data-archive-video]');
+        focus?.focus({ preventScroll: true });
     });
     edit?.addEventListener('click', closeDetail);
+    document.addEventListener('archive:deleted', event => {
+        if (!detail.hidden && activeCard?.dataset.id === event.detail) closeButton?.click();
+    });
 
     prev?.addEventListener('click', event => {
         event.preventDefault();

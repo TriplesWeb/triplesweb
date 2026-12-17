@@ -78,7 +78,7 @@
 <div class="ar-dialog" id="editModal" hidden>
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
     <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="editModalLabel">
-        <form id="archiveEditForm" enctype="multipart/form-data" novalidate>
+        <form id="archiveEditForm" data-kind="{{#videoArchive}}video{{/videoArchive}}{{^videoArchive}}image{{/videoArchive}}" enctype="multipart/form-data" novalidate>
             <div class="ar-dialog-head">
                 <h2 id="editModalLabel">{{#imageArchive}}사진{{/imageArchive}}{{#videoArchive}}영상{{/videoArchive}} 수정</h2>
                 <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
@@ -87,6 +87,13 @@
                 {{>partials/archive-date-field}}
                 {{>partials/archive-source-field}}
                 {{>partials/archive-admin-fields}}
+                <fieldset class="ar-field ar-link-options" data-link-options>
+                    <legend>같은 게시글 연결</legend>
+                    <p class="ar-field-hint">저장된 날짜와 멤버로 후보를 찾습니다. 부모 X 게시글을 확인한 후 연결해 주세요. 연결은 즉시 반영됩니다.</p>
+                    <p class="ar-field-hint" data-link-parent hidden></p>
+                    <p class="ar-field-hint" data-link-status role="status"></p>
+                    <ul data-link-candidates></ul>
+                </fieldset>
                 {{#imageArchive}}
                 <div class="ar-field">파일 교체 (선택)
                     <div class="ar-file ar-file--drop">
