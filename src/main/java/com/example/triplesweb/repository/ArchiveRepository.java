@@ -46,13 +46,14 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
     interface MediaLink {
         Long getOriginId();
         Long getTargetId();
+        String getPostId();
     }
 
     @Query(value = """
-            SELECT lower_archive_id AS originId, higher_archive_id AS targetId
+            SELECT lower_archive_id AS originId, higher_archive_id AS targetId, x_post_id AS postId
             FROM archive_media_link WHERE lower_archive_id IN (:ids)
             UNION ALL
-            SELECT higher_archive_id AS originId, lower_archive_id AS targetId
+            SELECT higher_archive_id AS originId, lower_archive_id AS targetId, x_post_id AS postId
             FROM archive_media_link WHERE higher_archive_id IN (:ids)
             """, nativeQuery = true)
     List<MediaLink> findMediaLinks(@Param("ids") List<Long> ids);
@@ -60,7 +61,8 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
     @Modifying
     @Query(value = """
             INSERT INTO archive_media_link (lower_archive_id, higher_archive_id, x_post_id)
-            VALUES (:lower, :higher, :postId) ON DUPLICATE KEY UPDATE x_post_id = :postId
+            VALUES (:lower, :higher, :postId)
+            ON DUPLICATE KEY UPDATE x_post_id = CASE WHEN x_post_id = '' THEN '' ELSE :postId END
             """, nativeQuery = true)
     void insertMediaLink(@Param("lower") long lower, @Param("higher") long higher, @Param("postId") String postId);
 
@@ -70,12 +72,9 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
             """, nativeQuery = true)
     void deleteMediaLink(@Param("lower") long lower, @Param("higher") long higher);
 
-    @Modifying
-    @Query(value = """
-            DELETE FROM archive_media_link
-            WHERE (lower_archive_id = :id OR higher_archive_id = :id) AND x_post_id <> :postId
-            """, nativeQuery = true)
-    void deleteMediaLinksWithDifferentPost(@Param("id") long id, @Param("postId") String postId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Archive a where a.id in :ids order by a.id")
+    List<Archive> findLinkTargetsForUpdate(@Param("ids") List<Long> ids);
 
     List<Archive> findTop2000ByFile_MediaTypeOrderByIdDesc(MediaType type);
 

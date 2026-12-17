@@ -8,7 +8,6 @@ import com.example.triplesweb.util.ArchiveFolderClassifier;
 import com.example.triplesweb.util.ArchiveImages;
 import com.example.triplesweb.util.ArchiveSort;
 import com.example.triplesweb.util.MemberPortraitOptions;
-import com.example.triplesweb.util.XPostId;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -922,10 +921,14 @@ public class ArchiveService {
         if (thumbnail != null && !thumbnail.isEmpty() && archive.getType() != MediaType.VIDEO) {
             throw new IllegalArgumentException("영상 아카이브에만 썸네일을 설정할 수 있습니다.");
         }
-        String previousPost = XPostId.parentFromDescription(archive.getDescription());
-        if (description != null || archive.getType() == MediaType.IMAGE) {
-            archive.setDescription(normalizeDescription(description));
-        }
+        String updatedDescription = description != null || archive.getType() == MediaType.IMAGE
+                ? normalizeDescription(description) : archive.getDescription();
+        var updatedEvidence = ArchiveLinkEvidence.from(
+                registeredOn != null ? registeredOn : archive.getRegisteredOn(),
+                artistNames != null ? artistNames : archive.getArtistNames(), updatedDescription);
+        List<Long> invalidLinks = updatedEvidence.equals(ArchiveLinkEvidence.from(archive))
+                ? List.of() : incompatibleLinkTargets(id, updatedEvidence);
+        archive.setDescription(updatedDescription);
         if (artistNames != null) {
             archive.setArtistNames(artistNames.trim());
         }
@@ -982,12 +985,23 @@ public class ArchiveService {
             deleteThumbnail(previousThumbnail);
         }
         Archive saved = archiveRepository.save(archive);
-        String currentPost = XPostId.parentFromDescription(archive.getDescription());
-        if (!previousPost.equals(currentPost)) {
-            archiveRepository.deleteMediaLinksWithDifferentPost(id, currentPost);
+        for (long targetId : invalidLinks) {
+            archiveRepository.deleteMediaLink(Math.min(id, targetId), Math.max(id, targetId));
         }
         invalidateIndexCache();
         return saved;
+    }
+
+    private List<Long> incompatibleLinkTargets(long id, ArchiveLinkEvidence updated) {
+        Map<Long, String> linkedPosts = new LinkedHashMap<>();
+        for (var link : archiveRepository.findMediaLinks(List.of(id))) {
+            linkedPosts.put(link.getTargetId(), link.getPostId());
+        }
+        if (linkedPosts.isEmpty()) return List.of();
+        // 상대 카드의 증거도 편집 완료 시점까지 고정하고, 파일 교체 전에 잠금을 획득한다.
+        return archiveRepository.findLinkTargetsForUpdate(List.copyOf(linkedPosts.keySet())).stream()
+                .filter(target -> !updated.retainsLinkTo(ArchiveLinkEvidence.from(target), linkedPosts.get(target.getId())))
+                .map(Archive::getId).toList();
     }
 
     /** 수동 소속 유닛. 유효한 ID가 없으면 전체 해제한다. */

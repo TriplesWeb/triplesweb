@@ -46,16 +46,16 @@ class ArchiveLinkRepositoryTest {
         archives.saveAndFlush(photo);
 
         assertThat(links.options(photo.getId()).cards()).containsExactly(
-                new ArchiveLinkService.Candidate(unrelated.getId(), unrelated.getDescription(), "555", false, false),
-                new ArchiveLinkService.Candidate(video.getId(), video.getDescription(), "123", false, true));
+                new ArchiveLinkService.Candidate(unrelated.getId(), unrelated.getDescription(), "555", false, false, false),
+                new ArchiveLinkService.Candidate(video.getId(), video.getDescription(), "123", false, true, false));
         assertThat(links.related(photo.getId())).isEmpty();
-        assertThatThrownBy(() -> links.link(photo.getId(), unrelated.getId()))
+        assertThatThrownBy(() -> links.link(photo.getId(), unrelated.getId(), true))
                 .isInstanceOf(ResponseStatusException.class);
-        assertThatThrownBy(() -> links.link(photo.getId(), photo.getId()))
+        assertThatThrownBy(() -> links.link(photo.getId(), photo.getId(), true))
                 .isInstanceOf(ResponseStatusException.class);
 
-        links.link(photo.getId(), video.getId());
-        links.link(video.getId(), photo.getId());
+        links.link(photo.getId(), video.getId(), false);
+        links.link(video.getId(), photo.getId(), false);
         assertThat(jdbc.queryForList("SELECT x_post_id FROM archive_media_link", String.class)).containsExactly("123");
         assertThat(links.mediaCounts(List.of(photo.getId(), video.getId())))
                 .isEqualTo(Map.of(photo.getId(), 1, video.getId(), 2));
@@ -66,7 +66,7 @@ class ArchiveLinkRepositoryTest {
         assertThat(links.related(photo.getId())).isEmpty();
         assertThatThrownBy(() -> jdbc.update("INSERT INTO archive_media_link VALUES (?, ?, '123')",
                 video.getId(), photo.getId())).isInstanceOf(DataIntegrityViolationException.class);
-        links.link(photo.getId(), video.getId());
+        links.link(photo.getId(), video.getId(), false);
         archives.delete(video);
         archives.flush();
         assertThat(links.related(photo.getId())).isEmpty();
@@ -82,7 +82,7 @@ class ArchiveLinkRepositoryTest {
         Archive video = save(MediaType.VIDEO, post);
         long photoId = photo.getId();
         long videoId = video.getId();
-        links.link(photoId, videoId);
+        links.link(photoId, videoId, false);
 
         service.update(videoId, null, List.of(), null, null, false, null, null,
                 "수정한 설명 https://twitter.com/member/status/00123?s=20");
@@ -96,11 +96,80 @@ class ArchiveLinkRepositoryTest {
 
         service.update(photoId, null, List.of(), null, null, false, null, null, post);
         assertThat(links.related(photoId)).isEmpty();
-        links.link(photoId, videoId);
+        links.link(photoId, videoId, false);
         service.update(videoId, null, List.of(), null, null, false, null, null, "");
         assertThat(links.mediaCounts(List.of(photoId, videoId))).isEmpty();
         assertThat(links.related(photoId)).isEmpty();
         assertThat(links.related(videoId)).isEmpty();
+    }
+
+    @Test
+    void missingParentRequiresConfirmationAndMatchingDateAndMemberSet() {
+        var links = new ArchiveLinkService(archives, new ObjectMapper());
+        String post = "https://x.com/member/status/123";
+        Archive photo = save(MediaType.IMAGE, "");
+        Archive video = save(MediaType.VIDEO, post);
+        Archive anotherDate = save(MediaType.VIDEO, post);
+        Archive anotherMember = save(MediaType.VIDEO, post);
+        photo.setArtistNames("윤서연, 김유연");
+        video.setArtistNames("김유연, 윤서연, 김유연");
+        anotherDate.setRegisteredOn(anotherDate.getRegisteredOn().plusDays(1));
+        anotherDate.setArtistNames(video.getArtistNames());
+        archives.flush();
+        long photoId = photo.getId();
+        long videoId = video.getId();
+
+        assertThat(links.options(photoId).cards()).containsExactly(
+                new ArchiveLinkService.Candidate(videoId, post, "123", false, true, true));
+        assertThatThrownBy(() -> links.link(photoId, videoId, false)).hasMessageContaining("명시적으로");
+        assertThatThrownBy(() -> links.link(photoId, anotherDate.getId(), true)).hasMessageContaining("날짜");
+        assertThatThrownBy(() -> links.link(photoId, anotherMember.getId(), true)).hasMessageContaining("출연 멤버");
+
+        photo.setDescription(post);
+        archives.flush();
+        assertThatThrownBy(() -> links.link(photoId, anotherDate.getId(), true)).hasMessageContaining("날짜");
+        assertThatThrownBy(() -> links.link(photoId, anotherMember.getId(), true)).hasMessageContaining("출연 멤버");
+
+        photo.setDescription("");
+        archives.flush();
+        links.link(videoId, photoId, true);
+        assertThat(jdbc.queryForList("SELECT x_post_id FROM archive_media_link", String.class)).containsExactly("");
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEqualTo(Map.of(photoId, 1, videoId, 1));
+    }
+
+    @Test
+    void confirmedLinksSurviveParentEditsUntilTheEvidenceConflicts() throws Exception {
+        var mapper = new ObjectMapper();
+        var links = new ArchiveLinkService(archives, mapper);
+        var service = new ArchiveService(archives, mock(FileStorageService.class), mapper, entities);
+        Archive photo = save(MediaType.IMAGE, null);
+        Archive video = save(MediaType.VIDEO, null);
+        long photoId = photo.getId();
+        long videoId = video.getId();
+        links.link(photoId, videoId, true);
+
+        service.update(videoId, null, List.of(), null, null, false, null, null, "https://x.com/member/status/123");
+        service.update(videoId, null, List.of(), null, null, false, null, null, "https://x.com/member/status/234");
+        service.update(photoId, null, List.of(), null, null, false, null, null, "https://x.com/member/status/234");
+        links.link(photoId, videoId, false);
+        assertThat(jdbc.queryForList("SELECT x_post_id FROM archive_media_link", String.class)).containsExactly("");
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEqualTo(Map.of(photoId, 1, videoId, 1));
+
+        service.update(photoId, null, List.of(), null, null, false, null, null, "https://x.com/member/status/345");
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEmpty();
+        assertThat(links.related(photoId)).isEmpty();
+        assertThat(links.related(videoId)).isEmpty();
+
+        service.update(photoId, null, List.of(), null, null, false, null, null, "");
+        links.link(photoId, videoId, true);
+        service.update(photoId, null, List.of(), "다른 멤버", null, false, null, null, "");
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEmpty();
+
+        service.update(photoId, null, List.of(), "윤서연", null, false, null, null, "");
+        links.link(photoId, videoId, true);
+        service.update(videoId, null, List.of(), null, null, false,
+                video.getRegisteredOn().plusDays(1), null, null);
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEmpty();
     }
 
     private Archive save(MediaType type, String description) {
