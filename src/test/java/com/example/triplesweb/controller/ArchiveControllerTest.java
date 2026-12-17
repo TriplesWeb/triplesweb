@@ -68,6 +68,7 @@ import static org.hamcrest.Matchers.not;
 class ArchiveControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean ArchiveService archiveService;
+    @MockitoBean com.example.triplesweb.service.ArchiveLinkService archiveLinks;
     @MockitoBean ArchiveSourceService archiveSourceService;
     @MockitoBean AboutAdminAuth aboutAdminAuth;
     @MockitoBean ArtistSnapshotService artistSnapshot;

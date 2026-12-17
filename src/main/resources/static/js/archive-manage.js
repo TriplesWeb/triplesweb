@@ -3,7 +3,8 @@ window.bindArchiveManageForms = function () {
     const bindings = new AbortController();
     const { signal } = bindings;
     window.unbindArchiveManageForms = () => bindings.abort();
-    const kind = document.querySelector("[data-archive-kind]")?.dataset.archiveKind || "image";
+    const kind = document.getElementById("archiveEditForm")?.dataset.kind
+        || document.querySelector("[data-archive-kind]")?.dataset.archiveKind || "image";
     const noun = kind === "video" ? "영상" : "사진";
     const dateLabel = document.querySelector("[data-date-label]")?.dataset.dateLabel || (noun + " 날짜");
     const dialogTriggers = new WeakMap();
@@ -2253,6 +2254,7 @@ window.bindArchiveManageForms = function () {
         releaseCoverFrames(editForm);
         resetThumbnail(editForm, button.dataset.thumbnailUrl || '');
         editForm.dataset.id = button.dataset.id || "";
+        window.loadArchiveLinkOptions?.(editForm, authHeaders, softRefreshArchive);
         const existingUrls = kind === 'image'
             ? parseImageUrls(button.dataset.images, button.dataset.url)
             : [];
@@ -2507,6 +2509,7 @@ window.bindArchiveManageForms = function () {
                 await softRefreshArchive();
                 const refreshed = findRefreshedEditSource(id);
                 if (refreshed) populateEditForm(refreshed);
+                else window.loadArchiveLinkOptions?.(editForm, authHeaders, softRefreshArchive);
                 return;
             }
             const text = (await response.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();

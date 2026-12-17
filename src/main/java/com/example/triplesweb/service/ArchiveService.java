@@ -980,7 +980,7 @@ public class ArchiveService {
     /** 수동 소속 유닛. 유효한 ID가 없으면 전체 해제한다. */
     @Transactional
     public Archive assignUnitIds(long id, Collection<Long> unitIds) {
-        Archive archive = archiveRepository.findByIdForUnitAssignment(id)
+        Archive archive = archiveRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 아카이브: " + id));
         Set<Long> next = new LinkedHashSet<>();
         if (unitIds != null) {
