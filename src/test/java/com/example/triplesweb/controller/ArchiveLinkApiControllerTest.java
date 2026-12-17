@@ -42,14 +42,20 @@ class ArchiveLinkApiControllerTest {
     @Test
     void returnsCandidatesAndDelegatesConfirmedChangesWithCsrf() throws Exception {
         when(links.options(1)).thenReturn(new ArchiveLinkService.Options("123",
-                List.of(new ArchiveLinkService.Candidate(2, "영상 설명", "123", false, true))));
+                List.of(new ArchiveLinkService.Candidate(2, "영상 설명", "", false, true, true))));
         mvc.perform(get(OPTIONS)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.parentPostId").value("123"))
-                .andExpect(jsonPath("$.cards[0].canLink").value(true));
+                .andExpect(jsonPath("$.cards[0].canLink").value(true))
+                .andExpect(jsonPath("$.cards[0].requiresConfirmation").value(true));
         mvc.perform(put(PAIR)).andExpect(status().isForbidden());
-        mvc.perform(put(PAIR).with(csrf())).andExpect(status().isNoContent());
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "명시적으로 연결해 주세요."))
+                .when(links).link(1, 2, false);
+        mvc.perform(put(PAIR).with(csrf())).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("명시적으로 연결해 주세요."));
+        mvc.perform(put(PAIR).param("confirmSameDayMember", "true").with(csrf())).andExpect(status().isNoContent());
         mvc.perform(delete(PAIR).with(csrf())).andExpect(status().isNoContent());
-        verify(links).link(1, 2);
+        verify(links).link(1, 2, false);
+        verify(links).link(1, 2, true);
         verify(links).unlink(1, 2);
     }
 }

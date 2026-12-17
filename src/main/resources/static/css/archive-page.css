@@ -30,6 +30,16 @@ html[data-theme="light"] .ar-related-badge {
 .ar-link-options ul { display: grid; gap: .5rem; margin: 0; padding: 0; }
 .ar-link-options li { list-style: none; overflow-wrap: anywhere; }
 .ar-link-options a { text-decoration: underline; }
+.ar-link-options .site-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ar-link-confirmation {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.75rem;
+    width: fit-content;
+    cursor: pointer;
+}
+.ar-link-confirmation[hidden] { display: none; }
 
 .archive-page {
     position: relative;

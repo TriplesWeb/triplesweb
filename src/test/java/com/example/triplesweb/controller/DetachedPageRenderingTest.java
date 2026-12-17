@@ -154,10 +154,12 @@ class DetachedPageRenderingTest {
             var file = new SavedMeta("linked.mp4", "linked.mp4", "/uploads/linked.mp4", 10L,
                     "video/mp4", MediaType.VIDEO);
             var video = new Archive("연결 영상\nhttps://x.com/member/status/123", file);
+            video.setRegisteredOn(scheduleDate);
+            video.setArtistNames("렌더링 멤버");
             entities.persist(video);
             return video.getId();
         });
-        archiveLinks.link(photoId, videoId);
+        archiveLinks.link(photoId, videoId, false);
         renders("/media/archive/all", "영상 1", "data-archive-related");
         renders("/media/archive/" + photoId + "/related", "연결 영상", "사진 1", "data-archive-video");
         renders("/media/archive/" + videoId + "/related", "렌더링 아카이브", "영상 1", "data-archive-open");
