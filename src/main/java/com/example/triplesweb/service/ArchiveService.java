@@ -8,6 +8,7 @@ import com.example.triplesweb.util.ArchiveFolderClassifier;
 import com.example.triplesweb.util.ArchiveImages;
 import com.example.triplesweb.util.ArchiveSort;
 import com.example.triplesweb.util.MemberPortraitOptions;
+import com.example.triplesweb.util.XPostId;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -40,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -654,6 +656,11 @@ public class ArchiveService {
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 아카이브: " + id));
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Archive> findCard(long id) {
+        return archiveRepository.findWithUnitIdsByIdIn(List.of(id)).stream().findFirst();
+    }
+
     @Transactional
     public Archive save(MultipartFile file, String title, MediaType requestedType) throws IOException {
         return save(file, title, requestedType, "");
@@ -909,11 +916,13 @@ public class ArchiveService {
     private Archive update(long id, String title, List<MultipartFile> files, String artistNames, MultipartFile thumbnail,
                            boolean clearThumbnail, LocalDate registeredOn, String source, boolean applySource,
                            String description, String keepImageUrlsJson, String imageOrderJson, Integer coverIndex) throws IOException {
-        Archive archive = show(id);
+        Archive archive = archiveRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 아카이브: " + id));
         validateThumbnail(thumbnail);
         if (thumbnail != null && !thumbnail.isEmpty() && archive.getType() != MediaType.VIDEO) {
             throw new IllegalArgumentException("영상 아카이브에만 썸네일을 설정할 수 있습니다.");
         }
+        String previousPost = XPostId.parentFromDescription(archive.getDescription());
         if (description != null || archive.getType() == MediaType.IMAGE) {
             archive.setDescription(normalizeDescription(description));
         }
@@ -973,6 +982,10 @@ public class ArchiveService {
             deleteThumbnail(previousThumbnail);
         }
         Archive saved = archiveRepository.save(archive);
+        String currentPost = XPostId.parentFromDescription(archive.getDescription());
+        if (!previousPost.equals(currentPost)) {
+            archiveRepository.deleteMediaLinksWithDifferentPost(id, currentPost);
+        }
         invalidateIndexCache();
         return saved;
     }

@@ -685,17 +685,38 @@ async function assertPostArtists(page) {
     const description = form.locator('[name="description"]');
     assert.equal(await description.inputValue(), '지서연');
     await description.fill('');
+    const input = form.locator('input[name="file"]');
+    await input.setInputFiles({ name: 'new.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+    await page.locator('#editPreview:not([data-pending])').waitFor();
 
     await page.evaluate(() => {
       // 설명으로 검색한 결과에서는 설명을 비운 카드가 빠진다.
       window.refreshArchiveGrid = async () => document.getElementById('archiveGrid').replaceChildren();
     });
     await page.route('**/media/archive/1/edit', route => route.fulfill({ status: 200, body: 'ok' }));
+    let editCardRequests = 0;
+    await page.route('**/media/archive/1/edit-card', route => {
+      editCardRequests++;
+      return route.fulfill({ contentType: 'text/html', body: `
+        <article class="ar-card" data-id="1" data-description="" data-artists="지연"
+          data-url="/portrait.svg" data-images='["/portrait.svg","/poster.svg","/saved.svg"]'
+          data-registered="2026-10-25" data-source="COSMO_ROOM"></article>` });
+    });
     const body = await archiveSave(page, form, '/media/archive/1/edit');
 
     assert.equal(body.get('description'), '');
+    assert.equal(body.get('file').name, 'new.svg');
     assert.equal(await page.locator('#archiveGrid .ar-card').count(), 0);
     assert.equal(await description.inputValue(), '', '검색에서 빠진 사진의 예전 설명으로 폼을 되돌렸다');
+    assert.equal(editCardRequests, 1);
+    assert.equal(await input.evaluate(field => field.files.length), 0);
+    assert.deepEqual(await form.evaluate(node => JSON.parse(node.dataset.originalImages)),
+      ['/portrait.svg', '/poster.svg', '/saved.svg']);
+
+    await description.fill('설명만 다시 수정');
+    const second = await archiveSave(page, form, '/media/archive/1/edit');
+    assert.equal(second.has('file'), false, '첫 저장의 파일을 다시 업로드했다');
+    assert.deepEqual(JSON.parse(second.get('keepImageUrlsJson')), ['/portrait.svg', '/poster.svg', '/saved.svg']);
   });
 
   await withPage(photoReorderHtml(), async (page) => {

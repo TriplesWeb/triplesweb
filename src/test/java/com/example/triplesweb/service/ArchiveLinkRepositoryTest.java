@@ -5,6 +5,7 @@ import com.example.triplesweb.entity.MediaType;
 import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.repository.ArchiveRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -21,6 +22,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 @DataJpaTest(properties = {
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
@@ -28,10 +30,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Sql("/db/migration/V202612171000__archive_media_link.sql")
+@Sql(scripts = "/db/migration/V202612171000__archive_media_link.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class ArchiveLinkRepositoryTest {
     @Autowired ArchiveRepository archives;
     @Autowired JdbcTemplate jdbc;
+    @Autowired EntityManager entities;
 
     @Test
     void linksOnlyMatchingPostsAndCountsBothDirectionsWithoutDuplicates() {
@@ -67,6 +70,37 @@ class ArchiveLinkRepositoryTest {
         archives.delete(video);
         archives.flush();
         assertThat(links.related(photo.getId())).isEmpty();
+    }
+
+    @Test
+    void editingEitherDescriptionDropsLinksOnlyWhenTheParentChanges() throws Exception {
+        var mapper = new ObjectMapper();
+        var links = new ArchiveLinkService(archives, mapper);
+        var service = new ArchiveService(archives, mock(FileStorageService.class), mapper, entities);
+        String post = "https://x.com/member/status/123";
+        Archive photo = save(MediaType.IMAGE, post);
+        Archive video = save(MediaType.VIDEO, post);
+        long photoId = photo.getId();
+        long videoId = video.getId();
+        links.link(photoId, videoId);
+
+        service.update(videoId, null, List.of(), null, null, false, null, null,
+                "수정한 설명 https://twitter.com/member/status/00123?s=20");
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEqualTo(Map.of(photoId, 1, videoId, 1));
+
+        service.update(photoId, null, List.of(), null, null, false, null, null,
+                "https://x.com/member/status/999");
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEmpty();
+        assertThat(links.related(photoId)).isEmpty();
+        assertThat(links.related(videoId)).isEmpty();
+
+        service.update(photoId, null, List.of(), null, null, false, null, null, post);
+        assertThat(links.related(photoId)).isEmpty();
+        links.link(photoId, videoId);
+        service.update(videoId, null, List.of(), null, null, false, null, null, "");
+        assertThat(links.mediaCounts(List.of(photoId, videoId))).isEmpty();
+        assertThat(links.related(photoId)).isEmpty();
+        assertThat(links.related(videoId)).isEmpty();
     }
 
     private Archive save(MediaType type, String description) {

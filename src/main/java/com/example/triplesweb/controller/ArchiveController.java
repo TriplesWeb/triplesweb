@@ -80,9 +80,19 @@ public class ArchiveController {
 
     @GetMapping("/{id}/related")
     public String relatedCards(@PathVariable long id, Model model) {
-        List<Archive> related = archiveLinks.related(id);
-        model.addAttribute("relatedCards", related.isEmpty() ? List.of() : archiveCards(
-                new PageImpl<>(related), artistSnapshot.findAll(), unitService.listVisibleForArchive()));
+        return renderCardFragment(archiveLinks.related(id), model);
+    }
+
+    @GetMapping("/{id}/edit-card")
+    public String editCard(@PathVariable long id, HttpServletRequest request, HttpSession session, Model model) {
+        aboutAdminAuth.requireAdmin(request, session);
+        Archive card = archiveService.findCard(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return renderCardFragment(List.of(card), model);
+    }
+
+    private String renderCardFragment(List<Archive> cards, Model model) {
+        model.addAttribute("relatedCards", cards.isEmpty() ? List.of() : archiveCards(
+                new PageImpl<>(cards), artistSnapshot.findAll(), unitService.listVisibleForArchive()));
         return "partials/archive-related-cards";
     }
 

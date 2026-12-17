@@ -2202,6 +2202,10 @@ window.bindArchiveManageForms = function () {
     const editForm = document.getElementById("archiveEditForm");
     const editPreview = document.getElementById("editPreview");
     const editFile = editForm?.querySelector('input[name="file"]');
+    const editSubmit = editForm?.querySelector("[type='submit']");
+    let editSession = 0;
+    let editSaving = false;
+    let editNeedsReload = false;
     signal.addEventListener('abort', () => {
         afterUploadLocation = null;
         for (const dialog of [uploadDialog, editDialog]) {
@@ -2305,17 +2309,30 @@ window.bindArchiveManageForms = function () {
      * 사진 카드는 그리드에 data-archive-edit가 없고 상세 버튼만 있어,
      * 상세 버튼의 낡은 메타로 폼을 되돌리지 않도록 갱신된 카드만 사용한다.
      */
-    function findRefreshedEditSource(id) {
-        if (!id) return null;
+    async function refreshedEditSource(id) {
         const key = CSS.escape(String(id));
-        const card = document.querySelector('#archiveGrid .ar-card[data-id="' + key + '"]');
-        if (!card) return null;
-        window.syncArchiveDetailCard?.(card);
-        return card.querySelector('[data-archive-edit]') || card;
+        const selector = '.ar-card[data-id="' + key + '"]';
+        const card = document.querySelector('#archiveGrid ' + selector);
+        if (card) {
+            window.syncArchiveDetailCard?.(card);
+            return card.querySelector('[data-archive-edit]') || card;
+        }
+        const response = await fetch('/media/archive/' + encodeURIComponent(id) + '/edit-card', {
+            headers: authHeaders(), signal, cache: 'no-store'
+        });
+        if (!response.ok) throw new Error('Archive edit card: ' + response.status);
+        const fragment = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const refreshed = fragment.querySelector(selector);
+        if (!refreshed) throw new Error('Archive edit card missing');
+        window.syncArchiveDetailCard?.(refreshed);
+        return refreshed;
     }
 
     function showEdit(button) {
         if (!editForm || !editDialog) return;
+        editSession++;
+        editNeedsReload = false;
+        if (editSubmit) editSubmit.disabled = editSaving;
         setEditStatus("");
         // 멤버 초상·프레임 디코드보다 모달 표시를 우선한다.
         openDialog(editDialog);
@@ -2426,6 +2443,7 @@ window.bindArchiveManageForms = function () {
 
     editForm?.addEventListener("submit", async event => {
         event.preventDefault();
+        if (editSaving || editNeedsReload) return;
         const description = editForm.querySelector("[name='description']")?.value.trim() || "";
         const registeredOn = editForm.querySelector("[name='registeredOn']")?.value || "";
         if (!registeredOn) {
@@ -2496,34 +2514,46 @@ window.bindArchiveManageForms = function () {
         if (thumbnail) body.set('thumbnail', thumbnail);
         const clearThumbnail = editForm.querySelector('[name="clearThumbnail"]');
         if (clearThumbnail) body.set('clearThumbnail', clearThumbnail.value);
-        const button = editForm.querySelector("[type='submit']");
-        if (button) button.disabled = true;
+        const id = editForm.dataset.id;
+        const session = editSession;
+        const currentEdit = () => !signal.aborted && session === editSession && !editDialog.hidden;
+        editSaving = true;
+        if (editSubmit) editSubmit.disabled = true;
         const doneBusy = window.SiteFeedback.beginBusy();
         try {
-            const response = await fetch("/media/archive/" + encodeURIComponent(editForm.dataset.id) + "/edit", {
+            const response = await fetch("/media/archive/" + encodeURIComponent(id) + "/edit", {
                 method: "POST", body, headers: authHeaders(), credentials: "same-origin"
             });
             if (response.ok) {
-                const id = editForm.dataset.id;
-                setEditStatus(noun + "을 저장했습니다. 모달을 닫지 않고 이어서 수정할 수 있습니다.");
-                await softRefreshArchive();
-                const refreshed = findRefreshedEditSource(id);
-                if (refreshed) populateEditForm(refreshed);
-                else window.loadArchiveLinkOptions?.(editForm, authHeaders, softRefreshArchive);
+                try {
+                    await softRefreshArchive();
+                    if (!currentEdit()) return;
+                    const refreshed = await refreshedEditSource(id);
+                    if (!currentEdit()) return;
+                    populateEditForm(refreshed);
+                    setEditStatus(noun + "을 저장했습니다. 모달을 닫지 않고 이어서 수정할 수 있습니다.");
+                } catch {
+                    if (!currentEdit()) return;
+                    editNeedsReload = true;
+                    setEditStatus("저장했습니다. 최신 자료를 불러오지 못했으니 수정 창을 닫고 다시 열어 주세요.");
+                }
                 return;
             }
+            if (!currentEdit()) return;
             const text = (await response.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
             const detail = text.slice(0, 180) || "수정에 실패했습니다.";
             const msg = saveFailureMessage(response.status, detail);
             window.SiteFeedback.alert(msg);
             setEditStatus(msg);
         } catch (_) {
+            if (!currentEdit()) return;
             const networkMsg = "수정 요청에 실패했습니다. 네트워크를 확인한 뒤 다시 저장해 주세요. 입력값은 유지됩니다.";
             window.SiteFeedback.alert(networkMsg);
             setEditStatus(networkMsg);
         } finally {
             doneBusy();
-            if (button) button.disabled = false;
+            editSaving = false;
+            if (editSubmit) editSubmit.disabled = editNeedsReload;
         }
     });
 };

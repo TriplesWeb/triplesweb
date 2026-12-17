@@ -161,6 +161,7 @@ class DetachedPageRenderingTest {
         renders("/media/archive/all", "영상 1", "data-archive-related");
         renders("/media/archive/" + photoId + "/related", "연결 영상", "사진 1", "data-archive-video");
         renders("/media/archive/" + videoId + "/related", "렌더링 아카이브", "영상 1", "data-archive-open");
+        mvc.perform(get("/media/archive/" + videoId + "/edit-card")).andExpect(status().isForbidden());
         renders("/schedule?date=" + scheduleDate, "렌더링 일정", "렌더링 멤버");
         renders("/cosmo/gravity", "역대 그래비티");
         renders("/cosmo/objekts", "오브젝트");

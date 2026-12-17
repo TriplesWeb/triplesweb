@@ -70,6 +70,13 @@ public interface ArchiveRepository extends JpaRepository<Archive, Long>, JpaSpec
             """, nativeQuery = true)
     void deleteMediaLink(@Param("lower") long lower, @Param("higher") long higher);
 
+    @Modifying
+    @Query(value = """
+            DELETE FROM archive_media_link
+            WHERE (lower_archive_id = :id OR higher_archive_id = :id) AND x_post_id <> :postId
+            """, nativeQuery = true)
+    void deleteMediaLinksWithDifferentPost(@Param("id") long id, @Param("postId") String postId);
+
     List<Archive> findTop2000ByFile_MediaTypeOrderByIdDesc(MediaType type);
 
     /** 사진 게시글 중복: 같은 멤버·날짜·출처·설명(빈 설명 포함). */

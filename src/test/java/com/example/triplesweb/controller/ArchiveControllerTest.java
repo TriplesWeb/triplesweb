@@ -1254,6 +1254,23 @@ class ArchiveControllerTest {
         org.assertj.core.api.Assertions.assertThat(result.getRequest().getSession(false)).isNull();
     }
 
+    @Test void editCardReturnsFreshMediaMetadataForAnAdmin() throws Exception {
+        Archive card = photo();
+        card.setDescription("저장한 설명");
+        card.setImagesJson("[\"/uploads/a.jpg\",\"/uploads/saved.jpg\"]");
+        when(artistSnapshot.findAll()).thenReturn(List.of());
+        when(archiveService.findCard(7L)).thenReturn(Optional.of(card));
+        String html = mvc.perform(get("/media/archive/7/edit-card")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+
+        verify(aboutAdminAuth).requireAdmin(any(), any());
+        var rendered = Jsoup.parse(html).selectFirst(".ar-card[data-id=7]");
+        assertThat(rendered).isNotNull();
+        assertThat(rendered.attr("data-description")).isEqualTo("저장한 설명");
+        assertThat(rendered.attr("data-images")).isEqualTo(card.getImagesJson());
+        mvc.perform(get("/media/archive/8/edit-card")).andExpect(status().isNotFound());
+    }
+
     private static Archive photo() {
         Archive archive = new Archive();
         archive.setId(7L);
