@@ -83,34 +83,55 @@
                 const evidence = document.createElement('p');
                 evidence.className = 'ar-field-hint';
                 evidence.append(candidate.postId ? postLink(candidate.postId) : '부모 X 게시글 확인 불가');
+                const confirmation = document.createElement('label');
+                confirmation.className = 'ar-link-confirmation';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                confirmation.append(checkbox, '같은 게시글임을 확인했습니다.');
+                if (candidate.requiresConfirmation) evidence.append(' · 날짜·멤버만 일치, 부모 링크 없음');
+                else if (!candidate.canLink && !candidate.linked) evidence.append(' · 연결 조건 불충족');
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'site-btn site-btn--sm';
-                button.textContent = candidate.linked ? '연결 해제' : '연결';
-                button.disabled = !candidate.linked && !candidate.canLink;
-                if (button.disabled) evidence.append(' · 부모 게시글 불일치 또는 누락');
+
+                function updateAction() {
+                    confirmation.hidden = candidate.linked || !candidate.requiresConfirmation;
+                    button.textContent = candidate.linked ? '연결 해제' : '연결';
+                    button.disabled = !candidate.linked &&
+                        (!candidate.canLink || (candidate.requiresConfirmation && !checkbox.checked));
+                }
+
+                checkbox.addEventListener('change', updateAction);
+                updateAction();
                 button.addEventListener('click', async () => {
                     button.disabled = true;
+                    checkbox.disabled = true;
+                    let message = '연결을 변경하지 못했습니다. 수정 창을 다시 열어 확인해 주세요.';
                     try {
                         if (candidate.linked && !await window.SiteFeedback.confirm('이 카드의 연결을 해제하시겠습니까?')) return;
                         if (!isCurrent()) return;
-                        const result = await fetch(url + '/' + candidate.id, {
+                        const confirm = !candidate.linked && candidate.requiresConfirmation && checkbox.checked;
+                        const result = await fetch(url + '/' + candidate.id + (confirm ? '?confirmSameDayMember=true' : ''), {
                             method: candidate.linked ? 'DELETE' : 'PUT', headers: authHeaders()
                         });
+                        if (result.status === 400) message = (await result.json()).message || message;
                         if (!result.ok) throw new Error('Archive link change: ' + result.status);
                         candidate.linked = !candidate.linked;
+                        checkbox.checked = false;
                         if (isCurrent()) {
-                            button.textContent = candidate.linked ? '연결 해제' : '연결';
                             status.textContent = candidate.linked ? '연결했습니다.' : '연결을 해제했습니다.';
                         }
                         await refreshGrid();
                     } catch {
-                        if (isCurrent()) status.textContent = '연결을 변경하지 못했습니다. 수정 창을 다시 열어 확인해 주세요.';
+                        if (isCurrent()) status.textContent = message;
                     } finally {
-                        if (isCurrent()) button.disabled = !candidate.linked && !candidate.canLink;
+                        if (isCurrent()) {
+                            checkbox.disabled = false;
+                            updateAction();
+                        }
                     }
                 });
-                item.append(label, evidence, button);
+                item.append(label, evidence, confirmation, button);
                 list.append(item);
             }
         } catch {

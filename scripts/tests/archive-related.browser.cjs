@@ -12,6 +12,8 @@ const videoDialog = read('templates/archive/archive.mustache')
   .match(/<dialog class="ar-video-player[\s\S]+?<\/dialog>/)[0]
   .replace('{{>partials/archive-detail-metadata}}', detail);
 const badge = read('templates/partials/archive-related-badge.mustache');
+const adminFields = read('templates/archive/admin.mustache')
+  .match(/<fieldset [^>]*data-link-options[\s\S]+?<\/fieldset>/)[0];
 const scripts = ['archive-detail-metadata', 'archive-related', 'archive-detail', 'archive-video-player']
   .map(name => '<script src="/js/' + name + '.js"></script>').join('');
 
@@ -39,6 +41,62 @@ function pageHtml(theme, kind) {
     <body class="site-page"><main class="archive-page" data-archive-kind="${kind}">
     <section class="ar-grid" id="archiveGrid">${card(kind)}${card(kind, false).replace(/data-id="[12]"/, 'data-id="3"')}</section>
     </main>${photoDialog}${videoDialog}${scripts}</body></html>`;
+}
+
+async function assertAdminConfirmation(page, theme) {
+  const calls = [];
+  await page.route('**/api/media/archive/1/links**', route => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      return route.fulfill({ json: { parentPostId: '123', cards: [
+        { id: 2, description: '보관 사진', postId: '', linked: false, canLink: true, requiresConfirmation: true },
+        { id: 3, description: '다른 게시글', postId: '321', linked: false, canLink: false, requiresConfirmation: false },
+        { id: 4, description: '부모가 같은 카드', postId: '123', linked: false, canLink: true, requiresConfirmation: false }
+      ] } });
+    }
+    calls.push({ path: new URL(request.url()).pathname, query: new URL(request.url()).search, method: request.method() });
+    return route.fulfill({ status: 204 });
+  });
+  await page.evaluate(async fields => {
+    const form = document.createElement('form');
+    form.dataset.id = '1';
+    form.className = 'ar-panel';
+    form.innerHTML = fields;
+    document.querySelector('main').replaceChildren(form);
+    window.SiteFeedback = { confirm: async () => true };
+    await window.loadArchiveLinkOptions(form, () => ({}), async () => {});
+  }, adminFields);
+
+  const options = page.getByRole('group', { name: '같은 게시글 연결' });
+  const fallback = options.getByRole('listitem').filter({ hasText: '보관 사진' });
+  const blocked = options.getByRole('listitem').filter({ hasText: '다른 게시글' });
+  const direct = options.getByRole('listitem').filter({ hasText: '부모가 같은 카드' });
+  const checkbox = fallback.getByRole('checkbox', { name: '같은 게시글임을 확인했습니다.' });
+  const fallbackLink = fallback.getByRole('button', { name: '연결', exact: true });
+  assert.equal(await fallback.getByText(/날짜·멤버만 일치, 부모 링크 없음/).isVisible(), true);
+  assert.equal(await fallbackLink.isDisabled(), true);
+  assert.equal(await blocked.getByRole('button').isDisabled(), true);
+  assert.equal(await blocked.getByRole('checkbox').isVisible(), false);
+  assert.equal(await direct.getByRole('button').isEnabled(), true);
+  assert.equal(await direct.getByRole('checkbox').isVisible(), false);
+  await checkbox.focus();
+  await checkbox.press('Space');
+  if (process.env.ARCHIVE_LINK_SCREENSHOTS) {
+    await options.screenshot({ path: path.join(process.env.ARCHIVE_LINK_SCREENSHOTS, `archive-link-admin-${theme}-390.png`) });
+  }
+  await fallbackLink.click();
+  await fallback.getByRole('button', { name: '연결 해제' }).click();
+  await fallbackLink.waitFor({ state: 'visible' });
+  assert.equal(await fallbackLink.isDisabled(), true);
+  assert.equal(await checkbox.isChecked(), false);
+  await direct.getByRole('button', { name: '연결', exact: true }).click();
+  await direct.getByRole('button', { name: '연결 해제' }).waitFor();
+  assert.deepEqual(calls, [
+    { path: '/api/media/archive/1/links/2', query: '?confirmSameDayMember=true', method: 'PUT' },
+    { path: '/api/media/archive/1/links/2', query: '', method: 'DELETE' },
+    { path: '/api/media/archive/1/links/4', query: '', method: 'PUT' }
+  ]);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
 
 (async () => {
@@ -95,9 +153,10 @@ function pageHtml(theme, kind) {
       await first.getByRole('button', { name: '닫기' }).click();
       await first.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.activeElement?.closest('#archiveGrid') && !document.body.style.overflow);
+      if (width === 390) await assertAdminConfirmation(page, theme);
       await page.close();
     }
-    console.log('Archive related cards: badge, round trip and focus at mobile light/dark and desktop widths');
+    console.log('Archive related cards: badge, round trip, focus and mobile admin confirmation');
   } finally {
     await browser.close();
   }
