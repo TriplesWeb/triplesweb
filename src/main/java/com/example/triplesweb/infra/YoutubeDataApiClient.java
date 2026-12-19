@@ -252,6 +252,28 @@ public class YoutubeDataApiClient {
         return results;
     }
 
+    /** 관리자 출연 제안 전용. 조회하지 못한 묶음은 건너뛰고 한 번에 20회까지만 요청한다. */
+    public Map<String, String> castSnippets(Collection<String> videoIds) {
+        if (!hasApiKey()) return Map.of();
+        List<String> ids = videoIds.stream().filter(id -> id != null && id.matches("[a-zA-Z0-9_-]{11}"))
+                .distinct().limit(20 * PAGE_SIZE).toList();
+        Map<String, String> snippets = new LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i += PAGE_SIZE) {
+            List<String> batch = ids.subList(i, Math.min(i + PAGE_SIZE, ids.size()));
+            URI uri = UriComponentsBuilder.fromUriString(VIDEOS).queryParam("part", "snippet")
+                    .queryParam("id", String.join(",", batch)).queryParam("key", apiKey()).build().encode().toUri();
+            VideosResponse response = get(rest, uri, VideosResponse.class);
+            if (response == null || response.getItems() == null) continue;
+            for (var item : response.getItems()) {
+                if (item == null || item.getSnippet() == null || !batch.contains(item.getId())) continue;
+                var snippet = item.getSnippet();
+                String tags = snippet.getTags() == null ? "" : String.join(" #", snippet.getTags());
+                snippets.put(item.getId(), String.join("\n", snippet.getTitle(), snippet.getDescription(), "#" + tags));
+            }
+        }
+        return snippets;
+    }
+
     /** 채널 동기화용. snippet·길이·조회수·라이브 여부를 50개씩 읽는다. */
     public List<ChannelVideo> fetchChannelVideos(Collection<String> videoIds) {
         return fetchChannelVideos(videoIds, syncRest, true);
@@ -550,6 +572,7 @@ public class YoutubeDataApiClient {
 
         @Data
         public static class Snippet {
+            private List<String> tags;
             private String title;
             private String description;
             private String publishedAt;

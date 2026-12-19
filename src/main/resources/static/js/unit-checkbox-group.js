@@ -103,11 +103,15 @@
       state.memberKey = key;
     }
     const replaceOutsiders = el.dataset.unitReplaceOutsiders === "1";
-    checkboxes(el).forEach((cb) => {
+    const checks = checkboxes(el);
+    const allowed = new Set(replaceOutsiders ? checks.filter(cb => cb.checked).flatMap(parseMembers) : []);
+    const inside = replaceOutsiders && selected.size > 0 && [...selected].every(name => allowed.has(name));
+    checks.forEach((cb) => {
       const id = String(cb.value);
       const match = sameMemberSet(parseMembers(cb), selected) && formedByRegisteredOn(cb, options?.registeredOn);
       if (replaceOutsiders) {
-        cb.checked = match && !state.suppressed.has(id);
+        const keep = inside && cb.checked && parseMembers(cb).some(name => selected.has(name));
+        cb.checked = keep || (match && !state.suppressed.has(id));
         if (cb.checked) state.manual.add(id);
         else state.manual.delete(id);
         return;
@@ -149,30 +153,11 @@
       }
       if (hooks.replaceOutsiders) {
         const currentNames = hooks.getMembers().map((name) => String(name).trim()).filter(Boolean);
-        if (cb.checked) {
-          const unitMembers = parseMembers(cb);
-          const allowed = new Set(unitMembers);
-          if (currentNames.some((name) => !allowed.has(name))) {
-            checkboxes(el).forEach((option) => {
-              const optionId = String(option.value);
-              const on = option === cb;
-              option.checked = on;
-              if (on) {
-                state.manual.add(optionId);
-                state.suppressed.delete(optionId);
-              } else {
-                state.manual.delete(optionId);
-                state.suppressed.add(optionId);
-              }
-            });
-            const only = membersKey(unitMembers);
-            state.automaticKey = only;
-            state.memberKey = only;
-            hooks.applyMembers(unitMembers);
-            return;
-          }
-        }
-        const members = [...new Set(checkboxes(el).filter((option) => option.checked).flatMap(parseMembers))];
+        // 다른 유닛에서 이미 고른 일부 멤버는 유지하고, 제외한 멤버를 다시 넣지 않는다.
+        const allowed = new Set(checkboxes(el).filter(option => option.checked).flatMap(parseMembers));
+        const next = new Set(currentNames);
+        if (cb.checked) parseMembers(cb).forEach(name => next.add(name));
+        const members = [...allowed].filter(name => next.has(name));
         const nextKey = membersKey(members);
         state.automaticKey = nextKey;
         state.memberKey = nextKey;

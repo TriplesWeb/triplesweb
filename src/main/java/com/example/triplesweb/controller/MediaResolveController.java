@@ -23,7 +23,7 @@ public class MediaResolveController {
 
     private final MediaService mediaService;
 
-    /** OEmbed 우선, Data API로 제목·길이·조회수 등 보강(실패 시 부분 응답) */
+    /** Data API로 메타데이터를 조회하고 제목이 없으면 oEmbed로 보강한다. */
     @GetMapping("/resolve")
     public ResponseEntity<?> resolveYoutube(@RequestParam(required = false) String urlOrId) {
 

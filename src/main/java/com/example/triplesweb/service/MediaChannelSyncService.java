@@ -5,6 +5,7 @@ import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.NamuWikiYoutubeClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
+import com.example.triplesweb.util.YoutubeIdExtractor;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaKeywordPlacement;
@@ -70,6 +71,7 @@ public class MediaChannelSyncService {
 
     private final MediaNavService mediaNav;
     private final MediaGroupCast groupCast;
+    private final MediaService mediaService;
     private final AtomicBoolean searchedOnce = new AtomicBoolean(false);
     private final AtomicBoolean searchStarted = new AtomicBoolean(false);
     private volatile Instant nextInitialSearch = Instant.EPOCH;
@@ -193,8 +195,9 @@ public class MediaChannelSyncService {
                 .collect(Collectors.toSet());
         List<String> freshIds = ids.stream().filter(id -> !known.contains(id.toLowerCase(Locale.ROOT))).toList();
         if (freshIds.isEmpty()) return;
-        List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(freshIds);
-        if (videos == null || videos.isEmpty()) return;
+        List<YoutubeDataApiClient.ChannelVideo> fetched = youtube.fetchChannelVideos(freshIds);
+        if (fetched == null || fetched.isEmpty()) return;
+        var videos = fetched.stream().map(this::resolveNewTitle).toList();
         Map<String, ChannelAudience> audiences = new HashMap<>();
         loadAudiences(videos, audiences);
         UploadFormats formats = new UploadFormats(new LinkedHashSet<>(freshIds), Set.of());
@@ -289,6 +292,7 @@ public class MediaChannelSyncService {
             }
             if (candidateIds.isEmpty()) return new Result(scanned, 0, 0, scanned);
             List<YoutubeDataApiClient.ChannelVideo> videos = youtube.fetchChannelVideos(candidateIds).stream()
+                    .map(this::resolveNewTitle)
                     .filter(video -> video == null || allIds.contains(video.id())
                             || MediaShortsPolicy.hasGroupName(video.title(), video.description()))
                     .toList();
@@ -569,6 +573,18 @@ public class MediaChannelSyncService {
 
     private record UpsertOutcome(Result result, boolean listingChanged) {}
 
+    // 일괄 조회에서 제목이 빠진 신규 후보만 저장 트랜잭션 전에 보강한다.
+    private YoutubeDataApiClient.ChannelVideo resolveNewTitle(YoutubeDataApiClient.ChannelVideo video) {
+        if (video == null || video.id() == null || video.liveOrUpcoming()
+                || !YoutubeIdExtractor.missingTitle(video.title())) return video;
+        Map<String, Object> info = mediaService.makeYoutubeInfo(video.id());
+        String title = info == null ? null : (String) info.get("title");
+        if (YoutubeIdExtractor.missingTitle(title)) return video;
+        return new YoutubeDataApiClient.ChannelVideo(video.id(), title, video.publishedOn(), video.duration(),
+                video.isoDuration(), video.viewCount(), video.liveBroadcastContent(), video.channelId(),
+                video.channelTitle(), video.description());
+    }
+
     private UpsertOutcome insertNew(
             int scanned,
             List<YoutubeDataApiClient.ChannelVideo> videos,
@@ -597,7 +613,8 @@ public class MediaChannelSyncService {
         List<Media> batch = new ArrayList<>();
         MediaUploadPlacement placement = null;
         for (YoutubeDataApiClient.ChannelVideo video : videos) {
-            if (video == null || video.id() == null || EXCLUDED_VIDEO_IDS.contains(video.id())
+            if (video == null || video.id() == null || YoutubeIdExtractor.missingTitle(video.title())
+                    || EXCLUDED_VIDEO_IDS.contains(video.id())
                     || existing.contains(video.id().toLowerCase(Locale.ROOT))
                     || removedIds.contains(video.id().toLowerCase(Locale.ROOT))) {
                 skipped++;
@@ -624,8 +641,10 @@ public class MediaChannelSyncService {
             var dest = placement.place(new MediaUploadPlacement.Upload(video.title(), video.description(),
                     video.channelId(), official, platformShort, mvIds.contains(video.id()), cast.size()));
             if (dest.newSubsectionLabel() != null) {
-                String key = mediaNav.ensureSecretSeason(dest.tab(), dest.newSubsectionLabel());
+                String key = mediaNav.ensureUploadSeason(dest.tab(), dest.newSubsectionLabel());
                 dest = MediaKeywordPlacement.Destination.of(dest.tab(), key);
+                // 같은 수집 묶음의 다음 영상도 방금 생긴 시즌을 사용할 수 있게 한다.
+                placement = null;
             }
             String tab = dest.tab() == null ? MediaNavService.POOL : dest.tab();
             Media created = newMedia(video, official, tab);
@@ -667,7 +686,6 @@ public class MediaChannelSyncService {
     ) {
         LocalDate published = parseDate(video.publishedOn());
         String title = clipTitle(video.title());
-        if (title.isBlank()) title = "제목 없음";
         return Media.builder()
                 .youtubeId(video.id())
                 .channelId(storedChannelId(video, official))

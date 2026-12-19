@@ -1271,6 +1271,34 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 
 .media-card__actions form { margin: 0; }
 
+@media (min-width: 961px) {
+    .media-grid:is([data-cols="4"], [data-cols="5"]) .media-card__foot {
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 8px 10px 12px;
+
+        .media-card__meta {
+            flex-basis: min-content;
+            gap: 2px 6px;
+            font-size: 11px;
+            line-height: 1.45;
+            font-weight: 600;
+        }
+
+        .media-card__views,
+        .media-card__date { white-space: nowrap; }
+        .media-card__date::before { content: none; }
+
+        .media-card__actions { gap: 4px; }
+        .site-btn {
+            min-height: 26px;
+            padding: 2px 4px;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+    }
+}
+
 .media-member-link {
     color: inherit;
     text-decoration: none;
@@ -1687,6 +1715,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 
 .media-page #ytModal,
 .media-page #mediaAddModal,
+.media-page #mediaCastModal,
 .media-page #mediaEditModal,
 .media-page #mediaPickModal {
     z-index: 5000;
@@ -1700,6 +1729,90 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 .media-page #mediaEditModal.is-open,
 .media-page #mediaPickModal.is-open {
     display: flex;
+}
+
+/* 선택된 멤버의 프레임이 고정 저장 버튼 위에 그려지지 않게 한다. */
+:is(#mediaAddModal, #mediaEditModal) .member-portrait-picker { isolation: isolate; }
+
+#mediaCastModal .ar-dialog-panel {
+    display: flex;
+    flex-direction: column;
+    width: min(100%, 52rem);
+    max-height: min(92dvh, 54rem);
+}
+
+.media-cast-toolbar {
+    padding: .75rem 1rem;
+    border-bottom: 1px solid #ffffff20;
+}
+
+#mediaCastModal p {
+    margin: .25rem 0;
+    color: #bbc2cc;
+    font-size: .84rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+#mediaCastModal #mediaCastStatus, #mediaCastCount { color: #91ecd9; font-size: .92rem; }
+#mediaCastCount { margin-right: auto; }
+#mediaCastModal button:disabled { opacity: .45; cursor: default; }
+#mediaCastModal :focus-visible { outline: 2px solid #91ecd9; outline-offset: 2px; }
+#mediaCastLookup:not([hidden]) { color: #91ecd9; text-align: left; white-space: normal; }
+
+.media-cast-controls, .media-cast-badges, .media-cast-chips {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem;
+}
+#mediaCastApply { width: auto; min-width: 5rem; }
+.media-cast-controls { margin-top: .5rem; font-size: .85rem; }
+.media-cast-controls button { min-height: 36px; min-width: 36px; padding: 0 .55rem; border: 1px solid #ffffff24; border-radius: .5rem; }
+#mediaCastPrev { margin-left: auto; }
+#mediaCastList { overflow: auto; overscroll-behavior: contain; }
+#mediaCastList article {
+    display: grid;
+    grid-template-columns: 1.25rem 7.5rem minmax(0, 1fr);
+    gap: .65rem;
+    padding: 1rem;
+    border-bottom: 1px solid #ffffff20;
+}
+#mediaCastList input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: #91ecd9; }
+#mediaCastList img { width: 100%; aspect-ratio: 16 / 9; border-radius: .5rem; object-fit: cover; }
+#mediaCastList h3 { margin: .35rem 0 0; font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
+.media-cast-badges > * {
+    padding: .16rem .45rem;
+    border-radius: .35rem;
+    background: #ffffff10;
+    font-size: .76rem;
+    overflow-wrap: anywhere;
+}
+.media-cast-badges strong { color: #ffd18a; }
+.media-cast-badges .is-high { color: #91ecd9; }
+.media-cast-chips { grid-column: 3; }
+.media-cast-chips button {
+    padding: .34rem .65rem;
+    min-height: 34px;
+    border-radius: 2rem;
+    font-size: .85rem;
+    background: #91ecd91a;
+    border: 1px solid #91ecd955;
+    color: #b2f4e6;
+}
+.media-cast-chips button[aria-pressed="false"] {
+    text-decoration: line-through;
+    background: transparent;
+    border-color: #ffffff30;
+    color: #a7aab1;
+}
+
+@media (max-width: 560px) {
+    #mediaCastModal { padding: .5rem; }
+    #mediaCastList article { grid-template-columns: 1.25rem 4.5rem minmax(0, 1fr); gap: .5rem; padding: .8rem; }
+    #mediaCastList h3 { font-size: .92rem; }
+    .media-cast-chips { grid-column: 2 / -1; }
+    .media-cast-chips button { min-height: 40px; }
 }
 
 .media-page .media-pick-dialog { width: min(100%, 58rem); }
@@ -2002,6 +2115,28 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 .media-player-actions { gap: 0.5rem; }
+
+/* 아카이브 상세와 동일하게 두 버튼을 한 행에서 1.35 : 1로 배분한다. */
+#ytModal:not(.is-short-player) .media-player-actions {
+    flex-wrap: nowrap;
+    gap: 0.55rem;
+    padding-block: 0.95rem calc(1.1rem + env(safe-area-inset-bottom));
+}
+
+#ytModal:not(.is-short-player) #ytModalDelete { display: contents; }
+#ytModal:not(.is-short-player) .media-player-actions .site-btn {
+    flex: 1 1 0;
+    min-height: 2.45rem;
+    padding: 0.45rem 0.95rem;
+}
+#ytModal:not(.is-short-player) #ytModalEdit { flex-grow: 1.35; }
+
+@media (min-width: 961px) {
+    #ytModal:not(.is-short-player) .media-player-actions {
+        /* 아카이브의 17rem 상세 패널 너비에 맞춰 오른쪽에 정렬한다. */
+        padding-inline-start: calc(100% - 17rem + 1.15rem);
+    }
+}
 
 .is-short-player .media-player-detail > .media-player-actions {
     flex: 0 0 auto;

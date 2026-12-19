@@ -36,6 +36,24 @@ class YoutubeDataApiClientTest {
     }
 
     @Test
+    void castLookupUsesOnlySnippetAndCapsAtTwentyBatches() {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 1001; i++) ids.add(String.format("%011d", i));
+        for (int i = 0; i < 1000; i += 50) {
+            server.expect(requestTo(containsString("part=snippet&")))
+                    .andExpect(requestTo(containsString(ids.get(i))))
+                    .andExpect(requestTo(containsString(ids.get(i + 49))))
+                    .andRespond(withSuccess("""
+                            {"items":[{"id":"%s","snippet":{"title":"촬영","description":"오늘","tags":["김나경","하연"]}}]}
+                            """.formatted(ids.get(i)), MediaType.APPLICATION_JSON));
+        }
+        var found = client.castSnippets(ids);
+        assertThat(found).hasSize(20);
+        assertThat(found.get(ids.get(0))).contains("촬영", "오늘", "#김나경", "#하연");
+        server.verify();
+    }
+
+    @Test
     void readsViewCountsInBatchesOfFifty() {
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < 51; i++) ids.add(String.format("%011d", i));

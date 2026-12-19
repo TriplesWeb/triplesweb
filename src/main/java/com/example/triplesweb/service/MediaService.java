@@ -284,6 +284,7 @@ public class MediaService {
     private static String removalKey(String youtubeId) {
         return youtubeId.toLowerCase(Locale.ROOT);
     }
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Map<String,Object> makeYoutubeInfo(String urlOrId) {
         String id = YoutubeIdExtractor.extract(urlOrId);
         Map<String,Object> res = new LinkedHashMap<>();
@@ -304,49 +305,54 @@ public class MediaService {
         res.put("duration", "");
         res.put("views", 0L);
         boolean resolved = false;
-        try {
-            var oe = oembed.fetch("https://www.youtube.com/watch?v=" + id);
-            if (oe != null) {
-                if (oe.getTitle() != null && !oe.getTitle().isBlank()) {
-                    res.put("title", oe.getTitle());
-                    resolved = true;
+        int attempts = yt.hasApiKey() ? 2 : 0;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            try {
+                var vr = yt.fetchVideo(id);
+                if (vr != null && vr.getItems() != null && vr.getItems().length > 0) {
+                    var item = vr.getItems()[0];
+                    if (item.getSnippet() != null) {
+                        if (!YoutubeIdExtractor.missingTitle(item.getSnippet().getTitle())) {
+                            res.put("title", item.getSnippet().getTitle());
+                            resolved = true;
+                        }
+                        String pub = item.getSnippet().getPublishedAt();
+                        if (pub != null && pub.length() >= 10) {
+                            String day = pub.substring(0, 10);
+                            res.put("publishedAt", day.replace("-", "."));
+                            res.put("publishedOn", day);
+                            resolved = true;
+                        }
+                    }
+                    if (item.getContentDetails() != null && item.getContentDetails().getDuration() != null) {
+                        String d = ISODuration.toClock(item.getContentDetails().getDuration());
+                        if (d != null && !d.isBlank()) {
+                            res.put("duration", d);
+                            resolved = true;
+                        }
+                    }
+                    if (item.getStatistics() != null && item.getStatistics().getViewCount() != null) {
+                        res.put("views", item.getStatistics().getViewCount());
+                        resolved = true;
+                    }
                 }
+                if (!YoutubeIdExtractor.missingTitle((String) res.get("title"))) break;
+            } catch (RuntimeException ignored) {
+                // 일시 오류인 경우 한 번만 재시도한다.
+            }
+        }
+        if (YoutubeIdExtractor.missingTitle((String) res.get("title"))) {
+            // API 실패·키 없음과 관계없이 oEmbed를 한 번 더 시도한다.
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var oe = oembed.fetch(id);
+                if (oe == null || YoutubeIdExtractor.missingTitle(oe.getTitle())) continue;
+                res.put("title", oe.getTitle());
+                resolved = true;
                 if (oe.getThumbnail_url() != null && !oe.getThumbnail_url().isBlank()) {
                     res.put("thumbnail", oe.getThumbnail_url());
                 }
+                break;
             }
-        } catch (RuntimeException ignored) {
-        }
-        try {
-            var vr = yt.fetchVideo(id);
-            if (vr != null && vr.getItems() != null && vr.getItems().length > 0) {
-                var item = vr.getItems()[0];
-                if (item.getSnippet() != null) {
-                    if (item.getSnippet().getTitle() != null && !item.getSnippet().getTitle().isBlank()) {
-                        res.put("title", item.getSnippet().getTitle());
-                        resolved = true;
-                    }
-                    String pub = item.getSnippet().getPublishedAt();
-                    if (pub != null && pub.length() >= 10) {
-                        String day = pub.substring(0, 10);
-                        res.put("publishedAt", day.replace("-", "."));
-                        res.put("publishedOn", day);
-                        resolved = true;
-                    }
-                }
-                if (item.getContentDetails() != null && item.getContentDetails().getDuration() != null) {
-                    String d = ISODuration.toClock(item.getContentDetails().getDuration());
-                    if (d != null && !d.isBlank()) {
-                        res.put("duration", d);
-                        resolved = true;
-                    }
-                }
-                if (item.getStatistics() != null && item.getStatistics().getViewCount() != null) {
-                    res.put("views", item.getStatistics().getViewCount());
-                    resolved = true;
-                }
-            }
-        } catch (RuntimeException ignored) {
         }
         res.put("ok", resolved);
         if (!resolved) res.put("error", "영상 정보를 가져오지 못했습니다.");
@@ -355,21 +361,14 @@ public class MediaService {
     public void registerMedia(String tab,MediaDto form) { registerMedia(tab,form,form==null?"":form.getArtistNames()); }
     public void registerMedia(String tab,MediaDto form,String artistNames) {
         if(form==null||form.getYoutubeId()==null||form.getYoutubeId().isBlank()) return;
-        String rawId=form.getYoutubeId().trim(); String ytId=YoutubeIdExtractor.extract(rawId); if(ytId==null||ytId.isBlank()) ytId="Unknown";
+        String ytId = YoutubeIdExtractor.extract(form.getYoutubeId());
+        if (ytId.isBlank()) return;
         String title=form.getTitle()==null?"":form.getTitle().trim(); String dur=form.getDuration()==null?"":form.getDuration().trim();
         long views=form.getViews()!=null?form.getViews():0L; String description=form.getDescription()==null?"":form.getDescription().trim();
         String publishedOn=form.getPublishedOn()==null?"":form.getPublishedOn().trim();
-        boolean needsInfo = title.isBlank() || dur.isBlank() || "03:00".equals(dur) || publishedOn.isBlank() || views == 0L;
-        if (ytId.matches("^[a-zA-Z0-9_-]{11}$") && needsInfo) try {
-            Map<String,Object> info=makeYoutubeInfo(ytId);
-            if (Boolean.TRUE.equals(info.get("ok"))) {
-                if(title.isBlank()&&info.get("title")!=null)title=info.get("title").toString();
-                Object duration = info.get("duration");
-                if((dur.isBlank()||"03:00".equals(dur))&&duration!=null&&!duration.toString().isBlank())dur=duration.toString();
-                if(views==0&&info.get("views")!=null)views=Long.parseLong(info.get("views").toString());
-                if(publishedOn.isBlank()&&info.get("publishedOn")!=null)publishedOn=info.get("publishedOn").toString();
-            }
-        } catch(RuntimeException ignored) {}
+        // 추가 폼은 컨트롤러에서 이미 보강했다. 누락된 통계 때문에 같은 조회를 반복하지 않는다.
+        if (YoutubeIdExtractor.missingTitle(title)) title = (String) makeYoutubeInfo(ytId).get("title");
+        if (YoutubeIdExtractor.missingTitle(title) || title.length() > 255) return;
         MediaDto dto=MediaDto.builder().youtubeId(ytId).title(title).duration(dur).views(views).viewCountFmt(NumberFormat.getInstance().format(views)).description(description).artistNames(artistNames==null?"":artistNames).publishedOn(publishedOn).subsection(form.getSubsection()).build();
         addMedia(tab,dto,form.isAddFirst(),artistNames);
     }
@@ -504,11 +503,18 @@ public class MediaService {
     }
 
     public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames, String tab, String subsection) {
+        return updateDetails(youtubeId, description, publishedOn, artistNames, tab, subsection, null);
+    }
+
+    public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames,
+                                 String tab, String subsection, String title) {
         if (youtubeId == null || youtubeId.isBlank()) return false;
+        if (title != null && (YoutubeIdExtractor.missingTitle(title) || title.length() > 255)) return false;
         Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(youtubeId.trim());
         if (existing.isEmpty()) return false;
         Media media = existing.get();
         String nextTab = mediaTab(tab);
+        if (title != null) media.setMediaTitle(title.strip());
         media.setDescription(storeAdminDescription(description));
         media.setPublishedOn(parseDate(publishedOn));
         replaceArtists(media, artistNames);

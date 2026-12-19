@@ -371,7 +371,8 @@ class MediaChannelSyncServiceTest {
         MediaShortsPolicy policy = new MediaShortsPolicy(youtube);
         ReflectionTestUtils.setField(policy, "officialChannelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         service = new MediaChannelSyncService(youtube, namu, mediaRepository, artistRepository, transactionManager,
-                new com.example.triplesweb.media.MediaCatalogCache(), removals, policy, fancamChannels, mediaNav, groups);
+                new com.example.triplesweb.media.MediaCatalogCache(), removals, policy, fancamChannels, mediaNav, groups,
+                org.mockito.Mockito.mock(MediaService.class));
         var tabs = new java.util.ArrayList<>(MediaNavService.defaults());
         tabs.set(0, new MediaNavService.TabDef("mv", "MV", "", "", "",
                 List.of(new MediaNavService.SubDef("video", "뮤비"))));

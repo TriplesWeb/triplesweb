@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 @DataJpaTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:media_nav_seed;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
@@ -76,6 +77,26 @@ class MediaNavPersistenceTest {
         assertThat(service.ensureClassificationSubsection("music", "other")).isEqualTo("other");
         assertThat(service.ensureClassificationSubsection("music", "없는키")).isNull();
         assertThat(service.ensureClassificationSubsection("없는탭", "other")).isNull();
+    }
+
+    @Test
+    void uploadsReuseBadgeAliasesAndOnlyAddCanonicalNewSeasonsOnce() {
+        String badge = service.createTab("배지 전쟁").key();
+        String alias = service.createSubsection(badge, "배지전쟁5").key();
+        assertThat(service.ensureUploadSeason(badge, "시즌5")).isEqualTo(alias);
+        String season = service.ensureUploadSeason(badge, "시즌6");
+        assertThat(service.ensureUploadSeason(badge, "시즌6")).isEqualTo(season);
+        assertThatIllegalArgumentException().isThrownBy(() -> service.ensureUploadSeason(badge, "배지전쟁6"));
+        assertThatIllegalArgumentException().isThrownBy(() -> service.ensureUploadSeason(badge, "시즌4"));
+        assertThatIllegalArgumentException().isThrownBy(() -> service.ensureUploadSeason("secret", "시즌5"));
+        assertThat(subsections.findByIdTabKeyOrderBySortOrderAsc(badge))
+                .extracting(MediaNavSubsection::getLabel).containsExactly("배지전쟁5", "시즌6");
+        String secret3 = service.ensureUploadSeason("secret", "시즌3");
+        assertThat(service.ensureUploadSeason("secret", "시즌3")).isEqualTo(secret3);
+        String secret4 = service.ensureUploadSeason("secret", "시즌4");
+        assertThat(service.ensureUploadSeason("secret", "시즌4")).isEqualTo(secret4);
+        assertThat(subsections.findByIdTabKeyOrderBySortOrderAsc("secret"))
+                .extracting(MediaNavSubsection::getLabel).contains("시즌1", "시즌2", "시즌3", "시즌4");
     }
 
     @Test

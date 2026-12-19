@@ -4,6 +4,7 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.entity.MediaRemoval;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.infra.YoutubeOembedClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
 import com.example.triplesweb.repository.ArtistRepository;
@@ -40,6 +41,7 @@ class MediaInsertOnlyTest {
     @Autowired MediaService catalog;
     @Autowired MediaNavService nav;
     @MockitoBean YoutubeDataApiClient youtube;
+    @MockitoBean YoutubeOembedClient oembed;
 
     @TestConfiguration
     static class BeforeReady {
@@ -55,7 +57,7 @@ class MediaInsertOnlyTest {
                         .mediaTitle("이전 제목 MV").description("저장된 설명").mediaDur("3:00")
                         .channelId("original").viewCount(777L).sortOrder(17L).publishedOn(LocalDate.of(2021, 7, 1))
                         .artists(Set.of(original)).build());
-                media.save(Media.builder().youtubeId("existing002").tab("external").mediaTitle("윤서연 SIGNAL")
+                media.save(Media.builder().youtubeId("existing002").tab("external").mediaTitle("https://youtu.be/existing002")
                         .channelId(OFFICIAL).description("빈 출연").mediaDur("").build());
                 removals.save(new MediaRemoval("removed0001"));
             };
@@ -65,20 +67,36 @@ class MediaInsertOnlyTest {
     @Test
     void readinessThenTwoImportsNeverChangeStoredRowsOrReaddRemovedOrRejectedVideos() {
         assertOriginals();
+        String badge = nav.createTab("배지 전쟁").key();
+        nav.createSubsection(badge, "시즌4");
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist("triplescosmos", OFFICIAL)).thenReturn("playlist");
         when(youtube.listUploadedVideoIds("playlist", 3)).thenReturn(List.of(
-                "existing001", "existing002", "Removed0001", "newVideo001", "badVideo001", "newVideo002"));
+                "existing001", "existing002", "Removed0001", "newVideo001", "badVideo001", "newVideo002",
+                "newVideo003", "newVideo004", "newVideo005", "newVideo006", "newVideo007"));
+        var recovered = new YoutubeOembedClient.OembedResponse();
+        recovered.setTitle("비하인드 윤서연");
+        when(oembed.fetch("newVideo006")).thenReturn(recovered);
         when(youtube.listUploadedVideoIds(MV, 0)).thenReturn(List.of("existing001", "newVideo001"));
         when(youtube.fetchChannelAudiences(anyCollection())).thenReturn(Map.of(OFFICIAL, new ChannelAudience(12000, "")));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 video("existing001", "덮어쓰기 금지"), video("existing002", "덮어쓰기 금지"),
                 video("Removed0001", "삭제 이력"), video("badVideo001", "루머"),
-                video("newVideo001", "윤서연의 안무 Teaser"), video("newVideo002", "Secret Base Season 3")));
-        assertThat(sync.syncLatest().inserted()).isEqualTo(2);
+                video("newVideo001", "윤서연의 안무 Teaser"), video("newVideo002", "Secret Base Season 3"),
+                video("newVideo003", "배지전쟁4"), video("newVideo004", "배지전쟁 시즌5"), video("newVideo005", "배지전쟁5"),
+                video("newVideo006", "https://youtu.be/newVideo006"), video("newVideo007", "")));
+        assertThat(sync.syncLatest().inserted()).isEqualTo(6);
+        var corrected = media.findAllWithArtistsByTab("behind").get(0);
+        assertThat(corrected.getMediaTitle()).isEqualTo("비하인드 윤서연");
+        assertThat(corrected.getArtists()).extracting(Artist::getName).contains("윤서연");
         assertThat(sync.syncLatest().inserted()).isZero();
         assertOriginals();
-        assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder("existing001", "existing002", "newVideo001", "newVideo002");
+        assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder("existing001", "existing002", "newVideo001",
+                "newVideo002", "newVideo003", "newVideo004", "newVideo005", "newVideo006");
+        assertThat(nav.state().tabs().stream().filter(t -> t.key().equals(badge)).flatMap(t -> t.subsections().stream()))
+                .extracting(MediaNavService.SubDef::label).containsExactly("시즌4", "시즌5");
+        assertThat(media.findAllWithArtistsByTab(badge)).extracting(v -> label(badge, v.getSubsection()))
+                .containsExactlyInAnyOrder("시즌4", "시즌5", "시즌5");
         var added = media.findAllWithArtistsByTab("mv").get(0);
         assertThat(added.getArtists()).extracting(Artist::getName)
                 .containsExactlyInAnyOrder("윤서연", "정하연", "서아", "정혜린", "김유연", "김나경", "공유빈");
@@ -107,6 +125,7 @@ class MediaInsertOnlyTest {
         assertThat(old.getArtists()).extracting(Artist::getName).containsExactly("카에데");
         var empty = media.findAllWithArtistsByTab("external").get(0);
         assertThat(empty.getVersion()).isZero();
+        assertThat(empty.getMediaTitle()).isEqualTo("https://youtu.be/existing002");
         assertThat(empty.getArtists()).isEmpty();
         assertThat(empty.getSubsection()).isNull();
         assertThat(empty.getPublishedOn()).isNull();

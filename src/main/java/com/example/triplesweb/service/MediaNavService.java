@@ -6,6 +6,7 @@ import com.example.triplesweb.entity.MediaNavSubsection;
 import com.example.triplesweb.entity.MediaNavSubsectionId;
 import com.example.triplesweb.entity.MediaNavTab;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaUploadPlacement;
 import com.example.triplesweb.repository.MediaNavMetaRepository;
 import com.example.triplesweb.repository.MediaNavSubsectionRepository;
 import com.example.triplesweb.repository.MediaNavTabRepository;
@@ -248,7 +249,11 @@ public class MediaNavService {
         String badgeColor = color == null ? DEFAULT_COLOR : requireColor(color);
         ensureReady();
         rejectDuplicateLabel(name, null, null);
-        MediaNavTab tab = requireTab(tabKey);
+        return insertSubsection(requireTab(tabKey), name, badgeColor);
+    }
+
+    private SubDef insertSubsection(MediaNavTab tab, String name, String badgeColor) {
+        String tabKey = tab.getTabKey();
         if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
             tab.setSubParam("sub");
             tab.setSpanClass("media-subtabs");
@@ -266,44 +271,26 @@ public class MediaNavService {
         return new SubDef(key, name, badgeColor);
     }
 
-    /** 시즌명은 배지전쟁 등 다른 탭과 겹칠 수 있다. 신규 수집에서는 이 탭 안에서만 검사한다. */
+    /** 자동 수집은 허용된 시즌명만 생성한다. 다른 상위 탭의 동명 시즌은 별개다. */
     @Transactional
-    public String ensureSecretSeason(String tabKey, String label) {
-        if (!"시즌3".equals(label) && !"시즌4".equals(label)) throw new IllegalArgumentException("시즌 이름 오류");
-        return ensureSubsectionLabel(tabKey, label, true);
-    }
-
-    /** 배지전쟁 회차처럼 영상 제목에서 나온 속탭이 없으면 만든다. */
-    @Transactional
-    public String ensureSubsectionLabel(String tabKey, String label) {
-        return ensureSubsectionLabel(tabKey, label, false);
-    }
-
-    private String ensureSubsectionLabel(String tabKey, String label, boolean season) {
+    public String ensureUploadSeason(String tabKey, String label) {
         String name = requireLabel(label);
         ensureReady();
-        requireTab(tabKey);
-        String folded = fold(name);
-        for (MediaNavSubsection sub : orderedSubsections(tabKey)) {
-            if (sub.getLabel() != null && fold(sub.getLabel()).equals(folded)) return sub.getId().getSubKey();
-        }
-        if (!season) rejectDuplicateLabel(name, null, null);
         MediaNavTab tab = requireTab(tabKey);
-        if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
-            tab.setSubParam("sub");
-            tab.setSpanClass("media-subtabs");
-            tab.setGroupLabel(tab.getLabel());
-            tabs.save(tab);
+        String parent = fold(tab.getLabel()).replace(" ", "");
+        boolean badge = parent.contains("배지전쟁");
+        boolean secret = parent.contains("시크릿베이스");
+        boolean allowed = (badge && MediaUploadPlacement.isNewBadgeSeason(name))
+                || (secret && ("시즌3".equals(name) || "시즌4".equals(name)));
+        if (!allowed) {
+            throw new IllegalArgumentException("시즌 이름 오류");
         }
-        String key = nextKey(badgeKey(name), usedSubKeys(tabKey));
-        MediaNavSubsection row = new MediaNavSubsection();
-        row.setId(new MediaNavSubsectionId(tabKey, key));
-        row.setLabel(name);
-        row.setColor(DEFAULT_COLOR);
-        row.setSortOrder(nextSubOrder(tabKey));
-        subsections.save(row);
-        navigationChanged();
-        return key;
+        for (MediaNavSubsection sub : orderedSubsections(tabKey)) {
+            String existing = badge ? MediaUploadPlacement.badgeSeasonLabel(sub.getLabel())
+                    : fold(sub.getLabel()).replace(" ", "");
+            if (name.equals(existing)) return sub.getId().getSubKey();
+        }
+        return insertSubsection(tab, name, DEFAULT_COLOR).key();
     }
 
     @Transactional
@@ -462,12 +449,6 @@ public class MediaNavService {
         }
         if (!found) return null;
         return kept.isEmpty() ? "" : String.join(",", kept);
-    }
-
-    private static String badgeKey(String label) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("배지전쟁\\s*(\\d+)").matcher(label);
-        if (matcher.find()) return "badge" + matcher.group(1);
-        return slug(label);
     }
 
     private static String fold(String label) {

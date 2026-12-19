@@ -119,13 +119,47 @@ test('members already inside the unit are kept and the unit roster is added', ()
   assert.deepEqual(form.members(), ['윤서연', '정혜린']);
 });
 
-test('removing any member of a checked unit clears that unit', () => {
+test('media keeps a partial unit until its last member is removed', () => {
   const form = setup([], { replaceOutsiders: true });
   form.toggle(0, true);
   assert.deepEqual(form.members(), ['윤서연', '정혜린']);
   form.selectMembers(['윤서연']);
-  assert.deepEqual(form.checked(), []);
+  assert.deepEqual(form.checked(), ['7']);
   assert.deepEqual(form.members(), ['윤서연']);
+  form.selectMembers([]);
+  assert.deepEqual(form.checked(), []);
+});
+
+test('media infers only exact matches and drops units for outsiders and new edits', () => {
+  const form = setup([], { replaceOutsiders: true });
+  form.selectMembers(['정혜린']);
+  assert.deepEqual(form.checked(), []);
+  form.selectMembers(['정혜린', '이지우']);
+  assert.deepEqual(form.checked(), ['8']);
+  form.selectMembers(['정혜린', '김유연']);
+  assert.deepEqual(form.checked(), []);
+  form.toggle(0, true);
+  form.selectMembers(['정혜린']);
+  form.groups.setChecks(form.root, []);
+  form.sync();
+  assert.deepEqual(form.checked(), []);
+});
+
+test('media tracks the union, removes empty units and never restores excluded members', () => {
+  const form = setup([], { replaceOutsiders: true });
+  form.toggle(0, true);
+  form.toggle(1, true);
+  assert.deepEqual(form.checked(), ['7', '8']);
+  form.selectMembers(['윤서연', '이지우']);
+  assert.deepEqual(form.checked(), ['7', '8']);
+  form.toggle(0, false);
+  assert.deepEqual(form.members(), ['이지우']);
+  form.toggle(0, true);
+  form.selectMembers(['윤서연']);
+  assert.deepEqual(form.checked(), ['7']);
+  form.toggle(0, false);
+  assert.deepEqual(form.members(), []);
+  assert.deepEqual(form.checked(), []);
 });
 
 test('artist editing can still restore an array of unit checkboxes with setChecks', () => {

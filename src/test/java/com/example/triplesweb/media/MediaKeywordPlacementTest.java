@@ -133,6 +133,14 @@ class MediaKeywordPlacementTest {
     }
 
     @Test
+    void parentKeywordBeatsChildEvenIfChildIsAnExactMatch() {
+        var tabs = List.of(tab("p", "퍼포먼스 모음"), tab("b", "비하인드"),
+                tab("other", "기타", sub("perf", "퍼포먼스"), sub("behind", "비하인드")));
+        assertThat(MediaKeywordPlacement.place(facts("Dance practice", OFFICIAL, true, false), tabs).tab()).isEqualTo("p");
+        assertThat(MediaKeywordPlacement.place(facts("비하인드", OFFICIAL, true, false), tabs).tab()).isEqualTo("b");
+    }
+
+    @Test
     void duplicateKeywordTitlesPreferTheCloserLabel() {
         List<MediaKeywordPlacement.Tab> tabs = List.of(
                 tab("a", "티저 모음"),

@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 
 /**
  * 자동 수집 영상의 탭·속탭. 화면 탭 제목의 키워드와 영상 제목을 맞춘다.
- * 키워드와 제목이 완전히 같은 탭이 먼저이고, 그다음은 키워드를 더 많이 담은 제목이다.
+ * 상위 탭을 먼저 찾고, 같은 계층에서는 키워드와 제목이 완전히 같은 탭이 먼저다.
  * 같은 키워드가 여러 곳이면 영상 제목과 더 많이 겹치는 제목을 고른다.
  * 맞는 탭이 없으면 탭은 비우고, 맞는 속탭이 없으면 속탭만 비운다.
  */
@@ -80,6 +80,7 @@ public final class MediaKeywordPlacement {
             if (shorts == null) shorts = tabContaining(tabs, "shorts", "릴스");
             return shorts == null ? Destination.manual() : Destination.of(shorts.key(), tightestSub(shorts, title));
         }
+        tabs = tabs.stream().filter(tab -> !containsAny(tab.label(), "shorts", "숏츠", "쇼츠")).toList();
         if (isMvTitle(title)) return mvDestination(tabs, title, facts.official());
         if (facts.official() && award(title) && (BEHIND.matcher(title).find() || BACKSTAGE.matcher(title).find())) {
             return tabOrManual(tabs, "기타");
@@ -284,6 +285,9 @@ public final class MediaKeywordPlacement {
         for (Tab tab : tabs) {
             exact = prefer(exact, score(tab.key(), null, tab.label(), title, keywords, true));
             contains = prefer(contains, score(tab.key(), null, tab.label(), title, keywords, false));
+        }
+        if (exact != null || contains != null) return exact != null ? exact : contains;
+        for (Tab tab : tabs) {
             if (tab.subsections() == null) continue;
             for (Sub sub : tab.subsections()) {
                 exact = prefer(exact, score(tab.key(), sub.key(), sub.label(), title, keywords, true));

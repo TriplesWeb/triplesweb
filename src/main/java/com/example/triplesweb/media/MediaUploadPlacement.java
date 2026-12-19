@@ -21,6 +21,8 @@ public final class MediaUploadPlacement {
             "(?i)awards|(?<![a-z])aaa\\s*20\\d{2}(?!\\d)|어워즈|kgma|페스티벌|festival|가요대축제|가요대제전|festa"
                     + "|(?<![a-z])(?:mma|hma|mama|kcon)(?![a-z])|골든디스크");
     private static final Pattern SEASON = Pattern.compile("(?i)(?:season|시즌)\\s*([34])(?!\\d)");
+    private static final Pattern BADGE_SEASON = Pattern.compile("(?i)(?:시즌|season)\\s*([1-9]\\d?)(?!\\d)");
+    private static final Pattern BADGE_NUMBER = Pattern.compile("배지\\s*전쟁\\s*([1-9]\\d?)(?!\\d|\\s*[화회])");
     private static final Pattern OBJEKT = Pattern.compile(
             "(?i)(?:[.:;]\\s*objekt\\s*$|(?:objekt|오브젝트)\\s*(?:촬영|화보|현장|shoot|photoshoot|making))");
     private static final Pattern SPACE = Pattern.compile("\\s+");
@@ -59,7 +61,9 @@ public final class MediaUploadPlacement {
     }
 
     public Destination place(Upload video) {
-        return infer(decide(video), video);
+        Destination dest = decide(video);
+        // 공식 쇼츠는 품앗이와 일반 챌린지 외의 속탭을 제목에서 추측하지 않는다.
+        return video.shorts() && video.official() ? dest : infer(dest, video);
     }
 
     private Destination decide(Upload video) {
@@ -68,30 +72,35 @@ public final class MediaUploadPlacement {
         boolean official = video.official();
         // 12~13은 형식 제약이다. YouTube 쇼츠는 다른 주제나 외부 플랫폼에 배정하지 않는다.
         if (video.shorts()) {
-            Tab tab = parent(SHORTS);
+            Tab tab = findParent(true, SHORTS);
             if (tab == null) return Destination.manual();
             if (!official) return within(tab, "미리보기", "기타");
             // 공식 설명의 상시 홍보 문구에서 favorite는 동명 그룹을 가리키지 않는다.
             String description = video.description() == null ? "" : video.description()
                     .replace("Stan your favorite S and get special Objekts.", "");
             if (collaborationShort(raw, description)) {
-                return within(tab, "품앗이");
+                Destination collaboration = within(tab, "품앗이");
+                if (collaboration.subsection() != null) return collaboration;
             }
+            Sub challenge = null;
             for (Sub sub : tab.subsections()) {
                 if (sub.label().equals("챌린지")) return Destination.of(tab.key(), sub.key());
+                if (challenge == null && sub.label().contains("챌린지") && !sub.label().contains("품앗이")) {
+                    challenge = sub;
+                }
             }
-            return top(tab);
+            return challenge == null ? top(tab) : Destination.of(tab.key(), challenge.key());
         }
 
-        // 1~6. 하위 탭을 명시한 규칙은 상위 탭 이름만 일치해도 확정하지 않는다.
+        // 1~6. 재생목록 소속과 뮤비 속탭 존재 여부는 그대로 확인한다.
         Destination found;
-        if (video.mvPlaylist() && (found = child("mv", "뮤직비디오", "뮤비")) != null) return found;
+        if (video.mvPlaylist() && (found = mvDestination()) != null) return found;
         if (official) {
-            if (title.contains("teaser") && (found = child("티저")) != null) return found;
-            if (any(title, "highlight", "medley") && (found = child("하라메")) != null) return found;
+            if (title.contains("teaser") && (found = keyword("티저")) != null) return found;
+            if (any(title, "highlight", "medley") && (found = keyword("하라메")) != null) return found;
             if (any(title, "reaction", "리액션") && any(title, "mv", "m/v", "뮤비")
-                    && (found = child("리액션")) != null) return found;
-            if (any(title, "officialaudio", "remix") && (found = child("스페셜클립")) != null) return found;
+                    && (found = keyword("리액션")) != null) return found;
+            if (any(title, "officialaudio", "remix") && (found = keyword("스페셜클립")) != null) return found;
             Tab signal = parent("signal", "시그널");
             if (title.contains("signal") && !title.contains("signallive") && signal != null) {
                 return within(signal, "ing");
@@ -101,10 +110,10 @@ public final class MediaUploadPlacement {
         // 17의 지정 채널·시리즈는 상위 탭과 무관하다. 비하인드 제목이어도 그 채널 하위 탭을 지킨다.
         if (!official) {
             String channel = video.channelId();
-            if (MediaSubsection.CHAEYEON_CHANNEL.equals(channel) && (found = child("김채연")) != null) return found;
-            if (MediaSubsection.HAYEON_CHANNEL.equals(channel) && (found = child("마법소녀정하연")) != null) return found;
-            if (MediaSubsection.NASEOJIYU_CHANNEL.equals(channel) && (found = child("나서지유")) != null) return found;
-            if (title.contains("triples의잠을모짜렐라") && (found = child("모짜렐라")) != null) return found;
+            if (MediaSubsection.CHAEYEON_CHANNEL.equals(channel) && (found = keyword("김채연")) != null) return found;
+            if (MediaSubsection.HAYEON_CHANNEL.equals(channel) && (found = keyword("마법소녀정하연")) != null) return found;
+            if (MediaSubsection.NASEOJIYU_CHANNEL.equals(channel) && (found = keyword("나서지유")) != null) return found;
+            if (title.contains("triples의잠을모짜렐라") && (found = keyword("모짜렐라")) != null) return found;
         }
 
         // 7~10. 시상식 백스테이지는 18의 명시적 예외다. 비하인드 안에서만 세부 주제를 좁힌다.
@@ -120,9 +129,9 @@ public final class MediaUploadPlacement {
             if (baseball) return within(behind, "시구");
             return top(behind);
         }
-        if (performance && (found = child("퍼포먼스")) != null) return found;
+        if (performance && (found = keyword("퍼포먼스")) != null) return found;
         if (objekt && behind != null) return within(behind, "오브젝트");
-        if (baseball && (found = child("시구")) != null) return found;
+        if (baseball && (found = keyword("시구")) != null) return found;
 
         // 11. 휴면 속탭을 같은 이름으로 다시 만들지 않는다.
         Tab secret = parent("시크릿베이스");
@@ -147,8 +156,12 @@ public final class MediaUploadPlacement {
             if (video.castSize() == 0) return top(cam);
             return within(cam, video.castSize() == 1 ? "개인" : "단체");
         }
+        if (title.contains("배지전쟁")) {
+            Tab badge = parent("배지전쟁");
+            if (badge != null) return top(badge);
+        }
         if (official) {
-            if (any(title, "specialvisual", "스페셜클립", "specialclip") && (found = child("스페셜클립")) != null) {
+            if (any(title, "specialvisual", "스페셜클립", "specialclip") && (found = keyword("스페셜클립")) != null) {
                 return found;
             }
             Tab named = namedTab(title);
@@ -157,8 +170,42 @@ public final class MediaUploadPlacement {
         }
 
         // 17~19. 지정 채널은 위에서 이미 처리했다.
-        if (awards && !backstage && (found = child("시상식")) != null) return found;
+        if (awards && !backstage && (found = keyword("시상식")) != null) return found;
         return within(parent("외부"), "기타");
+    }
+
+    /** 숫자만 붙은 제목은 기존 시즌에만 매칭한다. 시즌을 명시한 신작만 생성 후보로 보낸다. */
+    private Destination badgeDestination(Tab tab, String title) {
+        var season = BADGE_SEASON.matcher(title);
+        boolean explicit = season.find();
+        if (!explicit) {
+            season = BADGE_NUMBER.matcher(title);
+            if (!season.find()) return null;
+        }
+        String name = "시즌" + season.group(1);
+        for (Sub sub : tab.subsections()) {
+            if (sub.label().equals(name)) return Destination.of(tab.key(), sub.key());
+        }
+        for (Sub sub : tab.subsections()) {
+            if (name.equals(badgeSeasonLabel(sub.label()))) return Destination.of(tab.key(), sub.key());
+        }
+        if (!explicit || !isNewBadgeSeason(name)) return top(tab);
+        boolean dormant = all.stream().filter(t -> t.key().equals(tab.key()))
+                .flatMap(t -> t.subsections().stream()).anyMatch(s -> name.equals(badgeSeasonLabel(s.label())));
+        return dormant ? top(tab) : new Destination(tab.key(), null, name);
+    }
+
+    public static String badgeSeasonLabel(String label) {
+        String folded = fold(label);
+        var season = BADGE_SEASON.matcher(folded.replaceFirst("^배지전쟁", ""));
+        if (season.matches()) return "시즌" + season.group(1);
+        var number = BADGE_NUMBER.matcher(folded);
+        return number.matches() ? "시즌" + number.group(1) : null;
+    }
+
+    /** 기존 시즌 1~4가 삭제되어도 자동으로 복원하지 않는다. */
+    public static boolean isNewBadgeSeason(String label) {
+        return label != null && label.matches("시즌(?:[5-9]|[1-9]\\d)");
     }
 
     /** 제목에 현재 탭 이름이 들어 있으면 그 탭을 고른다. 짧거나 너무 흔한 이름은 건너뛴다. */
@@ -168,7 +215,7 @@ public final class MediaUploadPlacement {
         int bestLen = 0;
         for (Tab tab : tabs) {
             String label = compact(tab.label());
-            if (label.length() < 3 || any(tab.label(), SHORTS) || label.equals("mv") || label.equals("s")) continue;
+            if ((label.length() < 3 && !label.equals("기타")) || any(tab.label(), SHORTS) || label.equals("mv")) continue;
             if (compactTitle.contains(label) && label.length() > bestLen) {
                 best = tab;
                 bestLen = label.length();
@@ -182,11 +229,19 @@ public final class MediaUploadPlacement {
         if (dest == null || dest.tab() == null || dest.newSubsectionLabel() != null) return dest;
         if (dest.subsection() != null && !dest.subsection().isBlank()) return dest;
         Tab tab = tabs.stream().filter(item -> item.key().equals(dest.tab())).findFirst().orElse(null);
-        if (tab == null || tab.subsections().isEmpty()) return dest;
+        if (tab == null) return dest;
+        boolean badge = tab.label().contains("배지전쟁");
+        if (badge && video.title() != null) {
+            Destination season = badgeDestination(tab, video.title());
+            if (season != null) return season;
+        }
+        if (tab.subsections().isEmpty()) return dest;
         String title = compact(video.title());
         Sub best = null;
         int bestLen = 0;
         for (Sub sub : tab.subsections()) {
+            // '배지전쟁' 또는 '시즌' 토큰만으로 다른 시즌에 들어가지 않도록 한다.
+            if (badge && badgeSeasonLabel(sub.label()) != null) continue;
             int score = subsectionScore(title, sub.label(), video);
             if (score > bestLen) {
                 best = sub;
@@ -238,27 +293,37 @@ public final class MediaUploadPlacement {
 
     private Destination contents(String title) {
         Tab tab = parent("트리플에스콘텐츠", "자컨", "기타");
-        if (title.contains("signallive")) return within(tab, "라이브", "라방", "live", "기타");
+        if (title.contains("signallive")) return contentKeyword(tab, "라이브", "라방", "live");
         for (String name : List.of("주만사", "운명의미소녀", "asssmr", "식탁", "교실", "[song]", "그래비티", "gravity")) {
             if (!title.contains(name)) continue;
-            if (name.equals("[song]")) return within(tab, "song", "기타");
-            if (any(name, "gravity", "그래비티")) return within(tab, "그래비티", "gravity", "기타");
-            return within(tab, name, "기타");
+            if (name.equals("[song]")) return contentKeyword(tab, "song");
+            if (any(name, "gravity", "그래비티")) return contentKeyword(tab, "그래비티", "gravity");
+            return contentKeyword(tab, name);
         }
         // 21은 16의 포괄적인 기타보다 먼저 적용한다.
         if (title.contains("응원법")) {
-            Tab cheer = parent("응원법");
-            if (cheer != null) return top(cheer);
-            Destination hit = child("응원법");
+            Destination hit = keyword("응원법");
             if (hit != null) return hit;
         }
         return within(tab, "기타");
     }
 
+    private Destination contentKeyword(Tab contents, String... names) {
+        Tab matching = parent(names);
+        if (matching != null) return top(matching);
+        Destination hit = within(contents, names);
+        return hit.subsection() == null ? within(contents, "기타") : hit;
+    }
+
     private Tab parent(String... names) {
+        return findParent(false, names);
+    }
+
+    private Tab findParent(boolean shorts, String... names) {
         for (String name : names) {
             Tab partial = null;
             for (Tab tab : tabs) {
+                if (any(tab.label(), SHORTS) != shorts) continue;
                 if (tab.label().equals(name)) return tab;
                 if (partial == null && tab.label().contains(name)) partial = tab;
             }
@@ -282,6 +347,20 @@ public final class MediaUploadPlacement {
             if (partial != null) return Destination.of(tab.key(), partial.key());
         }
         return top(tab);
+    }
+
+    // 전역 키워드는 상위 탭부터 찾는다. 이미 결정된 형식·주제 안의 세분화는 within만 사용한다.
+    private Destination keyword(String name) {
+        Tab tab = parent(name);
+        return tab == null ? child(name) : top(tab);
+    }
+
+    private Destination mvDestination() {
+        for (String name : List.of("mv", "뮤직비디오", "뮤비")) {
+            Tab tab = parent(name);
+            if (tab != null && child(name) != null) return within(tab, "mv", "뮤직비디오", "뮤비");
+        }
+        return child("mv", "뮤직비디오", "뮤비");
     }
 
     private Destination child(String... names) {

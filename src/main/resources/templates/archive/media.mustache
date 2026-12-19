@@ -37,6 +37,7 @@
                 </a>
                 <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-manage" id="mediaNavOpen" data-admin-only>탭 관리</button>
                 <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-bulk" id="mediaTabMove" data-admin-only aria-pressed="false">탭 바꾸기</button>
+                <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaCastOpen" data-admin-only aria-haspopup="dialog">빈 출연 채우기</button>
                 <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaAddOpen" data-admin-only>미디어 추가</button>
             </div>
         </div>
@@ -107,7 +108,7 @@
                                 {{$inputAttributes}}name="q" value="{{query}}" placeholder="영상 제목 검색" aria-label="영상 제목 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
                             {{/partials/ui/search-control}}
                         </details>
-                        <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}{{subsectionQuery}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
+                        <a class="site-btn site-btn--reset ar-reset" href="/media/official?tab={{currentTab}}"{{^hasActiveFilters}} hidden{{/hasActiveFilters}}>초기화</a>
                     </div>
                 </div>
             </form>
@@ -451,6 +452,34 @@
     </div>
 </div>
 
+<div class="ar-dialog" id="mediaCastModal" hidden>
+    <div class="ar-dialog-backdrop" aria-hidden="true"></div>
+    <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="mediaCastLabel">
+        <div class="ar-dialog-head">
+            <h2 id="mediaCastLabel">빈 출연 채우기</h2>
+            <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+        </div>
+        <div class="media-cast-toolbar">
+            <p id="mediaCastStatus" role="status"></p>
+            <p>확신도가 높은 영상만 미리 선택했어요. 멤버 이름을 누르면 제외하거나 다시 넣을 수 있어요.</p>
+            <button type="button" class="ar-text-btn" id="mediaCastLookup" hidden>추정 불가 영상 YouTube 추가 조회 (최대 20회)</button>
+            <div class="media-cast-controls">
+                <button type="button" class="ar-text-btn" id="mediaCastAll">전체 선택</button>
+                <button type="button" class="ar-text-btn" id="mediaCastClear">전체 해제</button>
+                <button type="button" class="ar-text-btn" id="mediaCastPrev" aria-label="이전 페이지">‹</button>
+                <span id="mediaCastPage"></span>
+                <button type="button" class="ar-text-btn" id="mediaCastNext" aria-label="다음 페이지">›</button>
+            </div>
+        </div>
+        <div id="mediaCastList"></div>
+        <div class="ar-dialog-foot">
+            <strong id="mediaCastCount" aria-live="polite"></strong>
+            <button type="button" class="ar-text-btn" data-ar-close>닫기</button>
+            <button type="button" class="ar-submit" id="mediaCastApply" disabled>적용</button>
+        </div>
+    </div>
+</div>
+
 <div class="ar-dialog" id="mediaAddModal" hidden>
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
     <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="mediaAddLabel">
@@ -511,6 +540,13 @@
             </div>
             <div class="ar-dialog-body">
                 {{<partials/media-admin-fields}}{{$prefix}}Edit{{/prefix}}{{/partials/media-admin-fields}}
+                <div class="ar-field">
+                    <label for="mediaEditTitle">제목</label>
+                    <span class="media-add-url">
+                        <input id="mediaEditTitle" name="title" type="text" maxlength="255">
+                        <button class="site-btn site-btn--secondary site-btn--sm" type="button" id="mediaEditFetch">정보 가져오기</button>
+                    </span>
+                </div>
                 {{<partials/archive-admin-fields}}
                     {{$pickerAttributes}} id="media-edit-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}

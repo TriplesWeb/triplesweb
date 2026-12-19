@@ -41,6 +41,40 @@ class MediaUploadPlacementTest {
     }
 
     @Test
+    void overlappingLongFormKeywordsStayWithinTheWinningParent() {
+        var nav = new MediaUploadPlacement(List.of(
+                tab("s", "쇼츠", "비하인드", "챌린지", "기타"),
+                tab("b", "배지전쟁", "비하인드", "챌린지", "기타", "퍼포먼스", "응원법", "티저"),
+                tab("c", "자컨", "기타", "그래비티", "교실"), tab("behind", "비하인드", "퍼포먼스", "행사 · 해외"),
+                tab("gravity", "그래비티"), tab("class", "교실"),
+                tab("p", "퍼포먼스"), tab("cheer", "응원법"), tab("ch", "챌린지"),
+                tab("etc", "기타"), tab("t", "티저")), List.of(), TODAY);
+        assertThat(nav.place(upload("배지전쟁 비하인드", true))).isEqualTo(Destination.of("behind", null));
+        assertThat(nav.place(upload("Performance 해외 행사 비하인드", true))).isEqualTo(Destination.of("behind", "key-퍼포먼스"));
+        assertThat(nav.place(upload("해외 행사 비하인드", true))).isEqualTo(Destination.of("behind", "key-행사 · 해외"));
+        assertThat(nav.place(upload("Dance Practice", true))).isEqualTo(Destination.of("p", null));
+        assertThat(nav.place(upload("응원법", true))).isEqualTo(Destination.of("cheer", null));
+        assertThat(nav.place(upload("챌린지", true))).isEqualTo(Destination.of("ch", null));
+        assertThat(nav.place(upload("기타", true))).isEqualTo(Destination.of("etc", null));
+        assertThat(nav.place(upload("Gravity", true))).isEqualTo(Destination.of("gravity", null));
+        assertThat(nav.place(upload("교실", true))).isEqualTo(Destination.of("class", null));
+        assertThat(nav.place(upload("Teaser 비하인드", true))).isEqualTo(Destination.of("t", null));
+        assertThat(nav.place(new Upload("챌린지 비하인드", "", "x", true, true, false, 0)))
+                .isEqualTo(Destination.of("s", "key-챌린지"));
+        assertThat(nav.place(new Upload("기타", "", "x", false, true, false, 0)))
+                .isEqualTo(Destination.of("s", "key-기타"));
+    }
+
+    @Test
+    void inactiveOrShortsOnlyParentsDoNotCaptureLongForms() {
+        var nav = new MediaUploadPlacement(List.of(tab("s", "쇼츠 퍼포먼스", "퍼포먼스"),
+                tab("c", "자컨", "퍼포먼스"), tab("p", "퍼포먼스")),
+                List.<Object[]>of(new Object[]{"p", null, TODAY.minusYears(2)}), TODAY);
+        assertThat(nav.place(upload("Dance", true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+        assertThat(nav.place(upload("Dance", false))).isEqualTo(Destination.manual());
+    }
+
+    @Test
     void playlistBeatsTeaserButSuffixAndParentAloneAreNotMembership() {
         var mv = new Upload("Andless Official MV Teaser", "", "x", true, false, true, 0);
         assertThat(rules.place(mv)).isEqualTo(Destination.of("a", "key-뮤비"));
@@ -123,18 +157,66 @@ class MediaUploadPlacementTest {
     }
 
     @Test
-    void exactParentOnlyAndNoSubsectionCreationOutsideSecret() {
+    void exactParentAndExistingBadgeSeason() {
         var nav = new MediaUploadPlacement(List.of(tab("behind", "비하인드 모음"), tab("p", "배지전쟁", "비하인드"),
                 tab("q", "기타", "응원법")), List.of(), TODAY);
-        assertThat(nav.place(upload("배지전쟁5 비하인드", true))).isEqualTo(Destination.of("p", "key-비하인드"));
-        assertThat(rules.place(upload("배지전쟁4 외전 WHO'S MVP", true))).isEqualTo(Destination.of("l", null));
+        assertThat(nav.place(upload("배지전쟁 비하인드", true))).isEqualTo(Destination.of("p", "key-비하인드"));
+        assertThat(nav.place(upload("배지전쟁5 비하인드", true))).isEqualTo(Destination.of("p", null));
+        assertThat(rules.place(upload("배지전쟁4 외전 WHO'S MVP", true))).isEqualTo(Destination.of("l", "key-시즌4"));
         assertThat(nav.place(upload("팬 응원법", true))).isEqualTo(Destination.of("q", "key-응원법"));
         assertThat(rules.place(upload("Secret Base Season4", true))).isEqualTo(new Destination("d", null, "시즌4"));
     }
 
     @Test
+    void badgeNumbersUseCanonicalThenLegacyNamesAndNeverGuessAnotherSeason() {
+        var nav = new MediaUploadPlacement(List.of(tab("p", "배지 전쟁", "배지전쟁4", "시즌 4", "배지 전쟁 3",
+                "시즌1", "배지전쟁5", "시즌6")), List.of(
+                new Object[]{"p", "key-시즌6", TODAY.minusYears(2)}, new Object[]{"p", "key-시즌 4", TODAY}), TODAY);
+        assertThat(nav.place(upload("배지전쟁4", true))).isEqualTo(Destination.of("p", "key-시즌 4"));
+        assertThat(nav.place(upload("배지전쟁 시즌3", false))).isEqualTo(Destination.of("p", "key-배지 전쟁 3"));
+        assertThat(nav.place(upload("배지전쟁 Season 5", true))).isEqualTo(Destination.of("p", "key-배지전쟁5"));
+        for (String title : List.of("배지전쟁", "배지전쟁7", "배지전쟁 1화", "배지전쟁 시즌2", "배지전쟁 시즌6")) {
+            assertThat(nav.place(upload(title, true))).as(title).isEqualTo(Destination.of("p", null));
+        }
+        assertThat(nav.place(upload("다른 방송 시즌5", true))).isEqualTo(Destination.manual());
+        assertThat(rules.place(upload("배지전쟁5", true))).isEqualTo(Destination.of("l", null));
+        for (String title : List.of("배지전쟁 2024", "배지전쟁 2025 결승", "배지전쟁 12회", "배지전쟁 EP.5")) {
+            assertThat(rules.place(upload(title, true))).as(title).isEqualTo(Destination.of("l", null));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"배지전쟁 시즌5", "배지 전쟁 | Season 5", "배지전쟁 SEASON5 EP.1"})
+    void explicitNewBadgeSeasonOnlyCreatesCanonicalName(String title) {
+        assertThat(rules.place(upload(title, true))).isEqualTo(new Destination("l", null, "시즌5"));
+    }
+
+    @Test
+    void officialShortsFallBackToActiveChallengeOnly() {
+        var nav = List.of(tab("x", "Shorts & 릴스", "도우인 챌린지", "릴스 챌린지", "공식 챌린지", "기타", "비하인드"));
+        var fresh = new MediaUploadPlacement(nav, List.of(), TODAY);
+        var regular = new Upload("비하인드", "", "x", true, true, false, 0);
+        var collab = new Upload("님과 함께", "", "x", true, true, false, 0);
+        var external = new Upload("공식 챌린지", "", "x", false, true, false, 0);
+        assertThat(fresh.place(regular)).isEqualTo(Destination.of("x", "key-공식 챌린지"));
+        assertThat(fresh.place(collab)).isEqualTo(Destination.of("x", "key-공식 챌린지"));
+        assertThat(fresh.place(external)).isEqualTo(Destination.of("x", "key-기타"));
+        var dormant = new MediaUploadPlacement(nav, List.of(new Object[]{"x", "key-공식 챌린지", TODAY.minusYears(2)},
+                new Object[]{"x", "key-기타", TODAY}), TODAY);
+        assertThat(dormant.place(regular)).isEqualTo(Destination.of("x", null));
+        assertThat(dormant.place(collab)).isEqualTo(Destination.of("x", null));
+        var missing = new MediaUploadPlacement(List.of(tab("x", "쇼츠", "챌린지 품앗이", "비하인드")), List.of(), TODAY);
+        assertThat(missing.place(regular)).isEqualTo(Destination.of("x", null));
+        assertThat(missing.place(collab)).isEqualTo(Destination.of("x", "key-챌린지 품앗이"));
+    }
+
+    @Test
     void platformAndAccountConstrainShortsEvenWithOverlappingKeywords() {
         assertThat(rules.place(new Upload("윤서연 Behind Dance", "Stan your favorite S and get special Objekts.", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload("윤서연 쇼츠", "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload("공식 쇼츠 일상", "", "x", true, true, false, 0)))
                 .isEqualTo(Destination.of("e", "key-챌린지"));
         assertThat(rules.place(new Upload("윤서연", "#아이브", "x", true, true, false, 1)))
                 .isEqualTo(Destination.of("e", "key-챌린지 품앗이"));

@@ -43,6 +43,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -70,6 +71,8 @@ import java.util.Set;
 @Controller
 @RequiredArgsConstructor
 public class MediaArchiveController {
+    private static final String MISSING_TITLE = "제목을 가져오지 못했습니다. 제목을 직접 입력하세요.";
+    private static final String LONG_TITLE = "제목을 255자 이내로 입력하세요.";
     private static final int PAGE_SIZE = 24;
     private static final int FIVE_COLUMN_PAGE_SIZE = 30;
     private static final int SHORTS_PREVIEW = 8;
@@ -278,7 +281,7 @@ public class MediaArchiveController {
         List<ChemistryGroupDto> chemistryGroups = resultsPartial ? List.of() : safeChemistryGroups();
         model.addAttribute("unitCheckboxOptions", unitOptions);
         model.addAttribute("unitFieldHint",
-                "고른 멤버가 모두 유닛 안에 있으면 그 유닛 멤버를 더합니다. 유닛에 없는 멤버가 있으면 그 유닛 멤버로 바꿉니다. 멤버를 하나라도 빼면 유닛 체크가 해제됩니다.");
+                "유닛을 고르면 소속 멤버 전원이 선택됩니다. 출연하지 않은 멤버만 빼 주세요. 선택한 유닛 밖의 멤버를 추가하면 유닛 체크가 풀립니다.");
         model.addAttribute("chemistryNamesJson", MemberSetCatalogJson.chemistry(chemistries, chemistryGroups));
         model.addAttribute("unitRosterJson", MemberSetCatalogJson.units(unitOptions));
         model.addAttribute("openMediaAdd", add != null && (add.equals("1") || add.equalsIgnoreCase("true")));
@@ -298,7 +301,6 @@ public class MediaArchiveController {
         model.addAttribute("selectedEras", eraKeys);
         model.addAttribute("selectedShorts", shortsKeys);
         model.addAttribute("selectedSubs", subKeys);
-        model.addAttribute("subsectionQuery", subsectionQuery.toString());
         bindNavigation(model, navDefs, tab, sortKey, query, selectedMembers, rangeStart, rangeEnd, fiveColumns,
                 activeSubs);
 
@@ -488,18 +490,17 @@ public class MediaArchiveController {
         if ("all".equals(tab) || MediaNavService.POOL.equals(tab)) tab = "mv";
         String rawId = form != null && form.getYoutubeId() != null ? form.getYoutubeId() : "";
         String ytId = YoutubeIdExtractor.extract(rawId);
-        String lookupError = null;
         if (ytId == null || ytId.isBlank() || !ytId.matches("^[a-zA-Z0-9_-]{11}$")) {
             binding.rejectValue("youtubeId", "invalid", "유효한 유튜브 ID 또는 URL을 입력하세요.");
         } else {
             form.setYoutubeId(ytId);
-            boolean needsLookup = blank(form.getTitle())
+            boolean needsLookup = YoutubeIdExtractor.missingTitle(form.getTitle())
                     || blank(form.getDuration()) || "03:00".equals(form.getDuration())
                     || form.getViews() == null || form.getViews() == 0L
                     || blank(form.getPublishedOn());
             Map<String, Object> info = needsLookup ? media.makeYoutubeInfo(ytId) : Map.of();
             if (info == null) info = Map.of();
-            if (blank(form.getTitle())) {
+            if (YoutubeIdExtractor.missingTitle(form.getTitle())) {
                 Object title = info.get("title");
                 if (title != null && !title.toString().isBlank()) form.setTitle(title.toString());
             }
@@ -523,22 +524,18 @@ public class MediaArchiveController {
                     form.setPublishedOn(publishedOn.toString());
                 }
             }
-            if (Boolean.FALSE.equals(info.get("ok")) && info.get("error") != null) {
-                lookupError = info.get("error").toString();
-            }
         }
 
-        if (form.getTitle() == null || form.getTitle().isBlank()) {
-            binding.rejectValue("title", "required",
-                    lookupError != null ? lookupError : "영상 제목을 확인한 뒤 다시 저장해 주세요.");
+        if (YoutubeIdExtractor.missingTitle(form.getTitle())) {
+            binding.rejectValue("title", "required", MISSING_TITLE);
+        } else if (form.getTitle().length() > 255) {
+            binding.rejectValue("title", "length", LONG_TITLE);
         }
 
         if (binding.hasErrors()) {
             String message = firstBindingMessage(binding, "영상을 등록하지 못했습니다.");
             if (wantsAjax(request)) {
-                return org.springframework.http.ResponseEntity.badRequest()
-                        .contentType(org.springframework.http.MediaType.TEXT_PLAIN)
-                        .body(message);
+                return invalidMedia(message);
             }
             return "redirect:/media/official?tab=" + tab + "&add=1";
         }
@@ -592,6 +589,7 @@ public class MediaArchiveController {
     @PostMapping({"/media/official/{youtubeId}/edit", "/media_update"})
     public Object updateMedia(@PathVariable(required = false) String youtubeId,
                               @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,
+                              @RequestParam(required = false) String title,
                               @RequestParam(required = false) String description,
                               @RequestParam(required = false) String publishedOn,
                               @RequestParam(value = "artistNames", required = false) List<String> artistNames,
@@ -602,7 +600,19 @@ public class MediaArchiveController {
                               HttpSession session) {
         aboutAdminAuth.requireAdmin(request, session);
         String names = artistNames == null ? "" : String.join(",", artistNames);
-        boolean updated = media.updateDetails(writeYoutubeId(youtubeId, legacyYoutubeId), description, publishedOn, names, tab, subsection);
+        String id = writeYoutubeId(youtubeId, legacyYoutubeId);
+        if (title != null && YoutubeIdExtractor.missingTitle(title)) {
+            title = (String) media.makeYoutubeInfo(id).get("title");
+            if (YoutubeIdExtractor.missingTitle(title)) {
+                return invalidMedia(MISSING_TITLE);
+            }
+        }
+        if (title != null && title.length() > 255) {
+            return invalidMedia(LONG_TITLE);
+        }
+        boolean updated = title == null
+                ? media.updateDetails(id, description, publishedOn, names, tab, subsection)
+                : media.updateDetails(id, description, publishedOn, names, tab, subsection, title);
         if (wantsAjax(request)) {
             return updated ? org.springframework.http.ResponseEntity.noContent().build()
                     : org.springframework.http.ResponseEntity.status(404).body("수정할 영상을 찾을 수 없습니다.");
@@ -611,6 +621,11 @@ public class MediaArchiveController {
         String next = normalizeTab(tab, visibleTabs());
         if (MediaNavService.POOL.equals(next)) next = "all";
         return "redirect:/media/official?tab=" + next;
+    }
+
+    private static ResponseEntity<String> invalidMedia(String message) {
+        return ResponseEntity.badRequest()
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8)).body(message);
     }
 
     private static String writeYoutubeId(String youtubeId, String legacyYoutubeId) {

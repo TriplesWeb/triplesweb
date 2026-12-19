@@ -53,6 +53,13 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @Query("select m.youtubeId from Media m order by m.id asc")
     List<String> findAllYoutubeIds();
 
+    @Query("""
+            select m from Media m where m.artists is empty
+              and not exists (select r from MediaRemoval r where r.youtubeId = lower(m.youtubeId))
+            order by m.publishedOn desc, m.id desc
+            """)
+    List<Media> findEmptyCast();
+
     List<Media> findByYoutubeIdIn(Collection<String> youtubeIds);
 
     /** 복수 속탭은 호출부에서 펼친다. 같은 조합에서 가장 최근 공개일만 필요하다. */
