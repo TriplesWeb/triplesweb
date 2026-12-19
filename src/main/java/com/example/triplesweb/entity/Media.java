@@ -1,5 +1,6 @@
 package com.example.triplesweb.entity;
 
+import com.example.triplesweb.media.MediaProvider;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.DynamicUpdate;
@@ -9,13 +10,16 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 유튜브 미디어 카탈로그. 멤버 연결은 main의 media_artist 관계 테이블을 사용한다.
+ * 공식 미디어 카탈로그. 멤버 연결은 media_artist 관계 테이블을 사용한다.
  */
 @Entity
 @DynamicUpdate
 @Table(
         name = "media",
-        uniqueConstraints = @UniqueConstraint(name = "uk_media_youtube", columnNames = {"youtube_id"}),
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_media_youtube", columnNames = "youtube_id"),
+                @UniqueConstraint(name = "uk_media_provider_post", columnNames = {"provider", "provider_post_id"})
+        },
         indexes = @Index(name = "idx_media_tab_sort", columnList = "tab, sort_order")
 )
 @Getter
@@ -29,8 +33,19 @@ public class Media {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 32)
+    @Column(length = 32)
     private String youtubeId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    @Builder.Default
+    private MediaProvider provider = MediaProvider.YOUTUBE;
+
+    @Column(length = 64)
+    private String providerPostId;
+
+    @Column(length = 512)
+    private String sourceUrl;
 
     @Column(nullable = false, length = 32)
     private String tab;
