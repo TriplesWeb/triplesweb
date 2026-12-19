@@ -34,6 +34,10 @@ public final class MediaUploadPlacement {
     private static final Pattern TOUR = Pattern.compile("(?i)월드\\s*투어|world\\s*tour|(?<![A-Za-z])tour(?![A-Za-z])");
     private static final Pattern FAN_EVENT = Pattern.compile("(?i)팬\\s*사인회|팬\\s*미팅|fan\\s*meeting|fan\\s*sign");
     private static final Pattern TMA = Pattern.compile("(?i)(?<![A-Za-z])tma(?![A-Za-z])");
+    /** Performance 흔한 오타. 단어 경계를 지켜 perfume·performer 같은 무관 단어는 받지 않는다. */
+    private static final Pattern PERFORMANCE = Pattern.compile(
+            "(?i)(?<![A-Za-z])p(?:er|re|e)f(?:or|ro|o|er)m(?:a|e)?n?ces?(?![A-Za-z])");
+    private static final Pattern STAGE_NAME_BEHIND = Pattern.compile("예명\\s*비하인드");
     private static final Pattern SPACE = Pattern.compile("\\s+");
     private static final Pattern LABEL_TOKEN = Pattern.compile("[가-힣]{2,}|[a-z0-9]{2,}");
     private static final String[] SHORTS = {"shorts", "숏츠", "쇼츠"};
@@ -129,12 +133,12 @@ public final class MediaUploadPlacement {
 
         // 7~10. 시상식 백스테이지는 18의 명시적 예외다. 비하인드 안에서만 세부 주제를 좁힌다.
         boolean awards = !official && AWARD.matcher(raw).find();
-        boolean backstage = any(title, "backstage", "비하인드", "behind");
+        boolean backstage = any(title, "backstage") || hasBehindKeyword(raw);
         Tab behind = tabs.stream().filter(t -> t.label().equals("비하인드")).findFirst().orElse(null);
-        boolean performance = official && any(title, "performance", "dance", "practice");
+        boolean performance = official && performanceTopic(raw, title);
         boolean objekt = official && OBJEKT.matcher(raw).find();
         boolean baseball = any(title, "안타", "시구", "시타", "승요");
-        if (behind != null && any(title, "비하인드", "behind") && !(awards && backstage)) {
+        if (behind != null && hasBehindKeyword(raw) && !(awards && backstage)) {
             return behindTopic(behind, raw, title, official);
         }
         if (performance && (found = keyword("퍼포먼스")) != null) return found;
@@ -290,7 +294,7 @@ public final class MediaUploadPlacement {
 
     /** 활성 탭 이름이 정확히 비하인드일 때만 공식 Behind 상위 탭을 고른다. */
     private Destination officialBehind(String raw, String title) {
-        if (!any(title, "비하인드", "behind")) return null;
+        if (!hasBehindKeyword(raw)) return null;
         Tab behind = exactBehind();
         return behind == null ? null : behindTopic(behind, raw, title, true);
     }
@@ -300,7 +304,7 @@ public final class MediaUploadPlacement {
     }
 
     private Destination behindTopic(Tab behind, String raw, String title, boolean official) {
-        if (official && any(title, "performance", "dance", "practice")) return within(behind, "퍼포먼스");
+        if (official && performanceTopic(raw, title)) return within(behind, "퍼포먼스");
         if (official && OBJEKT.matcher(raw).find()) return within(behind, "오브젝트");
         if (any(title, "안타", "시구", "시타", "승요")) return within(behind, "시구");
         return top(behind);
@@ -458,6 +462,25 @@ public final class MediaUploadPlacement {
             }
         }
         return partial;
+    }
+
+    /** 일상 표현 `예명 비하인드`만 비하인드 키워드에서 뺀다. 다른 Behind/비하인드는 그대로다. */
+    private static boolean hasBehindKeyword(String raw) {
+        String folded = fold(raw);
+        if (folded.contains("behind")) return true;
+        if (!folded.contains("비하인드")) return false;
+        return fold(STAGE_NAME_BEHIND.matcher(raw == null ? "" : raw).replaceAll("")).contains("비하인드");
+    }
+
+    /**
+     * 퍼포먼스 하위·규칙 8. Performance 오타와 Dance/Practice,
+     * 한글 프랙티스, 그리고 비하인드이거나 안무·댄스와 함께인 연습을 본다.
+     */
+    private static boolean performanceTopic(String raw, String title) {
+        if (PERFORMANCE.matcher(raw == null ? "" : raw).find()) return true;
+        if (any(title, "dance", "practice", "프랙티스")) return true;
+        if (!any(title, "연습")) return false;
+        return hasBehindKeyword(raw) || any(title, "안무", "댄스", "dance");
     }
 
     private static boolean any(String text, String... keywords) {

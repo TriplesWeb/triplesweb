@@ -348,4 +348,61 @@ class MediaUploadPlacementTest {
         assertThat(rules.place(upload("‘Baby Flower’ 음악방송 Behind | SIGNAL 260723", true)))
                 .isEqualTo(Destination.of("c", "key-음방♪"));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "우리가 누구? 렉스 렉스 Rolex😎 | EN JP CN | 'Rolex' Perfomance Video Behind",
+            "tripleS 24인의 서사는 매일매일 업데이트! | EN JP CN |  '24' Perfomance Video Behind",
+            "Performence Behind",
+            "Perfromance Video Behind",
+            "Performace Behind",
+            "안무 연습 비하인드",
+            "tripleS(트리플에스) 안무 연습 비하인드",
+            "연습실 Behind",
+            "댄스 프랙티스 비하인드"
+    })
+    void performanceTyposAndKoreanPracticeFillBehindPerformance(String title) {
+        assertThat(rules.place(upload(title, true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+    }
+
+    @Test
+    void koreanPracticeWithoutBehindGoesToPerformanceOnlyWithDanceContext() {
+        assertThat(rules.place(upload("안무 연습", true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+        assertThat(rules.place(upload("댄스 프랙티스", true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+        assertThat(rules.place(upload("연습 영상 Dance", true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+        assertThat(rules.place(upload("Perfomance Video", true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+    }
+
+    @Test
+    void stageNameBehindIsNotABehindKeywordAndSignalStaysSignal() {
+        assertThat(rules.place(upload("서아와 지연의 예명 비하인드! | EN JP CN | SIGNAL 240408", true)))
+                .isEqualTo(Destination.of("b", "key-ing~"));
+        assertThat(rules.place(upload("예명 비하인드 | SIGNAL 240408", true)))
+                .isEqualTo(Destination.of("b", "key-ing~"));
+        assertThat(rules.place(upload("예명 비하인드", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("예명 비하인드", false))).isEqualTo(Destination.of("i", "key-기타"));
+        assertThat(rules.place(upload("Behind | SIGNAL 261027", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("연습량 채우겠습니다 | SIGNAL 220712", true)))
+                .isEqualTo(Destination.of("b", "key-ing~"));
+        assertThat(rules.place(upload("연습량 채우겠습니다", true))).isEqualTo(Destination.of("h", "key-기타"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"perfume Behind", "performer Behind", "performing Behind", "Perfect Moment Behind",
+            "xPerfomanceVideo Behind", "formance Behind"})
+    void unrelatedPerformanceLookalikesDoNotFillPerformance(String title) {
+        assertThat(rules.place(upload(title, true))).isEqualTo(Destination.of("c", null));
+    }
+
+    @Test
+    void shortsIgnoreBehindPerformanceAndPracticeKeywords() {
+        assertThat(rules.place(new Upload("'Rolex' Perfomance Video Behind", "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload("안무 연습 비하인드", "", "x", true, true, false, 0)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload("서아와 지연의 예명 비하인드! | SIGNAL 240408", "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload("윤서연 Behind Dance", "Stan your favorite S and get special Objekts.",
+                "x", true, true, false, 1))).isEqualTo(Destination.of("e", "key-챌린지"));
+    }
 }
