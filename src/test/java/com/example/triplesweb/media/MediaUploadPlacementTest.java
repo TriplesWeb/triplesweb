@@ -100,7 +100,7 @@ class MediaUploadPlacementTest {
             Rising Official Audio       |true|a|스페셜 클립
             Rising remix                |true|a|스페셜 클립
             Rising remix                |false|i|기타
-            SIGNAL 261212 Behind        |true|b|ing~
+            SIGNAL 261212 Behind        |true|c|
             SIGNAL 261212               |false|i|기타
             어제의 무대 비하인드          |false|c|
             Behind the stage            |true|c|
@@ -276,5 +276,76 @@ class MediaUploadPlacementTest {
         assertThat(rules.place(upload("외부 인터뷰 tripleS", false))).isEqualTo(Destination.of("i", "key-기타"));
         assertThat(rules.place(new Upload("SIGNAL LIVE 261204", "", "x", true, false, false, 0)))
                 .isEqualTo(Destination.of("h", "key-SIGNAL LIVE"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            tripleS(트리플에스) ‘Andless’ MV Behind DAY 1 |c|스페셜 클립
+            tripleS(트리플에스) ‘Andless’ MV Behind DAY 2 |c|스페셜 클립
+            tripleS(트리플에스) ‘Andless’ Photo Behind |c|스페셜 클립
+            ＜ANDLESS＞ in Seoul Behind |c|행사 · 해외
+            tripleS Come True in Bangkok Behind |c|행사 · 해외
+            tripleS 2025 SEASON'S GREETINGS Behind |c|행사 · 해외
+            2026 TMA Behind SIGNAL 261110 |c|행사 · 해외
+            운명의 미소녀 촬영 Behind SIGNAL 261027 |c|스페셜 클립
+            Baby Flower 음악방송 Behind SIGNAL 260723 |c|음방♪
+            tripleS(트리플에스) ‘Andless’ Jacket Behind |c|스페셜 클립
+            tripleS(트리플에스) 'Andless' Album Photo Behind |c|스페셜 클립
+            tripleS(트리플에스) ‘Andless’ MV 촬영 비하인드 |c|스페셜 클립
+            tripleS 트리플에스 ‘Andless’ Concept Photo 비하인드 |c|스페셜 클립
+            tripleS 월드투어 in Bangkok Behind |c|행사 · 해외
+            tripleS 해외 일정 비하인드 in Paris |c|행사 · 해외
+            tripleS(트리플에스) 팬미팅 비하인드 |c|행사 · 해외
+            GongYuBin x ALL MY THINGS 첫 번째 팬사인회 BEHIND |c|행사 · 해외
+            """)
+    void behindTitlesFillSpecialClipOrEventSubs(String title, String tab, String sub) {
+        assertThat(rules.place(upload(title, true))).isEqualTo(Destination.of(tab, "key-" + sub));
+    }
+
+    @Test
+    void behindBeatsSignalOnlyWhenExactBehindTabIsActive() {
+        assertThat(rules.place(upload("Behind | SIGNAL 261027", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("SIGNAL 261027", true))).isEqualTo(Destination.of("b", "key-ing~"));
+        var noBehind = new MediaUploadPlacement(List.of(
+                tab("b", "시그널 모음", "ing~"), tab("h", "자컨", "기타")), List.of(), TODAY);
+        assertThat(noBehind.place(upload("Behind | SIGNAL 261027", true))).isEqualTo(Destination.of("b", "key-ing~"));
+        var dormant = new MediaUploadPlacement(NAV, List.<Object[]>of(
+                new Object[]{"c", null, TODAY.minusYears(2)}), TODAY);
+        assertThat(dormant.place(upload("Behind | SIGNAL 261027", true))).isEqualTo(Destination.of("b", "key-ing~"));
+        assertThat(rules.place(new Upload("윤서연 Behind | SIGNAL 261027", "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(upload("Teaser Behind", true))).isEqualTo(Destination.of("a", "key-티저"));
+        assertThat(rules.place(upload("Highlight Behind", true))).isEqualTo(Destination.of("a", "key-하라메"));
+        assertThat(rules.place(new Upload("Andless Official MV Behind", "", "x", true, false, true, 0)))
+                .isEqualTo(Destination.of("a", "key-뮤비"));
+        assertThat(rules.place(upload("Rising Official Audio Behind", true))).isEqualTo(Destination.of("a", "key-스페셜 클립"));
+    }
+
+    @Test
+    void behindSubsectionKeepsPriorityAndLeavesAmbiguousTitlesEmpty() {
+        assertThat(rules.place(upload("Official Performance Stage @ANDLESS in LA", true)))
+                .isEqualTo(Destination.of("c", "key-퍼포먼스"));
+        assertThat(rules.place(upload("Performance in LA", true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+        assertThat(rules.place(upload("Andless 음악방송 Behind", true))).isEqualTo(Destination.of("c", "key-음방♪"));
+        assertThat(rules.place(upload("Objekt 촬영 현장 Behind", true))).isEqualTo(Destination.of("c", "key-오브젝트"));
+        assertThat(rules.place(upload("첫 시구 Behind", true))).isEqualTo(Destination.of("c", "key-시구 · 시타"));
+        assertThat(rules.place(upload("Behind the stage", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("Andless MV in Seoul Behind", true))).isEqualTo(Destination.of("c", null));
+        var noSubs = new MediaUploadPlacement(List.of(tab("c", "비하인드"), tab("b", "시그널 모음", "ing~")),
+                List.of(), TODAY);
+        assertThat(noSubs.place(upload("Andless MV Behind", true))).isEqualTo(Destination.of("c", null));
+        var dormantSpecial = new MediaUploadPlacement(NAV, List.<Object[]>of(
+                new Object[]{"c", "key-스페셜 클립", TODAY.minusYears(2)},
+                new Object[]{"c", "key-퍼포먼스", TODAY}), TODAY);
+        assertThat(dormantSpecial.place(upload("Andless MV Behind", true))).isEqualTo(Destination.of("c", null));
+        assertThat(dormantSpecial.place(upload("Andless Photo Behind", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("서울 접수하고 세계로 출발합니다🛫 | ＜ANDLESS＞ in Seoul Behind", true)))
+                .isEqualTo(Destination.of("c", "key-행사 · 해외"));
+        assertThat(rules.place(upload("2026 TMA Behind | SIGNAL 261110", true)))
+                .isEqualTo(Destination.of("c", "key-행사 · 해외"));
+        assertThat(rules.place(upload("되고파 너의 하연 | 운명의 미소녀 촬영 Behind | SIGNAL 261027", true)))
+                .isEqualTo(Destination.of("c", "key-스페셜 클립"));
+        assertThat(rules.place(upload("‘Baby Flower’ 음악방송 Behind | SIGNAL 260723", true)))
+                .isEqualTo(Destination.of("c", "key-음방♪"));
     }
 }

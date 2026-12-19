@@ -25,6 +25,15 @@ public final class MediaUploadPlacement {
     private static final Pattern BADGE_NUMBER = Pattern.compile("배지\\s*전쟁\\s*([1-9]\\d?)(?!\\d|\\s*[화회])");
     private static final Pattern OBJEKT = Pattern.compile(
             "(?i)(?:[.:;]\\s*objekt\\s*$|(?:objekt|오브젝트)\\s*(?:촬영|화보|현장|shoot|photoshoot|making))");
+    private static final Pattern MV_TOKEN = Pattern.compile("(?i)(?<![A-Za-z])m\\s*/?\\s*v(?![A-Za-z])");
+    private static final Pattern IN_CITY = Pattern.compile("\\bin\\s+[A-Z][A-Za-z.'-]+(?:\\s+[A-Z][A-Za-z.']+)?");
+    private static final Pattern CITY = Pattern.compile(
+            "(?i)(?<![A-Za-z])(?:seoul|tokyo|bangkok|paris|dallas|taipei|osaka|london|manila|jakarta|"
+                    + "singapore|hong\\s*kong|sydney|chicago|berlin|new\\s*york|los\\s*angeles|la)(?![A-Za-z])"
+                    + "|서울|부산|도쿄(?!즈)|오사카|방콕|파리|타이베이|뉴욕|댈러스|런던|마닐라|자카르타|싱가포르|홍콩");
+    private static final Pattern TOUR = Pattern.compile("(?i)월드\\s*투어|world\\s*tour|(?<![A-Za-z])tour(?![A-Za-z])");
+    private static final Pattern FAN_EVENT = Pattern.compile("(?i)팬\\s*사인회|팬\\s*미팅|fan\\s*meeting|fan\\s*sign");
+    private static final Pattern TMA = Pattern.compile("(?i)(?<![A-Za-z])tma(?![A-Za-z])");
     private static final Pattern SPACE = Pattern.compile("\\s+");
     private static final Pattern LABEL_TOKEN = Pattern.compile("[가-힣]{2,}|[a-z0-9]{2,}");
     private static final String[] SHORTS = {"shorts", "숏츠", "쇼츠"};
@@ -101,6 +110,8 @@ public final class MediaUploadPlacement {
             if (any(title, "reaction", "리액션") && any(title, "mv", "m/v", "뮤비")
                     && (found = keyword("리액션")) != null) return found;
             if (any(title, "officialaudio", "remix") && (found = keyword("스페셜클립")) != null) return found;
+            // 6·7. 공식 롱폼 Behind는 SIGNAL 꼬리말보다 정확한 비하인드 상위 탭을 먼저 본다.
+            if ((found = officialBehind(raw, title)) != null) return found;
             Tab signal = parent("signal", "시그널");
             if (title.contains("signal") && !title.contains("signallive") && signal != null) {
                 return within(signal, "ing");
@@ -124,10 +135,7 @@ public final class MediaUploadPlacement {
         boolean objekt = official && OBJEKT.matcher(raw).find();
         boolean baseball = any(title, "안타", "시구", "시타", "승요");
         if (behind != null && any(title, "비하인드", "behind") && !(awards && backstage)) {
-            if (performance) return within(behind, "퍼포먼스");
-            if (objekt) return within(behind, "오브젝트");
-            if (baseball) return within(behind, "시구");
-            return top(behind);
+            return behindTopic(behind, raw, title, official);
         }
         if (performance && (found = keyword("퍼포먼스")) != null) return found;
         if (objekt && behind != null) return within(behind, "오브젝트");
@@ -236,6 +244,10 @@ public final class MediaUploadPlacement {
             if (season != null) return season;
         }
         if (tab.subsections().isEmpty()) return dest;
+        if (tab.label().equals("비하인드")) {
+            Destination behind = inferBehind(tab, dest, video);
+            if (behind != null) return behind;
+        }
         String title = compact(video.title());
         Sub best = null;
         int bestLen = 0;
@@ -274,6 +286,77 @@ public final class MediaUploadPlacement {
             hit = Math.max(hit, 6);
         }
         return hit;
+    }
+
+    /** 활성 탭 이름이 정확히 비하인드일 때만 공식 Behind 상위 탭을 고른다. */
+    private Destination officialBehind(String raw, String title) {
+        if (!any(title, "비하인드", "behind")) return null;
+        Tab behind = exactBehind();
+        return behind == null ? null : behindTopic(behind, raw, title, true);
+    }
+
+    private Tab exactBehind() {
+        return tabs.stream().filter(t -> t.label().equals("비하인드")).findFirst().orElse(null);
+    }
+
+    private Destination behindTopic(Tab behind, String raw, String title, boolean official) {
+        if (official && any(title, "performance", "dance", "practice")) return within(behind, "퍼포먼스");
+        if (official && OBJEKT.matcher(raw).find()) return within(behind, "오브젝트");
+        if (any(title, "안타", "시구", "시타", "승요")) return within(behind, "시구");
+        return top(behind);
+    }
+
+    /**
+     * 비하인드 하위 탭은 현재 이름 키워드로만 고른다. 음방·퍼포먼스 계열은 기존처럼 먼저 보고,
+     * 스페셜 클립과 행사·해외가 같이 맞으면 비운다.
+     */
+    private Destination inferBehind(Tab tab, Destination dest, Upload video) {
+        String raw = video.title() == null ? "" : video.title();
+        String title = compact(raw);
+        Sub music = namedSub(tab, "음방");
+        if (music != null && (title.contains("음악방송") || title.contains("음방")
+                || MediaTabClassifier.isMusicShow(raw)
+                || MediaSubsection.musicLabel(video.channelId(), raw) != null)) {
+            return Destination.of(tab.key(), music.key());
+        }
+        boolean special = behindSpecial(raw, title);
+        boolean event = behindEvent(raw, title);
+        if (special && event) return dest;
+        if (special) {
+            Sub sub = namedSub(tab, "스페셜클립");
+            return sub == null ? dest : Destination.of(tab.key(), sub.key());
+        }
+        if (event) {
+            Sub sub = namedSub(tab, "행사", "해외");
+            return sub == null ? dest : Destination.of(tab.key(), sub.key());
+        }
+        return null;
+    }
+
+    private static boolean behindSpecial(String raw, String title) {
+        return MV_TOKEN.matcher(raw).find()
+                || any(title, "뮤비", "뮤직비디오", "photo", "포토", "jacket", "자켓", "concept", "컨셉",
+                "making", "메이킹", "촬영", "vcr");
+    }
+
+    private static boolean behindEvent(String raw, String title) {
+        return IN_CITY.matcher(raw).find() || CITY.matcher(raw).find() || TOUR.matcher(raw).find()
+                || FAN_EVENT.matcher(raw).find() || AWARD.matcher(raw).find() || TMA.matcher(raw).find()
+                || any(title, "해외", "시즌그리팅", "seasonsgreetings", "시상식", "행사", "축제",
+                "페스티벌", "festival", "콘서트", "concert", "aaa", "kcon", "워터밤", "waterbomb");
+    }
+
+    private static Sub namedSub(Tab tab, String... names) {
+        for (String name : names) {
+            Sub partial = null;
+            String want = fold(name);
+            for (Sub sub : tab.subsections()) {
+                if (sub.label().equals(want)) return sub;
+                if (partial == null && sub.label().contains(want) && !want.equals("기타")) partial = sub;
+            }
+            if (partial != null) return partial;
+        }
+        return null;
     }
 
     private static boolean collaborationShort(String title, String description) {
