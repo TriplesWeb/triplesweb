@@ -128,7 +128,16 @@ class MediaKeywordPlacementTest {
         assertThat(officialLeft.tab()).isEqualTo("contents");
         assertThat(officialLeft.subsection()).isEqualTo("other");
         var outside = MediaKeywordPlacement.place(facts("평범한 영상", "UCfan", false, false), defaults());
-        assertThat(outside.tab()).isNull();
+        assertThat(outside.tab()).isEqualTo("external");
+        assertThat(outside.subsection()).isNull();
+    }
+
+    @Test
+    void parentKeywordBeatsChildEvenIfChildIsAnExactMatch() {
+        var tabs = List.of(tab("p", "퍼포먼스 모음"), tab("b", "비하인드"),
+                tab("other", "기타", sub("perf", "퍼포먼스"), sub("behind", "비하인드")));
+        assertThat(MediaKeywordPlacement.place(facts("Dance practice", OFFICIAL, true, false), tabs).tab()).isEqualTo("p");
+        assertThat(MediaKeywordPlacement.place(facts("비하인드", OFFICIAL, true, false), tabs).tab()).isEqualTo("b");
     }
 
     @Test
@@ -138,6 +147,26 @@ class MediaKeywordPlacementTest {
                 tab("b", "티저 하이라이트"));
         var dest = MediaKeywordPlacement.place(facts("하이라이트 티저", OFFICIAL, true, false), tabs);
         assertThat(dest.tab()).isEqualTo("b");
+    }
+
+    @Test
+    void firstRuleDoesNotFallThroughAndMvSubsectionsStayInsideMv() {
+        var tabs = List.of(tab("mv", "MV", sub("clip", "클립"), sub("dance", "안무")),
+                tab("other", "기타", sub("teaser", "티저")));
+        assertThat(MediaKeywordPlacement.place(facts("티저", OFFICIAL, true, true), tabs).tab()).isNull();
+        assertThat(MediaKeywordPlacement.place(facts("(티저) MV", OFFICIAL, true, false), tabs).subsection()).isEqualTo("clip");
+        assertThat(MediaKeywordPlacement.place(facts("(안무) M/V", OFFICIAL, true, false), tabs).subsection()).isEqualTo("dance");
+        assertThat(MediaKeywordPlacement.place(facts("시상식 백스테이지", OFFICIAL, true, false), tabs).tab()).isEqualTo("other");
+    }
+
+    @Test
+    void koreanTitlesPickPerformanceBehindHighlightAndGravity() {
+        var tabs = List.of(tab("p", "퍼포먼스", sub("practice", "연습")), tab("b", "비하인드", sub("tour", "투어")),
+                tab("hl", "하라메"), tab("g", "그래비티"));
+        assertThat(MediaKeywordPlacement.place(facts("안무 연습", OFFICIAL, true, false), tabs).subsection()).isEqualTo("practice");
+        assertThat(MediaKeywordPlacement.place(facts("투어 비하인드", OFFICIAL, true, false), tabs).subsection()).isEqualTo("tour");
+        assertThat(MediaKeywordPlacement.place(facts("하이라이트 메들리", OFFICIAL, true, false), tabs).tab()).isEqualTo("hl");
+        assertThat(MediaKeywordPlacement.place(facts("그래비티", OFFICIAL, true, false), tabs).tab()).isEqualTo("g");
     }
 
     private static MediaKeywordPlacement.Facts facts(String title, String channel, boolean official, boolean shorts) {

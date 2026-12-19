@@ -81,7 +81,7 @@ public class YoutubeDataApiClient {
      */
     public Map<String, LiveVideo> fetchLive(Collection<String> videoIds) {
         Map<String, LiveVideo> live = new LinkedHashMap<>();
-        for (ChannelVideo video : fetchChannelVideos(videoIds, rest)) {
+        for (ChannelVideo video : fetchChannelVideos(videoIds, rest, false)) {
             live.put(video.id(), new LiveVideo(video.viewCount(), video.publishedOn(), video.duration()));
         }
         return live;
@@ -252,20 +252,42 @@ public class YoutubeDataApiClient {
         return results;
     }
 
+    /** 관리자 출연 제안 전용. 조회하지 못한 묶음은 건너뛰고 한 번에 20회까지만 요청한다. */
+    public Map<String, String> castSnippets(Collection<String> videoIds) {
+        if (!hasApiKey()) return Map.of();
+        List<String> ids = videoIds.stream().filter(id -> id != null && id.matches("[a-zA-Z0-9_-]{11}"))
+                .distinct().limit(20 * PAGE_SIZE).toList();
+        Map<String, String> snippets = new LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i += PAGE_SIZE) {
+            List<String> batch = ids.subList(i, Math.min(i + PAGE_SIZE, ids.size()));
+            URI uri = UriComponentsBuilder.fromUriString(VIDEOS).queryParam("part", "snippet")
+                    .queryParam("id", String.join(",", batch)).queryParam("key", apiKey()).build().encode().toUri();
+            VideosResponse response = get(rest, uri, VideosResponse.class);
+            if (response == null || response.getItems() == null) continue;
+            for (var item : response.getItems()) {
+                if (item == null || item.getSnippet() == null || !batch.contains(item.getId())) continue;
+                var snippet = item.getSnippet();
+                String tags = snippet.getTags() == null ? "" : String.join(" #", snippet.getTags());
+                snippets.put(item.getId(), String.join("\n", snippet.getTitle(), snippet.getDescription(), "#" + tags));
+            }
+        }
+        return snippets;
+    }
+
     /** 채널 동기화용. snippet·길이·조회수·라이브 여부를 50개씩 읽는다. */
     public List<ChannelVideo> fetchChannelVideos(Collection<String> videoIds) {
-        return fetchChannelVideos(videoIds, syncRest);
+        return fetchChannelVideos(videoIds, syncRest, true);
     }
 
     public String fetchDescription(String videoId) {
-        return fetchChannelVideos(List.of(videoId), rest).stream()
+        return fetchChannelVideos(List.of(videoId), rest, false).stream()
                 .filter(video -> videoId.equals(video.id()))
                 .findFirst()
                 .map(ChannelVideo::description)
                 .orElse("");
     }
 
-    private List<ChannelVideo> fetchChannelVideos(Collection<String> videoIds, RestTemplate template) {
+    private List<ChannelVideo> fetchChannelVideos(Collection<String> videoIds, RestTemplate template, boolean publicOnly) {
         if (!hasApiKey() || videoIds == null || videoIds.isEmpty()) return List.of();
         List<String> ids = new ArrayList<>();
         for (String raw : new LinkedHashSet<>(videoIds)) {
@@ -274,9 +296,12 @@ public class YoutubeDataApiClient {
         List<ChannelVideo> videos = new ArrayList<>();
         for (int offset = 0; offset < ids.size(); offset += PAGE_SIZE) {
             List<String> chunk = ids.subList(offset, Math.min(offset + PAGE_SIZE, ids.size()));
-            VideosResponse response = requestVideos(chunk, template);
+            VideosResponse response = requestVideos(chunk, template, publicOnly);
             if (response == null || response.getItems() == null) continue;
             for (VideosResponse.Item item : response.getItems()) {
+                if (publicOnly && (item == null || item.getStatus() == null
+                        || !"public".equals(item.getStatus().getPrivacyStatus())
+                        || !"processed".equals(item.getStatus().getUploadStatus()))) continue;
                 ChannelVideo video = ChannelVideo.from(item);
                 if (video != null) videos.add(video);
             }
@@ -323,13 +348,14 @@ public class YoutubeDataApiClient {
         try {
             return syncRest.getForObject(builder.encode().build().toUri(), SearchResponse.class);
         } catch (RestClientResponseException error) {
-            if (error.getStatusCode().value() == 429) {
+            if (error.getStatusCode().value() == 429 || (error.getStatusCode().value() == 403
+                    && error.getResponseBodyAsString().contains("quotaExceeded"))) {
                 Instant now = Instant.now();
                 Instant retryAt = now.plus(SEARCH_PAUSE);
                 HttpHeaders headers = error.getResponseHeaders();
                 Instant retryAfter = parseRetryAfter(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER), now);
                 searchRetryAt = retryAfter.isAfter(retryAt) ? retryAfter : retryAt;
-                log.warn("YouTube search.list returned HTTP 429. Search paused until {}.", searchRetryAt);
+                log.warn("YouTube search.list returned HTTP {}. Search paused until {}.", error.getStatusCode().value(), searchRetryAt);
             } else {
                 log.warn("YouTube search.list returned HTTP {}.", error.getStatusCode().value());
             }
@@ -404,10 +430,10 @@ public class YoutubeDataApiClient {
         return get(syncRest, builder.encode().build().toUri(), PlaylistItemsResponse.class);
     }
 
-    private VideosResponse requestVideos(List<String> ids, RestTemplate template) {
+    private VideosResponse requestVideos(List<String> ids, RestTemplate template, boolean publicOnly) {
         try {
             String url = VIDEOS
-                    + "?part=snippet,contentDetails,statistics&id=" + String.join(",", ids)
+                    + "?part=snippet,contentDetails,statistics" + (publicOnly ? ",status" : "") + "&id=" + String.join(",", ids)
                     + "&key=" + apiKey();
             return get(template, URI.create(url), VideosResponse.class);
         } catch (IllegalArgumentException ignored) {
@@ -507,7 +533,7 @@ public class YoutubeDataApiClient {
         if (!hasApiKey()) return null;
         String videoId = YoutubeIdExtractor.extract(urlOrId);
         if (videoId == null || !videoId.matches("^[a-zA-Z0-9_-]{11}$")) return null;
-        return requestVideos(List.of(videoId), rest);
+        return requestVideos(List.of(videoId), rest, false);
     }
 
     private static <T> T get(RestTemplate template, URI uri, Class<T> type) {
@@ -535,10 +561,18 @@ public class YoutubeDataApiClient {
             private Snippet snippet;
             private ContentDetails contentDetails;
             private Statistics statistics;
+            private Status status;
+        }
+
+        @Data
+        public static class Status {
+            private String privacyStatus;
+            private String uploadStatus;
         }
 
         @Data
         public static class Snippet {
+            private List<String> tags;
             private String title;
             private String description;
             private String publishedAt;

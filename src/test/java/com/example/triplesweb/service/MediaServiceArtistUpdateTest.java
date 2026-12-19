@@ -102,6 +102,17 @@ class MediaServiceArtistUpdateTest {
     }
 
     @Test
+    void editChangesTitleOnlyWhenProvided() {
+        var stored = Media.builder().youtubeId("WK2zXhyFK3E").tab("behind")
+                .mediaTitle("https://youtu.be/WK2zXhyFK3E").artists(new LinkedHashSet<>()).build();
+        when(mediaRepository.findByYoutubeIdIgnoreCase("WK2zXhyFK3E")).thenReturn(Optional.of(stored));
+        assertThat(media.updateDetails("WK2zXhyFK3E", "", "", "", "behind", null)).isTrue();
+        assertThat(stored.getMediaTitle()).isEqualTo("https://youtu.be/WK2zXhyFK3E");
+        assertThat(media.updateDetails("WK2zXhyFK3E", "", "", "", "behind", null, "비하인드")).isTrue();
+        assertThat(stored.getMediaTitle()).isEqualTo("비하인드");
+    }
+
+    @Test
     void registersManuallyEnteredShortsWithoutGroupTags() {
         String youtubeId = "bbbbbbbbbbb";
         ReflectionTestUtils.setField(media, "removals", mock(MediaRemovalRepository.class));

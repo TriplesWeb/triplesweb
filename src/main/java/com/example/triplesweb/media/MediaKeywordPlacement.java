@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 
 /**
  * 자동 수집 영상의 탭·속탭. 화면 탭 제목의 키워드와 영상 제목을 맞춘다.
- * 키워드와 제목이 완전히 같은 탭이 먼저이고, 그다음은 키워드를 더 많이 담은 제목이다.
+ * 상위 탭을 먼저 찾고, 같은 계층에서는 키워드와 제목이 완전히 같은 탭이 먼저다.
  * 같은 키워드가 여러 곳이면 영상 제목과 더 많이 겹치는 제목을 고른다.
  * 맞는 탭이 없으면 탭은 비우고, 맞는 속탭이 없으면 속탭만 비운다.
  */
@@ -41,7 +41,7 @@ public final class MediaKeywordPlacement {
     public record Facts(String title, String channelId, boolean official, boolean platformShort, LocalDate publishedOn) {}
 
     private static final Pattern TOKEN = Pattern.compile("[가-힣]+|[a-z0-9]+");
-    private static final Pattern MV_SUFFIX = Pattern.compile("(?i)(?:m/?v)\\s*$");
+    private static final Pattern MV_SUFFIX = Pattern.compile("(?i)(?<![a-z0-9])m/?v\\s*$");
     private static final Pattern PAREN = Pattern.compile("[\\(（]([^\\)）]+)[\\)）]");
     private static final Pattern BADGE_NUMBER = Pattern.compile("배지전쟁\\s*(\\d+)");
     private static final Pattern LIVE = Pattern.compile("(?i)(?<![a-z])live(?![a-z])|라이브");
@@ -49,14 +49,14 @@ public final class MediaKeywordPlacement {
     private static final Pattern SECRET = Pattern.compile("(?i)시크릿\\s*베이스|secret\\s*base");
     private static final Pattern AAA_YEAR = Pattern.compile("(?i)(?<![a-z])aaa(?![a-z]).{0,12}20\\d{2}|20\\d{2}.{0,12}(?<![a-z])aaa(?![a-z])");
     private static final Pattern AWARD = Pattern.compile(
-            "(?i)awards|어워즈|kgma|페스티벌|festival|가요대축제|festa|(?<![a-z])mma(?![a-z])|(?<![a-z])hma(?![a-z])|(?<![a-z])mama(?![a-z])|골든디스크|(?<![a-z])kcon(?![a-z])");
+            "(?i)시상식|awards|어워즈|kgma|페스티벌|festival|가요대축제|festa|(?<![a-z])mma(?![a-z])|(?<![a-z])hma(?![a-z])|(?<![a-z])mama(?![a-z])|골든디스크|(?<![a-z])kcon(?![a-z])");
     private static final Pattern BEHIND = Pattern.compile("(?i)(?<![a-z])behind(?![a-z])|비하인드");
-    private static final Pattern PERFORMANCE = Pattern.compile("(?i)(?<![a-z])p(?:e|er)formance(?![a-z])|(?<![a-z])practice(?![a-z])|퍼포먼스");
+    private static final Pattern PERFORMANCE = Pattern.compile("(?i)(?<![a-z])p(?:e|er)formance(?![a-z])|(?<![a-z])practice(?![a-z])|퍼포먼스|연습");
     private static final Pattern SPECIAL_CLIP = Pattern.compile("(?i)special\\s*clip|스페셜\\s*클립");
     private static final Pattern FANCAM = Pattern.compile("직캠");
     private static final Pattern FACE_CAM = Pattern.compile("(?i)페이스캠|얼빡직캠|face\\s*cam");
     private static final Pattern FULL_CAM = Pattern.compile("(?i)풀캠|full\\s*cam");
-    private static final Pattern BACKSTAGE = Pattern.compile("(?i)(?<![a-z])backstage(?![a-z])");
+    private static final Pattern BACKSTAGE = Pattern.compile("(?i)백스테이지|(?<![a-z])backstage(?![a-z])");
 
     private static final List<Show> SHOWS = List.of(
             show(MediaSubsection.THE_SHOW_CHANNEL, "the show", "더쇼"),
@@ -68,20 +68,25 @@ public final class MediaKeywordPlacement {
 
     private MediaKeywordPlacement() {}
 
+    public static boolean isMvTitle(String title) {
+        return title != null && MV_SUFFIX.matcher(title.strip()).find();
+    }
+
     public static Destination place(Facts facts, List<Tab> tabs) {
         if (facts == null || tabs == null || tabs.isEmpty()) return Destination.manual();
         String title = facts.title() == null ? "" : facts.title();
         if (facts.platformShort()) {
             Tab shorts = tabByKey(tabs, MediaTab.SHORTS.getKey());
             if (shorts == null) shorts = tabContaining(tabs, "shorts", "릴스");
-            if (shorts != null) return Destination.of(shorts.key(), tightestSub(shorts, title));
+            return shorts == null ? Destination.manual() : Destination.of(shorts.key(), tightestSub(shorts, title));
         }
-        if (!facts.platformShort() && MV_SUFFIX.matcher(title.strip()).find()) return mvDestination(tabs, title, facts.official());
+        tabs = tabs.stream().filter(tab -> !containsAny(tab.label(), "shorts", "숏츠", "쇼츠")).toList();
+        if (isMvTitle(title)) return mvDestination(tabs, title, facts.official());
         if (facts.official() && award(title) && (BEHIND.matcher(title).find() || BACKSTAGE.matcher(title).find())) {
             return tabOrManual(tabs, "기타");
         }
-        if (facts.official() && BEHIND.matcher(title).find()) return foundOrManual(tabs, title, "비하인드", "behind");
-        if (facts.official() && PERFORMANCE.matcher(title).find()) return foundOrManual(tabs, title, "퍼포먼스", "performance");
+        if (facts.official() && BEHIND.matcher(title).find()) return matchingSub(tabs, title, "비하인드", "behind");
+        if (facts.official() && PERFORMANCE.matcher(title).find()) return matchingSub(tabs, title, "퍼포먼스", "performance");
         if (facts.official() && SPECIAL_CLIP.matcher(title).find()) return foundOrManual(tabs, title, "스페셜 클립");
         if (musicShow(title, facts.channelId())) return musicDestination(tabs, title, facts.channelId());
         if (FACE_CAM.matcher(title).find()) {
@@ -101,33 +106,33 @@ public final class MediaKeywordPlacement {
         if (LIVE.matcher(title).find()) return foundOrManual(tabs, title, "라이브", "live");
         if (SECRET.matcher(title).find()) return secretDestination(tabs, title);
         if (SIGNAL.matcher(title).find()) return signalDestination(tabs, facts);
-        if (facts.platformShort()) return Destination.manual();
         if (title.contains("응원법")) return foundOrManual(tabs, title, "응원법");
         if (containsAny(title, "teaser", "티저")) return foundOrManual(tabs, title, "티저", "teaser");
-        if (containsAny(title, "highlight medley")) return foundOrManual(tabs, title, "하라메", "하이라이트 메들리", "highlight medley");
+        if (containsAny(title, "하이라이트 메들리", "하라메", "highlight medley")) return foundOrManual(tabs, title, "하라메", "하이라이트 메들리", "highlight medley");
         if (facts.official() && containsAny(title, "리액션", "reaction")) return foundOrManual(tabs, title, "리액션", "reaction");
         if (award(title)) return foundOrManual(tabs, title, "시상식");
         Destination series = seriesDestination(tabs, title, facts.official());
         if (series != null) return series;
-        if (containsAny(title, "gravity")) return foundOrManual(tabs, title, "그래비티", "gravity");
+        if (containsAny(title, "그래비티", "gravity")) return foundOrManual(tabs, title, "그래비티", "gravity");
         return leftover(tabs, facts.official());
     }
 
     private static Destination mvDestination(List<Tab> tabs, String title, boolean official) {
-        Hit parenthetical = null;
+        Hit mv = best(tabs, title, "뮤비", "mv");
+        if (mv == null) return Destination.manual();
         Matcher matcher = PAREN.matcher(title);
         while (matcher.find()) {
             String keyword = matcher.group(1).trim();
             if (keyword.isBlank()) continue;
-            parenthetical = prefer(parenthetical, best(tabs, title, keyword));
+            Hit sub = bestWithin(tabs, mv.tab, title, keyword);
+            if (sub != null) return sub.destination();
         }
-        if (parenthetical != null) return parenthetical.destination();
         if (official) {
-            Hit clip = best(tabs, title, "스페셜 클립", "클립");
-            if (clip != null && clip.sub != null) return clip.destination();
+            Hit clip = bestWithin(tabs, mv.tab, title, "스페셜 클립", "클립");
+            if (clip != null) return clip.destination();
         }
-        Hit mv = best(tabs, title, "뮤비", "mv");
-        return mv == null ? Destination.manual() : mv.destination();
+        Hit video = bestWithin(tabs, mv.tab, title, "뮤비");
+        return video == null ? mv.destination() : video.destination();
     }
 
     private static Destination musicDestination(List<Tab> tabs, String title, String channelId) {
@@ -209,7 +214,7 @@ public final class MediaKeywordPlacement {
             Hit content = contentTab(tabs);
             if (content == null) return Destination.manual();
             Hit other = bestWithin(tabs, content.tab, "", "기타");
-            return other == null ? Destination.manual() : Destination.of(content.tab, other.sub);
+            return other == null ? content.destination() : Destination.of(content.tab, other.sub);
         }
         Hit external = null;
         for (Tab tab : tabs) {
@@ -219,7 +224,7 @@ public final class MediaKeywordPlacement {
         }
         if (external == null) return Destination.manual();
         Hit other = bestWithin(tabs, external.tab, "", "기타");
-        return other == null ? Destination.manual() : Destination.of(external.tab, other.sub);
+        return other == null ? external.destination() : Destination.of(external.tab, other.sub);
     }
 
     private static Destination tabOrManual(List<Tab> tabs, String keyword) {
@@ -251,6 +256,13 @@ public final class MediaKeywordPlacement {
         return hit == null ? Destination.manual() : hit.destination();
     }
 
+    private static Destination matchingSub(List<Tab> tabs, String title, String... keywords) {
+        Hit hit = best(tabs, title, keywords);
+        if (hit == null) return Destination.manual();
+        if (hit.sub != null) return hit.destination();
+        return Destination.of(hit.tab, tightestSub(tabByKey(tabs, hit.tab), title));
+    }
+
     private static String tightestSub(Tab tab, String title) {
         if (tab.subsections() == null) return null;
         Sub best = null;
@@ -273,6 +285,9 @@ public final class MediaKeywordPlacement {
         for (Tab tab : tabs) {
             exact = prefer(exact, score(tab.key(), null, tab.label(), title, keywords, true));
             contains = prefer(contains, score(tab.key(), null, tab.label(), title, keywords, false));
+        }
+        if (exact != null || contains != null) return exact != null ? exact : contains;
+        for (Tab tab : tabs) {
             if (tab.subsections() == null) continue;
             for (Sub sub : tab.subsections()) {
                 exact = prefer(exact, score(tab.key(), sub.key(), sub.label(), title, keywords, true));
@@ -296,7 +311,9 @@ public final class MediaKeywordPlacement {
     }
 
     private static Hit exactLabel(List<Tab> tabs, String label) {
-        return best(tabs, label, label);
+        Hit hit = best(tabs, label, label);
+        if (hit == null || hit.sub == null || !hasExactSubLabel(tabs, hit.tab, label)) return null;
+        return hit;
     }
 
     private static Hit score(String tab, String sub, String label, String title, String[] keywords, boolean exact) {
@@ -328,8 +345,7 @@ public final class MediaKeywordPlacement {
 
     private static boolean musicShow(String title, String channelId) {
         if (showByChannel(channelId) != null) return true;
-        return MediaTabClassifier.isMusicShow(title) && !FANCAM.matcher(title).find()
-                && !FACE_CAM.matcher(title).find() && !FULL_CAM.matcher(title).find();
+        return MediaTabClassifier.isMusicShow(title);
     }
 
     private static Show showByChannel(String channelId) {

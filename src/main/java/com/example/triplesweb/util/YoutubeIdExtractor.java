@@ -9,12 +9,19 @@ import java.util.regex.Pattern;
 public class YoutubeIdExtractor {
 
     private static final Pattern YOUTUBE_ID_PATTERN = Pattern.compile(
-            "(?:https?://)?(?:(?:www|m|music)\\.)?(?:"
-                    + "youtube\\.com/(?:watch\\?.*?v=|embed/|live/|shorts/|v/)"
+            "(?i)(?<![\\w.-])(?:https?://)?(?:(?:www|m|music)\\.)?(?:"
+                    + "youtube\\.com/(?:watch\\?(?:[^&#\\s]*&)*?v=|embed/|live/|shorts/|v/)"
                     + "|youtube-nocookie\\.com/embed/"
                     + "|youtu\\.be/"
-                    + ")([a-zA-Z0-9_-]{11})"
+                    + ")([a-zA-Z0-9_-]{11})(?![a-zA-Z0-9_-])"
     );
+
+    private static final Pattern URL_TITLE = Pattern.compile(
+            "(?i)^(?:(?:https?:)?//|(?:(?:www|m|music)\\.)?(?:youtu\\.be|youtube(?:-nocookie)?\\.com)/)\\S+$");
+
+    public static boolean missingTitle(String title) {
+        return title == null || title.isBlank() || URL_TITLE.matcher(title.strip()).matches();
+    }
 
     public static String extract(String urlOrId) {
         if (urlOrId == null || urlOrId.isBlank()) return "";

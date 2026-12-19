@@ -74,7 +74,7 @@ ${read('css/media-page.css')}
         </span>
       </div>
       <div class="ar-date-filter" data-date-filter>
-        <button type="button" class="ar-date-toggle" data-date-toggle aria-expanded="false">전체 기간</button>
+        <button type="button" class="ar-date-toggle" data-date-toggle aria-expanded="false"><span class="truncate">전체 기간</span></button>
         <div class="ar-date-popover" data-date-popover hidden>
           <div class="ar-date-fields">
             <label class="ar-date-row">
@@ -261,12 +261,12 @@ ${read('css/media-page.css')}
         </aside>
       </div>
       <div class="site-modal-footer ar-detail-actions media-player-actions" data-admin-only>
-        <button type="button" class="media-player-edit" id="ytModalEdit">수정</button>
+        <button type="button" class="site-btn site-btn--primary site-btn--sm media-player-edit" id="ytModalEdit">수정</button>
         <form id="ytModalDelete" method="post" data-media-delete data-confirm="삭제 하시겠습니까?" data-confirm-accept="삭제" data-confirm-compact>
           <input type="hidden" name="tab" id="ytDeleteTab">
           <input type="hidden" name="youtubeId" id="ytDeleteId" value="">
           <input type="hidden" name="returnTo" value="">
-          <button type="submit">삭제</button>
+          <button type="submit" class="site-btn site-btn--danger site-btn--sm">삭제</button>
         </form>
       </div>
     </div>
@@ -297,6 +297,92 @@ ${read('css/media-page.css')}
 <script>${read('js/site-video-volume.js')}</script>
 <script>${read('js/media-page.js')}</script>
 </body></html>`;
+
+async function verifyMediaPlayerAndTitle(browser, artifactDir) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const template = fs.readFileSync(path.join(staticRoot, '../templates/archive/media.mustache'), 'utf8');
+  const titleField = template.match(/<div class="ar-field">\s*<label for="mediaEditTitle">[\s\S]*?<\/div>/)[0];
+  const fixture = html
+    .replace('<form id="mediaEditForm" method="post">', '<form class="ar-dialog-panel" id="mediaEditForm" method="post">' +
+      '<div class="ar-dialog-body">' + titleField + '<p data-media-status role="status"></p></div>')
+    .replace('<input id="mediaAddTitle"', '<input id="mediaAddUrl" name="youtubeId"><p data-media-status></p><input id="mediaAddTitle"')
+    .replace(JSON.stringify(videos), JSON.stringify([...videos, { youtubeId: 'short000001', tab: 'shorts', title: '쇼츠' }]));
+  let loads = 0;
+  let blocked = false;
+  const saves = [];
+  try {
+    await page.route('**/*', route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.href === 'https://www.youtube.com/iframe_api') {
+        loads++;
+        if (blocked) return route.abort();
+        return route.fulfill({ contentType: 'application/javascript', body: 'window.calls = [];' +
+          'window.YT = {Player: class {constructor(frame, options) {window.player = this; options.events.onReady({target:this})}' +
+          'setVolume(n) {calls.push(n)} playVideo() {calls.push("play")} loadVideoById(id) {calls.push(id)} stopVideo() {}}};' +
+          'window.onYouTubeIframeAPIReady();' });
+      }
+      if (url.host !== 'player.test') return route.fulfill({ status: 204 });
+      if (req.method() === 'POST') {
+        saves.push(req.postData());
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname.endsWith('/resolve')) {
+        return route.fulfill({ json: url.searchParams.get('urlOrId') === 'short000001'
+          ? { ok: true, title: 'Fetched title' } : { ok: false, youtubeId: 'WK2zXhyFK3E', title: '' } });
+      }
+      if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
+      if (url.pathname === '/media/official') return route.fulfill({ contentType: 'text/html', body: fixture });
+      return route.fulfill({ json: [] });
+    });
+    const open = id => page.evaluate(id => {
+      const trigger = document.createElement('a');
+      trigger.dataset.ytid = id;
+      trigger.dataset.siteTarget = '#ytModal';
+      document.body.append(trigger);
+      trigger.click();
+    }, id);
+    await page.goto('https://player.test/media/official');
+    assert.equal(loads, 0);
+    await open('vid000');
+    await page.waitForFunction(() => window.calls?.includes('play'));
+    assert.match(await page.locator('#ytPlayer').getAttribute('src'), /enablejsapi=1/);
+    assert.deepEqual(await page.evaluate(() => window.calls), [15, 'play']);
+    await page.evaluate(() => window.player.setVolume(65));
+    await open('vid001');
+    assert.deepEqual(await page.evaluate(() => window.calls), [15, 'play', 65, 'vid001']);
+    await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
+    await page.locator('#ytModal').waitFor({ state: 'hidden' });
+    await open('short000001');
+    assert.deepEqual(await page.evaluate(() => window.calls.slice(-2)), [15, 'short000001']);
+    assert.equal(loads, 1);
+    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaEditFetch').click();
+    await page.waitForFunction(() => document.querySelector('#mediaEditTitle').value === 'Fetched title');
+    assert.equal(saves.length, 0);
+    await page.locator('#mediaEditForm').screenshot({ path: path.join(artifactDir, 'media-edit-title-mobile.png') });
+    await page.locator('#mediaEditForm button[type=submit]').click();
+    await page.locator('#mediaEditModal').waitFor({ state: 'hidden' });
+    assert.match(saves[0], /Fetched title/);
+    await page.locator('#mediaAddOpen').click();
+    const link = 'https://www.youtube.com/watch?v=WK2zXhyFK3E&feature=youtu.be';
+    await page.locator('#mediaAddUrl').fill(link);
+    await page.locator('#mediaAddTitle').fill(link);
+    await page.locator('#mediaAddForm button[type=submit]').click();
+    await page.locator('#mediaAddForm').getByText(/제목을 직접 입력하세요/).waitFor();
+    assert.equal(saves.length, 1);
+    blocked = true;
+    await page.reload();
+    await open('vid000');
+    await page.waitForFunction(() => !document.querySelector('script[src*="iframe_api"]'));
+    assert.match(await page.locator('#ytPlayer').getAttribute('src'), /youtube\.com\/embed\/vid000/);
+    await open('vid001');
+    assert.match(await page.locator('#ytPlayer').getAttribute('src'), /youtube\.com\/embed\/vid001/);
+    assert.equal(loads, 2, 'the blocked API is requested only once on the reloaded page');
+  } finally {
+    await page.close();
+  }
+}
 
 async function verifyLiveListing(browser) {
   const admin = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -330,11 +416,20 @@ async function verifyLiveListing(browser) {
           return `<a class="site-section-tab" href="/media/official?tab=${key}${sub ? '&amp;era=' + sub : ''}" ${current ? 'aria-current="page"' : ''} ${trigger ? 'data-media-subtab-trigger aria-expanded="false"' : ''} ${trigger && current ? 'aria-controls="mediaSubtabMenu"' : ''}>${label}</a>`;
         };
         const tabs = `<div class="media-tab-bar"><nav class="site-section-tabs media-tabs">${link('all', '전체')}${link('mv', 'MV')}${link('signal', 'SIGNAL')}</nav>` +
-          (tab === 'signal' ? `<div class="header-dropdown media-subtabs" id="mediaSubtabMenu" hidden>${link('signal', '전체', '')}${link('signal', '도쿄 HAUS', 'allHaus')}</div>` : '') + '</div>';
+          (tab === 'signal' ? `<div class="header-dropdown media-subtabs" id="mediaSubtabMenu" hidden>${link('signal', '전체', '')}${link('signal', '도쿄 HAUS', 'allHaus')}${link('signal', '가평 HAUS', 'gapyeong')}${link('signal', '기타', 'other')}</div>` : '') + '</div>';
+        const eras = url.searchParams.getAll('era').map(key => `<input type="hidden" name="era" value="${key}">`).join('');
+        const query = url.searchParams.get('q') || '';
+        const from = url.searchParams.get('from') || '';
+        const oldest = url.searchParams.get('sort') === 'oldest';
         const body = html.replace('<main class="media-shell">', `<main class="media-shell" data-catalog-revision="${revision}" data-current-page="1">`)
           .replace('<section class="media-filters">', '<section class="media-filters">' + tabs)
           .replace('<input type="hidden" name="tab" value="all">',
-            `<input type="hidden" name="tab" value="${tab}">${era ? `<input type="hidden" name="era" value="${era}">` : ''}`)
+            `<input type="hidden" name="tab" value="${tab}">${eras}<input name="q" value="${query}">` +
+            `<a class="ar-reset" href="/media/official?tab=${tab}" ${era || query || oldest ? '' : 'hidden'}>초기화</a>`)
+          .replace('<option value="oldest">', oldest ? '<option value="oldest" selected>' : '<option value="oldest">')
+          .replace('name="from" value=""', `name="from" value="${from}"`)
+          .replace('class="ar-date-filter"', from ? 'class="ar-date-filter is-filtered"' : 'class="ar-date-filter"')
+          .replace('>전체 기간</span>', `>${from || '전체 기간'}</span>`)
           .replace('<h2>유튜브 아카이브</h2>', `<h2>${scope}</h2><p class="live-listing-title">${title}</p>`);
         if (tab === 'mv' && url.searchParams.has('partial')) await slowResponse;
         return route.fulfill({ contentType: 'text/html', body }).catch(() => {});
@@ -356,6 +451,44 @@ async function verifyLiveListing(browser) {
     await admin.getByRole('heading', { name: 'SIGNAL 전체' }).waitFor();
     await admin.goForward();
     await admin.getByRole('heading', { name: '도쿄 HAUS 목록' }).waitFor();
+    assert.equal(documents, 2);
+
+    await admin.locator('nav.media-tabs [aria-current]').click();
+    await admin.getByRole('link', { name: '가평 HAUS' }).click();
+    await admin.waitForURL(/era=gapyeong/);
+    await admin.locator('#mediaFilterForm [name=q]').fill('SIGNAL');
+    await admin.locator('#mediaFilterForm .ar-sort-trigger').click();
+    await admin.locator('#mediaFilterForm .ar-sort-option[data-value=oldest]').click();
+    await admin.waitForURL(/sort=oldest/);
+    await admin.locator('#mediaFilterForm [name=from]').evaluate(input => {
+      input.value = '2026-10-01';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await admin.waitForURL(/from=2026-10-01/);
+    const dateLabel = admin.locator('#mediaFilterForm [data-date-toggle] .truncate');
+    assert.equal(await dateLabel.innerText(), '2026-10-01');
+    const filtered = admin.url();
+    assert.deepEqual(new URL(filtered).searchParams.getAll('era'), ['allHaus', 'gapyeong']);
+    await admin.locator('.ar-reset').click();
+    await admin.waitForURL('https://live-media.test/media/official?tab=signal');
+    assert.equal(await admin.locator('#mediaSubtabMenu').isVisible(), true);
+    assert.equal(await admin.locator('#mediaSubtabMenu [aria-current]').innerText(), '전체');
+    assert.equal(await admin.locator('#mediaFilterForm [name=era]').count(), 0);
+    assert.equal(await admin.locator('#mediaFilterForm [name=q]').inputValue(), '');
+    assert.equal(await admin.locator('#mediaSort').inputValue(), 'latest');
+    assert.equal(await admin.locator('#mediaFilterForm [name=from]').inputValue(), '');
+    assert.equal(await dateLabel.innerText(), '전체 기간');
+    assert.equal(await admin.locator('#mediaFilterForm .ar-date-filter.is-filtered').count(), 0);
+    await admin.goBack();
+    await admin.locator('#mediaSubtabMenu [aria-pressed=true]').first().waitFor({ state: 'attached' });
+    assert.equal(admin.url(), filtered);
+    assert.equal(await admin.locator('#mediaFilterForm [name=era]').count(), 2);
+    assert.equal(await admin.locator('#mediaFilterForm [name=q]').inputValue(), 'SIGNAL');
+    assert.equal(await admin.locator('#mediaSort').inputValue(), 'oldest');
+    assert.equal(await admin.locator('#mediaFilterForm [name=from]').inputValue(), '2026-10-01');
+    assert.equal(await dateLabel.innerText(), '2026-10-01');
+    await admin.goForward();
+    await admin.getByRole('heading', { name: 'SIGNAL 전체' }).waitFor();
     assert.equal(documents, 2);
 
     await admin.evaluate(() => {
@@ -487,6 +620,29 @@ async function verifyLongFormDelete(browser, artifactDir) {
     const deleteButton = page.getByRole('button', { name: '테스트 영상 삭제' });
     await deleteButton.waitFor();
     await page.locator('.media-card').screenshot({ path: path.join(artifactDir, 'long-form-delete-mobile.png') });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const foot = page.locator('.media-card__foot');
+    await foot.evaluate(node => {
+      node.querySelector('.media-card__views').textContent = '조회수 1,234,567';
+      node.querySelector('.media-card__meta').insertAdjacentHTML('beforeend', '<span class="media-card__date">2026.12.19</span>');
+    });
+    for (const cols of ['3', '4', '5']) {
+      await page.locator('.media-grid').evaluate((grid, value) => { grid.dataset.cols = value; }, cols);
+      await foot.scrollIntoViewIfNeeded();
+      const sizes = await foot.evaluate(node => {
+        const button = node.querySelector('button');
+        return [node.scrollWidth <= node.clientWidth, getComputedStyle(button).fontSize,
+          button.offsetHeight, node.querySelector('form button').offsetHeight];
+      });
+      assert.deepEqual(sizes, cols === '3' ? [true, '12px', 32, 32] : [true, '11px', 26, 26]);
+    }
+    await page.setViewportSize({ width: 961, height: 900 });
+    assert.ok(await foot.evaluate(node => {
+      const actions = node.querySelector('.media-card__actions').getBoundingClientRect();
+      const views = node.querySelector('.media-card__views').getBoundingClientRect();
+      return actions.left >= views.right || actions.top >= views.bottom;
+    }));
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => {
       document.querySelector('nav.media-tabs').dataset.retained = 'true';
     });
@@ -635,8 +791,12 @@ async function verifyShortsDelete(browser, artifactDir) {
     await player.waitFor({ state: 'hidden' });
     await edit.waitFor();
     assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
-    await edit.getByRole('button', { name: '닫기' }).click();
+    await edit.getByRole('button', { name: '저장' }).focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await edit.getByRole('button', { name: '닫기' }).evaluate(el => document.activeElement === el));
+    await page.keyboard.press('Escape');
     await edit.waitFor({ state: 'hidden' });
+    assert.ok(await opener.evaluate(el => document.activeElement === el));
     assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
     await opener.click();
     await player.getByRole('button', { name: '수정', exact: true }).click();
@@ -692,7 +852,7 @@ async function verifyMediaManagement(browser, artifactDir) {
         <input id="mediaAddUrl" name="youtubeId"><input id="mediaAddTitle" name="title">
         <select id="mediaAddTab" name="tab"><option value="music">음방</option><option value="shorts">Shorts</option></select>
         <label data-subsection-field><select id="mediaAddSub" name="subsection"></select></label>
-        <span id="mediaAddStatus" role="status"></span>`)
+        <span id="mediaAddStatus" role="status"></span><p data-media-status role="status" hidden></p>`)
       .replace(mediaScript, () => partial + '<script type="application/json" id="mediaNavChoices">' +
         JSON.stringify(choices) + '</script><script>' + read('js/site-tab-manager.js') + '</script>' + mediaScript);
   }
@@ -772,9 +932,28 @@ async function verifyMediaManagement(browser, artifactDir) {
     await page.locator('#mediaAddOpen').click();
     const form = page.locator('#mediaAddForm');
     await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mediaAddUrl');
+    await form.locator('button[type=submit]').click();
+    assert.equal(await form.locator('#mediaAddUrl').getAttribute('aria-invalid'), 'true');
+    assert.match(await form.locator('#mediaAddStatus').textContent(), /URL/);
+    assert.equal(posted.length, 0);
+    await form.locator('button[type=submit]').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mediaAddUrl');
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await form.locator('button[type=submit]').evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert.ok(await form.isHidden());
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mediaAddOpen');
+    await page.locator('#mediaAddOpen').click();
+    assert.equal(await form.locator('#mediaAddUrl').getAttribute('aria-invalid'), null);
     await form.locator('#mediaAddTab').selectOption('shorts');
     const subTrigger = form.locator('.media-sub-multi__trigger');
     const subMenu = form.locator('[data-subsection-menu]');
+    await subTrigger.click();
+    await page.keyboard.press('Escape');
+    assert.ok(await subMenu.isHidden());
+    assert.ok(await form.isVisible());
     await subTrigger.click();
     await subMenu.getByRole('option', { name: '챌린지' }).click();
     await subMenu.getByRole('option', { name: '미리보기' }).click();
@@ -806,7 +985,7 @@ async function verifyMediaManagement(browser, artifactDir) {
     await form.locator('#mediaAddUrl').fill('ccccccccccc');
     await form.locator('#mediaAddTitle').fill('실패 후 입력 유지');
     await form.locator('button[type=submit]').click();
-    await page.getByText('등록할 수 없습니다.').waitFor();
+    await form.locator('[data-media-status].is-error').filter({ hasText: '등록할 수 없습니다.' }).waitFor();
     assert.equal(await form.locator('#mediaAddTitle').inputValue(), '실패 후 입력 유지');
     assert.equal(posted.length, 3);
   } finally {
@@ -924,6 +1103,7 @@ ${read('css/media-page.css')}
       (process.platform !== 'win32' && fs.existsSync('/opt/cursor/artifacts')
         ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui'));
     fs.mkdirSync(artifactDir, { recursive: true });
+    await verifyMediaPlayerAndTitle(browser, artifactDir);
     await verifyLiveListing(browser);
     await verifyMediaSearchDisclosure(browser);
     await verifyLongFormDelete(browser, artifactDir);
@@ -935,6 +1115,7 @@ ${read('css/media-page.css')}
     const memberLookupPending = new Promise((resolve) => { releaseMemberLookup = resolve; });
     const memberLookups = [];
     const deletes = [];
+    await page.route('https://www.youtube.com/**', route => route.fulfill({ status: 204 }));
     await page.route('https://media.test/**', async (route) => {
       const url = route.request().url();
       if (url.endsWith('/media/official/new') || new URL(url).pathname.endsWith('/edit')) {
@@ -1277,6 +1458,17 @@ ${read('css/media-page.css')}
     assert.equal(await page.locator('#ytModalHeading .media-member-link').getAttribute('href'), '/about/members/5');
     assert.equal(await page.locator('#ytModalDesc .media-member-link').count(), 1);
     assert.equal(await page.locator('#ytModal a[href^="/about/albums/"]').count(), 0);
+    const previousViewport = page.viewportSize();
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      const edit = await page.locator('#ytModalEdit').boundingBox();
+      const remove = await page.locator('#ytModalDelete button').boundingBox();
+      assert.equal(edit.y, remove.y);
+      assert.equal(edit.height, remove.height);
+      assert.ok(edit.x + edit.width < remove.x && remove.x + remove.width <= width);
+      assert.ok(edit.width > remove.width && edit.width < remove.width * 1.4);
+    }
+    await page.setViewportSize(previousViewport);
     const smallCastWidth = (await page.locator('#ytModalMembers .unit-member-chip').first().boundingBox()).width;
     assert.ok((await page.locator('#ytModalUnit').boundingBox()).y >=
       (await page.locator('#ytModalMembers').boundingBox()).y + (await page.locator('#ytModalMembers').boundingBox()).height);

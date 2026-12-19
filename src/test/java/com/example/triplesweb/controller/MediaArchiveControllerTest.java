@@ -217,6 +217,11 @@ class MediaArchiveControllerTest {
 
     @Test
     void pagesArchiveAndLimitsVisibleCards() throws Exception {
+        Artist artist = new Artist();
+        artist.setName("윤서연");
+        artist.setEngName("SeoYeon");
+        artist.setProfileImage("/portrait.png");
+        when(artistRepository.findAll()).thenReturn(List.of(artist));
         String first = mvc.perform(get("/media/official"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("@triplescosmos")))
@@ -244,6 +249,15 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-short__actions [data-media-edit]").eachAttr("data-tab"))
                 .containsOnly("shorts");
         assertThat(document.select("#mediaAddModal")).hasSize(1);
+        for (String mode : List.of("Add", "Edit")) {
+            var form = document.selectFirst("#media" + mode + "Form");
+            assertThat(form).isNotNull();
+            assertThat(form.select(".ar-dialog-body > .ar-date-field:first-child [name=publishedOn]")).hasSize(1);
+            assertThat(form.select(".member-portrait-picker [data-keep-option=true]")).hasSize(1);
+            assertThat(form.select("[data-unit-checks], [data-artist-inputs]")).hasSize(2);
+            assertThat(form.select(".ar-dialog-foot [role=status]")).hasSize(1);
+            assertThat(form.select("textarea[name=description]")).hasSize(mode.equals("Edit") ? 1 : 0);
+        }
         assertThat(document.select("#mediaAddOpen.ar-submit")).hasSize(1);
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
         assertThat(document.select("#mediaPickMini")).hasSize(1);
@@ -324,7 +338,31 @@ class MediaArchiveControllerTest {
                 .contains("앵콜")
                 .contains("encore")
                 .contains("단체");
-        assertThat(html).contains("유닛에 없는 멤버가 있으면 그 유닛 멤버로 바꿉니다.");
+        assertThat(html).contains("출연하지 않은 멤버만 빼 주세요.");
+    }
+
+    @Test
+    void urlIsNeverSavedAsATitleAndEditCanExplicitlyReplaceIt() throws Exception {
+        String id = "WK2zXhyFK3E";
+        String url = "https://www.youtube.com/watch?v=" + id + "&feature=youtu.be";
+        when(media.makeYoutubeInfo(id)).thenReturn(java.util.Map.of("title", "", "ok", false));
+        mvc.perform(post("/media/official/new").param("youtubeId", url).param("title", url)
+                        .param("duration", "4:00").param("views", "12").param("publishedOn", "2026-12-01")
+                        .param("tab", "behind").header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isBadRequest()).andExpect(content().string(containsString("제목을 직접 입력하세요")));
+        verify(media, never()).registerMedia(any(), any(), any());
+        when(media.makeYoutubeInfo(id)).thenReturn(java.util.Map.of("title", "새 제목", "ok", true));
+        mvc.perform(post("/media/official/new").param("youtubeId", url).param("title", url)
+                        .param("tab", "behind").header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        verify(media).registerMedia(org.mockito.ArgumentMatchers.eq("behind"),
+                org.mockito.ArgumentMatchers.argThat(form -> id.equals(form.getYoutubeId()) && "새 제목".equals(form.getTitle())),
+                org.mockito.ArgumentMatchers.eq(""));
+        when(media.updateDetails(id, null, null, "", "behind", null, "새 제목")).thenReturn(true);
+        mvc.perform(post("/media/official/" + id + "/edit").param("title", url).param("tab", "behind")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        verify(media).updateDetails(id, null, null, "", "behind", null, "새 제목");
     }
 
     @Test
@@ -887,6 +925,7 @@ class MediaArchiveControllerTest {
                 .containsExactly(oldest.getTitle(), newer.getTitle());
         assertThat(document.select("#mediaFilterForm input[name=tab]").val()).isEqualTo("signal");
         assertThat(document.select("#mediaFilterForm input[name=era]").val()).isEqualTo("allHaus");
+        assertThat(document.select(".ar-reset").attr("href")).isEqualTo("/media/official?tab=signal");
         assertThat(document.select("#mediaFilterForm input[name=kind], .media-shorts")).isEmpty();
         assertThat(document.getElementById("mediaCatalog").data()).contains("\"signalEra\":\"allHaus\"");
     }
@@ -918,7 +957,7 @@ class MediaArchiveControllerTest {
                 .hasSize(2).allMatch(input -> "collaboration".equals(input.val()));
         assertThat(document.select(".ar-pager-num").eachAttr("href"))
                 .allSatisfy(href -> assertThat(href).contains("shortsCategory=collaboration", "q=Episode"));
-        assertThat(document.select(".ar-reset").attr("href")).isEqualTo("/media/official?tab=shorts&shortsCategory=collaboration");
+        assertThat(document.select(".ar-reset").attr("href")).isEqualTo("/media/official?tab=shorts");
 
         for (String[] scope : List.of(
                 new String[]{"signal-preview", "Episode #SIGNAL_261124"},

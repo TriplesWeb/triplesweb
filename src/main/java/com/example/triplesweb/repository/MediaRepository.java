@@ -1,12 +1,10 @@
 package com.example.triplesweb.repository;
 
 import com.example.triplesweb.entity.Media;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -55,21 +53,24 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @Query("select m.youtubeId from Media m order by m.id asc")
     List<String> findAllYoutubeIds();
 
+    @Query("""
+            select m from Media m where m.artists is empty
+              and not exists (select r from MediaRemoval r where r.youtubeId = lower(m.youtubeId))
+            order by m.publishedOn desc, m.id desc
+            """)
+    List<Media> findEmptyCast();
+
     List<Media> findByYoutubeIdIn(Collection<String> youtubeIds);
 
-    @EntityGraph(attributePaths = "artists")
-    @Query("select m from Media m where m.youtubeId in :ids")
-    List<Media> findCastBackfillRows(@Param("ids") Collection<String> ids);
+    /** 복수 속탭은 호출부에서 펼친다. 같은 조합에서 가장 최근 공개일만 필요하다. */
+    @Query("select m.tab, m.subsection, max(m.publishedOn) from Media m where m.publishedOn is not null group by m.tab, m.subsection")
+    List<Object[]> latestPublications();
 
     long countByTab(String tab);
 
     Optional<Media> findByTabAndYoutubeIdIgnoreCase(String tab, String youtubeId);
 
     Optional<Media> findByYoutubeIdIgnoreCase(String youtubeId);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select m from Media m where m.id = :id")
-    Optional<Media> findReviewRowForUpdate(@Param("id") long id);
 
     void deleteByTabAndYoutubeIdIgnoreCase(String tab, String youtubeId);
 

@@ -15,7 +15,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.text.NumberFormat;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -46,7 +45,7 @@ class MediaViewCountServiceTest {
                 .youtubeId("abcdefghijk")
                 .tab("mv")
                 .mediaTitle("제목")
-                .mediaDur("3:11")
+                .mediaDur("3:00")
                 .viewCount(10L)
                 .build();
         when(mediaRepository.findAllYoutubeIds()).thenReturn(List.of("abcdefghijk"));
@@ -62,8 +61,8 @@ class MediaViewCountServiceTest {
         service.refreshIfDue();
 
         assertThat(media.getViewCount()).isEqualTo(3456L);
-        assertThat(media.getPublishedOn()).isEqualTo(LocalDate.of(2024, 5, 6));
-        assertThat(media.getMediaDur()).isEqualTo("3:11");
+        assertThat(media.getPublishedOn()).isNull();
+        assertThat(media.getMediaDur()).isEqualTo("3:00");
         verify(youtube, times(1)).fetchLive(any());
         verify(mediaCatalogCache).refreshAllInBackground();
     }

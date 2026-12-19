@@ -19,7 +19,7 @@ class MediaShortsPolicyTest {
     void requiresMoreThanTenThousandEvenWithGroupTagsOrOfficialChannelNames() {
         MediaShortsPolicy policy = policy(mock(YoutubeDataApiClient.class));
         var videos = List.of(
-                video("own", "official", "논란이 생긴 Fanmade", ""),
+                video("own", "official", "코토네 챌린지", ""),
                 video("playlist", "large", "제목만 있는 영상", ""),
                 video("edge", "publisher", "코토네 챌린지", "#TripleS"),
                 video("small-english", "small", "코토네", "tripleS와 함께"),
@@ -53,7 +53,7 @@ class MediaShortsPolicyTest {
         audienceWithShow.put(bank, new ChannelAudience(0, "", false));
 
         assertThat(policy.eligible(videos, Set.of("playlist"), Set.of("코토네"), audience))
-                .containsExactlyInAnyOrder("own", "playlist");
+                .containsExactly("own");
         assertThat(policy.evaluate(withReady, Set.of("playlist"), Set.of("코토네"), audienceWithShow))
                 .containsEntry("english-title", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
                 .containsEntry("edge", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
@@ -62,7 +62,7 @@ class MediaShortsPolicyTest {
                 .containsEntry("low-ready", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS)
                 .containsEntry("missing-audience", MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED)
                 .containsEntry("hidden-ready", MediaShortsPolicy.Decision.AUDIENCE_UNAVAILABLE);
-        assertThat(policy.evaluate(List.of(videos.get(0)), Set.of(), Set.of(),
+        assertThat(policy.evaluate(List.of(videos.get(0)), Set.of(), Set.of("코토네"),
                 Map.of("official", new ChannelAudience(10_000, ""))))
                 .containsEntry("own", MediaShortsPolicy.Decision.LOW_SUBSCRIBERS);
     }
@@ -104,7 +104,7 @@ class MediaShortsPolicyTest {
                 .isEqualTo(MediaShortsPolicy.Decision.OTHER_IDOL);
         assertThat(policy.admit(video("open-short", "large", "정혜린 " + both, both), true, Set.of(), names, Set.of(), Set.of()))
                 .isEqualTo(MediaShortsPolicy.Decision.UNDESIGNATED_SHORT);
-        assertThat(policy.admit(video("official-free", "official", "하이라이트", ""), true, Set.of(), names, Set.of(), Set.of()))
+        assertThat(policy.admit(video("official-free", "official", "하이라이트", ""), false, Set.of(), names, Set.of(), Set.of()))
                 .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         assertThat(policy.admit(video("plain-long", "large", "트리플에스 코토네 tripleS 무대", "본문 표기"), false, Set.of(), names, Set.of(), Set.of()))
                 .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
@@ -151,6 +151,22 @@ class MediaShortsPolicyTest {
             assertThat(policy.admit(video("plain-long", "large", "트리플에스 코토네 tripleS 무대", "본문"), false, Set.of(), names, Set.of(), Set.of()))
                     .as("run %s long", run).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         }
+    }
+
+    @Test
+    void onlyGroupMarksAreOptionalForOfficialUploads() {
+        var policy = policy(mock(YoutubeDataApiClient.class));
+        Set<String> members = Set.of("서아");
+        for (String title : List.of("서아 직캠", "서아 팬캠", "서아 비공식", "서아 루머", "서아 @IVEofficial", "챌린지")) {
+            assertThat(policy.admit(video("id", "official", title, ""), true, Set.of("id"), members, Set.of(), Set.of()))
+                    .as(title).isNotEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        }
+        assertThat(policy.admit(video("joint", "channel", "tripleS와 IVE 합동 무대", "#트리플에스"),
+                false, Set.of(), members, Set.of(), Set.of())).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(policy.admit(video("fan", "official", "Fan Meeting", ""),
+                false, Set.of(), members, Set.of(), Set.of())).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(MediaShortsPolicy.hasBothGroupMarks("#트리플에스", "#triples")).isFalse();
+        assertThat(MediaShortsPolicy.hasBothGroupMarks("트리플에스", "#tripleS")).isTrue();
     }
 
     private static MediaShortsPolicy policy(YoutubeDataApiClient youtube) {

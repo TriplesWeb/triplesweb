@@ -70,6 +70,51 @@ class MediaNavServiceTest {
         assertThat(fancam.getLabel()).isEqualTo("팬캠");
         verify(media, never()).moveTabToPool(any(), any());
         verify(media, never()).clearSubsection(any(), any());
+        verify(media, never()).findAll();
+        verify(media, never()).saveAll(any());
+    }
+
+    @Test
+    void creatingATabDoesNotTouchExistingVideos() {
+        ready();
+
+        service.createTab("새 탭");
+
+        verify(media, never()).findAll();
+        verify(media, never()).saveAll(any());
+        verify(media, never()).moveTabToPool(any(), any());
+        verify(media, never()).clearSubsection(any(), any());
+    }
+
+    @Test
+    void creatingASubsectionDoesNotTouchExistingVideos() {
+        ready();
+        when(tabs.findById("fancam")).thenReturn(Optional.of(tab("fancam", "직캠")));
+
+        service.createSubsection("fancam", "새 분류");
+
+        verify(media, never()).findAll();
+        verify(media, never()).saveAll(any());
+        verify(media, never()).moveTabToPool(any(), any());
+        verify(media, never()).clearSubsection(any(), any());
+    }
+
+    @Test
+    void renamingASubsectionLeavesVideosWhereTheyAre() {
+        ready();
+        when(tabs.findById("fancam")).thenReturn(Optional.of(tab("fancam", "직캠")));
+        MediaNavSubsection solo = new MediaNavSubsection();
+        solo.setId(new MediaNavSubsectionId("fancam", "solo"));
+        solo.setLabel("개인");
+        when(subsections.findById(new MediaNavSubsectionId("fancam", "solo"))).thenReturn(Optional.of(solo));
+
+        service.renameSubsection("fancam", "solo", "솔로");
+
+        assertThat(solo.getLabel()).isEqualTo("솔로");
+        verify(media, never()).findAll();
+        verify(media, never()).saveAll(any());
+        verify(media, never()).moveTabToPool(any(), any());
+        verify(media, never()).clearSubsection(any(), any());
     }
 
     @Test
@@ -79,8 +124,9 @@ class MediaNavServiceTest {
 
         service.deleteTab("fancam");
 
-        verify(media, never()).moveTabToPool(any(), any());
-        verify(media).findAll();
+        verify(media).moveTabToPool("fancam", MediaNavService.POOL);
+        verify(media, never()).findAll();
+        verify(media, never()).saveAll(any());
         verify(subsections).deleteByIdTabKey("fancam");
         verify(tabs).deleteById("fancam");
         verify(cache).evictAndWarm();
@@ -97,8 +143,9 @@ class MediaNavServiceTest {
 
         service.deleteSubsection("fancam", "solo");
 
-        verify(media, never()).clearSubsection(any(), any());
-        verify(media).findAll();
+        verify(media).clearSubsection("fancam", "solo");
+        verify(media).findByTabOrderBySortOrderAscIdAsc("fancam");
+        verify(media, never()).findAll();
         verify(media, never()).moveTabToPool(any(), any());
         verify(subsections).deleteById(new MediaNavSubsectionId("fancam", "solo"));
     }
@@ -115,18 +162,18 @@ class MediaNavServiceTest {
     }
 
     @Test
-    void deletingATabRehomesVideosByTheRemainingKeywords() {
+    void deletingATabDoesNotReclassifyVideosByKeyword() {
         ready();
         when(tabs.findById("fancam")).thenReturn(Optional.of(tab("fancam", "직캠")));
-        when(tabs.findAllByOrderBySortOrderAsc()).thenReturn(List.of(tab("mv", "뮤비")));
-        when(subsections.findByIdTabKeyOrderBySortOrderAsc("mv")).thenReturn(List.of());
         Media video = Media.builder().youtubeId("abc").tab("fancam").mediaTitle("Rising MV").channelId("UCfan").build();
         when(media.findAll()).thenReturn(List.of(video));
 
         service.deleteTab("fancam");
 
-        assertThat(video.getTab()).isEqualTo("mv");
-        verify(media).saveAll(List.of(video));
+        verify(media).moveTabToPool("fancam", MediaNavService.POOL);
+        verify(media, never()).findAll();
+        verify(media, never()).saveAll(any());
+        assertThat(video.getTab()).isEqualTo("fancam");
     }
 
     @Test
