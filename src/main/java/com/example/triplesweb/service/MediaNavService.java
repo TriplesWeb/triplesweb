@@ -6,14 +6,11 @@ import com.example.triplesweb.entity.MediaNavSubsection;
 import com.example.triplesweb.entity.MediaNavSubsectionId;
 import com.example.triplesweb.entity.MediaNavTab;
 import com.example.triplesweb.media.MediaCatalogCache;
-import com.example.triplesweb.media.MediaKeywordPlacement;
-import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.repository.MediaNavMetaRepository;
 import com.example.triplesweb.repository.MediaNavSubsectionRepository;
 import com.example.triplesweb.repository.MediaNavTabRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -26,13 +23,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.text.Normalizer;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 
 /**
  * 공식 미디어 탭과 속탭 이름. 속탭 '전체'는 행이 아니라 탭을 연 상태다.
- * 탭이나 속탭 제목이 바뀌거나 사라지면 자동 수집 영상은 키워드로 다시 나눈다.
- * 맞는 탭이 없으면 pool에 두고, 관리자가 직접 분류한 영상은 그대로 둔다.
+ * 탭·속탭을 만들거나 이름을 바꿔도 이미 저장된 영상 분류는 그대로 둔다.
+ * 탭을 지우면 그 탭 영상만 pool로 옮기고, 속탭만 지우면 상위 탭은 두고 그 속탭만 비운다.
  */
 @Service
 @RequiredArgsConstructor
@@ -72,8 +68,6 @@ public class MediaNavService {
     private final MediaRepository mediaRepository;
     private final MediaCatalogCache catalogCache;
 
-    @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
-    private String officialChannelId = "UCJnL-TBcsYrF2SLs7tmiC8Q";
     private static final class CachedNav {
         private volatile NavState state;
     }
@@ -209,7 +203,6 @@ public class MediaNavService {
         row.setSortOrder(nextTabOrder());
         tabs.save(row);
         navigationChanged();
-        rehomeAutomatic();
         return new TabDef(key, name, badgeColor, null, null, null, List.of());
     }
 
@@ -222,19 +215,16 @@ public class MediaNavService {
     public void updateTab(String key, String label, String color) {
         ensureReady();
         MediaNavTab row = requireTab(key);
-        boolean renamed = false;
         if (label != null) {
             String name = requireLabel(label);
             if (!fold(row.getLabel()).equals(fold(name))) {
                 rejectDuplicateLabel(name, key, null);
                 row.setLabel(name);
-                renamed = true;
             }
         }
         if (color != null) row.setColor(requireColor(color));
         tabs.save(row);
         navigationChanged();
-        if (renamed) rehomeAutomatic();
     }
 
     @Transactional
@@ -243,8 +233,8 @@ public class MediaNavService {
         requireTab(key);
         subsections.deleteByIdTabKey(key);
         tabs.deleteById(key);
+        mediaRepository.moveTabToPool(key, POOL);
         navigationChanged();
-        rehomeAutomatic();
     }
 
     @Transactional
@@ -273,13 +263,23 @@ public class MediaNavService {
         row.setSortOrder(nextSubOrder(tabKey));
         subsections.save(row);
         navigationChanged();
-        rehomeAutomatic();
         return new SubDef(key, name, badgeColor);
+    }
+
+    /** 시즌명은 배지전쟁 등 다른 탭과 겹칠 수 있다. 신규 수집에서는 이 탭 안에서만 검사한다. */
+    @Transactional
+    public String ensureSecretSeason(String tabKey, String label) {
+        if (!"시즌3".equals(label) && !"시즌4".equals(label)) throw new IllegalArgumentException("시즌 이름 오류");
+        return ensureSubsectionLabel(tabKey, label, true);
     }
 
     /** 배지전쟁 회차처럼 영상 제목에서 나온 속탭이 없으면 만든다. */
     @Transactional
     public String ensureSubsectionLabel(String tabKey, String label) {
+        return ensureSubsectionLabel(tabKey, label, false);
+    }
+
+    private String ensureSubsectionLabel(String tabKey, String label, boolean season) {
         String name = requireLabel(label);
         ensureReady();
         requireTab(tabKey);
@@ -287,7 +287,7 @@ public class MediaNavService {
         for (MediaNavSubsection sub : orderedSubsections(tabKey)) {
             if (sub.getLabel() != null && fold(sub.getLabel()).equals(folded)) return sub.getId().getSubKey();
         }
-        rejectDuplicateLabel(name, null, null);
+        if (!season) rejectDuplicateLabel(name, null, null);
         MediaNavTab tab = requireTab(tabKey);
         if (tab.getSubParam() == null || tab.getSubParam().isBlank()) {
             tab.setSubParam("sub");
@@ -316,19 +316,16 @@ public class MediaNavService {
         rejectWhole(subKey);
         ensureReady();
         MediaNavSubsection row = requireSub(tabKey, subKey);
-        boolean renamed = false;
         if (label != null) {
             String name = requireLabel(label);
             if (!fold(row.getLabel()).equals(fold(name))) {
                 rejectDuplicateLabel(name, tabKey, subKey);
                 row.setLabel(name);
-                renamed = true;
             }
         }
         if (color != null) row.setColor(requireColor(color));
         subsections.save(row);
         navigationChanged();
-        if (renamed) rehomeAutomatic();
     }
 
     @Transactional
@@ -370,8 +367,8 @@ public class MediaNavService {
         ensureReady();
         requireSub(tabKey, subKey);
         subsections.deleteById(new MediaNavSubsectionId(tabKey, subKey));
+        releaseDeletedSubsection(tabKey, subKey);
         navigationChanged();
-        rehomeAutomatic();
     }
 
     public static List<TabDef> defaults() {
@@ -436,42 +433,35 @@ public class MediaNavService {
         }
     }
 
-    private void rehomeAutomatic() {
-        NavState current = state();
-        if (!current.ready()) return;
-        List<MediaKeywordPlacement.Tab> view = new ArrayList<>();
-        for (TabDef tab : current.tabs()) {
-            List<MediaKeywordPlacement.Sub> subs = new ArrayList<>();
-            for (SubDef sub : tab.subsections()) subs.add(new MediaKeywordPlacement.Sub(sub.key(), sub.label()));
-            view.add(new MediaKeywordPlacement.Tab(tab.key(), tab.label(), List.copyOf(subs)));
-        }
+    /** 지운 속탭에 들어 있던 영상만 상위 탭에 두고 그 속탭을 뺀다. 관리자 분류도 같다. */
+    private void releaseDeletedSubsection(String tabKey, String subKey) {
+        mediaRepository.clearSubsection(tabKey, subKey);
         List<Media> changed = new ArrayList<>();
-        for (Media media : mediaRepository.findAll()) {
-            if (media.isAdminClassified()) continue;
-            boolean official = officialChannelId != null && officialChannelId.equals(media.getChannelId());
-            boolean shorts = MediaTab.SHORTS.getKey().equals(media.getTab());
-            MediaKeywordPlacement.Destination dest = MediaKeywordPlacement.place(
-                    new MediaKeywordPlacement.Facts(media.getMediaTitle(), media.getChannelId(), official, shorts,
-                            media.getPublishedOn()), view);
-            if (dest.newSubsectionLabel() != null && dest.tab() != null) {
-                String created = ensureSubsectionLabel(dest.tab(), dest.newSubsectionLabel());
-                dest = MediaKeywordPlacement.Destination.of(dest.tab(), created);
-                forgetCache();
-            }
-            String tab = dest.tab() == null ? POOL : dest.tab();
-            String subsection = POOL.equals(tab) ? null : dest.storedSubsection();
-            if (tab.equals(media.getTab()) && sameSubsection(subsection, media.getSubsection())) continue;
-            media.setTab(tab);
-            media.setSubsection(subsection);
+        for (Media media : mediaRepository.findByTabOrderBySortOrderAscIdAsc(tabKey)) {
+            String next = withoutSubsection(media.getSubsection(), subKey);
+            if (next == null) continue;
+            media.setSubsection(next);
             changed.add(media);
         }
-        if (changed.isEmpty()) return;
-        mediaRepository.saveAll(changed);
-        catalogCache.evictAndWarm();
+        if (!changed.isEmpty()) mediaRepository.saveAll(changed);
     }
 
-    private static boolean sameSubsection(String left, String right) {
-        return Objects.equals(blankToNull(left), blankToNull(right));
+    /** 쉼표로 이은 속탭에서 지운 키만 뺀다. 해당 없으면 null. */
+    private static String withoutSubsection(String stored, String subKey) {
+        if (stored == null || stored.isBlank() || stored.equals(subKey) || !stored.contains(",")) return null;
+        List<String> kept = new ArrayList<>();
+        boolean found = false;
+        for (String part : stored.split(",")) {
+            String key = part.trim();
+            if (key.isEmpty()) continue;
+            if (key.equals(subKey)) {
+                found = true;
+                continue;
+            }
+            kept.add(key);
+        }
+        if (!found) return null;
+        return kept.isEmpty() ? "" : String.join(",", kept);
     }
 
     private static String badgeKey(String label) {

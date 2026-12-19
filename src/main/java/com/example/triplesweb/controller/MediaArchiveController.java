@@ -678,6 +678,7 @@ public class MediaArchiveController {
         List<String> selected = selectedNames == null ? List.of() : selectedNames;
         List<Map<String, Object>> options = MemberPortraitOptions.fromArtists(artists, false);
         for (Map<String, Object> option : options) {
+            option.put("keepOption", true);
             option.put("active", selected.contains(String.valueOf(option.get("value"))));
         }
         return options;
@@ -1273,7 +1274,7 @@ public class MediaArchiveController {
 
     private static boolean belongsToTab(MediaDto video, String tab) {
         if (!tab.equals(video.getTab())) return false;
-        return video.isAdminClassified() || !MediaTab.SIGNAL.getKey().equals(tab)
+        return video.isAdminClassified() || video.getSubsection() != null || !MediaTab.SIGNAL.getKey().equals(tab)
                 || tab.equals(MediaTabClassifier.tabFor(video.getTitle(), video.getDuration()));
     }
 

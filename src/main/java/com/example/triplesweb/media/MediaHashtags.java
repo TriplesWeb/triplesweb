@@ -421,6 +421,19 @@ public final class MediaHashtags {
         return false;
     }
 
+    /** @IVEofficial처럼 가수명과 계정 접미사가 붙은 핸들도 검사한다. */
+    public static boolean taggedArtistAccount(String text) {
+        Matcher tags = TAG.matcher(safe(text));
+        while (tags.find()) {
+            if (tags.group().charAt(0) != '@') continue;
+            String name = tags.group(1).replaceFirst("(?i)[_-]?(?:official|music|youtube)$", "");
+            if (!mentions(name) && !isBroadcastTag(name) && (mentionsOtherKpopAct(name) || OtherIdolNames.inTitle(name))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean hasGroupOrMemberTag(String title, String description, Collection<String> memberNames) {
         for (String tag : tags(title, description)) {
             if (mentions(tag) || matchesMember(tag, memberNames)) return true;

@@ -635,8 +635,12 @@ async function verifyShortsDelete(browser, artifactDir) {
     await player.waitFor({ state: 'hidden' });
     await edit.waitFor();
     assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
-    await edit.getByRole('button', { name: '닫기' }).click();
+    await edit.getByRole('button', { name: '저장' }).focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await edit.getByRole('button', { name: '닫기' }).evaluate(el => document.activeElement === el));
+    await page.keyboard.press('Escape');
     await edit.waitFor({ state: 'hidden' });
+    assert.ok(await opener.evaluate(el => document.activeElement === el));
     assert.equal(await page.evaluate(() => window.scrollY), openingScroll);
     await opener.click();
     await player.getByRole('button', { name: '수정', exact: true }).click();
@@ -692,7 +696,7 @@ async function verifyMediaManagement(browser, artifactDir) {
         <input id="mediaAddUrl" name="youtubeId"><input id="mediaAddTitle" name="title">
         <select id="mediaAddTab" name="tab"><option value="music">음방</option><option value="shorts">Shorts</option></select>
         <label data-subsection-field><select id="mediaAddSub" name="subsection"></select></label>
-        <span id="mediaAddStatus" role="status"></span>`)
+        <span id="mediaAddStatus" role="status"></span><p data-media-status role="status" hidden></p>`)
       .replace(mediaScript, () => partial + '<script type="application/json" id="mediaNavChoices">' +
         JSON.stringify(choices) + '</script><script>' + read('js/site-tab-manager.js') + '</script>' + mediaScript);
   }
@@ -772,9 +776,28 @@ async function verifyMediaManagement(browser, artifactDir) {
     await page.locator('#mediaAddOpen').click();
     const form = page.locator('#mediaAddForm');
     await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mediaAddUrl');
+    await form.locator('button[type=submit]').click();
+    assert.equal(await form.locator('#mediaAddUrl').getAttribute('aria-invalid'), 'true');
+    assert.match(await form.locator('#mediaAddStatus').textContent(), /URL/);
+    assert.equal(posted.length, 0);
+    await form.locator('button[type=submit]').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mediaAddUrl');
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await form.locator('button[type=submit]').evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert.ok(await form.isHidden());
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mediaAddOpen');
+    await page.locator('#mediaAddOpen').click();
+    assert.equal(await form.locator('#mediaAddUrl').getAttribute('aria-invalid'), null);
     await form.locator('#mediaAddTab').selectOption('shorts');
     const subTrigger = form.locator('.media-sub-multi__trigger');
     const subMenu = form.locator('[data-subsection-menu]');
+    await subTrigger.click();
+    await page.keyboard.press('Escape');
+    assert.ok(await subMenu.isHidden());
+    assert.ok(await form.isVisible());
     await subTrigger.click();
     await subMenu.getByRole('option', { name: '챌린지' }).click();
     await subMenu.getByRole('option', { name: '미리보기' }).click();
@@ -806,7 +829,7 @@ async function verifyMediaManagement(browser, artifactDir) {
     await form.locator('#mediaAddUrl').fill('ccccccccccc');
     await form.locator('#mediaAddTitle').fill('실패 후 입력 유지');
     await form.locator('button[type=submit]').click();
-    await page.getByText('등록할 수 없습니다.').waitFor();
+    await form.locator('[data-media-status].is-error').filter({ hasText: '등록할 수 없습니다.' }).waitFor();
     assert.equal(await form.locator('#mediaAddTitle').inputValue(), '실패 후 입력 유지');
     assert.equal(posted.length, 3);
   } finally {

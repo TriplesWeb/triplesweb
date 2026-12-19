@@ -8,7 +8,6 @@ import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeOembedClient;
 import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.media.MediaCatalogCache;
-import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
@@ -20,7 +19,6 @@ import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -44,14 +42,6 @@ public class MediaService {
     private MediaNavService mediaNav;
     @Autowired
     private MediaRemovalRepository removals;
-    @Autowired
-    private MediaShortsPolicy shortsPolicy;
-
-    @Value("${youtube.channel.id:UCJnL-TBcsYrF2SLs7tmiC8Q}")
-    private String officialChannelId;
-
-    @Value("${youtube.mv.playlist-id:PLZlIsCBsz6M2cLA3F93I-snMa0sjAjAeY}")
-    private String mvPlaylistId;
 
     @Transactional(readOnly = true)
     public List<MediaDto> pageByTab(String tab, int page, int size) {
@@ -163,7 +153,7 @@ public class MediaService {
             MediaDto video = entry.getValue();
             video.setArtistNames(joinNames(names.get(entry.getKey())));
             if (!video.isAdminClassified()) localCatalog.applyTabOverride(video);
-            video.setTab(visibleTab(video.getTab(), video.getTitle(), video.isAdminClassified()));
+            video.setTab(visibleTab(video.getTab(), video.getTitle(), video.isAdminClassified() || video.getSubsection() != null));
         }
         applyAdminDescriptions(byId.values());
         List<MediaDto> merged = localCatalog.appendMissing(List.copyOf(byId.values()));
@@ -478,12 +468,13 @@ public class MediaService {
                 .viewCountFmt(NumberFormat.getInstance().format(views)).description(visibleDescription(m.getDescription()))
                 .artistNames(m.getArtistNames()).publishedOn(m.getPublishedOn()==null?"":m.getPublishedOn().toString()).build();
         if (!m.isAdminClassified()) localCatalog.applyTabOverride(dto);
-        dto.setTab(visibleTab(dto.getTab(), dto.getTitle(), m.isAdminClassified()));
+        dto.setTab(visibleTab(dto.getTab(), dto.getTitle(), m.isAdminClassified() || m.getSubsection() != null));
         return dto;
     }
 
-    private String visibleTab(String tab, String title, boolean adminClassified) {
-        String corrected = adminClassified ? tab : MediaTabClassifier.correctMvTab(tab, title);
+    /** 이미 속탭까지 정한 티저·하라메 등은 제목 끝이 MV가 아니어도 저장한 탭에 표시한다. */
+    private String visibleTab(String tab, String title, boolean classified) {
+        String corrected = classified ? tab : MediaTabClassifier.correctMvTab(tab, title);
         return mediaNav == null ? corrected : mediaNav.place(corrected);
     }
 
@@ -510,188 +501,6 @@ public class MediaService {
             joined = String.join(",", keys);
         }
         return joined.length() > 255 ? joined.substring(0, 255) : joined;
-    }
-
-    public int reclassifyStoredTabs() {
-        List<String> fetched = null;
-        if (mvPlaylistId != null && !mvPlaylistId.isBlank() && yt.hasApiKey()) {
-            fetched = yt.listUploadedVideoIds(mvPlaylistId.trim(), 0);
-        }
-        boolean enforceMvPlaylist = fetched != null;
-        Set<String> mvIds = new LinkedHashSet<>();
-        if (enforceMvPlaylist) {
-            for (String id : fetched) {
-                if (id != null && !id.isBlank()) mvIds.add(id);
-            }
-        }
-        Set<String> shortsIds = shortsFormatIds();
-        Set<String> externalMemberTags = MediaHashtags.externalMemberTags(artistRepository.findAll());
-        String external = MediaTab.EXTERNAL.getKey();
-        List<Media> all = mediaRepository.findAll();
-        var promotions = all.stream().filter(row -> !row.isAdminClassified()
-                        && !MediaNavService.POOL.equals(row.getTab()) && !MediaTab.SHORTS.getKey().equals(row.getTab())
-                        && inShortsFormat(shortsIds, row.getYoutubeId()))
-                .toList();
-        Set<String> approvedShorts = promotions.isEmpty() ? Set.of()
-                : shortsPolicy.approvedPromotions(promotions, externalMemberTags);
-        int changed = 0;
-        for (Media media : all) {
-            if (media.isAdminClassified() || MediaNavService.POOL.equals(media.getTab())) continue;
-            if (inShortsFormat(shortsIds, media.getYoutubeId())) {
-                if ((MediaTab.SHORTS.getKey().equals(media.getTab()) || approvedShorts.contains(media.getYoutubeId()))
-                        && preferShorts(media)) changed++;
-                continue;
-            }
-            String member = MediaSubsection.memberKey(media.getChannelId());
-            if (member != null) {
-                if (MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
-                if (!external.equals(media.getTab())
-                        && !MediaHashtags.qualifiesExternal(media.getMediaTitle(), media.getDescription(), externalMemberTags)) continue;
-                if ("".equals(media.getSubsection())) {
-                    if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
-                        media.setTab(MediaTab.EXTERNAL.getKey());
-                        changed++;
-                    }
-                    continue;
-                }
-                boolean rowChanged = false;
-                if (!MediaTab.EXTERNAL.getKey().equals(media.getTab())) {
-                    media.setTab(MediaTab.EXTERNAL.getKey());
-                    rowChanged = true;
-                }
-                String stored = member;
-                if (mediaNav != null && mediaNav.state().ready()) {
-                    stored = mediaNav.storedSubsection(MediaTab.EXTERNAL.getKey(), member);
-                }
-                if (stored == null) {
-                    if (media.getSubsection() != null) {
-                        media.setSubsection(null);
-                        rowChanged = true;
-                    }
-                } else if (!stored.equals(media.getSubsection())) {
-                    media.setSubsection(stored);
-                    rowChanged = true;
-                }
-                if (rowChanged) changed++;
-                continue;
-            }
-            if (media.isCuratedTab() || MediaTab.SHORTS.getKey().equals(media.getTab())) continue;
-            boolean official = MediaTabClassifier.legacyOfficial(media.getChannelId(), officialChannelId);
-            boolean musicShow = !official && MediaTabClassifier.isMusicShow(media.getMediaTitle())
-                    && !MediaTabClassifier.isFancam(media.getMediaTitle());
-            boolean inMv = enforceMvPlaylist && containsMvId(mvIds, media.getYoutubeId());
-            boolean namuExternal = MediaTab.EXTERNAL.getKey().equals(media.getTab());
-            String next = !enforceMvPlaylist && MediaTab.MV.getKey().equals(media.getTab())
-                    ? MediaTabClassifier.correctMvTab(media.getTab(), media.getMediaTitle())
-                    : MediaTabClassifier.tabFor(
-                    media.getMediaTitle(), media.getMediaDur(), official, musicShow,
-                    inMv, namuExternal, false);
-            String placed = mediaNav == null ? next : mediaNav.place(next);
-            if (placed.equals(media.getTab())) continue;
-            if (external.equals(placed)
-                    && !MediaHashtags.qualifiesExternal(media.getMediaTitle(), media.getDescription(), externalMemberTags)) continue;
-            media.setTab(placed);
-            if (MediaNavService.POOL.equals(placed)) media.setSubsection(null);
-            changed++;
-        }
-        if (changed > 0) evictCatalog();
-        return changed;
-    }
-
-    /** 쇼츠 목록은 멤버 채널·제목·MV 규칙보다 먼저 적용한다. */
-    private Set<String> shortsFormatIds() {
-        if (yt == null || !yt.hasApiKey()) return Set.of();
-        Set<String> ids = new LinkedHashSet<>();
-        List<String> channels = new ArrayList<>();
-        if (officialChannelId != null && !officialChannelId.isBlank()) channels.add(officialChannelId.trim());
-        channels.add(MediaSubsection.CHAEYEON_CHANNEL);
-        channels.add(MediaSubsection.HAYEON_CHANNEL);
-        for (String channel : channels) {
-            List<String> found = yt.listUploadFormatVideoIds(channel, true, 0);
-            if (found == null) continue;
-            for (String id : found) {
-                if (id != null && !id.isBlank()) ids.add(id);
-            }
-        }
-        return ids;
-    }
-
-    private static boolean inShortsFormat(Set<String> shortsIds, String youtubeId) {
-        return youtubeId != null && shortsIds.contains(youtubeId);
-    }
-
-    /** 쇼츠 형식이면 저장된 탭과 채연·하연 속탭보다 쇼츠 탭을 우선한다. */
-    private static boolean preferShorts(Media media) {
-        boolean rowChanged = false;
-        if (!MediaTab.SHORTS.getKey().equals(media.getTab())) {
-            media.setTab(MediaTab.SHORTS.getKey());
-            rowChanged = true;
-            if (media.getSubsection() != null) media.setSubsection(null);
-        } else if (memberSubsection(media.getSubsection())) {
-            media.setSubsection(null);
-            rowChanged = true;
-        }
-        return rowChanged;
-    }
-
-    private static boolean memberSubsection(String subsection) {
-        return "chaeyeon".equals(subsection) || "hayeon".equals(subsection);
-    }
-
-    /**
-     * 쇼츠 목록에 없는 기존 영상도 썸네일이 쇼츠 형식이면 Shorts 탭으로 보낸다.
-     * 이미지 조회는 요청 처리와 분리하고, 바뀐 행만 저장한다.
-     */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public int promoteThumbnailShorts() {
-        if (yt == null) return 0;
-        var candidates = mediaRepository.findAll().stream().filter(MediaService::thumbnailCandidate)
-                .filter(media -> yt.shortsThumbnail(media.getYoutubeId())).toList();
-        if (candidates.isEmpty()) return 0;
-        Set<String> approved = shortsPolicy.approvedPromotions(candidates,
-                MediaHashtags.externalMemberTags(artistRepository.findAll()));
-        List<Media> changed = candidates.stream().filter(media -> approved.contains(media.getYoutubeId()))
-                .filter(MediaService::preferShorts).toList();
-        if (changed.isEmpty()) return 0;
-        mediaRepository.saveAll(changed);
-        evictCatalog();
-        return changed.size();
-    }
-
-    private static boolean thumbnailCandidate(Media media) {
-        if (media == null || media.getYoutubeId() == null || media.getYoutubeId().isBlank()) return false;
-        if (media.isAdminClassified()) return false;
-        if (MediaNavService.POOL.equals(media.getTab()) || MediaTab.SHORTS.getKey().equals(media.getTab())) return false;
-        Integer seconds = MediaOrdering.durationSeconds(media.getMediaDur());
-        return seconds == null || (seconds > 0 && seconds < 180);
-    }
-
-    /**
-     * 속탭이 비어 있는 기존 영상을 분류 기준에 맞춰 넣고, 그 속탭이 없으면 만든다.
-     * 전체를 저장한 영상과 이미 속탭이 있는 영상은 그대로 둔다. 한 번만 실행한다.
-     */
-    public int classifyInitializedSubsections() {
-        if (mediaNav == null || !mediaNav.state().ready() || mediaNav.subsectionsClassified()) return 0;
-        int changed = 0;
-        for (Media media : mediaRepository.findAll()) {
-            if (media.isAdminClassified() || media.getSubsection() != null || MediaNavService.POOL.equals(media.getTab())) continue;
-            String key = MediaSubsection.automaticKey(
-                    media.getTab(), media.getMediaTitle(), media.getChannelId(), media.getPublishedOn());
-            if (key == null) continue;
-            String stored = mediaNav.ensureClassificationSubsection(media.getTab(), key);
-            if (stored == null) continue;
-            media.setSubsection(stored);
-            changed++;
-        }
-        mediaNav.markSubsectionsClassified();
-        if (changed > 0) evictCatalog();
-        return changed;
-    }
-
-    private static boolean containsMvId(Set<String> mvIds, String youtubeId) {
-        if (youtubeId == null || youtubeId.isBlank() || mvIds == null || mvIds.isEmpty()) return false;
-        if (mvIds.contains(youtubeId)) return true;
-        return mvIds.contains(youtubeId.toLowerCase(Locale.ROOT));
     }
 
     public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames, String tab, String subsection) {

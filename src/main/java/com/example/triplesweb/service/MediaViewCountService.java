@@ -13,7 +13,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.text.NumberFormat;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -201,24 +200,11 @@ public class MediaViewCountService {
                     counts.put(media.getYoutubeId(), next.viewCount());
                     updated = true;
                 }
-                if (media.getPublishedOn() == null && next.publishedOn() != null) {
-                    media.setPublishedOn(LocalDate.parse(next.publishedOn()));
-                    updated = true;
-                }
-                if (next.duration() != null && !next.duration().isBlank() && missingDuration(media.getMediaDur())) {
-                    media.setMediaDur(next.duration());
-                    updated = true;
-                }
             }
             return updated;
         });
         if (!counts.isEmpty()) mediaCatalogCache.applyViewCounts(counts);
         if (Boolean.TRUE.equals(changed)) mediaCatalogCache.refreshAllInBackground();
-    }
-
-    private static boolean missingDuration(String duration) {
-        if (duration == null || duration.isBlank()) return true;
-        return "03:00".equals(duration) || "3:00".equals(duration);
     }
 
     public record ViewCount(String youtubeId, long views, String viewCountFmt) {}

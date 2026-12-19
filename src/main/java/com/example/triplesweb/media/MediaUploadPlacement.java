@@ -1,0 +1,310 @@
+package com.example.triplesweb.media;
+
+import com.example.triplesweb.media.MediaKeywordPlacement.Destination;
+import com.example.triplesweb.media.MediaKeywordPlacement.Sub;
+import com.example.triplesweb.media.MediaKeywordPlacement.Tab;
+import com.example.triplesweb.util.MediaOrdering;
+
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** 통과한 신규 유튜브 영상 전용. 관리자 탭 편집에 따른 재배치는 기존 MediaKeywordPlacement가 담당한다. */
+public final class MediaUploadPlacement {
+    public record Upload(String title, String description, String channelId, boolean official,
+                         boolean shorts, boolean mvPlaylist, int castSize) {}
+
+    private static final Pattern AWARD = Pattern.compile(
+            "(?i)awards|(?<![a-z])aaa\\s*20\\d{2}(?!\\d)|어워즈|kgma|페스티벌|festival|가요대축제|가요대제전|festa"
+                    + "|(?<![a-z])(?:mma|hma|mama|kcon)(?![a-z])|골든디스크");
+    private static final Pattern SEASON = Pattern.compile("(?i)(?:season|시즌)\\s*([34])(?!\\d)");
+    private static final Pattern OBJEKT = Pattern.compile(
+            "(?i)(?:[.:;]\\s*objekt\\s*$|(?:objekt|오브젝트)\\s*(?:촬영|화보|현장|shoot|photoshoot|making))");
+    private static final Pattern SPACE = Pattern.compile("\\s+");
+    private static final Pattern LABEL_TOKEN = Pattern.compile("[가-힣]{2,}|[a-z0-9]{2,}");
+    private static final String[] SHORTS = {"shorts", "숏츠", "쇼츠"};
+    private static final String[] GENERIC_SUB = {"기타", "other", "챌린지", "미리보기"};
+    private final List<Tab> tabs;
+    private final List<Tab> all;
+
+    /** 공개일을 모르는 탭과 새 빈 탭은 열어 둔다. 복수 속탭은 각 속탭의 최신일에 반영한다. */
+    public MediaUploadPlacement(List<Tab> all, List<Object[]> publications, LocalDate today) {
+        this.all = List.copyOf(all);
+        Map<String, LocalDate> latest = new HashMap<>();
+        for (Object[] row : publications) {
+            LocalDate date = MediaOrdering.localDate(row[2]);
+            if (date == null) continue;
+            String key = (String) row[0];
+            latest.merge(key, date, MediaUploadPlacement::later);
+            if (row[1] == null) continue;
+            for (String part : row[1].toString().split(",")) {
+                latest.merge(key + "/" + part.trim(), date, MediaUploadPlacement::later);
+            }
+        }
+        LocalDate cutoff = today.minusYears(2);
+        tabs = all.stream().filter(t -> latest.getOrDefault(t.key(), today).isAfter(cutoff))
+                .map(t -> new Tab(t.key(), fold(t.label()), t.subsections().stream()
+                        .filter(s -> latest.getOrDefault(t.key() + "/" + s.key(), today).isAfter(cutoff))
+                        .map(s -> new Sub(s.key(), fold(s.label())))
+                        .filter(s -> !any(t.label(), SHORTS) || !any(s.label(), "도우인", "틱톡", "인스타", "릴스",
+                                "douyin", "tiktok", "instagram", "reels"))
+                        .toList())).toList();
+    }
+
+    private static LocalDate later(LocalDate a, LocalDate b) {
+        return a.isAfter(b) ? a : b;
+    }
+
+    public Destination place(Upload video) {
+        return infer(decide(video), video);
+    }
+
+    private Destination decide(Upload video) {
+        String raw = video.title() == null ? "" : video.title();
+        String title = fold(raw);
+        boolean official = video.official();
+        // 12~13은 형식 제약이다. YouTube 쇼츠는 다른 주제나 외부 플랫폼에 배정하지 않는다.
+        if (video.shorts()) {
+            Tab tab = parent(SHORTS);
+            if (tab == null) return Destination.manual();
+            if (!official) return within(tab, "미리보기", "기타");
+            // 공식 설명의 상시 홍보 문구에서 favorite는 동명 그룹을 가리키지 않는다.
+            String description = video.description() == null ? "" : video.description()
+                    .replace("Stan your favorite S and get special Objekts.", "");
+            if (collaborationShort(raw, description)) {
+                return within(tab, "품앗이");
+            }
+            for (Sub sub : tab.subsections()) {
+                if (sub.label().equals("챌린지")) return Destination.of(tab.key(), sub.key());
+            }
+            return top(tab);
+        }
+
+        // 1~6. 하위 탭을 명시한 규칙은 상위 탭 이름만 일치해도 확정하지 않는다.
+        Destination found;
+        if (video.mvPlaylist() && (found = child("mv", "뮤직비디오", "뮤비")) != null) return found;
+        if (official) {
+            if (title.contains("teaser") && (found = child("티저")) != null) return found;
+            if (any(title, "highlight", "medley") && (found = child("하라메")) != null) return found;
+            if (any(title, "reaction", "리액션") && any(title, "mv", "m/v", "뮤비")
+                    && (found = child("리액션")) != null) return found;
+            if (any(title, "officialaudio", "remix") && (found = child("스페셜클립")) != null) return found;
+            Tab signal = parent("signal", "시그널");
+            if (title.contains("signal") && !title.contains("signallive") && signal != null) {
+                return within(signal, "ing");
+            }
+        }
+
+        // 17의 지정 채널·시리즈는 상위 탭과 무관하다. 비하인드 제목이어도 그 채널 하위 탭을 지킨다.
+        if (!official) {
+            String channel = video.channelId();
+            if (MediaSubsection.CHAEYEON_CHANNEL.equals(channel) && (found = child("김채연")) != null) return found;
+            if (MediaSubsection.HAYEON_CHANNEL.equals(channel) && (found = child("마법소녀정하연")) != null) return found;
+            if (MediaSubsection.NASEOJIYU_CHANNEL.equals(channel) && (found = child("나서지유")) != null) return found;
+            if (title.contains("triples의잠을모짜렐라") && (found = child("모짜렐라")) != null) return found;
+        }
+
+        // 7~10. 시상식 백스테이지는 18의 명시적 예외다. 비하인드 안에서만 세부 주제를 좁힌다.
+        boolean awards = !official && AWARD.matcher(raw).find();
+        boolean backstage = any(title, "backstage", "비하인드", "behind");
+        Tab behind = tabs.stream().filter(t -> t.label().equals("비하인드")).findFirst().orElse(null);
+        boolean performance = official && any(title, "performance", "dance", "practice");
+        boolean objekt = official && OBJEKT.matcher(raw).find();
+        boolean baseball = any(title, "안타", "시구", "시타", "승요");
+        if (behind != null && any(title, "비하인드", "behind") && !(awards && backstage)) {
+            if (performance) return within(behind, "퍼포먼스");
+            if (objekt) return within(behind, "오브젝트");
+            if (baseball) return within(behind, "시구");
+            return top(behind);
+        }
+        if (performance && (found = child("퍼포먼스")) != null) return found;
+        if (objekt && behind != null) return within(behind, "오브젝트");
+        if (baseball && (found = child("시구")) != null) return found;
+
+        // 11. 휴면 속탭을 같은 이름으로 다시 만들지 않는다.
+        Tab secret = parent("시크릿베이스");
+        if (official && title.contains("secret") && secret != null) {
+            var season = SEASON.matcher(raw);
+            if (!season.find()) return within(secret, "시즌2");
+            String name = "시즌" + season.group(1);
+            Destination existing = within(secret, name);
+            boolean present = all.stream().filter(t -> t.key().equals(secret.key()))
+                    .flatMap(t -> t.subsections().stream()).anyMatch(s -> fold(s.label()).contains(name));
+            return present ? existing : new Destination(secret.key(), null, name);
+        }
+
+        // 14~15. 방송 출처와 방송명이 직캠보다 우선한다.
+        Tab music = parent("음방", "음악방송");
+        String show = MediaSubsection.musicLabel(video.channelId(), raw);
+        if (music != null && (show != null || MediaTabClassifier.isMusicShow(raw))) {
+            return show == null ? within(music, "기타") : within(music, show, "기타");
+        }
+        Tab cam = parent("직캠");
+        if (cam != null && MediaTabClassifier.isFancam(raw)) {
+            if (video.castSize() == 0) return top(cam);
+            return within(cam, video.castSize() == 1 ? "개인" : "단체");
+        }
+        if (official) {
+            if (any(title, "specialvisual", "스페셜클립", "specialclip") && (found = child("스페셜클립")) != null) {
+                return found;
+            }
+            Tab named = namedTab(title);
+            if (named != null) return top(named);
+            return contents(title);
+        }
+
+        // 17~19. 지정 채널은 위에서 이미 처리했다.
+        if (awards && !backstage && (found = child("시상식")) != null) return found;
+        return within(parent("외부"), "기타");
+    }
+
+    /** 제목에 현재 탭 이름이 들어 있으면 그 탭을 고른다. 짧거나 너무 흔한 이름은 건너뛴다. */
+    private Tab namedTab(String title) {
+        String compactTitle = compact(title);
+        Tab best = null;
+        int bestLen = 0;
+        for (Tab tab : tabs) {
+            String label = compact(tab.label());
+            if (label.length() < 3 || any(tab.label(), SHORTS) || label.equals("mv") || label.equals("s")) continue;
+            if (compactTitle.contains(label) && label.length() > bestLen) {
+                best = tab;
+                bestLen = label.length();
+            }
+        }
+        return best;
+    }
+
+    /** 규칙 23: 상위 탭만 정해진 영상은 현재 하위 탭 이름과 제목을 맞춰 최대한 채운다. */
+    private Destination infer(Destination dest, Upload video) {
+        if (dest == null || dest.tab() == null || dest.newSubsectionLabel() != null) return dest;
+        if (dest.subsection() != null && !dest.subsection().isBlank()) return dest;
+        Tab tab = tabs.stream().filter(item -> item.key().equals(dest.tab())).findFirst().orElse(null);
+        if (tab == null || tab.subsections().isEmpty()) return dest;
+        String title = compact(video.title());
+        Sub best = null;
+        int bestLen = 0;
+        for (Sub sub : tab.subsections()) {
+            int score = subsectionScore(title, sub.label(), video);
+            if (score > bestLen) {
+                best = sub;
+                bestLen = score;
+            }
+        }
+        return best == null ? dest : Destination.of(tab.key(), best.key());
+    }
+
+    private static int subsectionScore(String title, String label, Upload video) {
+        String compact = compact(label);
+        if (compact.length() < 2 || genericSub(compact)) return 0;
+        if (title.contains(compact)) return compact.length();
+        var tokens = LABEL_TOKEN.matcher(compact);
+        int hit = 0;
+        while (tokens.find()) {
+            String token = tokens.group();
+            if (genericSub(token)) continue;
+            if (title.contains(token)) hit = Math.max(hit, token.length());
+        }
+        if (compact.contains("음방") && (title.contains("음악방송") || MediaTabClassifier.isMusicShow(video.title())
+                || MediaSubsection.musicLabel(video.channelId(), video.title()) != null)) {
+            hit = Math.max(hit, 4);
+        }
+        if ((compact.contains("행사") || compact.contains("해외"))
+                && any(title, "행사", "해외", "워터밤", "waterbomb", "tma", "aaa", "kcon")) {
+            hit = Math.max(hit, 4);
+        }
+        if (compact.contains("스페셜클립") && any(title, "vcr", "specialvisual", "스페셜클립", "specialclip")) {
+            hit = Math.max(hit, 6);
+        }
+        return hit;
+    }
+
+    private static boolean collaborationShort(String title, String description) {
+        if (OtherIdolNames.inTitle(title) || OtherIdolNames.inTitle(description)) return true;
+        String folded = fold(title) + fold(description);
+        return folded.contains("님과함께");
+    }
+
+    private static String compact(String raw) {
+        return fold(raw).replaceAll("[^a-z0-9가-힣]", "");
+    }
+
+    private static boolean genericSub(String compact) {
+        for (String name : GENERIC_SUB) if (compact.equals(name)) return true;
+        return false;
+    }
+
+    private Destination contents(String title) {
+        Tab tab = parent("트리플에스콘텐츠", "자컨", "기타");
+        if (title.contains("signallive")) return within(tab, "라이브", "라방", "live", "기타");
+        for (String name : List.of("주만사", "운명의미소녀", "asssmr", "식탁", "교실", "[song]", "그래비티", "gravity")) {
+            if (!title.contains(name)) continue;
+            if (name.equals("[song]")) return within(tab, "song", "기타");
+            if (any(name, "gravity", "그래비티")) return within(tab, "그래비티", "gravity", "기타");
+            return within(tab, name, "기타");
+        }
+        // 21은 16의 포괄적인 기타보다 먼저 적용한다.
+        if (title.contains("응원법")) {
+            Tab cheer = parent("응원법");
+            if (cheer != null) return top(cheer);
+            Destination hit = child("응원법");
+            if (hit != null) return hit;
+        }
+        return within(tab, "기타");
+    }
+
+    private Tab parent(String... names) {
+        for (String name : names) {
+            Tab partial = null;
+            for (Tab tab : tabs) {
+                if (tab.label().equals(name)) return tab;
+                if (partial == null && tab.label().contains(name)) partial = tab;
+            }
+            if (partial != null) return partial;
+        }
+        return null;
+    }
+
+    private static Destination top(Tab tab) {
+        return tab == null ? Destination.manual() : Destination.of(tab.key(), null);
+    }
+
+    private static Destination within(Tab tab, String... names) {
+        if (tab == null) return Destination.manual();
+        for (String name : names) {
+            Sub partial = null;
+            for (Sub sub : tab.subsections()) {
+                if (sub.label().equals(name)) return Destination.of(tab.key(), sub.key());
+                if (partial == null && sub.label().contains(name) && !name.equals("기타")) partial = sub;
+            }
+            if (partial != null) return Destination.of(tab.key(), partial.key());
+        }
+        return top(tab);
+    }
+
+    private Destination child(String... names) {
+        Destination partial = null;
+        for (Tab tab : tabs) {
+            if (any(tab.label(), SHORTS)) continue;
+            for (Sub sub : tab.subsections()) {
+                for (String name : names) {
+                    if (sub.label().equals(name)) return Destination.of(tab.key(), sub.key());
+                    if (partial == null && sub.label().contains(name)) partial = Destination.of(tab.key(), sub.key());
+                }
+            }
+        }
+        return partial;
+    }
+
+    private static boolean any(String text, String... keywords) {
+        String folded = fold(text);
+        for (String keyword : keywords) if (folded.contains(keyword)) return true;
+        return false;
+    }
+
+    private static String fold(String raw) {
+        return raw == null ? "" : SPACE.matcher(raw.toLowerCase(Locale.ROOT)).replaceAll("");
+    }
+}

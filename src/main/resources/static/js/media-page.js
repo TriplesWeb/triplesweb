@@ -401,6 +401,7 @@
         trigger.type = 'button';
         trigger.className = 'ar-sort-trigger';
         trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-controls', select.id + 'Menu');
         trigger.setAttribute('aria-expanded', 'false');
         trigger.setAttribute('aria-label', ariaLabel || select.getAttribute('aria-label') || '정렬');
         const menu = document.createElement('div');
@@ -465,6 +466,7 @@
         trigger.className = 'media-cols-trigger';
         trigger.setAttribute('data-media-cols-toggle', '');
         trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-controls', select.id + 'Menu');
         trigger.setAttribute('aria-expanded', 'false');
         const menu = document.createElement('div');
         menu.className = 'media-cols-menu';
@@ -681,6 +683,7 @@
                 fetchUrl.searchParams.set('partial', '1');
                 const response = await fetch(fetchUrl.pathname + fetchUrl.search, {
                     credentials: 'same-origin', cache: 'no-store', signal: request.signal,
+                    siteFeedbackSilent: background,
                     headers: listingOnly || background ? { 'X-Media-Keep-Page': '1' } : undefined
                 });
                 if (!response.ok) throw new Error(String(response.status));
@@ -1308,7 +1311,7 @@
         link.append(thumb, copy);
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.className = 'media-playlist-remove';
+        remove.className = 'site-btn site-btn--icon site-btn--ghost media-playlist-remove';
         remove.dataset.playlistRemove = item.youtubeId;
         remove.setAttribute('aria-label', '재생목록에서 빼기');
         remove.textContent = '×';
@@ -1693,14 +1696,58 @@
         window.SiteUi?.modal(modal).show();
     }
 
+    const dialogTriggers = new WeakMap();
+    const dialogSelector = '#mediaAddModal:not([hidden]), #mediaEditModal:not([hidden])';
+
+    function formStatus(form, message, error = false) {
+        const status = form?.querySelector('[data-media-status]');
+        if (!status) return;
+        status.classList.toggle('is-error', error);
+        status.textContent = message;
+        status.hidden = !message;
+    }
+
     function openArDialog(dialog) {
-        if (!dialog) return;
+        if (!dialog || !dialog.hidden) return;
+        dialogTriggers.set(dialog, document.activeElement);
         if (dialog.parentElement !== document.body) document.body.appendChild(dialog);
         dialog.hidden = false;
         document.body.style.overflow = 'hidden';
-        dialog.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
         window.bindArchiveDateFields?.(dialog);
+        formStatus(dialog, '');
+        const panel = dialog.querySelector('.ar-dialog-panel');
+        if (panel) panel.scrollTop = 0;
+        const first = dialog.querySelector('.ar-cal-part, select[name=tab], textarea, input:not([type=hidden]):not(.ar-cal-native)');
+        (first || dialog.querySelector('button'))?.focus({ preventScroll: true });
     }
+
+    document.addEventListener('keydown', (event) => {
+        if (event.defaultPrevented || event.isComposing || !['Escape', 'Tab'].includes(event.key)) return;
+        const dialog = document.querySelector(dialogSelector);
+        if (!dialog || document.querySelector('dialog[open], .site-modal.is-open')) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            const expanded = dialog.querySelector('.media-sub-multi__trigger[aria-expanded=true]');
+            if (expanded) {
+                expanded.click();
+                expanded.focus();
+            } else if (dialog.querySelector('.ar-cal-board:not([hidden])')) {
+                dialog.querySelector('.ar-cal-open')?.focus();
+            } else {
+                closeArDialog(dialog);
+            }
+            return;
+        }
+        const items = [...dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]
+            .filter(item => item.tabIndex >= 0 && !item.disabled && item.getClientRects().length);
+        const first = items[0];
+        const last = items.at(-1);
+        if (!first) return;
+        if (!dialog.contains(event.target) || event.target === (event.shiftKey ? first : last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        }
+    }, true);
 
     let editPreview = null;
     let editKindSaved = false;
@@ -1769,7 +1816,13 @@
         if (!dialog) return;
         if (dialog.id === 'mediaEditModal' && !editKindSaved) restoreEditedKind();
         editKindSaved = false;
+        if (dialog.id === 'mediaAddModal') addInfoRequest?.abort();
+        dialog.querySelector('.media-sub-multi__trigger[aria-expanded=true]')?.click();
+        const calendar = dialog.querySelector('.ar-cal-board');
+        if (calendar) calendar.hidden = true;
         dialog.hidden = true;
+        dialogTriggers.get(dialog)?.focus({ preventScroll: true });
+        dialogTriggers.delete(dialog);
         if (!document.querySelector('.ar-dialog:not([hidden])')) document.body.style.overflow = '';
         if ((dialog === editModal || dialog.id === 'mediaAddModal') && placeScroll != null) {
             window.scrollTo({ top: placeScroll, behavior: 'instant' });
@@ -1817,7 +1870,7 @@
     bindMemberForm(mediaEditForm);
     mediaEditForm?.addEventListener('submit', (event) => {
         event.preventDefault();
-        saveMediaForm(mediaEditForm);
+        if (mediaEditForm.reportValidity()) saveMediaForm(mediaEditForm);
     });
     bindMemberForm(document.getElementById('mediaAddForm'));
 
@@ -2471,15 +2524,41 @@
     }
 
     let addInfoRequest;
+    function urlError(message) {
+        const input = document.getElementById('mediaAddUrl');
+        const status = document.getElementById('mediaAddStatus');
+        input?.setAttribute('aria-invalid', 'true');
+        input?.focus();
+        if (status) {
+            status.classList.add('is-error');
+            status.textContent = message;
+        }
+    }
+
+    function clearUrlError() {
+        document.getElementById('mediaAddUrl')?.removeAttribute('aria-invalid');
+        const status = document.getElementById('mediaAddStatus');
+        if (status) {
+            status.classList.remove('is-error');
+            status.textContent = '';
+        }
+    }
+
+    document.getElementById('mediaAddUrl')?.addEventListener('input', () => {
+        addInfoRequest?.abort();
+        clearUrlError();
+    });
+
     async function fetchYoutubeInfo() {
         const input = document.getElementById('mediaAddUrl');
         const url = input?.value.trim();
         const statusEl = document.getElementById('mediaAddStatus');
         if (!url) {
-            window.SiteFeedback?.alert('URL 또는 ID를 입력해주세요.');
+            urlError('URL 또는 ID를 입력해주세요.');
             return false;
         }
         addInfoRequest?.abort();
+        clearUrlError();
         const request = new AbortController();
         addInfoRequest = request;
         if (statusEl) statusEl.textContent = '영상 정보를 불러오는 중...';
@@ -2493,8 +2572,7 @@
             if (data.ok === false) {
                 const message = data.error || '영상 정보를 가져오지 못했습니다. URL을 확인하세요.';
                 if (data.youtubeId && /^[a-zA-Z0-9_-]{11}$/.test(data.youtubeId)) setField('mediaAddUrl', data.youtubeId);
-                if (statusEl) statusEl.textContent = message;
-                window.SiteFeedback?.alert(message);
+                urlError(message);
                 return false;
             }
             if (data.youtubeId) setField('mediaAddUrl', data.youtubeId);
@@ -2526,8 +2604,7 @@
             return true;
         } catch (error) {
             if (request.signal.aborted) return false;
-            if (statusEl) statusEl.textContent = '영상 정보를 가져오지 못했습니다. URL을 확인하세요.';
-            window.SiteFeedback?.alert('영상 정보를 가져오지 못했습니다.');
+            urlError('영상 정보를 가져오지 못했습니다. URL을 확인하세요.');
             return false;
         } finally {
             if (addInfoRequest === request) addInfoRequest = null;
@@ -2543,6 +2620,7 @@
         const previousTab = tab?.value;
         const previousSubsection = subsection?.value;
         form.reset();
+        clearUrlError();
         if (preserveSection && tab && [...tab.options].some((option) => option.value === previousTab)) {
             tab.value = previousTab;
         }
@@ -2575,12 +2653,15 @@
         trigger.type = 'button';
         trigger.className = 'media-sub-multi__trigger';
         trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-controls', select.id + 'Menu');
         trigger.setAttribute('aria-expanded', 'false');
         trigger.textContent = '전체';
         const menu = document.createElement('div');
         menu.className = 'media-sub-multi__menu';
         menu.hidden = true;
         menu.dataset.subsectionMenu = '';
+        menu.id = select.id + 'Menu';
+        menu.setAttribute('aria-label', '하위 탭');
         menu.setAttribute('role', 'listbox');
         menu.setAttribute('aria-multiselectable', 'true');
         const hidden = document.createElement('input');
@@ -2670,8 +2751,10 @@
                 else if (current.has(value)) current.delete(value);
                 else current.add(value);
                 const next = choices.filter((choice) => current.has(choice.key)).map((choice) => choice.key);
+                const index = option.index;
                 syncSubsectionField(form, next.join(','));
                 if (form.id === 'mediaEditForm') paintEditedKind();
+                if (!event.detail) menu?.querySelectorAll('button')[index]?.focus();
             });
             menu?.append(item);
         };
@@ -2680,7 +2763,10 @@
             addItem(choice.key, choice.label, choice.color || '', picked.some((item) => item.key === choice.key));
         });
         if (hidden && !hidden.disabled) hidden.value = picked.map((choice) => choice.key).join(',');
-        if (trigger) trigger.textContent = picked.length ? picked.map((choice) => choice.label).join(', ') : '전체';
+        if (trigger) {
+            trigger.textContent = picked.length ? picked.map((choice) => choice.label).join(', ') : '전체';
+            trigger.setAttribute('aria-label', '하위 탭 ' + trigger.textContent);
+        }
     }
 
     document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {
@@ -2710,11 +2796,18 @@
         event.preventDefault();
         const form = event.target;
         window.MemberSelectionSummary?.paintArtistMeta(form);
+        const url = document.getElementById('mediaAddUrl');
+        if (url && !url.value.trim()) {
+            urlError('URL 또는 ID를 입력해주세요.');
+            return;
+        }
+        if (!form.reportValidity()) return;
         const title = document.getElementById('mediaAddTitle');
         if (!title?.value.trim()) {
             const ok = await fetchYoutubeInfo();
-            if (!ok || !title?.value.trim()) {
-                window.SiteFeedback?.alert('영상 정보를 먼저 가져와 주세요.');
+            if (!ok) return;
+            if (!title?.value.trim()) {
+                urlError('영상 정보를 먼저 가져와 주세요.');
                 return;
             }
         }
@@ -2731,6 +2824,7 @@
         const submit = form.querySelector('button[type="submit"]');
         if (submit?.disabled) return;
         if (submit) submit.disabled = true;
+        formStatus(form, '저장 중…');
         const doneBusy = window.SiteFeedback?.beginBusy?.();
         try {
             const response = await fetch(form.action, {
@@ -2747,8 +2841,7 @@
                 holdPlace = true;
                 if (adding && dialog && !dialog.hidden) {
                     resetAddForm(true);
-                    const status = document.getElementById('mediaAddStatus');
-                    if (status) status.textContent = '영상을 등록했습니다.';
+                    formStatus(form, '영상을 등록했습니다.');
                     document.getElementById('mediaAddUrl')?.focus({ preventScroll: true });
                 } else if (!adding) {
                     editKindSaved = true;
@@ -2764,9 +2857,13 @@
                 return;
             }
             const detail = (await response.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-            window.SiteFeedback?.alert(detail || '영상을 저장하지 못했습니다.');
+            const message = detail || '영상을 저장하지 못했습니다.';
+            formStatus(form, message, true);
+            window.SiteFeedback?.alert(message);
         } catch (error) {
-            window.SiteFeedback?.alert('요청에 실패했습니다. 네트워크 연결을 확인해 주세요.');
+            const message = '요청에 실패했습니다. 네트워크 연결을 확인해 주세요.';
+            formStatus(form, message, true);
+            window.SiteFeedback?.alert(message);
         } finally {
             holdPlace = false;
             if (typeof doneBusy === 'function') doneBusy();

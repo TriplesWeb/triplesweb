@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 public final class MediaSubsection {
     public static final long POPULAR_MIN_VIEWS = 50_000L;
     public static final String CHAEYEON_CHANNEL = "UC6vdeY4HiiAIBsb4JpYex3Q";
+    public static final String NASEOJIYU_CHANNEL = "UCA2zudJ5hzqL_vW53YmpKoQ";
     public static final String HAYEON_CHANNEL = "UCoK8D7IDRkrD9h7Px5zaPlQ";
     /** @thekpop 더쇼 */
     public static final String THE_SHOW_CHANNEL = "UCoRXPcv8XK5fAplLbk9PTww";
@@ -145,6 +146,13 @@ public final class MediaSubsection {
             case "music" -> musicKey(channelId, title);
             default -> "";
         };
+    }
+
+    /** 채널·제목 판정만 공유한다. 실제 속탭 키는 현재 이름으로 찾는다. */
+    static String musicLabel(String channelId, String title) {
+        String show = musicKey(channelId, title);
+        if ("other".equals(show)) return null;
+        return choices("music").stream().filter(c -> c.key().equals(show)).map(Choice::label).findFirst().orElse(null);
     }
 
     private static String musicKey(String channelId, String title) {

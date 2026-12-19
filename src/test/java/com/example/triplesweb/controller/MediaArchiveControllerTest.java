@@ -217,6 +217,11 @@ class MediaArchiveControllerTest {
 
     @Test
     void pagesArchiveAndLimitsVisibleCards() throws Exception {
+        Artist artist = new Artist();
+        artist.setName("윤서연");
+        artist.setEngName("SeoYeon");
+        artist.setProfileImage("/portrait.png");
+        when(artistRepository.findAll()).thenReturn(List.of(artist));
         String first = mvc.perform(get("/media/official"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("@triplescosmos")))
@@ -244,6 +249,15 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-short__actions [data-media-edit]").eachAttr("data-tab"))
                 .containsOnly("shorts");
         assertThat(document.select("#mediaAddModal")).hasSize(1);
+        for (String mode : List.of("Add", "Edit")) {
+            var form = document.selectFirst("#media" + mode + "Form");
+            assertThat(form).isNotNull();
+            assertThat(form.select(".ar-dialog-body > .ar-date-field:first-child [name=publishedOn]")).hasSize(1);
+            assertThat(form.select(".member-portrait-picker [data-keep-option=true]")).hasSize(1);
+            assertThat(form.select("[data-unit-checks], [data-artist-inputs]")).hasSize(2);
+            assertThat(form.select(".ar-dialog-foot [role=status]")).hasSize(1);
+            assertThat(form.select("textarea[name=description]")).hasSize(mode.equals("Edit") ? 1 : 0);
+        }
         assertThat(document.select("#mediaAddOpen.ar-submit")).hasSize(1);
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
         assertThat(document.select("#mediaPickMini")).hasSize(1);

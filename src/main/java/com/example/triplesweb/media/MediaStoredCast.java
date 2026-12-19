@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 /** 제목·설명의 해시태그와 본명·활동명으로 출연 멤버를 고른다. 이름이 없는 단체 활동은 24명이다. */
 public final class MediaStoredCast {
     private static final Pattern CHUNK = Pattern.compile("[\\p{L}\\p{M}]+");
+    private static final Pattern PARTICLE = Pattern.compile("(?<=[가-힣])(?:이랑|에게|와|과|의|이|가|은|는|을|를|도|랑|님|양)$");
     private static final Pattern NUMBER_TAG = Pattern.compile("s[0-9]+");
     private static final Set<String> GROUP_TABS = Set.of("mv", "signal", "behind", "secret", "music");
     private static final Set<String> BROADCAST_CHANNELS = Set.of(
@@ -38,6 +39,10 @@ public final class MediaStoredCast {
         Set<Artist> matched = new LinkedHashSet<>();
         if (artists == null || artists.isEmpty()) return matched;
         Set<String> tokens = chunks(title, description);
+        for (String token : List.copyOf(tokens)) {
+            String stem = PARTICLE.matcher(token).replaceFirst("");
+            if (stem.length() >= 2) tokens.add(stem);
+        }
         List<String> tagged = MediaHashtags.taggedTripleSMembers(title, description);
         for (Artist artist : artists) {
             if (artist == null) continue;

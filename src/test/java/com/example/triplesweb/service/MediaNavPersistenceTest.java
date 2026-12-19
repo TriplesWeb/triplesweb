@@ -1,10 +1,12 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.entity.MediaNavSubsection;
 import com.example.triplesweb.entity.MediaNavSubsectionId;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.repository.MediaNavSubsectionRepository;
 import com.example.triplesweb.repository.MediaNavTabRepository;
+import com.example.triplesweb.repository.MediaRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +29,7 @@ class MediaNavPersistenceTest {
     @Autowired MediaNavService service;
     @Autowired MediaNavTabRepository tabs;
     @Autowired MediaNavSubsectionRepository subsections;
+    @Autowired MediaRepository media;
 
     @BeforeEach
     void resetNavCache() {
@@ -100,5 +103,70 @@ class MediaNavPersistenceTest {
                 new MediaNavService.SubDef(firstSub.key(), "새 이름", "#ABC123"));
         assertThat(list.get(list.size() - 2).subsections()).extracting(MediaNavService.SubDef::label)
                 .containsExactly("다른 탭");
+    }
+
+    @Test
+    void creatingAndRenamingTabsLeavesExistingVideosWhereTheyAre() {
+        Media fancam = saveVideo("navkeep1", "fancam", "solo", "직캠 영상", false);
+        Media mv = saveVideo("navkeep2", "mv", null, "Rising MV", true);
+
+        service.createTab("새 탭");
+        service.createSubsection("fancam", "새 분류");
+        service.renameTab("fancam", "팬캠");
+        service.renameSubsection("fancam", "solo", "솔로");
+        media.flush();
+
+        assertVideo(fancam.getId(), "fancam", "solo");
+        assertVideo(mv.getId(), "mv", null);
+    }
+
+    @Test
+    void deletingATabMovesOnlyThatTabsVideosToThePool() {
+        Media auto = saveVideo("navdel1", "fancam", "solo", "Rising MV", false);
+        Media admin = saveVideo("navdel2", "fancam", "group", "관리자 직캠", true);
+        Media other = saveVideo("navdel3", "mv", null, "다른 탭 영상", false);
+
+        service.deleteTab("fancam");
+        media.flush();
+
+        assertVideo(auto.getId(), MediaNavService.POOL, null);
+        assertVideo(admin.getId(), MediaNavService.POOL, null);
+        assertVideo(other.getId(), "mv", null);
+    }
+
+    @Test
+    void deletingASubsectionClearsOnlyThatSubsection() {
+        Media solo = saveVideo("navsub1", "fancam", "solo", "개인 직캠", false);
+        Media adminSolo = saveVideo("navsub2", "fancam", "solo", "관리자 개인", true);
+        Media both = saveVideo("navsub3", "fancam", "solo,group", "복수 속탭", false);
+        Media group = saveVideo("navsub4", "fancam", "group", "단체 직캠", false);
+        Media other = saveVideo("navsub5", "mv", null, "다른 탭", false);
+
+        service.deleteSubsection("fancam", "solo");
+        media.flush();
+
+        assertVideo(solo.getId(), "fancam", "");
+        assertVideo(adminSolo.getId(), "fancam", "");
+        assertVideo(both.getId(), "fancam", "group");
+        assertVideo(group.getId(), "fancam", "group");
+        assertVideo(other.getId(), "mv", null);
+    }
+
+    private Media saveVideo(String youtubeId, String tab, String subsection, String title, boolean admin) {
+        return media.saveAndFlush(Media.builder()
+                .youtubeId(youtubeId)
+                .tab(tab)
+                .subsection(subsection)
+                .mediaTitle(title)
+                .mediaDur("3:00")
+                .adminClassified(admin)
+                .build());
+    }
+
+    private void assertVideo(Long id, String tab, String subsection) {
+        Media row = media.findById(id).orElseThrow();
+        assertThat(row.getTab()).isEqualTo(tab);
+        if (subsection == null) assertThat(row.getSubsection()).isNull();
+        else assertThat(row.getSubsection()).isEqualTo(subsection);
     }
 }

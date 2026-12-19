@@ -12,11 +12,11 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 @EnableScheduling
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 public class SchedulingConfig {
-    @Bean("mediaReviewScheduler")
-    @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "true")
-    ThreadPoolTaskScheduler mediaReviewScheduler() {
+    /** 외부 영상 목록을 읽는 동안 다른 주기 작업의 기본 스레드를 점유하지 않는다. */
+    @Bean("mediaSyncScheduler")
+    ThreadPoolTaskScheduler mediaSyncScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setThreadNamePrefix("media-external-review-");
+        scheduler.setThreadNamePrefix("media-sync-");
         return scheduler;
     }
 

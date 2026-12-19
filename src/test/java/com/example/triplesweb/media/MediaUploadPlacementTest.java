@@ -1,0 +1,198 @@
+package com.example.triplesweb.media;
+
+import com.example.triplesweb.media.MediaKeywordPlacement.Destination;
+import com.example.triplesweb.media.MediaKeywordPlacement.Sub;
+import com.example.triplesweb.media.MediaKeywordPlacement.Tab;
+import com.example.triplesweb.media.MediaUploadPlacement.Upload;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class MediaUploadPlacementTest {
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 19);
+    private static final List<Tab> NAV = List.of(
+            tab("a", "새 앨범", "뮤비", "티저", "하라메", "리액션", "스페셜 클립"),
+            tab("b", "시그널 모음", "ing~", "WEEKLY"),
+            tab("c", "비하인드", "퍼포먼스", "오브젝트", "음방♪", "행사 · 해외", "시구 · 시타", "스페셜 클립"),
+            tab("d", "시크릿 베이스", "시즌1", "시즌2", "시즌3"),
+            tab("e", "숏츠 & 릴스", "틱톡 미리보기", "챌린지 품앗이", "챌린지", "기타", "비하인드", "미리보기"),
+            tab("f", "음악방송 모음", "음중", "뮤뱅", "기타"),
+            tab("g", "모든 직캠", "개인", "단체"),
+            tab("h", "자컨", "SIGNAL LIVE", "주만사", "운명의 미소녀", "aSSSmr", "( )인의 식탁", "ㅇㅇ교실",
+                    "SONG", "그래비티", "기타", "응원법"),
+            tab("i", "외부 콘텐츠", "행사 & 시상식", "기타"),
+            tab("j", "출연작", "13년 차 신인 김채연", "마법소녀 정하연", "나서지유", "모짜렐라"),
+            tab("k", "응원법"), tab("l", "배지전쟁", "시즌4", "비하인드", "티저"));
+    private final MediaUploadPlacement rules = new MediaUploadPlacement(NAV, List.of(), TODAY);
+
+    private static Tab tab(String key, String label, String... names) {
+        return new Tab(key, label, Arrays.stream(names).map(s -> new Sub("key-" + s, s)).toList());
+    }
+
+    private static Upload upload(String title, boolean official) {
+        return new Upload(title, "", "other", official, false, false, 0);
+    }
+
+    @Test
+    void playlistBeatsTeaserButSuffixAndParentAloneAreNotMembership() {
+        var mv = new Upload("Andless Official MV Teaser", "", "x", true, false, true, 0);
+        assertThat(rules.place(mv)).isEqualTo(Destination.of("a", "key-뮤비"));
+        assertThat(rules.place(upload("Andless Official MV", true))).isEqualTo(Destination.of("h", "key-기타"));
+        var renamed = new MediaUploadPlacement(List.of(tab("mv", "MV", "티저"), tab("x", "싱글", "뮤직비디오 모음")),
+                List.of(), TODAY);
+        assertThat(renamed.place(mv)).isEqualTo(Destination.of("x", "key-뮤직비디오 모음"));
+        assertThat(new MediaUploadPlacement(List.of(tab("mv", "MV")), List.of(), TODAY).place(mv))
+                .isEqualTo(Destination.manual());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Andless preTEASER Highlight |true|a|티저
+            tripleS Official Teaser     |false|i|기타
+            ASSEMBLE Highlight          |true|a|하라메
+            Aura MEDLEY Remix           |true|a|하라메
+            트리플에스 medley             |false|i|기타
+            M/V 리액션                   |true|a|리액션
+            뮤비 reaction                |true|a|리액션
+            Dance reaction              |true|c|퍼포먼스
+            MV Reaction                 |false|i|기타
+            Rising Official Audio       |true|a|스페셜 클립
+            Rising remix                |true|a|스페셜 클립
+            Rising remix                |false|i|기타
+            SIGNAL 261212 Behind        |true|b|ing~
+            SIGNAL 261212               |false|i|기타
+            어제의 무대 비하인드          |false|c|
+            Behind the stage            |true|c|
+            Andless 음악방송 Behind       |true|c|음방♪
+            2026 TMA Behind             |true|c|행사 · 해외
+            ANDLESS VCR Behind          |true|c|스페셜 클립
+            Official Dance Practice     |true|c|퍼포먼스
+            Performance Behind          |true|c|퍼포먼스
+            Dance Practice              |false|i|기타
+            tripleS 트리플에스 ; Kaede.objekt|true|c|오브젝트
+            크리스마스 오브젝트 촬영 현장  |true|c|오브젝트
+            Objekt 교환 EVENT            |true|h|기타
+            크리스마스 Objekt 촬영        |false|i|기타
+            승요의 시구 비하인드          |false|c|시구 · 시타
+            야구장 안타 직관             |true|c|시구 · 시타
+            첫 시타 도전                 |true|c|시구 · 시타
+            야구장 나들이               |false|i|기타
+            Secret Base                 |true|d|시즌2
+            SECRET season 3             |true|d|시즌3
+            secret season30             |true|d|시즌2
+            secret season4              |false|i|기타
+            뮤직뱅크 직캠                |false|f|뮤뱅
+            Simply KPop                 |false|f|기타
+            스튜디오 직캠                |false|g|
+            SIGNAL LIVE 261204          |true|h|SIGNAL LIVE
+            주만사                      |true|h|주만사
+            운명의 미소녀                |true|h|운명의 미소녀
+            aSSSmr                      |true|h|aSSSmr
+            4인의 식탁                   |true|h|( )인의 식탁
+            유연 교실                    |true|h|ㅇㅇ교실
+            [SONG] 윤서연                |true|h|SONG
+            Gravity                     |true|h|그래비티
+            Gravity                     |false|i|기타
+            tripleS의 잠을 모짜렐라        |false|j|모짜렐라
+            모짜렐라 먹방                 |false|i|기타
+            AAA 단독 무대                |false|i|기타
+            KGMA BACKSTAGE              |false|i|기타
+            2026 가요대제전 비하인드       |false|i|기타
+            KCON                        |true|h|기타
+            Andless 응원법               |true|k|
+            Andless 응원법               |false|i|기타
+            """)
+    void longForms(String title, boolean official, String tab, String sub) {
+        var dest = rules.place(upload(title, official));
+        assertThat(dest).isEqualTo(Destination.of(tab, sub == null ? null : "key-" + sub));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"awards", "AAA 2028", "AAA2027", "어워즈", "KGMA", "페스티벌", "Festival",
+            "가요대축제", "가요대제전", "festa", "MMA", "HMA", "MAMA", "골든디스크", "KCON"})
+    void awardShowVersusBackstage(String name) {
+        assertThat(rules.place(upload(name + " tripleS", false))).isEqualTo(Destination.of("i", "key-행사 & 시상식"));
+        assertThat(rules.place(upload(name + " 비하인드", false))).isEqualTo(Destination.of("i", "key-기타"));
+    }
+
+    @Test
+    void exactParentOnlyAndNoSubsectionCreationOutsideSecret() {
+        var nav = new MediaUploadPlacement(List.of(tab("behind", "비하인드 모음"), tab("p", "배지전쟁", "비하인드"),
+                tab("q", "기타", "응원법")), List.of(), TODAY);
+        assertThat(nav.place(upload("배지전쟁5 비하인드", true))).isEqualTo(Destination.of("p", "key-비하인드"));
+        assertThat(rules.place(upload("배지전쟁4 외전 WHO'S MVP", true))).isEqualTo(Destination.of("l", null));
+        assertThat(nav.place(upload("팬 응원법", true))).isEqualTo(Destination.of("q", "key-응원법"));
+        assertThat(rules.place(upload("Secret Base Season4", true))).isEqualTo(new Destination("d", null, "시즌4"));
+    }
+
+    @Test
+    void platformAndAccountConstrainShortsEvenWithOverlappingKeywords() {
+        assertThat(rules.place(new Upload("윤서연 Behind Dance", "Stan your favorite S and get special Objekts.", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload("윤서연", "#아이브", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지 품앗이"));
+        assertThat(rules.place(new Upload("#SophiePowers 님과 함께 끝까지 Andless", "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지 품앗이"));
+        assertThat(rules.place(new Upload("with aespa", "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지 품앗이"));
+        var shortClip = new Upload("음악중심 윤서연 #IVE", "", MediaSubsection.MUSIC_CORE_CHANNEL, false, true, false, 1);
+        assertThat(rules.place(shortClip)).isEqualTo(Destination.of("e", "key-미리보기"));
+        var restricted = new MediaUploadPlacement(List.of(tab("z", "쇼츠", "도우인 기타", "인스타 미리보기",
+                "틱톡 미리보기", "릴스 미리보기", "챌린지 품앗이")), List.of(), TODAY);
+        assertThat(restricted.place(shortClip)).isEqualTo(Destination.of("z", null));
+        assertThat(restricted.place(new Upload("윤서연", "", "x", true, true, false, 1))).isEqualTo(Destination.of("z", null));
+        assertThat(new MediaUploadPlacement(List.of(tab("shorts", "릴스")), List.of(), TODAY).place(shortClip))
+                .isEqualTo(Destination.manual());
+    }
+
+    @Test
+    void channelOverridesAndCastCounts() {
+        for (var entry : java.util.Map.of(MediaSubsection.CHAEYEON_CHANNEL, "13년 차 신인 김채연",
+                MediaSubsection.HAYEON_CHANNEL, "마법소녀 정하연", MediaSubsection.NASEOJIYU_CHANNEL, "나서지유").entrySet()) {
+            assertThat(rules.place(new Upload("인터뷰", "", entry.getKey(), false, false, false, 0)))
+                    .isEqualTo(Destination.of("j", "key-" + entry.getValue()));
+            assertThat(rules.place(new Upload("인터뷰", "", entry.getKey(), false, true, false, 1)).tab()).isEqualTo("e");
+        }
+        assertThat(rules.place(new Upload("[마법소녀 정하연] l 비하인드 EP.6", "", MediaSubsection.HAYEON_CHANNEL, false, false, false, 0)))
+                .isEqualTo(Destination.of("j", "key-마법소녀 정하연"));
+        assertThat(rules.place(new Upload("무대", "", MediaSubsection.MUSIC_CORE_CHANNEL, false, false, false, 0)))
+                .isEqualTo(Destination.of("f", "key-음중"));
+        for (int count : List.of(1, 2, 24)) {
+            assertThat(rules.place(new Upload("직캠", "", "x", false, false, false, count)))
+                    .isEqualTo(Destination.of("g", count == 1 ? "key-개인" : "key-단체"));
+        }
+    }
+
+    @Test
+    void excludesDormantParentsAndChildrenAtBoundaryButNotEmptyOrRecentlyUsedOnes() {
+        LocalDate boundary = TODAY.minusYears(2);
+        var rules = new MediaUploadPlacement(NAV, List.of(
+                new Object[]{"b", null, boundary}, new Object[]{"d", "key-시즌3,key-시즌2", boundary},
+                new Object[]{"d", "key-시즌2", boundary.plusDays(1)}), TODAY);
+        assertThat(rules.place(upload("SIGNAL 261211", true))).isEqualTo(Destination.of("h", "key-기타"));
+        assertThat(rules.place(upload("secret season3", true))).isEqualTo(Destination.of("d", null));
+        assertThat(rules.place(upload("secret", true))).isEqualTo(Destination.of("d", "key-시즌2"));
+        assertThat(rules.place(upload("secret season4", true))).isEqualTo(new Destination("d", null, "시즌4"));
+    }
+
+    @Test
+    void officialPromoDescriptionDoesNotForceObjektAndMissingShortsTabStaysManual() {
+        var objektPromo = new Upload("주간 브이로그",
+                "Collect limited seasonal Objekt. Stan your favorite S and get special Objekts.",
+                "x", true, false, false, 0);
+        assertThat(rules.place(objektPromo)).isEqualTo(Destination.of("h", "key-기타"));
+        var shortClip = new Upload("윤서연", "", "x", true, true, false, 1);
+        assertThat(new MediaUploadPlacement(List.of(tab("h", "자컨", "기타")), List.of(), TODAY).place(shortClip))
+                .isEqualTo(Destination.manual());
+        assertThat(rules.place(upload("외부 인터뷰 tripleS", false))).isEqualTo(Destination.of("i", "key-기타"));
+        assertThat(rules.place(new Upload("SIGNAL LIVE 261204", "", "x", true, false, false, 0)))
+                .isEqualTo(Destination.of("h", "key-SIGNAL LIVE"));
+    }
+}
