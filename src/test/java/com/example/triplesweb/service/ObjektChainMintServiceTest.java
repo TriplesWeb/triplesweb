@@ -346,7 +346,7 @@ class ObjektChainMintServiceTest {
     }
 
     @Test
-    void rejectsAnUpsertMatchWithADifferentNormalizedName(CapturedOutput output) throws Exception {
+    void rejectsAnUpsertMatchWithADifferentNormalizedName() throws Exception {
         var mapper = new ObjectMapper();
         var server = rpcServer(mapper, request -> switch (request.path("method").asText()) {
             case "eth_chainId" -> "0xab5";
@@ -360,6 +360,12 @@ class ObjektChainMintServiceTest {
             }
             default -> throw new AssertionError(request);
         });
+        var logger = (Logger) LoggerFactory.getLogger(ObjektChainMintService.class);
+        var previousLevel = logger.getLevel();
+        var auditLog = new ListAppender<ILoggingEvent>();
+        auditLog.start();
+        logger.setLevel(Level.WARN);
+        logger.addAppender(auditLog);
         try {
             var source = database(true);
             var jdbc = new JdbcTemplate(source);
@@ -375,13 +381,17 @@ class ObjektChainMintServiceTest {
                 collector.stopMetadataWorkers();
             }
 
-            assertThat(output).contains("블록 1001~1142", "DB 컬렉션 이름 불일치",
-                    "요청 'Atom01 Member 103Z', 저장 'Atom01 Mémber 103Z'");
+            assertThat(auditLog.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .anySatisfy(message -> assertThat(message).contains("블록 1001~1142", "DB 컬렉션 이름 불일치",
+                            "요청 'Atom01 Member 103Z', 저장 'Atom01 Mémber 103Z'"));
             assertThat(jdbc.queryForObject("SELECT next_block FROM objekt_mint_cursor", Long.class)).isEqualTo(1001);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM objekt_mint_event", Long.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM objekt_mint_total", Long.class)).isZero();
             assertThat(jdbc.queryForList("SELECT slug FROM objekt_catalog", String.class)).containsExactly("legacy-accent");
         } finally {
+            logger.detachAppender(auditLog);
+            logger.setLevel(previousLevel);
+            auditLog.stop();
             server.stop(0);
         }
     }

@@ -1,6 +1,7 @@
 package com.example.triplesweb.controller;
 
 import com.example.triplesweb.service.UploadImageResizeService;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,11 +16,14 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.awt.image.BufferedImage;
 import java.io.FileNotFoundException;
-import java.nio.file.Path;
+import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -208,16 +212,46 @@ class UploadsControllerTest {
         return controller.serve(request, new MockHttpServletResponse());
     }
 
-    @Test void blocksTraversalSymlinksAndPrivateSidecars() throws Exception {
+    @Test void blocksTraversalAndPrivateSidecars() throws Exception {
         Path uploads = temp.resolve("uploads");
         Files.createDirectories(uploads);
         var controller = new UploadsController(
                 uploads.toString(), "", new UploadImageResizeService(uploads.toString()));
         Files.writeString(temp.resolve("secret.txt"), "secret");
-        Files.createSymbolicLink(uploads.resolve("link.txt"), temp.resolve("secret.txt"));
-        assertThat(serve(controller, new MockHttpServletRequest("GET", "/uploads/link.txt")).getStatusCode().value()).isEqualTo(403);
         assertThat(serve(controller, new MockHttpServletRequest("GET", "/uploads/%2e%2e/secret.txt")).getStatusCode().value()).isEqualTo(403);
         assertThat(serve(controller, new MockHttpServletRequest("GET", "/uploads/photo.jpg.orig")).getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test void blocksSymlinksOutsideUploadRoot() throws Exception {
+        assumeSymbolicLinksSupported();
+        Path uploads = Files.createDirectories(temp.resolve("uploads"));
+        Path secret = Files.writeString(temp.resolve("secret.txt"), "secret");
+        Files.createSymbolicLink(uploads.resolve("link.txt"), secret);
+        var controller = new UploadsController(
+                uploads.toString(), "", new UploadImageResizeService(uploads.toString()));
+        assertThat(serve(controller, new MockHttpServletRequest("GET", "/uploads/link.txt")).getStatusCode().value()).isEqualTo(403);
+    }
+
+    private static void assumeSymbolicLinksSupported() throws IOException {
+        Path probeDir = Files.createTempDirectory("symlink-capability");
+        try {
+            Path target = Files.writeString(probeDir.resolve("target.txt"), "probe");
+            try {
+                Files.createSymbolicLink(probeDir.resolve("link.txt"), target);
+            } catch (UnsupportedOperationException | FileSystemException ex) {
+                Assumptions.abort("심볼릭 링크를 생성할 수 없음: " + ex.getMessage());
+            }
+        } finally {
+            try (var paths = Files.walk(probeDir)) {
+                paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                        // probe cleanup is best-effort
+                    }
+                });
+            }
+        }
     }
 
     @Test void fallsBackToOriginalWhenVariantWriteFailsWithIoException() throws Exception {
