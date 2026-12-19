@@ -1,5 +1,6 @@
 package com.example.triplesweb.service;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,11 +13,13 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -91,7 +94,9 @@ class UploadImageResizeServiceTest {
         assertThat(service.ensureJpegVariant(source, UploadImageResizeService.CARD_WIDTH)).isEqualTo(variant);
     }
 
-    @Test void rejectsSourcesOutsideUploadRootOrInsideThumbs() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsSourcesOutsideUploadRootOrInsideThumbs(boolean viaSymlink) throws Exception {
         Path uploads = Files.createDirectories(temp.resolve("uploads"));
         Path thumbs = Files.createDirectories(uploads.resolve("thumbs"));
         Path outside = temp.resolve("outside.png");
@@ -99,11 +104,10 @@ class UploadImageResizeServiceTest {
         var image = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
         ImageIO.write(image, "png", outside.toFile());
         ImageIO.write(image, "png", cached.toFile());
-        Path outsideLink = Files.createSymbolicLink(uploads.resolve("outside.png"), outside);
-        Path cachedLink = Files.createSymbolicLink(uploads.resolve("cached.png"), cached);
         var service = new UploadImageResizeService(uploads.toString());
 
-        for (Path source : new Path[]{outside, cached, outsideLink, cachedLink}) {
+        for (Path target : new Path[]{outside, cached}) {
+            Path source = viaSymlink ? createSymlinkOrSkip(uploads.resolve(target.getFileName()), target) : target;
             assertThat(service.ensureJpegVariant(source, 480)).isNull();
         }
         try (var files = Files.list(thumbs)) {
@@ -115,12 +119,39 @@ class UploadImageResizeServiceTest {
         Path uploads = Files.createDirectories(temp.resolve("uploads"));
         Path sourceDirectory = Files.createDirectories(uploads.resolve("images"));
         Path outside = Files.createDirectories(temp.resolve("elsewhere"));
-        Files.createSymbolicLink(uploads.resolve("thumbs"), outside);
+        createSymlinkOrSkip(uploads.resolve("thumbs"), outside);
         Path source = sourceDirectory.resolve("photo.png");
         ImageIO.write(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
 
         assertThat(new UploadImageResizeService(uploads.toString()).ensureJpegVariant(source, 480)).isNull();
         assertThat(outside.resolve("images")).doesNotExist();
+    }
+
+    private static Path createSymlinkOrSkip(Path link, Path target) throws IOException {
+        assumeSymbolicLinksSupported();
+        return Files.createSymbolicLink(link, target);
+    }
+
+    private static void assumeSymbolicLinksSupported() throws IOException {
+        Path probeDir = Files.createTempDirectory("symlink-capability");
+        try {
+            Path target = Files.writeString(probeDir.resolve("target.txt"), "probe");
+            try {
+                Files.createSymbolicLink(probeDir.resolve("link.txt"), target);
+            } catch (UnsupportedOperationException | FileSystemException ex) {
+                Assumptions.abort("심볼릭 링크를 생성할 수 없음: " + ex.getMessage());
+            }
+        } finally {
+            try (var paths = Files.walk(probeDir)) {
+                paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                        // probe cleanup is best-effort
+                    }
+                });
+            }
+        }
     }
 
     @Test void variantIsReadableByOtherAccounts() throws Exception {
