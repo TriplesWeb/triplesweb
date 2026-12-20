@@ -354,7 +354,7 @@ async function verifyMediaPlayerAndTitle(browser, artifactDir) {
     await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
     await page.locator('#ytModal').waitFor({ state: 'hidden' });
     await open('short000001');
-    assert.deepEqual(await page.evaluate(() => window.calls.slice(-2)), [15, 'short000001']);
+    assert.deepEqual(await page.evaluate(() => window.calls), [15, 'play', 65, 'vid001', 15, 'short000001']);
     assert.equal(loads, 1);
     await page.locator('#ytModalEdit').click();
     await page.locator('#mediaEditFetch').click();

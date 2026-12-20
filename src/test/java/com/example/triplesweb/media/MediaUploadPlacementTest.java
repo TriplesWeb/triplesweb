@@ -40,6 +40,35 @@ class MediaUploadPlacementTest {
         return new Upload(title, "", "other", official, false, false, 0);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"운명의 미소녀 촬영 Behind | SIGNAL 261027", "운명의 미소녀 EP.2"})
+    void destinyOfThePrettyGirlUsesTheConfiguredSubsection(String title) {
+        assertThat(rules.place(upload(title, true))).isEqualTo(Destination.of("h", "key-운명의 미소녀"));
+        var renamed = new MediaUploadPlacement(List.of(tab("new", "편성", "특집 운명의 미소녀")), List.of(), TODAY);
+        assertThat(renamed.place(upload(title, true))).isEqualTo(Destination.of("new", "key-특집 운명의 미소녀"));
+    }
+
+    @Test
+    void destinyOfThePrettyGirlPreservesFormatPriorityAndFallbacks() {
+        String title = "운명의 미소녀 촬영 Behind | SIGNAL 261027";
+        assertThat(rules.place(new Upload(title, "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload(title, "", "x", true, false, true, 1)))
+                .isEqualTo(Destination.of("a", "key-뮤비"));
+        assertThat(rules.place(upload(title + " Teaser", true))).isEqualTo(Destination.of("a", "key-티저"));
+        assertThat(rules.place(upload(title + " Highlight Medley", true))).isEqualTo(Destination.of("a", "key-하라메"));
+        assertThat(rules.place(upload(title + " MV Reaction", true))).isEqualTo(Destination.of("a", "key-리액션"));
+        assertThat(rules.place(upload("운명의 미소녀 EP.2", false))).isEqualTo(Destination.of("i", "key-기타"));
+        assertThat(rules.place(upload("Behind | SIGNAL 261027", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("촬영 | SIGNAL 261027", true))).isEqualTo(Destination.of("b", "key-ing~"));
+        var inactive = new MediaUploadPlacement(NAV, List.<Object[]>of(
+                new Object[]{"h", "key-운명의 미소녀", TODAY.minusYears(3)},
+                new Object[]{"h", "key-기타", TODAY}), TODAY);
+        assertThat(inactive.place(upload(title, true))).isEqualTo(Destination.of("c", "key-스페셜 클립"));
+        var missing = new MediaUploadPlacement(List.of(tab("signal", "시그널", "ing")), List.of(), TODAY);
+        assertThat(missing.place(upload(title, true))).isEqualTo(Destination.of("signal", "key-ing"));
+    }
+
     @Test
     void overlappingLongFormKeywordsStayWithinTheWinningParent() {
         var nav = new MediaUploadPlacement(List.of(
@@ -287,7 +316,7 @@ class MediaUploadPlacementTest {
             tripleS Come True in Bangkok Behind |c|행사 · 해외
             tripleS 2025 SEASON'S GREETINGS Behind |c|행사 · 해외
             2026 TMA Behind SIGNAL 261110 |c|행사 · 해외
-            운명의 미소녀 촬영 Behind SIGNAL 261027 |c|스페셜 클립
+            운명의 미소녀 촬영 Behind SIGNAL 261027 |h|운명의 미소녀
             Baby Flower 음악방송 Behind SIGNAL 260723 |c|음방♪
             tripleS(트리플에스) ‘Andless’ Jacket Behind |c|스페셜 클립
             tripleS(트리플에스) 'Andless' Album Photo Behind |c|스페셜 클립
@@ -343,7 +372,10 @@ class MediaUploadPlacementTest {
                 .isEqualTo(Destination.of("c", "key-행사 · 해외"));
         assertThat(rules.place(upload("2026 TMA Behind | SIGNAL 261110", true)))
                 .isEqualTo(Destination.of("c", "key-행사 · 해외"));
-        assertThat(rules.place(upload("되고파 너의 하연 | 운명의 미소녀 촬영 Behind | SIGNAL 261027", true)))
+        var withoutDestinySubtab = new MediaUploadPlacement(NAV, List.<Object[]>of(
+                new Object[]{"h", "key-운명의 미소녀", TODAY.minusYears(3)},
+                new Object[]{"h", "key-기타", TODAY}), TODAY);
+        assertThat(withoutDestinySubtab.place(upload("되고파 너의 하연 | 운명의 미소녀 촬영 Behind | SIGNAL 261027", true)))
                 .isEqualTo(Destination.of("c", "key-스페셜 클립"));
         assertThat(rules.place(upload("‘Baby Flower’ 음악방송 Behind | SIGNAL 260723", true)))
                 .isEqualTo(Destination.of("c", "key-음방♪"));

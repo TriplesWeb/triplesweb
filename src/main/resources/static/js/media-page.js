@@ -1493,7 +1493,6 @@
     const editModal = document.getElementById('mediaEditModal');
     const editPicker = document.getElementById('media-edit-picker');
     let youtubePlayer = null;
-    const mediaVolume = 15;
     let youtubeApiUnavailable = false;
     let youtubePlayerReady = null;
     let requestedVideoId = null;
@@ -1504,7 +1503,7 @@
         const opening = requestedVideoId === null;
         requestedVideoId = id;
         if (youtubePlayer) {
-            if (opening) youtubePlayer.setVolume(mediaVolume);
+            if (opening) window.SiteVideoVolume.applyDefaultVolume(youtubePlayer);
             youtubePlayer.loadVideoById(id);
             return;
         }
@@ -1512,7 +1511,7 @@
         // Start only after the YouTube API has initialized the safe volume.
         ytPlayer.src = 'https://www.youtube.com/embed/' + encodeURIComponent(id) + '?rel=0&enablejsapi=1&playsinline=1';
         if (youtubeApiUnavailable || !window.SiteVideoVolume) return;
-        const pendingPlayer = window.SiteVideoVolume.attachYouTube(ytPlayer, mediaVolume);
+        const pendingPlayer = window.SiteVideoVolume.attachYouTube(ytPlayer);
         youtubePlayerReady = pendingPlayer;
         pendingPlayer.then((player) => {
             if (youtubePlayerReady !== pendingPlayer) return;
@@ -1525,7 +1524,7 @@
             youtubeApiUnavailable = true;
             // API를 차단한 브라우저에서도 마지막으로 선택한 영상을 직접 재생할 수 있다.
             if (requestedVideoId && requestedVideoId !== id) {
-                ytPlayer.src = 'https://www.youtube.com/embed/' + encodeURIComponent(requestedVideoId) + '?rel=0&playsinline=1';
+                ytPlayer.src = 'https://www.youtube.com/embed/' + encodeURIComponent(requestedVideoId) + '?rel=0&enablejsapi=1&playsinline=1';
             }
         });
     }

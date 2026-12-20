@@ -3,6 +3,7 @@ package com.example.triplesweb.service;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.infra.YoutubeQuotaBudget.Work;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.repository.MediaRepository;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.text.NumberFormat;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -30,43 +32,51 @@ import java.util.concurrent.locks.ReentrantLock;
 @RequiredArgsConstructor
 public class MediaViewCountService {
     private static final int LIVE_LIMIT = 50;
+    private static final long MIN_LIVE_MS = 120_000;
     private final MediaRepository mediaRepository;
     private final YoutubeDataApiClient youtube;
     private final PlatformTransactionManager transactionManager;
     private final MediaCatalogCache mediaCatalogCache;
+    private final MediaSyncWindow syncWindow;
+    private final Clock clock;
     private final ReentrantLock lock = new ReentrantLock();
     private final ConcurrentHashMap<String, Stamp> liveReads = new ConcurrentHashMap<>();
     private volatile long lastAttemptAt;
     private volatile int cursor;
 
-    @Value("${media.views.refresh-ms:60000}")
+    @Value("${media.views.refresh-ms:40000}")
     private long refreshMs;
 
     @Value("${media.views.batch-size:50}")
     private int batchSize;
 
-    @Value("${media.views.live-ms:10000}")
-    private long liveMs;
+    @Value("${media.views.live-ms:120000}")
+    private long liveMs = MIN_LIVE_MS;
 
-    @Scheduled(fixedDelayString = "${media.views.refresh-ms:60000}", initialDelayString = "${media.views.initial-delay-ms:20000}")
+    @Scheduled(fixedDelayString = "${media.views.refresh-ms:40000}", initialDelayString = "${media.views.initial-delay-ms:20000}")
     public void scheduledRefresh() {
         refreshIfDue();
     }
 
     public void refreshIfDue() {
+        if (syncWindow.isQuiet()) return;
         lock.lock();
         try {
-            long now = System.currentTimeMillis();
+            long now = clock.millis();
             if (refreshMs > 0 && now - lastAttemptAt < refreshMs) return;
-            List<String> ids = nextBatch();
-            if (ids.isEmpty()) {
-                lastAttemptAt = System.currentTimeMillis();
+            if (!youtube.viewRefreshAllowed()) {
+                lastAttemptAt = clock.millis();
                 return;
             }
-            Map<String, YoutubeDataApiClient.LiveVideo> live = youtube.fetchLive(ids);
+            List<String> ids = nextBatch();
+            if (ids.isEmpty()) {
+                lastAttemptAt = clock.millis();
+                return;
+            }
+            Map<String, YoutubeDataApiClient.LiveVideo> live = youtube.fetchLive(ids, Work.REFRESH);
             if (!live.isEmpty()) remember(live);
             if (!live.isEmpty()) apply(live);
-            lastAttemptAt = System.currentTimeMillis();
+            lastAttemptAt = clock.millis();
         } finally {
             lock.unlock();
         }
@@ -103,22 +113,22 @@ public class MediaViewCountService {
 
     private Map<String, Long> readLive(Collection<String> youtubeIds) {
         List<String> ids = validIds(youtubeIds);
-        if (ids.isEmpty()) return Map.of();
+        if (ids.isEmpty() || syncWindow.isQuiet()) return Map.of();
         lock.lock();
         try {
-            long now = System.currentTimeMillis();
+            if (syncWindow.isQuiet() || youtube.dataQuotaPaused()) return Map.of();
+            long now = clock.millis();
             List<String> stale = new ArrayList<>();
             for (String id : ids) {
                 Stamp stamp = liveReads.get(id);
-                if (stamp == null || liveMs <= 0 || now - stamp.at() >= liveMs) stale.add(id);
+                if (stamp == null || now - stamp.at() >= Math.max(MIN_LIVE_MS, liveMs)) stale.add(id);
             }
-            if (!stale.isEmpty()) {
-                Map<String, YoutubeDataApiClient.LiveVideo> live = youtube.fetchLive(stale);
+            if (!stale.isEmpty() && youtube.liveViewAllowed()) {
+                Map<String, YoutubeDataApiClient.LiveVideo> live = youtube.fetchLive(stale, Work.LIVE_VIEW);
                 remember(live);
-                if (!live.isEmpty()) apply(live);
-                long fetchedAt = System.currentTimeMillis();
+                long fetchedAt = clock.millis();
                 for (String id : stale) {
-                    if (live.containsKey(id)) continue;
+                    if (live.containsKey(id) && live.get(id).viewCount() != null) continue;
                     Stamp previous = liveReads.get(id);
                     liveReads.put(id, new Stamp(previous == null ? null : previous.views(), fetchedAt));
                 }
@@ -135,7 +145,7 @@ public class MediaViewCountService {
     }
 
     private void remember(Map<String, YoutubeDataApiClient.LiveVideo> live) {
-        long now = System.currentTimeMillis();
+        long now = clock.millis();
         for (Map.Entry<String, YoutubeDataApiClient.LiveVideo> entry : live.entrySet()) {
             YoutubeDataApiClient.LiveVideo video = entry.getValue();
             if (entry.getKey() == null || video == null || video.viewCount() == null) continue;
@@ -180,7 +190,7 @@ public class MediaViewCountService {
                 mediaRepository.findAllYoutubeIds());
         if (all == null || all.isEmpty()) return List.of();
         int size = all.size();
-        int take = Math.min(Math.max(1, batchSize), size);
+        int take = Math.min(Math.max(1, Math.min(batchSize, LIVE_LIMIT)), size);
         int start = Math.floorMod(cursor, size);
         List<String> batch = new ArrayList<>(take);
         for (int i = 0; i < take; i++) batch.add(all.get((start + i) % size));

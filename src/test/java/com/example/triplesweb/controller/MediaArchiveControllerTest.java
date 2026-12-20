@@ -111,7 +111,6 @@ class MediaArchiveControllerTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(containsString("data-catalog-revision=\"" + catalogCache.revision() + "\"")))
                 .andExpect(content().string(containsString("data-current-page=\"2\"")));
-        verify(youtubeSync, never()).ensureExternalSearch();
         verify(youtubeSync, never()).importFreshShorts();
         verifyNoInteractions(youtubeCast);
     }
@@ -189,6 +188,7 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(Jsoup.parse(html).select(".media-card__kind").eachText())
                 .containsExactly("시크릿베이스 · 시즌2");
+        verify(mediaViewCounts, atLeastOnce()).apply(any());
     }
 
     @Test
@@ -277,7 +277,6 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-short__kind").eachText()).containsOnly("Shorts & 릴스 · 챌린지");
         assertThat(document.select(".media-archive .media-card__title").eachText())
                 .noneMatch(title -> title.equals("영상 0") || title.equals("영상 1"));
-        verify(youtubeSync).ensureExternalSearch();
 
         String second = mvc.perform(get("/media/official").param("page", "2"))
                 .andExpect(status().isOk())

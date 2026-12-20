@@ -16,6 +16,7 @@ public class SchedulingConfig {
     @Bean("mediaSyncScheduler")
     ThreadPoolTaskScheduler mediaSyncScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(2);
         scheduler.setThreadNamePrefix("media-sync-");
         return scheduler;
     }

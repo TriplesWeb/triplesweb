@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const DEFAULT_YOUTUBE_VOLUME = 30;
+    const DEFAULT_YOUTUBE_VOLUME = 15;
     let apiPromise = null;
 
     function loadYouTubeApi() {
@@ -31,9 +31,13 @@
         return apiPromise;
     }
 
+    function applyDefaultVolume(player) {
+        player.setVolume(DEFAULT_YOUTUBE_VOLUME);
+    }
+
     // The YouTube embed must use enablejsapi=1. Set the default once per
     // player; subsequent changes from the built-in volume control are preserved.
-    function attachYouTube(iframe, initialVolume = DEFAULT_YOUTUBE_VOLUME) {
+    function attachYouTube(iframe) {
         if (!iframe || !iframe.src) return Promise.reject(new Error('YouTube iframe이 없습니다.'));
         return loadYouTubeApi().then(() => new Promise((resolve, reject) => {
             if (iframe.isConnected === false) {
@@ -43,7 +47,7 @@
             new window.YT.Player(iframe, {
                 events: {
                     onReady(event) {
-                        event.target.setVolume(initialVolume);
+                        applyDefaultVolume(event.target);
                         resolve(event.target);
                     }
                 }
@@ -51,7 +55,7 @@
         }));
     }
 
-    window.SiteVideoVolume = { attachYouTube };
+    window.SiteVideoVolume = { attachYouTube, applyDefaultVolume };
 
     document.querySelectorAll('iframe[data-site-youtube]').forEach((iframe) => {
         attachYouTube(iframe).catch(() => {

@@ -113,6 +113,9 @@ public final class MediaUploadPlacement {
             if (any(title, "highlight", "medley") && (found = keyword("하라메")) != null) return found;
             if (any(title, "reaction", "리액션") && any(title, "mv", "m/v", "뮤비")
                     && (found = keyword("리액션")) != null) return found;
+            String destiny = fold("운명의 미소녀");
+            if ((title.contains(destiny) || fold(video.description()).contains(destiny))
+                    && (found = child(destiny)) != null) return found;
             if (any(title, "officialaudio", "remix") && (found = keyword("스페셜클립")) != null) return found;
             // 6·7. 공식 롱폼 Behind는 SIGNAL 꼬리말보다 정확한 비하인드 상위 탭을 먼저 본다.
             if ((found = officialBehind(raw, title)) != null) return found;
