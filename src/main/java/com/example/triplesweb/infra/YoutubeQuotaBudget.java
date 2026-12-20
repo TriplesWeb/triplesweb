@@ -66,14 +66,14 @@ public class YoutubeQuotaBudget {
         return dailyBudget;
     }
 
-    State state(LocalDate day, long used, boolean quotaPaused) {
+    State state(LocalDate day, long used, boolean quotaPaused, boolean restored) {
         if (quotaPaused) return State.QUOTA_PAUSED;
-        return used + startupUnits(day) >= dailyBudget ? State.SEARCH_AND_VIEWS_PAUSED : State.OK;
+        return used + (restored ? 0 : startupUnits(day)) >= dailyBudget ? State.SEARCH_AND_VIEWS_PAUSED : State.OK;
     }
 
     boolean allow(Work work, int cost, LocalDate day, Instant now, long used, long searchUsed, long liveUsed,
-                  boolean quotaPaused) {
-        State state = state(day, used, quotaPaused);
+                  boolean quotaPaused, boolean restored) {
+        State state = state(day, used, quotaPaused, restored);
         if (state != loggedState) {
             loggedState = state;
             if (state != State.QUOTA_PAUSED) log.info("YouTube quota governor state {}", state);
@@ -84,7 +84,7 @@ public class YoutubeQuotaBudget {
         }
         if (state == State.QUOTA_PAUSED) return false;
         if (work == Work.DISCOVERY) return true;
-        if (state != State.OK || used + startupUnits(day) + cost > dailyBudget) return false;
+        if (state != State.OK || used + (restored ? 0 : startupUnits(day)) + cost > dailyBudget) return false;
         if ((work == Work.REFRESH || work == Work.LIVE_VIEW) && window.isQuiet(now)) return false;
         boolean withinLimit = switch (work) {
             case SEARCH -> searchUsed + cost <= searchBudget;

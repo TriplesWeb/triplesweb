@@ -1,6 +1,7 @@
 package com.example.triplesweb.infra;
 
 import com.example.triplesweb.media.ShortsFrame;
+import com.example.triplesweb.repository.YoutubeQuotaStateRepository.Counts;
 import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.Data;
@@ -60,14 +61,11 @@ public class YoutubeDataApiClient {
     private final Map<String, String> cachedUploadsPlaylists = new ConcurrentHashMap<>();
     private final Map<String, String> cachedChannelIds = new ConcurrentHashMap<>();
     private final YoutubeChannelFeeds channelFeeds = new YoutubeChannelFeeds();
-    private final Map<String, Long> quotaByEndpoint = new LinkedHashMap<>();
     private final AtomicBoolean quotaPauseLogged = new AtomicBoolean(false);
     private Clock clock = Clock.systemUTC();
     private YoutubeQuotaBudget quotaBudget;
-    private long liveViewUnits;
-    private volatile Instant dataRetryAt = Instant.EPOCH;
+    private YoutubeQuotaLedger quotaLedger = new YoutubeQuotaLedger(clock, null);
     private volatile Instant searchRetryAt = Instant.EPOCH;
-    private LocalDate quotaDay = LocalDate.MIN;
 
     @Value("${youtube.api.key:}")
     private String apiKey;
@@ -83,9 +81,10 @@ public class YoutubeDataApiClient {
     }
 
     @Autowired
-    void configureQuota(Clock clock, YoutubeQuotaBudget quotaBudget) {
+    void configureQuota(Clock clock, YoutubeQuotaBudget quotaBudget, YoutubeQuotaLedger quotaLedger) {
         this.clock = clock;
         this.quotaBudget = quotaBudget;
+        this.quotaLedger = quotaLedger;
     }
 
     public boolean hasApiKey() {
@@ -97,42 +96,53 @@ public class YoutubeDataApiClient {
     }
 
     public boolean dataQuotaPaused() {
-        return paused(dataRetryAt);
+        Instant until = quotaLedger.pausedUntil();
+        boolean paused = until != null && clock.instant().isBefore(until);
+        if (!paused && !clock.instant().isBefore(searchRetryAt)) quotaPauseLogged.set(false);
+        return paused;
     }
 
     public boolean searchQuotaPaused() {
-        return paused(searchRetryAt);
+        return dataQuotaPaused() || clock.instant().isBefore(searchRetryAt);
     }
 
     public Instant quotaPausedUntil() {
-        Instant now = clock.instant();
-        Instant until = dataRetryAt.isAfter(searchRetryAt) ? dataRetryAt : searchRetryAt;
-        return until.isAfter(now) ? until : null;
+        Instant dataRetryAt = quotaLedger.pausedUntil();
+        Instant until = dataRetryAt != null && dataRetryAt.isAfter(searchRetryAt) ? dataRetryAt : searchRetryAt;
+        return until.isAfter(clock.instant()) ? until : null;
     }
 
-    public synchronized long estimatedQuotaUnitsToday() {
-        resetQuotaIfNeeded();
-        return quotaByEndpoint.values().stream().mapToLong(Long::longValue).sum();
+    public long estimatedQuotaUnitsToday() {
+        return quotaCounts().units();
     }
 
-    public synchronized Map<String, Long> estimatedQuotaByEndpoint() {
-        resetQuotaIfNeeded();
-        return Map.copyOf(quotaByEndpoint);
+    public Map<String, Long> estimatedQuotaByEndpoint() {
+        Counts counts = quotaCounts();
+        Map<String, Long> endpoints = new LinkedHashMap<>();
+        if (counts.search() != 0) endpoints.put("search.list", counts.search());
+        if (counts.videos() != 0) endpoints.put("videos.list", counts.videos());
+        if (counts.channels() != 0) endpoints.put("channels.list", counts.channels());
+        if (counts.playlistItems() != 0) endpoints.put("playlistItems.list", counts.playlistItems());
+        if (counts.other() != 0) endpoints.put("unknown", counts.other());
+        return Map.copyOf(endpoints);
     }
 
-    public synchronized long liveViewUnitsToday() {
-        resetQuotaIfNeeded();
-        return liveViewUnits;
+    public long liveViewUnitsToday() {
+        return quotaCounts().liveViews();
+    }
+
+    private Counts quotaCounts() {
+        return quotaLedger.counts(YoutubeQuotaLedger.day(clock.instant()));
     }
 
     public long quotaDailyBudget() {
         return quotaBudget == null ? 8500 : quotaBudget.dailyBudget();
     }
 
-    public synchronized YoutubeQuotaBudget.State quotaGovernorState() {
-        long used = estimatedQuotaUnitsToday();
+    public YoutubeQuotaBudget.State quotaGovernorState() {
+        LocalDate day = YoutubeQuotaLedger.day(clock.instant());
         return quotaBudget == null ? YoutubeQuotaBudget.State.OK
-                : quotaBudget.state(quotaDay, used, dataQuotaPaused());
+                : quotaBudget.state(day, quotaLedger.counts(day).units(), dataQuotaPaused(), quotaLedger.restored(day));
     }
 
     public synchronized boolean searchAllowed() {
@@ -155,13 +165,6 @@ public class YoutubeDataApiClient {
         Instant resume = nextPacificMidnight(now).plus(QUOTA_RESUME_DELAY);
         if (retryAfter != null && retryAfter.isAfter(resume)) return retryAfter;
         return resume;
-    }
-
-    private boolean paused(Instant retryAt) {
-        Instant now = clock.instant();
-        if (now.isBefore(retryAt)) return true;
-        if (!now.isBefore(dataRetryAt) && !now.isBefore(searchRetryAt)) quotaPauseLogged.set(false);
-        return false;
     }
 
     /** 환경 변수에 붙은 공백·개행은 URI 쿼리에서 허용되지 않는다. */
@@ -675,8 +678,7 @@ public class YoutubeDataApiClient {
 
     private void pauseQuota(Instant now, Instant retryAfter) {
         Instant resume = quotaResumeAt(now, retryAfter);
-        dataRetryAt = resume;
-        if (resume.isAfter(searchRetryAt)) searchRetryAt = resume;
+        quotaLedger.pause(now, resume);
         if (quotaPauseLogged.compareAndSet(false, true)) {
             log.warn("YouTube Data API quota exceeded. Requests paused until {}.", resume);
         }
@@ -687,27 +689,24 @@ public class YoutubeDataApiClient {
         return body != null && body.contains("quotaExceeded");
     }
 
-    private synchronized boolean allow(YoutubeQuotaBudget.Work work, int units) {
-        resetQuotaIfNeeded();
+    private boolean allow(YoutubeQuotaBudget.Work work, int units) {
+        Instant now = clock.instant();
+        return allow(work, units, now, YoutubeQuotaLedger.day(now));
+    }
+
+    private boolean allow(YoutubeQuotaBudget.Work work, int units, Instant now, LocalDate day) {
         if (quotaBudget == null) return !dataQuotaPaused();
-        long used = quotaByEndpoint.values().stream().mapToLong(Long::longValue).sum();
-        return quotaBudget.allow(work, units, quotaDay, clock.instant(), used,
-                quotaByEndpoint.getOrDefault("search.list", 0L), liveViewUnits, dataQuotaPaused());
+        Counts counts = quotaLedger.counts(day);
+        return quotaBudget.allow(work, units, day, now, counts.units(), counts.search(), counts.liveViews(),
+                dataQuotaPaused(), quotaLedger.restored(day));
     }
 
     private synchronized boolean admit(String endpoint, int units, YoutubeQuotaBudget.Work work) {
-        if (!allow(work, units)) return false;
-        quotaByEndpoint.merge(endpoint, (long) units, Long::sum);
-        if (work == YoutubeQuotaBudget.Work.LIVE_VIEW) liveViewUnits += units;
+        Instant now = clock.instant();
+        LocalDate day = YoutubeQuotaLedger.day(now);
+        if (!allow(work, units, now, day)) return false;
+        quotaLedger.charge(day, endpoint, units, work == YoutubeQuotaBudget.Work.LIVE_VIEW);
         return true;
-    }
-
-    private synchronized void resetQuotaIfNeeded() {
-        LocalDate today = LocalDate.now(clock.withZone(PACIFIC));
-        if (today.equals(quotaDay)) return;
-        quotaByEndpoint.clear();
-        liveViewUnits = 0;
-        quotaDay = today;
     }
 
     private static String endpointOf(URI uri) {

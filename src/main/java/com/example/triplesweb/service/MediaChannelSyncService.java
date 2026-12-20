@@ -5,6 +5,7 @@ import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.NamuWikiYoutubeClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeQuotaBudget;
+import com.example.triplesweb.infra.YoutubeQuotaLedger;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import com.example.triplesweb.media.MediaCatalogCache;
@@ -31,7 +32,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -82,13 +82,12 @@ public class MediaChannelSyncService {
     private final MediaService mediaService;
     private final MediaSyncWindow syncWindow;
     private final Clock clock;
+    private final YoutubeQuotaLedger quotaLedger;
     private final AtomicBoolean searchedOnce = new AtomicBoolean(false);
     private final AtomicBoolean searchStarted = new AtomicBoolean(false);
-    private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
     private static final int SEARCHES_PER_SLICE = 5;
     private static final int SEARCHES_PER_CYCLE = 20;
-    private final Map<LocalDate, Integer> completedSlices = new ConcurrentHashMap<>();
-    private Instant lastAttemptedSlice = Instant.MIN;
+    private Instant lastCheckedSlice = Instant.MIN;
     private Instant nextMemberPlaylistCheck = Instant.EPOCH;
     private Instant nextFeedFallback = Instant.EPOCH;
     private volatile Instant lastOfficialPlaylistCheckAt;
@@ -162,6 +161,7 @@ public class MediaChannelSyncService {
         synchronized (feedPending) {
             pending = feedPending.size();
         }
+        YoutubeQuotaLedger.Status quotaState = quotaLedger.status();
         return new SyncStatus(
                 enabled,
                 youtube.hasApiKey(),
@@ -184,9 +184,10 @@ public class MediaChannelSyncService {
                 youtube.estimatedQuotaByEndpoint().getOrDefault("search.list", 0L),
                 youtube.liveViewUnitsToday(),
                 nextSearchSlice(clock.instant()),
-                completedSlices.getOrDefault(clock.instant().atZone(PACIFIC).toLocalDate(), 0),
+                quotaLedger.completedSlices(clock.instant()),
                 youtube.quotaGovernorState(),
-                lastOfficialPlaylistCheckAt);
+                lastOfficialPlaylistCheckAt,
+                quotaState.restored(), quotaState.lastSavedAt(), quotaState.saveFailures());
     }
 
     public record SyncStatus(
@@ -213,7 +214,10 @@ public class MediaChannelSyncService {
             Instant searchSliceNextAt,
             int searchSlicesDoneToday,
             YoutubeQuotaBudget.State quotaGovernorState,
-            Instant lastOfficialPlaylistCheckAt
+            Instant lastOfficialPlaylistCheckAt,
+            boolean quotaStateRestored,
+            Instant quotaStateLastSavedAt,
+            int quotaStateSaveFailures
     ) {}
 
     @Scheduled(scheduler = "mediaSyncScheduler", fixedDelayString = "${media.sync.latest-ms:60000}", initialDelayString = "${media.sync.initial-delay-ms:5000}")
@@ -500,21 +504,20 @@ public class MediaChannelSyncService {
         try {
             int slice = (hour - 8) / 2;
             Instant slot = kst.toLocalDate().atTime(8 + slice * 2, 0).atZone(MediaSyncWindow.SEOUL).toInstant();
-            if (!slot.isAfter(lastAttemptedSlice)) return;
-            lastAttemptedSlice = slot;
+            if (!slot.isAfter(lastCheckedSlice)) return;
+            lastCheckedSlice = slot;
             if (syncWindow.isQuiet(now) || !youtube.hasApiKey() || youtube.dataQuotaPaused()) return;
             boolean canSearch = youtube.searchAllowed();
             // 08시 슬롯의 나무위키는 검색 예산·검색 일시중지와 별개로 하루 한 번 읽는다.
             if (!canSearch && slice != 0) return;
-            LocalDate quotaDay = now.atZone(PACIFIC).toLocalDate();
-            completedSlices.keySet().removeIf(day -> day.isBefore(quotaDay));
+            if (!quotaLedger.claimSlice(slot, now)) return;
             SliceSearch results = canSearch ? searchSlice(kst.toLocalDate(), slice)
                     : new SliceSearch(Set.of(), Set.of(), false);
             if (syncWindow.isQuiet()) return;
             if (slice != 0 && !results.anySucceeded()) return;
             sync(0, 1, false, results, slice == 0);
             if (!results.anySucceeded()) return;
-            completedSlices.merge(clock.instant().atZone(PACIFIC).toLocalDate(), 1, Integer::sum);
+            quotaLedger.completeSlice(slot);
             searchedOnce.set(true);
             lastSearchSuccessAt = clock.instant();
             lastSearchFailureClass = null;

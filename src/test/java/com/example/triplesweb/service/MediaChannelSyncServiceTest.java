@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -528,7 +529,8 @@ class MediaChannelSyncServiceTest {
         ReflectionTestUtils.setField(policy, "officialChannelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         service = new MediaChannelSyncService(youtube, namu, mediaRepository, artistRepository, transactionManager,
                 new com.example.triplesweb.media.MediaCatalogCache(), removals, policy, fancamChannels, mediaNav, groups,
-                org.mockito.Mockito.mock(MediaService.class), new MediaSyncWindow(clock), clock);
+                org.mockito.Mockito.mock(MediaService.class), new MediaSyncWindow(clock), clock,
+                new com.example.triplesweb.infra.YoutubeQuotaLedger(clock, null));
         var tabs = new java.util.ArrayList<>(MediaNavService.defaults());
         tabs.set(0, new MediaNavService.TabDef("mv", "MV", "", "", "",
                 List.of(new MediaNavService.SubDef("video", "뮤비"))));
@@ -1426,6 +1428,25 @@ class MediaChannelSyncServiceTest {
         service.scheduledSearch();
         verify(youtube, times(5)).searchVideoPage(any(), any(), any(), any());
         assertThat(service.status().searchSliceNextAt()).isEqualTo(Instant.parse("2026-12-20T01:00:00Z"));
+    }
+
+    @Test
+    void restoredSlotClaimPreventsASecondSearchAfterRestart() {
+        Instant slot = Instant.parse("2026-12-19T23:00:00Z");
+        var repository = mock(com.example.triplesweb.repository.YoutubeQuotaStateRepository.class);
+        when(repository.loadSince(any())).thenReturn(List.of(
+                new com.example.triplesweb.repository.YoutubeQuotaStateRepository.Row(
+                        LocalDate.of(2026, 12, 19),
+                        com.example.triplesweb.repository.YoutubeQuotaStateRepository.Counts.ZERO,
+                        slot, null, slot)));
+        var ledger = new com.example.triplesweb.infra.YoutubeQuotaLedger(clock, repository);
+        ReflectionTestUtils.invokeMethod(ledger, "restore");
+        ReflectionTestUtils.setField(service, "quotaLedger", ledger);
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.searchAllowed()).thenReturn(true);
+        service.scheduledSearch();
+        verify(youtube, never()).searchVideoPage(any(), any(), any(), any());
+        verify(repository, never()).claimSlice(any(), any(), any());
     }
 
     @Test

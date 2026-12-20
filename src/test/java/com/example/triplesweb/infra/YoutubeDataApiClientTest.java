@@ -42,7 +42,8 @@ class YoutubeDataApiClientTest {
     @Test
     void limitsSearchAndLiveViewsIndependentlyAndResetsBothAtPacificMidnight() {
         Clock first = Clock.fixed(Instant.parse("2026-01-15T08:00:00Z"), ZoneOffset.UTC);
-        client.configureQuota(first, new YoutubeQuotaBudget(first, new MediaSyncWindow(first), 101, 100, 1));
+        client.configureQuota(first, new YoutubeQuotaBudget(first, new MediaSyncWindow(first), 101, 100, 1),
+                new YoutubeQuotaLedger(first, null));
         server.expect(requestTo(containsString("/search")))
                 .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
         server.expect(requestTo(containsString("/videos")))
@@ -69,7 +70,8 @@ class YoutubeDataApiClientTest {
     @Test
     void resetsSearchAndLiveViewCountersTogetherAtDaylightSavingMidnight() {
         Clock before = Clock.fixed(Instant.parse("2026-03-09T06:59:00Z"), ZoneOffset.UTC);
-        client.configureQuota(before, new YoutubeQuotaBudget(before, new MediaSyncWindow(before), 8500, 4000, 1500));
+        client.configureQuota(before, new YoutubeQuotaBudget(before, new MediaSyncWindow(before), 8500, 4000, 1500),
+                new YoutubeQuotaLedger(before, null));
         server.expect(requestTo(containsString("/search")))
                 .andRespond(withSuccess("{\"items\":[]}", MediaType.APPLICATION_JSON));
         server.expect(requestTo(containsString("/videos")))
@@ -81,7 +83,8 @@ class YoutubeDataApiClientTest {
 
         Clock after = Clock.fixed(Instant.parse("2026-03-09T07:00:00Z"), ZoneOffset.UTC);
         ReflectionTestUtils.setField(client, "clock", after);
-        client.configureQuota(after, new YoutubeQuotaBudget(after, new MediaSyncWindow(after), 8500, 4000, 1500));
+        client.configureQuota(after, new YoutubeQuotaBudget(after, new MediaSyncWindow(after), 8500, 4000, 1500),
+                new YoutubeQuotaLedger(after, null));
         assertThat(client.liveViewUnitsToday()).isZero();
         assertThat(client.estimatedQuotaByEndpoint()).isEmpty();
         server.verify();
@@ -90,7 +93,8 @@ class YoutubeDataApiClientTest {
     @Test
     void concurrentLiveViewAdmitsDoNotExceedTheDailyCap() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-20T03:00:00Z"), ZoneOffset.UTC);
-        client.configureQuota(clock, new YoutubeQuotaBudget(clock, new MediaSyncWindow(clock), 8500, 4000, 1));
+        client.configureQuota(clock, new YoutubeQuotaBudget(clock, new MediaSyncWindow(clock), 8500, 4000, 1),
+                new YoutubeQuotaLedger(clock, null));
         var start = new java.util.concurrent.CountDownLatch(1);
         var admitted = new java.util.concurrent.atomic.AtomicInteger();
         var executor = java.util.concurrent.Executors.newFixedThreadPool(8);
@@ -137,10 +141,10 @@ class YoutubeDataApiClientTest {
         // Winter midnight PT is 17:00 KST. Exactly 7h 1m of 16h 1m active time had elapsed at 01:00 KST.
         assertThat(budget.startupUnits(day)).isEqualTo(Math.round(421.0 / 961 * 3200));
         assertThat(budget.startupUnits(day.plusDays(1))).isZero();
-        assertThat(budget.state(day, 0, true)).isEqualTo(YoutubeQuotaBudget.State.QUOTA_PAUSED);
-        assertThat(budget.allow(Work.LIVE_VIEW, 1, day, clock.instant(), 0, 0, 0, false)).isFalse();
-        assertThat(budget.allow(Work.LIVE_VIEW, 1, day, Instant.parse("2026-01-15T23:00:00Z"), 0, 0, 1500, false)).isFalse();
-        assertThat(budget.allow(Work.DISCOVERY, 1, day, clock.instant(), 0, 0, 0, true)).isFalse();
+        assertThat(budget.state(day, 0, true, false)).isEqualTo(YoutubeQuotaBudget.State.QUOTA_PAUSED);
+        assertThat(budget.allow(Work.LIVE_VIEW, 1, day, clock.instant(), 0, 0, 0, false, false)).isFalse();
+        assertThat(budget.allow(Work.LIVE_VIEW, 1, day, Instant.parse("2026-01-15T23:00:00Z"), 0, 0, 1500, false, false)).isFalse();
+        assertThat(budget.allow(Work.DISCOVERY, 1, day, clock.instant(), 0, 0, 0, true, false)).isFalse();
     }
 
     @Test
@@ -346,8 +350,8 @@ class YoutubeDataApiClientTest {
                         {"items":[{"id":"abcdefghijk","statistics":{"viewCount":"4"}}]}
                         """, MediaType.APPLICATION_JSON));
         assertThat(client.fetchViewCounts(List.of("abcdefghijk"))).isEmpty();
-        ReflectionTestUtils.setField(client, "dataRetryAt", Instant.EPOCH);
-        ReflectionTestUtils.setField(client, "searchRetryAt", Instant.EPOCH);
+        assertThat(client.dataQuotaPaused()).isTrue();
+        ReflectionTestUtils.setField(client, "clock", Clock.fixed(client.quotaPausedUntil(), ZoneOffset.UTC));
         assertThat(client.fetchViewCounts(List.of("abcdefghijk"))).containsEntry("abcdefghijk", 4L);
         server.verify();
     }

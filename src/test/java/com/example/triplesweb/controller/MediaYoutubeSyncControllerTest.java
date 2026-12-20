@@ -75,7 +75,8 @@ class MediaYoutubeSyncControllerTest {
                 Map.of("videos.list", 12L),
                 0, false, Instant.parse("2026-12-20T05:00:00Z"), "00:01/08:00",
                 8500L, 100L, 3L, Instant.parse("2026-12-20T07:00:00Z"), 2,
-                com.example.triplesweb.infra.YoutubeQuotaBudget.State.OK, Instant.parse("2026-12-20T05:00:00Z")));
+                com.example.triplesweb.infra.YoutubeQuotaBudget.State.OK, Instant.parse("2026-12-20T05:00:00Z"),
+                true, Instant.parse("2026-12-20T05:02:00Z"), 2));
         mvc.perform(get("/api/media/official/youtube/sync-status").sessionAttr(AboutAdminAuth.SESSION_ADMIN, true))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("AIza"))))
@@ -86,7 +87,8 @@ class MediaYoutubeSyncControllerTest {
                          "quietWindow":false,"nextActiveAt":"2026-12-20T05:00:00Z","quietWindowConfig":"00:01/08:00",
                          "quotaDailyBudget":8500,"searchUnitsToday":100,"liveViewUnitsToday":3,
                          "searchSliceNextAt":"2026-12-20T07:00:00Z","searchSlicesDoneToday":2,
-                         "quotaGovernorState":"OK","lastOfficialPlaylistCheckAt":"2026-12-20T05:00:00Z"}
+                         "quotaGovernorState":"OK","lastOfficialPlaylistCheckAt":"2026-12-20T05:00:00Z",
+                         "quotaStateRestored":true,"quotaStateLastSavedAt":"2026-12-20T05:02:00Z","quotaStateSaveFailures":2}
                         """, false));
     }
 }
