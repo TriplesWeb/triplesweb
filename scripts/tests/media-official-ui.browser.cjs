@@ -354,7 +354,7 @@ async function verifyMediaPlayerAndTitle(browser, artifactDir) {
     await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
     await page.locator('#ytModal').waitFor({ state: 'hidden' });
     await open('short000001');
-    assert.deepEqual(await page.evaluate(() => window.calls.slice(-2)), [15, 'short000001']);
+    assert.deepEqual(await page.evaluate(() => window.calls), [15, 'play', 65, 'vid001', 15, 'short000001']);
     assert.equal(loads, 1);
     await page.locator('#ytModalEdit').click();
     await page.locator('#mediaEditFetch').click();
@@ -898,6 +898,11 @@ async function verifyMediaManagement(browser, artifactDir) {
     const shorts = manager.locator('[data-row-id=shorts]');
     await shorts.locator('[data-manager-child]').waitFor();
     await manager.screenshot({ path: path.join(artifactDir, 'media-tab-manager-mobile.png') });
+    const confirm = page.getByRole('alertdialog');
+    await shorts.locator('[data-manager-delete]').click();
+    await confirm.getByText('「Shorts」 탭을 삭제할까요? 영상은 가장 비슷한 탭이나 기타로 옮겨집니다. 옮길 곳이 없으면 보류함에 남습니다.').waitFor();
+    await confirm.screenshot({ path: path.join(artifactDir, 'media-tab-delete-mobile.png') });
+    await confirm.getByRole('button', { name: '취소', exact: true }).click();
     await manager.locator('[data-row-id=music] [data-move="-1"]').click();
     await manager.getByText('순서를 바꿨습니다.').waitFor();
     await page.waitForFunction(() => document.querySelector('nav.media-tabs a').textContent.trim() === '음방');
@@ -919,7 +924,8 @@ async function verifyMediaManagement(browser, artifactDir) {
     await manager.locator('.tab-manager-add button[type=submit]').click();
     const added = manager.locator('[data-row-id=added] [data-manager-delete]');
     await added.click();
-    const confirm = page.getByRole('alertdialog');
+    await confirm.getByText('「새 속탭」 속탭을 삭제할까요? 영상은 다른 속탭이나 탭으로 옮겨집니다. 옮길 곳이 없으면 상위 탭의 전체에 남습니다.').waitFor();
+    await confirm.screenshot({ path: path.join(artifactDir, 'media-subsection-delete-mobile.png') });
     await confirm.getByRole('button', { name: '취소', exact: true }).click();
     await added.click();
     await confirm.getByRole('button', { name: '삭제', exact: true }).click();

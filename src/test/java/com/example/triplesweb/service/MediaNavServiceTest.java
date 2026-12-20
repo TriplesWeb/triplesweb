@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,6 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class MediaNavServiceTest {
     private MediaNavTabRepository tabs;
@@ -68,10 +70,7 @@ class MediaNavServiceTest {
 
         assertThat(fancam.getTabKey()).isEqualTo("fancam");
         assertThat(fancam.getLabel()).isEqualTo("팬캠");
-        verify(media, never()).moveTabToPool(any(), any());
-        verify(media, never()).clearSubsection(any(), any());
-        verify(media, never()).findAll();
-        verify(media, never()).saveAll(any());
+        verifyNoInteractions(media);
     }
 
     @Test
@@ -80,10 +79,7 @@ class MediaNavServiceTest {
 
         service.createTab("새 탭");
 
-        verify(media, never()).findAll();
-        verify(media, never()).saveAll(any());
-        verify(media, never()).moveTabToPool(any(), any());
-        verify(media, never()).clearSubsection(any(), any());
+        verifyNoInteractions(media);
     }
 
     @Test
@@ -93,10 +89,7 @@ class MediaNavServiceTest {
 
         service.createSubsection("fancam", "새 분류");
 
-        verify(media, never()).findAll();
-        verify(media, never()).saveAll(any());
-        verify(media, never()).moveTabToPool(any(), any());
-        verify(media, never()).clearSubsection(any(), any());
+        verifyNoInteractions(media);
     }
 
     @Test
@@ -111,10 +104,7 @@ class MediaNavServiceTest {
         service.renameSubsection("fancam", "solo", "솔로");
 
         assertThat(solo.getLabel()).isEqualTo("솔로");
-        verify(media, never()).findAll();
-        verify(media, never()).saveAll(any());
-        verify(media, never()).moveTabToPool(any(), any());
-        verify(media, never()).clearSubsection(any(), any());
+        verifyNoInteractions(media);
     }
 
     @Test
@@ -122,9 +112,13 @@ class MediaNavServiceTest {
         ready();
         when(tabs.findById("fancam")).thenReturn(Optional.of(tab("fancam", "직캠")));
 
+        when(tabs.findAllByOrderBySortOrderAsc()).thenReturn(List.of(tab("fancam", "직캠")));
+        when(media.findDistinctSubsections("fancam")).thenReturn(Arrays.asList("solo", null));
+
         service.deleteTab("fancam");
 
-        verify(media).moveTabToPool("fancam", MediaNavService.POOL);
+        verify(media).relocate("fancam", "solo", MediaNavService.POOL, null);
+        verify(media).relocateNullSubsection("fancam", MediaNavService.POOL, null);
         verify(media, never()).findAll();
         verify(media, never()).saveAll(any());
         verify(subsections).deleteByIdTabKey("fancam");
@@ -133,7 +127,7 @@ class MediaNavServiceTest {
     }
 
     @Test
-    void deletingASubsectionClearsOnlyThatSubsection() {
+    void deletingASubsectionRelocatesOnlyAffectedGroups() {
         ready();
         when(tabs.findById("fancam")).thenReturn(Optional.of(tab("fancam", "직캠")));
         MediaNavSubsection solo = new MediaNavSubsection();
@@ -141,12 +135,18 @@ class MediaNavServiceTest {
         solo.setLabel("개인");
         when(subsections.findById(new MediaNavSubsectionId("fancam", "solo"))).thenReturn(Optional.of(solo));
 
+        MediaNavSubsection group = new MediaNavSubsection();
+        group.setId(new MediaNavSubsectionId("fancam", "group"));
+        group.setLabel("단체");
+        when(tabs.findAllByOrderBySortOrderAsc()).thenReturn(List.of(tab("fancam", "직캠")));
+        when(subsections.findByIdTabKeyOrderBySortOrderAsc("fancam")).thenReturn(List.of(solo, group));
+        when(media.findDistinctSubsections("fancam")).thenReturn(List.of("solo", "solo,group", "group"));
+
         service.deleteSubsection("fancam", "solo");
 
-        verify(media).clearSubsection("fancam", "solo");
-        verify(media).findByTabOrderBySortOrderAscIdAsc("fancam");
-        verify(media, never()).findAll();
-        verify(media, never()).moveTabToPool(any(), any());
+        verify(media).relocate("fancam", "solo", "fancam", "group");
+        verify(media).relocate("fancam", "solo,group", "fancam", "group");
+        verify(media, never()).relocate("fancam", "group", "fancam", "group");
         verify(subsections).deleteById(new MediaNavSubsectionId("fancam", "solo"));
     }
 
@@ -168,9 +168,13 @@ class MediaNavServiceTest {
         Media video = Media.builder().youtubeId("abc").tab("fancam").mediaTitle("Rising MV").channelId("UCfan").build();
         when(media.findAll()).thenReturn(List.of(video));
 
+        when(tabs.findAllByOrderBySortOrderAsc()).thenReturn(
+                List.of(tab("fancam", "직캠"), tab("fan", "팬캠"), tab("mv", "MV")));
+        when(media.findDistinctSubsections("fancam")).thenReturn(List.of("solo"));
+
         service.deleteTab("fancam");
 
-        verify(media).moveTabToPool("fancam", MediaNavService.POOL);
+        verify(media).relocate("fancam", "solo", "fan", "");
         verify(media, never()).findAll();
         verify(media, never()).saveAll(any());
         assertThat(video.getTab()).isEqualTo("fancam");
@@ -182,8 +186,7 @@ class MediaNavServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.deleteSubsection("music", "all"))
                 .isInstanceOf(IllegalArgumentException.class);
-        verify(media, never()).clearSubsection(any(), any());
-        verify(media, never()).moveTabToPool(any(), any());
+        verifyNoInteractions(media);
     }
 
     @Test
@@ -208,6 +211,7 @@ class MediaNavServiceTest {
         row.setId(1);
         row.setReady(true);
         when(meta.findById(1)).thenReturn(Optional.of(row));
+        when(meta.lockForDeletion(1)).thenReturn(Optional.of(row));
     }
 
     private static MediaNavTab tab(String key, String label) {

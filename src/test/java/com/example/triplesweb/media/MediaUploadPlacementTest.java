@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MediaUploadPlacementTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 19);
     private static final List<Tab> NAV = List.of(
-            tab("a", "새 앨범", "뮤비", "티저", "하라메", "리액션", "스페셜 클립"),
+            tab("a", "MV 모음", "뮤비", "티저", "하라메", "리액션", "스페셜 클립"),
             tab("b", "시그널 모음", "ing~", "WEEKLY"),
             tab("c", "비하인드", "퍼포먼스", "오브젝트", "음방♪", "행사 · 해외", "시구 · 시타", "스페셜 클립"),
             tab("d", "시크릿 베이스", "시즌1", "시즌2", "시즌3"),
@@ -27,8 +27,8 @@ class MediaUploadPlacementTest {
             tab("g", "모든 직캠", "개인", "단체"),
             tab("h", "자컨", "SIGNAL LIVE", "주만사", "운명의 미소녀", "aSSSmr", "( )인의 식탁", "ㅇㅇ교실",
                     "SONG", "그래비티", "기타", "응원법"),
-            tab("i", "외부 콘텐츠", "행사 & 시상식", "기타"),
-            tab("j", "출연작", "13년 차 신인 김채연", "마법소녀 정하연", "나서지유", "모짜렐라"),
+            tab("i", "외부 콘텐츠", "행사 & 시상식", "기타",
+                    "13년 차 신인 김채연", "마법소녀 정하연", "나서지유", "모짜렐라"),
             tab("k", "응원법"), tab("l", "배지전쟁", "시즌4", "비하인드", "티저"));
     private final MediaUploadPlacement rules = new MediaUploadPlacement(NAV, List.of(), TODAY);
 
@@ -38,6 +38,36 @@ class MediaUploadPlacementTest {
 
     private static Upload upload(String title, boolean official) {
         return new Upload(title, "", "other", official, false, false, 0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"운명의 미소녀 촬영 Behind | SIGNAL 261027", "운명의 미소녀 EP.2"})
+    void destinyOfThePrettyGirlUsesTheConfiguredSubsection(String title) {
+        assertThat(rules.place(upload(title, true))).isEqualTo(Destination.of("h", "key-운명의 미소녀"));
+        var renamed = new MediaUploadPlacement(List.of(tab("new", "트리플에스 콘텐츠", "특집 운명의 미소녀")),
+                List.of(), TODAY);
+        assertThat(renamed.place(upload(title, true))).isEqualTo(Destination.of("new", "key-특집 운명의 미소녀"));
+    }
+
+    @Test
+    void destinyOfThePrettyGirlPreservesFormatPriorityAndFallbacks() {
+        String title = "운명의 미소녀 촬영 Behind | SIGNAL 261027";
+        assertThat(rules.place(new Upload(title, "", "x", true, true, false, 1)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload(title, "", "x", true, false, true, 1)))
+                .isEqualTo(Destination.of("a", "key-뮤비"));
+        assertThat(rules.place(upload(title + " Teaser", true))).isEqualTo(Destination.of("a", "key-티저"));
+        assertThat(rules.place(upload(title + " Highlight Medley", true))).isEqualTo(Destination.of("a", "key-하라메"));
+        assertThat(rules.place(upload(title + " MV Reaction", true))).isEqualTo(Destination.of("a", "key-리액션"));
+        assertThat(rules.place(upload("운명의 미소녀 EP.2", false))).isEqualTo(Destination.of("i", "key-기타"));
+        assertThat(rules.place(upload("Behind | SIGNAL 261027", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("촬영 | SIGNAL 261027", true))).isEqualTo(Destination.of("b", "key-ing~"));
+        var inactive = new MediaUploadPlacement(NAV, List.<Object[]>of(
+                new Object[]{"h", "key-운명의 미소녀", TODAY.minusYears(3)},
+                new Object[]{"h", "key-기타", TODAY}), TODAY);
+        assertThat(inactive.place(upload(title, true))).isEqualTo(Destination.of("h", null));
+        var missing = new MediaUploadPlacement(List.of(tab("signal", "시그널", "ing")), List.of(), TODAY);
+        assertThat(missing.place(upload(title, true))).isEqualTo(Destination.manual());
     }
 
     @Test
@@ -52,13 +82,13 @@ class MediaUploadPlacementTest {
         assertThat(nav.place(upload("배지전쟁 비하인드", true))).isEqualTo(Destination.of("behind", null));
         assertThat(nav.place(upload("Performance 해외 행사 비하인드", true))).isEqualTo(Destination.of("behind", "key-퍼포먼스"));
         assertThat(nav.place(upload("해외 행사 비하인드", true))).isEqualTo(Destination.of("behind", "key-행사 · 해외"));
-        assertThat(nav.place(upload("Dance Practice", true))).isEqualTo(Destination.of("p", null));
+        assertThat(nav.place(upload("Dance Practice", true))).isEqualTo(Destination.of("behind", "key-퍼포먼스"));
         assertThat(nav.place(upload("응원법", true))).isEqualTo(Destination.of("cheer", null));
         assertThat(nav.place(upload("챌린지", true))).isEqualTo(Destination.of("ch", null));
-        assertThat(nav.place(upload("기타", true))).isEqualTo(Destination.of("etc", null));
-        assertThat(nav.place(upload("Gravity", true))).isEqualTo(Destination.of("gravity", null));
-        assertThat(nav.place(upload("교실", true))).isEqualTo(Destination.of("class", null));
-        assertThat(nav.place(upload("Teaser 비하인드", true))).isEqualTo(Destination.of("t", null));
+        assertThat(nav.place(upload("기타", true))).isEqualTo(Destination.of("c", "key-기타"));
+        assertThat(nav.place(upload("Gravity", true))).isEqualTo(Destination.of("c", "key-그래비티"));
+        assertThat(nav.place(upload("교실", true))).isEqualTo(Destination.of("c", "key-교실"));
+        assertThat(nav.place(upload("Teaser 비하인드", true))).isEqualTo(Destination.of("c", "key-기타"));
         assertThat(nav.place(new Upload("챌린지 비하인드", "", "x", true, true, false, 0)))
                 .isEqualTo(Destination.of("s", "key-챌린지"));
         assertThat(nav.place(new Upload("기타", "", "x", false, true, false, 0)))
@@ -70,20 +100,20 @@ class MediaUploadPlacementTest {
         var nav = new MediaUploadPlacement(List.of(tab("s", "쇼츠 퍼포먼스", "퍼포먼스"),
                 tab("c", "자컨", "퍼포먼스"), tab("p", "퍼포먼스")),
                 List.<Object[]>of(new Object[]{"p", null, TODAY.minusYears(2)}), TODAY);
-        assertThat(nav.place(upload("Dance", true))).isEqualTo(Destination.of("c", "key-퍼포먼스"));
+        assertThat(nav.place(upload("Dance", true))).isEqualTo(Destination.manual());
         assertThat(nav.place(upload("Dance", false))).isEqualTo(Destination.manual());
     }
 
     @Test
-    void playlistBeatsTeaserButSuffixAndParentAloneAreNotMembership() {
+    void playlistBeatsTeaserAndOfficialMvOnlyLooksInsideTheMvTab() {
         var mv = new Upload("Andless Official MV Teaser", "", "x", true, false, true, 0);
         assertThat(rules.place(mv)).isEqualTo(Destination.of("a", "key-뮤비"));
-        assertThat(rules.place(upload("Andless Official MV", true))).isEqualTo(Destination.of("h", "key-기타"));
+        assertThat(rules.place(upload("Andless Official MV", true))).isEqualTo(Destination.of("a", "key-뮤비"));
         var renamed = new MediaUploadPlacement(List.of(tab("mv", "MV", "티저"), tab("x", "싱글", "뮤직비디오 모음")),
                 List.of(), TODAY);
-        assertThat(renamed.place(mv)).isEqualTo(Destination.of("x", "key-뮤직비디오 모음"));
+        assertThat(renamed.place(mv)).isEqualTo(Destination.of("mv", null));
         assertThat(new MediaUploadPlacement(List.of(tab("mv", "MV")), List.of(), TODAY).place(mv))
-                .isEqualTo(Destination.manual());
+                .isEqualTo(Destination.of("mv", null));
     }
 
     @ParameterizedTest
@@ -102,7 +132,7 @@ class MediaUploadPlacementTest {
             Rising remix                |false|i|기타
             SIGNAL 261212 Behind        |true|c|
             SIGNAL 261212               |false|i|기타
-            어제의 무대 비하인드          |false|c|
+            어제의 무대 비하인드          |false|i|기타
             Behind the stage            |true|c|
             Andless 음악방송 Behind       |true|c|음방♪
             2026 TMA Behind             |true|c|행사 · 해외
@@ -114,7 +144,7 @@ class MediaUploadPlacementTest {
             크리스마스 오브젝트 촬영 현장  |true|c|오브젝트
             Objekt 교환 EVENT            |true|h|기타
             크리스마스 Objekt 촬영        |false|i|기타
-            승요의 시구 비하인드          |false|c|시구 · 시타
+            승요의 시구 비하인드          |false|i|기타
             야구장 안타 직관             |true|c|시구 · 시타
             첫 시타 도전                 |true|c|시구 · 시타
             야구장 나들이               |false|i|기타
@@ -122,7 +152,7 @@ class MediaUploadPlacementTest {
             SECRET season 3             |true|d|시즌3
             secret season30             |true|d|시즌2
             secret season4              |false|i|기타
-            뮤직뱅크 직캠                |false|f|뮤뱅
+            뮤직뱅크 직캠                |false|g|
             Simply KPop                 |false|f|기타
             스튜디오 직캠                |false|g|
             SIGNAL LIVE 261204          |true|h|SIGNAL LIVE
@@ -134,7 +164,7 @@ class MediaUploadPlacementTest {
             [SONG] 윤서연                |true|h|SONG
             Gravity                     |true|h|그래비티
             Gravity                     |false|i|기타
-            tripleS의 잠을 모짜렐라        |false|j|모짜렐라
+            tripleS의 잠을 모짜렐라        |false|i|모짜렐라
             모짜렐라 먹방                 |false|i|기타
             AAA 단독 무대                |false|i|기타
             KGMA BACKSTAGE              |false|i|기타
@@ -160,10 +190,10 @@ class MediaUploadPlacementTest {
     void exactParentAndExistingBadgeSeason() {
         var nav = new MediaUploadPlacement(List.of(tab("behind", "비하인드 모음"), tab("p", "배지전쟁", "비하인드"),
                 tab("q", "기타", "응원법")), List.of(), TODAY);
-        assertThat(nav.place(upload("배지전쟁 비하인드", true))).isEqualTo(Destination.of("p", "key-비하인드"));
-        assertThat(nav.place(upload("배지전쟁5 비하인드", true))).isEqualTo(Destination.of("p", null));
+        assertThat(nav.place(upload("배지전쟁 비하인드", true))).isEqualTo(Destination.manual());
+        assertThat(nav.place(upload("배지전쟁5 비하인드", true))).isEqualTo(Destination.manual());
         assertThat(rules.place(upload("배지전쟁4 외전 WHO'S MVP", true))).isEqualTo(Destination.of("l", "key-시즌4"));
-        assertThat(nav.place(upload("팬 응원법", true))).isEqualTo(Destination.of("q", "key-응원법"));
+        assertThat(nav.place(upload("팬 응원법", true))).isEqualTo(Destination.of("q", null));
         assertThat(rules.place(upload("Secret Base Season4", true))).isEqualTo(new Destination("d", null, "시즌4"));
     }
 
@@ -192,14 +222,14 @@ class MediaUploadPlacementTest {
     }
 
     @Test
-    void officialShortsFallBackToActiveChallengeOnly() {
+    void officialShortsStayAtTheTopWhenTheirSubsectionIsMissing() {
         var nav = List.of(tab("x", "Shorts & 릴스", "도우인 챌린지", "릴스 챌린지", "공식 챌린지", "기타", "비하인드"));
         var fresh = new MediaUploadPlacement(nav, List.of(), TODAY);
         var regular = new Upload("비하인드", "", "x", true, true, false, 0);
         var collab = new Upload("님과 함께", "", "x", true, true, false, 0);
         var external = new Upload("공식 챌린지", "", "x", false, true, false, 0);
         assertThat(fresh.place(regular)).isEqualTo(Destination.of("x", "key-공식 챌린지"));
-        assertThat(fresh.place(collab)).isEqualTo(Destination.of("x", "key-공식 챌린지"));
+        assertThat(fresh.place(collab)).isEqualTo(Destination.of("x", null));
         assertThat(fresh.place(external)).isEqualTo(Destination.of("x", "key-기타"));
         var dormant = new MediaUploadPlacement(nav, List.of(new Object[]{"x", "key-공식 챌린지", TODAY.minusYears(2)},
                 new Object[]{"x", "key-기타", TODAY}), TODAY);
@@ -239,11 +269,11 @@ class MediaUploadPlacementTest {
         for (var entry : java.util.Map.of(MediaSubsection.CHAEYEON_CHANNEL, "13년 차 신인 김채연",
                 MediaSubsection.HAYEON_CHANNEL, "마법소녀 정하연", MediaSubsection.NASEOJIYU_CHANNEL, "나서지유").entrySet()) {
             assertThat(rules.place(new Upload("인터뷰", "", entry.getKey(), false, false, false, 0)))
-                    .isEqualTo(Destination.of("j", "key-" + entry.getValue()));
+                    .isEqualTo(Destination.of("i", "key-" + entry.getValue()));
             assertThat(rules.place(new Upload("인터뷰", "", entry.getKey(), false, true, false, 1)).tab()).isEqualTo("e");
         }
         assertThat(rules.place(new Upload("[마법소녀 정하연] l 비하인드 EP.6", "", MediaSubsection.HAYEON_CHANNEL, false, false, false, 0)))
-                .isEqualTo(Destination.of("j", "key-마법소녀 정하연"));
+                .isEqualTo(Destination.of("i", "key-마법소녀 정하연"));
         assertThat(rules.place(new Upload("무대", "", MediaSubsection.MUSIC_CORE_CHANNEL, false, false, false, 0)))
                 .isEqualTo(Destination.of("f", "key-음중"));
         for (int count : List.of(1, 2, 24)) {
@@ -253,12 +283,37 @@ class MediaUploadPlacementTest {
     }
 
     @Test
+    void fancamTitleHasPriorityOverBroadcastChannelAndShowName() {
+        String solo = "[#최애직캠] 별빛 서아 | 쇼! 음악중심";
+        String team = "별빛 단체 직캠 | 뮤직뱅크";
+        var channelFancam = new Upload("별빛 직캠", "", MediaSubsection.MUSIC_CORE_CHANNEL, false, false, false, 1);
+        assertThat(rules.place(new Upload(solo, "", "x", false, false, false, 1)))
+                .isEqualTo(Destination.of("g", "key-개인"));
+        assertThat(rules.place(new Upload(team, "", "x", true, false, false, 2)))
+                .isEqualTo(Destination.of("g", "key-단체"));
+        assertThat(rules.place(channelFancam)).isEqualTo(Destination.of("g", "key-개인"));
+        assertThat(rules.place(upload(solo, false))).isEqualTo(Destination.of("g", null));
+        assertThat(rules.place(upload("별빛 | 쇼! 음악중심", false))).isEqualTo(Destination.of("f", "key-음중"));
+
+        var dormant = new MediaUploadPlacement(NAV,
+                List.<Object[]>of(new Object[]{"g", null, TODAY.minusYears(3)}), TODAY);
+        assertThat(dormant.place(channelFancam)).isEqualTo(Destination.of("f", "key-음중"));
+        var withoutFancam = new MediaUploadPlacement(NAV.stream().filter(t -> !t.key().equals("g")).toList(),
+                List.of(), TODAY);
+        assertThat(withoutFancam.place(upload(team, true))).isEqualTo(Destination.of("f", "key-뮤뱅"));
+        var withoutEither = new MediaUploadPlacement(NAV.stream()
+                .filter(t -> !List.of("f", "g").contains(t.key())).toList(), List.of(), TODAY);
+        assertThat(withoutEither.place(channelFancam)).isEqualTo(Destination.of("i", "key-기타"));
+        assertThat(withoutEither.place(upload(team, true))).isEqualTo(Destination.of("h", "key-기타"));
+    }
+
+    @Test
     void excludesDormantParentsAndChildrenAtBoundaryButNotEmptyOrRecentlyUsedOnes() {
         LocalDate boundary = TODAY.minusYears(2);
         var rules = new MediaUploadPlacement(NAV, List.of(
                 new Object[]{"b", null, boundary}, new Object[]{"d", "key-시즌3,key-시즌2", boundary},
                 new Object[]{"d", "key-시즌2", boundary.plusDays(1)}), TODAY);
-        assertThat(rules.place(upload("SIGNAL 261211", true))).isEqualTo(Destination.of("h", "key-기타"));
+        assertThat(rules.place(upload("SIGNAL 261211", true))).isEqualTo(Destination.of("c", null));
         assertThat(rules.place(upload("secret season3", true))).isEqualTo(Destination.of("d", null));
         assertThat(rules.place(upload("secret", true))).isEqualTo(Destination.of("d", "key-시즌2"));
         assertThat(rules.place(upload("secret season4", true))).isEqualTo(new Destination("d", null, "시즌4"));
@@ -287,7 +342,7 @@ class MediaUploadPlacementTest {
             tripleS Come True in Bangkok Behind |c|행사 · 해외
             tripleS 2025 SEASON'S GREETINGS Behind |c|행사 · 해외
             2026 TMA Behind SIGNAL 261110 |c|행사 · 해외
-            운명의 미소녀 촬영 Behind SIGNAL 261027 |c|스페셜 클립
+            운명의 미소녀 촬영 Behind SIGNAL 261027 |h|운명의 미소녀
             Baby Flower 음악방송 Behind SIGNAL 260723 |c|음방♪
             tripleS(트리플에스) ‘Andless’ Jacket Behind |c|스페셜 클립
             tripleS(트리플에스) 'Andless' Album Photo Behind |c|스페셜 클립
@@ -343,8 +398,11 @@ class MediaUploadPlacementTest {
                 .isEqualTo(Destination.of("c", "key-행사 · 해외"));
         assertThat(rules.place(upload("2026 TMA Behind | SIGNAL 261110", true)))
                 .isEqualTo(Destination.of("c", "key-행사 · 해외"));
-        assertThat(rules.place(upload("되고파 너의 하연 | 운명의 미소녀 촬영 Behind | SIGNAL 261027", true)))
-                .isEqualTo(Destination.of("c", "key-스페셜 클립"));
+        var withoutDestinySubtab = new MediaUploadPlacement(NAV, List.<Object[]>of(
+                new Object[]{"h", "key-운명의 미소녀", TODAY.minusYears(3)},
+                new Object[]{"h", "key-기타", TODAY}), TODAY);
+        assertThat(withoutDestinySubtab.place(upload("되고파 너의 하연 | 운명의 미소녀 촬영 Behind | SIGNAL 261027", true)))
+                .isEqualTo(Destination.of("h", null));
         assertThat(rules.place(upload("‘Baby Flower’ 음악방송 Behind | SIGNAL 260723", true)))
                 .isEqualTo(Destination.of("c", "key-음방♪"));
     }
@@ -379,7 +437,7 @@ class MediaUploadPlacementTest {
                 .isEqualTo(Destination.of("b", "key-ing~"));
         assertThat(rules.place(upload("예명 비하인드 | SIGNAL 240408", true)))
                 .isEqualTo(Destination.of("b", "key-ing~"));
-        assertThat(rules.place(upload("예명 비하인드", true))).isEqualTo(Destination.of("c", null));
+        assertThat(rules.place(upload("예명 비하인드", true))).isEqualTo(Destination.of("h", "key-기타"));
         assertThat(rules.place(upload("예명 비하인드", false))).isEqualTo(Destination.of("i", "key-기타"));
         assertThat(rules.place(upload("Behind | SIGNAL 261027", true))).isEqualTo(Destination.of("c", null));
         assertThat(rules.place(upload("연습량 채우겠습니다 | SIGNAL 220712", true)))

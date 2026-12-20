@@ -80,13 +80,24 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @Query("select coalesce(max(m.sortOrder), 0) from Media m where m.tab = :tab")
     long maxSortOrder(@Param("tab") String tab);
 
-    /** 탭을 지울 때 그 영상을 전체 목록에만 남긴다. */
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update Media m set m.tab = :pool, m.subsection = null, m.version = m.version + 1 where m.tab = :tab")
-    int moveTabToPool(@Param("tab") String tab, @Param("pool") String pool);
+    @Query("select distinct m.subsection from Media m where m.tab = :tab")
+    List<String> findDistinctSubsections(@Param("tab") String tab);
 
-    /** 속탭을 지울 때 영상은 상위 탭에 두고 속탭만 비운다. */
+    /** 관리자 탐색 항목 삭제로 영향을 받는 영상의 위치와 잠금 버전만 바꾼다. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update Media m set m.subsection = '', m.version = m.version + 1 where m.tab = :tab and m.subsection = :sub")
-    int clearSubsection(@Param("tab") String tab, @Param("sub") String sub);
+    @Query("""
+            update Media m set m.tab = :nextTab, m.subsection = :nextSub, m.version = m.version + 1
+            where m.tab = :tab and m.subsection = :sub
+            """)
+    int relocate(@Param("tab") String tab, @Param("sub") String sub,
+                 @Param("nextTab") String nextTab, @Param("nextSub") String nextSub);
+
+    /** 하위 탭이 null인 행만 옮긴다. null 파라미터 비교는 DB마다 타입 추론이 달라 쿼리를 나눈다. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Media m set m.tab = :nextTab, m.subsection = :nextSub, m.version = m.version + 1
+            where m.tab = :tab and m.subsection is null
+            """)
+    int relocateNullSubsection(@Param("tab") String tab,
+                               @Param("nextTab") String nextTab, @Param("nextSub") String nextSub);
 }

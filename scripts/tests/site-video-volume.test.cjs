@@ -27,12 +27,12 @@ const document = { querySelectorAll: () => [iframe] };
 
 vm.runInNewContext(script, { window, document, Promise });
 
-window.SiteVideoVolume.attachYouTube(iframe).then((result) => {
+window.SiteVideoVolume.attachYouTube(iframe, 91).then((result) => {
     assert.equal(result, player);
-    assert.deepEqual(applied, [30, 30], '각 신규 플레이어는 기본 음량이 30%여야 합니다.');
+    assert.deepEqual(applied, [15, 15], '각 신규 플레이어는 기본 음량이 15%여야 합니다.');
     player.setVolume(65);
     assert.equal(applied.at(-1), 65, '이용자가 바꾼 음량을 다시 강제하지 않아야 합니다.');
-    console.log('기본 영상 음량 30% 테스트 통과');
+    console.log('기본 영상 음량 15% 테스트 통과');
 }).catch((error) => {
     console.error(error);
     process.exitCode = 1;

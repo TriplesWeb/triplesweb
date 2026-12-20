@@ -129,7 +129,6 @@ public class MediaArchiveController {
         response.setHeader("Cache-Control", "no-store");
         model.addAttribute("mediaCatalogRevision", catalogCache.revision());
         model.addAttribute("resultsPartial", resultsPartial);
-        if (!resultsPartial) youtubeSync.ensureExternalSearch();
         List<MediaNavService.TabDef> navDefs = visibleTabs();
         tab = normalizeTab(tab, navDefs);
         boolean all = "all".equals(tab);

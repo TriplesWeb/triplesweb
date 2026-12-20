@@ -4,7 +4,11 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.NamuWikiYoutubeClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.media.MediaStoredCast;
 import com.example.triplesweb.media.MediaSubsection;
+import com.example.triplesweb.media.MediaKeywordPlacement.Sub;
+import com.example.triplesweb.media.MediaKeywordPlacement.Tab;
+import com.example.triplesweb.media.MediaUploadPlacement;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
@@ -19,7 +23,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,9 +44,11 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -54,6 +63,162 @@ class MediaChannelSyncServiceTest {
     @Mock private MediaNavService mediaNav;
     @Mock private MediaGroupCast groups;
     private MediaChannelSyncService service;
+    private final java.util.concurrent.atomic.AtomicReference<Instant> time =
+            new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-12-19T23:00:00Z"));
+    private final Clock clock = new Clock() {
+        @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(java.time.ZoneId zone) { return Clock.fixed(instant(), zone); }
+        @Override public Instant instant() { return time.get(); }
+    };
+
+    @Test
+    void feedsSkipStoredAndRemovedIdsAndRetryWhileShortsMembershipIsPending() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String mbc = MediaSubsection.MUSIC_CORE_CHANNEL;
+        String fresh = "newshort111";
+        var existing = new Media();
+        existing.setYoutubeId("existing001");
+        when(youtube.resolveChannelId("KBSKpop")).thenReturn(mbc);
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            Map<String, List<String>> feeds = new LinkedHashMap<>();
+            for (String channel : call.<Set<String>>getArgument(0)) feeds.put(channel, List.of("existing001"));
+            feeds.put(official, List.of("existing001", "removed0001"));
+            feeds.put(mbc, List.of(fresh));
+            return feeds;
+        });
+        when(mediaRepository.findByYoutubeIdIn(any())).thenAnswer(call ->
+                call.<java.util.Collection<String>>getArgument(0).contains("existing001") ? List.of(existing) : List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of("removed0001"));
+        when(youtube.fetchChannelVideos(Set.of(fresh))).thenReturn(List.of(
+                clip(fresh, "트리플에스 tripleS 윤서연 챌린지", "", mbc, "MBCkpop", true, 300L)));
+        when(youtube.listUploadFormatVideoIds(mbc, true, 1)).thenReturn(List.of(), List.of(fresh));
+        when(artistRepository.findAll()).thenReturn(List.of(artist("서연", "SeoYeon")));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        assertThat(pollFeeds().inserted()).isZero();
+        assertThat(pollFeeds().inserted()).isEqualTo(1);
+        assertThat(pollFeeds().inserted()).isZero();
+        verify(youtube, times(2)).fetchChannelVideos(Set.of(fresh));
+        verify(youtube, times(1)).listUploadFormatVideoIds(mbc, false, 1);
+        verify(youtube, never()).listUploadedVideoIds(any(), anyInt());
+        verify(youtube, never()).searchVideoIds(any(), any(), anyInt());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab)
+                .containsExactly(tuple(fresh, "shorts"));
+    }
+
+    @Test
+    void feedSettlesVideosFromChannelsOutsideTheAllowList() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String foreign = "UCzzzzzzzzzzzzzzzzzzzzzz";
+        String stray = "strayvideo1";
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            Map<String, List<String>> feeds = new LinkedHashMap<>();
+            for (String channel : call.<Set<String>>getArgument(0)) feeds.put(channel, List.of());
+            feeds.put(official, List.of(stray));
+            return feeds;
+        });
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
+        when(youtube.fetchChannelVideos(Set.of(stray))).thenReturn(List.of(
+                clip(stray, "다른 채널 영상", "", foreign, "foreign", false, 20_000L)));
+        assertThat(pollFeeds().inserted()).isZero();
+        assertThat(pollFeeds().inserted()).isZero();
+        verify(youtube, times(1)).fetchChannelVideos(Set.of(stray));
+        verify(mediaRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void emptyFeedsFallBackToOneUploadsPagePerTick() {
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenAnswer(call -> {
+            String channel = call.getArgument(1);
+            return call.getArgument(0) == null && !MediaSubsection.isMemberChannel(channel) ? "fallback" : null;
+        });
+        when(youtube.listUploadedVideoIds("fallback", 1)).thenReturn(List.of("missing0001"));
+        when(youtube.fetchChannelVideos(Set.of("missing0001"))).thenReturn(List.of());
+        assertThat(pollFeeds().scanned()).isEqualTo(1);
+        verify(youtube, times(1)).listUploadedVideoIds(any(), anyInt());
+        verify(youtube).fetchChannelVideos(Set.of("missing0001"));
+    }
+
+    @Test
+    void pausedQuotaStillReadsRssAndQueuesNewIdsWithoutApiCalls() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        when(youtube.dataQuotaPaused()).thenReturn(true);
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            Map<String, List<String>> feeds = new LinkedHashMap<>();
+            for (String channel : call.<Set<String>>getArgument(0)) feeds.put(channel, List.of());
+            feeds.put(official, List.of("queued00001"));
+            return feeds;
+        });
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
+
+        assertThat(pollFeeds().inserted()).isZero();
+        verify(youtube).latestChannelFeeds(any());
+        verify(youtube, never()).fetchChannelVideos(any());
+        verify(youtube, never()).listUploadedVideoIds(any(), anyInt());
+        verify(youtube, never()).resolveUploadsPlaylist(any(), any());
+        assertThat(service.status().pendingFeedIds()).isEqualTo(1);
+    }
+
+    @Test
+    void feedQueueDropsOldestIdsWhenOverTheLimit() {
+        when(youtube.dataQuotaPaused()).thenReturn(true);
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            Map<String, List<String>> feeds = new LinkedHashMap<>();
+            List<String> ids = new java.util.ArrayList<>();
+            for (int i = 0; i < 201; i++) ids.add(String.format("q%010d", i));
+            for (String channel : call.<Set<String>>getArgument(0)) feeds.put(channel, List.of());
+            feeds.put("UCJnL-TBcsYrF2SLs7tmiC8Q", ids);
+            return feeds;
+        });
+
+        pollFeeds();
+        assertThat(service.status().pendingFeedIds()).isEqualTo(200);
+    }
+
+    @Test
+    void feedTickCompletesWhileSearchIsBlockedOnNamu() throws Exception {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String fresh = "newshort111";
+        when(youtube.hasApiKey()).thenReturn(true);
+        stubEmptySliceSearch();
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var finish = new java.util.concurrent.CountDownLatch(1);
+        when(namu.videoIds()).thenAnswer(call -> {
+            entered.countDown();
+            assertThat(finish.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return List.of();
+        });
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            Map<String, List<String>> feeds = new LinkedHashMap<>();
+            for (String channel : call.<Set<String>>getArgument(0)) feeds.put(channel, List.of(fresh));
+            return feeds;
+        });
+        when(youtube.fetchChannelVideos(Set.of(fresh))).thenReturn(List.of());
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var search = executor.submit(service::scheduledSearch);
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            ReflectionTestUtils.setField(service, "feedEnabled", true);
+            service.scheduledLatest();
+            verify(youtube).fetchChannelVideos(Set.of(fresh));
+            assertThat(search.isDone()).isFalse();
+            finish.countDown();
+            search.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            finish.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private MediaChannelSyncService.Result pollFeeds() {
+        return ReflectionTestUtils.invokeMethod(service, "syncFeeds");
+    }
 
     @Test
     void importsOnlyNewQualifiedHashtagVideosAndPreservesStoredFanUploads() {
@@ -275,10 +440,10 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
-    void qualifyingHashtagVideosImportOnStartupAndAgainEverySixHours() throws Exception {
+    void searchSchedulerChecksForDueSlices() throws Exception {
         Scheduled scheduled = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
-        assertThat(scheduled.fixedDelayString()).isEqualTo("${media.sync.hashtag-ms:21600000}");
-        assertThat(scheduled.initialDelayString()).isEqualTo("${media.sync.hashtag-initial-ms:21600000}");
+        assertThat(scheduled.fixedDelay()).isEqualTo(15_000);
+        assertThat(scheduled.initialDelay()).isEqualTo(10_000);
         assertThat(scheduled.cron()).isEmpty();
         assertThat(scheduled.scheduler()).isEqualTo("mediaSyncScheduler");
     }
@@ -291,10 +456,6 @@ class MediaChannelSyncServiceTest {
         assertThat(latest.initialDelayString()).isEqualTo("${media.sync.initial-delay-ms:5000}");
         assertThat(Long.parseLong(latest.fixedDelayString().substring(latest.fixedDelayString().lastIndexOf(':') + 1,
                 latest.fixedDelayString().length() - 1))).isEqualTo(60_000L);
-        Scheduled search = MediaChannelSyncService.class.getMethod("scheduledSearch").getAnnotation(Scheduled.class);
-        assertThat(Long.parseLong(search.fixedDelayString().substring(search.fixedDelayString().lastIndexOf(':') + 1,
-                search.fixedDelayString().length() - 1))).isEqualTo(6L * 60 * 60 * 1000);
-
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
@@ -372,7 +533,8 @@ class MediaChannelSyncServiceTest {
         ReflectionTestUtils.setField(policy, "officialChannelId", "UCJnL-TBcsYrF2SLs7tmiC8Q");
         service = new MediaChannelSyncService(youtube, namu, mediaRepository, artistRepository, transactionManager,
                 new com.example.triplesweb.media.MediaCatalogCache(), removals, policy, fancamChannels, mediaNav, groups,
-                org.mockito.Mockito.mock(MediaService.class));
+                org.mockito.Mockito.mock(MediaService.class), new MediaSyncWindow(clock), clock,
+                new com.example.triplesweb.infra.YoutubeQuotaLedger(clock, null));
         var tabs = new java.util.ArrayList<>(MediaNavService.defaults());
         tabs.set(0, new MediaNavService.TabDef("mv", "MV", "", "", "",
                 List.of(new MediaNavService.SubDef("video", "뮤비"))));
@@ -870,7 +1032,7 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
-    void mvSuffixAloneDoesNotReplacePlaylistMembership() {
+    void officialMvTitleCanClassifyAnUploadOutsideThePlaylist() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
@@ -888,7 +1050,8 @@ class MediaChannelSyncServiceTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Media>> captor = ArgumentCaptor.forClass(List.class);
         verify(mediaRepository).saveAll(captor.capture());
-        assertThat(captor.getValue().get(0).getTab()).isEqualTo("contents");
+        assertThat(captor.getValue().get(0).getTab()).isEqualTo("mv");
+        assertThat(captor.getValue().get(0).getSubsection()).isEqualTo("video");
     }
 
     @Test
@@ -971,6 +1134,23 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
+    void latestPlaylistDoesNotCacheAnUnconfirmedShortAsARejection() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String id = "newshort111";
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist("triplescosmos", official)).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 3)).thenReturn(List.of(id));
+        when(youtube.fetchChannelVideos(Set.of(id))).thenReturn(List.of(
+                clip(id, "윤서연 챌린지", "", official, "tripleS official", true, 300L)));
+        when(youtube.listUploadFormatVideoIds(official, true, 3)).thenReturn(List.of(), List.of(id));
+        when(artistRepository.findAll()).thenReturn(List.of(artist("서연", "SeoYeon")));
+        when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+        assertThat(service.syncLatest().inserted()).isZero();
+        assertThat(service.syncLatest().inserted()).isEqualTo(1);
+        verify(youtube, times(2)).fetchChannelVideos(Set.of(id));
+    }
+
+    @Test
     void minuteTicksSkipPreviouslyCheckedShortsButFetchFreshIds() {
         String channel = "UCJnL-TBcsYrF2SLs7tmiC8Q";
         when(youtube.hasApiKey()).thenReturn(true);
@@ -991,26 +1171,87 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
-    void firstScheduledLatestReadsNamuOnce() {
-        stubSearchableNamuMusicBank();
-
+    void officialPlaylistRunsEveryMinuteAlongsideRssAndSkipsStoredIds() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist("triplescosmos", official)).thenReturn("official");
+        when(youtube.listUploadedVideoIds("official", 1, 10)).thenReturn(List.of("existing001"));
+        when(youtube.latestChannelFeeds(any())).thenReturn(Map.of(official, List.of("existing001")));
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(
+                List.of(Media.builder().youtubeId("existing001").build()));
+        ReflectionTestUtils.setField(service, "feedEnabled", true);
         service.scheduledLatest();
-        verify(namu, times(1)).videoIds();
+        time.updateAndGet(instant -> instant.plusSeconds(60));
         service.scheduledLatest();
-        verify(namu, times(1)).videoIds();
+        verify(youtube, times(2)).latestChannelFeeds(any());
+        verify(youtube, times(2)).listUploadedVideoIds("official", 1, 10);
+        verify(youtube, never()).fetchChannelVideos(any());
+        assertThat(service.status().lastOfficialPlaylistCheckAt()).isEqualTo(time.get());
         assertThat(service.externalSearchReady()).isTrue();
     }
 
     @Test
-    void firstSearchFailureRetriesUntilSuccess() {
-        when(youtube.hasApiKey()).thenReturn(false);
-        service.scheduledLatest();
-        verify(namu, never()).videoIds();
-        assertThat(service.externalSearchReady()).isFalse();
-
-        stubSearchableNamuMusicBank();
-        service.scheduledLatest();
+    void slicesRunFiveQueriesAtATimeAndRepeatTheDailyRotation() {
+        stubEmptySliceSearch();
+        for (int slice = 0; slice < 8; slice++) {
+            service.scheduledSearch();
+            service.scheduledSearch();
+            verify(youtube, times((slice + 1) * 5)).searchVideoPage(any(), any(), any(), any());
+            if (slice == 4) {
+                Instant current = time.get();
+                time.set(current.plusSeconds(3600));
+                assertThat(service.status().searchSlicesDoneToday()).isZero();
+                time.set(current);
+            }
+            time.updateAndGet(instant -> instant.plusSeconds(7200));
+        }
+        ArgumentCaptor<String> queries = ArgumentCaptor.forClass(String.class);
+        verify(youtube, times(40)).searchVideoPage(queries.capture(), isNull(), isNull(), any());
+        assertThat(queries.getAllValues().subList(0, 20))
+                .containsExactlyElementsOf(queries.getAllValues().subList(20, 40));
         verify(namu).videoIds();
+        verify(namu).externalVideoIds();
+        assertThat(service.status().searchSlicesDoneToday()).isEqualTo(3);
+    }
+
+    @Test
+    void eightAmSlotStillReadsNamuWhenSearchIsDenied() {
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.searchAllowed()).thenReturn(false);
+        service.scheduledSearch();
+        verify(youtube, never()).searchVideoPage(any(), any(), any(), any());
+        verify(namu).videoIds();
+        verify(namu).externalVideoIds();
+        assertThat(service.status().searchSlicesDoneToday()).isZero();
+    }
+
+    @Test
+    void eightAmSlotStillReadsNamuWhenEverySearchPageFails() {
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.searchAllowed()).thenReturn(true);
+        when(youtube.searchVideoPage(any(), any(), any(), any())).thenReturn(null);
+        service.scheduledSearch();
+        verify(youtube, times(5)).searchVideoPage(any(), any(), any(), any());
+        verify(namu).videoIds();
+        verify(namu).externalVideoIds();
+        assertThat(service.status().searchSlicesDoneToday()).isZero();
+    }
+
+    @Test
+    void missedSliceIsDroppedAndStartupRunsOnlyTheCurrentSlice() {
+        time.set(Instant.parse("2026-12-20T05:40:00Z"));
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.searchAllowed()).thenReturn(false, true);
+        service.scheduledSearch();
+        service.scheduledSearch();
+        verify(youtube, never()).searchVideoPage(any(), any(), any(), any());
+        time.set(Instant.parse("2026-12-20T07:00:00Z"));
+        when(youtube.searchVideoPage(any(), any(), any(), any())).thenReturn(
+                new YoutubeDataApiClient.SearchPage(List.of(), ""));
+        service.scheduledSearch();
+        service.scheduledSearch();
+        verify(youtube, times(5)).searchVideoPage(any(), any(), any(), any());
+        verifyNoInteractions(namu);
         assertThat(service.externalSearchReady()).isTrue();
     }
 
@@ -1140,40 +1381,60 @@ class MediaChannelSyncServiceTest {
         verify(mediaRepository, never()).deleteAll(any());
     }
 
-    @Test
-    void startupFailureDoesNotRepeatSearchOnPageVisitsOrMinuteTicks() {
-        stubSearchableNamuMusicBank();
-        when(namu.videoIds()).thenThrow(new IllegalArgumentException("temporary")).thenReturn(List.of("musicshow01"));
-        service.scheduledLatest();
-        service.ensureExternalSearch();
-        service.scheduledLatest();
-        service.scheduledLatest();
-        verify(namu).videoIds();
-        verify(youtube, times(3)).listUploadedVideoIds("UU1", 3);
-        assertThat(service.externalSearchReady()).isFalse();
-        service.scheduledSearch();
-        assertThat(service.externalSearchReady()).isTrue();
-        verify(namu, times(2)).videoIds();
-    }
-
     private void stubMemberAudience() {
         when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
                 MediaSubsection.CHAEYEON_CHANNEL, new YoutubeDataApiClient.ChannelAudience(10_001L, "")));
     }
 
-    private void stubSearchableNamuMusicBank() {
-        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    private void stubEmptySliceSearch() {
         when(youtube.hasApiKey()).thenReturn(true);
-        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
-        when(youtube.listUploadedVideoIds("UU1", 3)).thenReturn(List.of());
-        when(namu.videoIds()).thenReturn(List.of("musicshow01"));
-        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
-                new YoutubeDataApiClient.ChannelVideo(
-                        "musicshow01", "Girls Never Die - tripleS - Music Bank", "2024-05-17", "3:12", "PT3M12S",
-                        10L, "none", "UCKBSkpopxxxxxxxxxxxxx", "KBS Kpop", "Music Bank #트리플에스 #tripleS")));
-        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
-        when(artistRepository.findAll()).thenReturn(List.of());
-        when(mediaRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(youtube.searchAllowed()).thenReturn(true);
+        when(youtube.searchVideoPage(any(), any(), any(), any())).thenReturn(
+                new YoutubeDataApiClient.SearchPage(List.of(), ""));
+    }
+
+    @Test
+    void fancamPlacementUsesTheNamedIndividualWithoutChangingTheStoredUnitCast() {
+        Artist seoah = artist("서아", "SeoAh");
+        Artist jiyeon = artist("지연", "JiYeon");
+        Artist shion = artist("박시온", "ShiOn");
+        List<Artist> artists = List.of(seoah, jiyeon, artist("김채원", "ChaeWon"), artist("설린", "Sullin"));
+        List<Artist> withShion = List.of(seoah, jiyeon, shion, artist("김채원", "ChaeWon"), artist("설린", "Sullin"));
+        var placement = new MediaUploadPlacement(
+                List.of(new Tab("fancam", "직캠", List.of(new Sub("solo", "개인"), new Sub("group", "단체")))),
+                List.of(), LocalDate.of(2026, 12, 20));
+        var solo = video("solo", "[#최애직캠] tripleS Aura SEOAH (트리플에스 아우라 서아) – Dream Drip | 쇼! 음악중심 | MBC261212",
+                "PT3M11S", "none");
+        var tagged = video("tagged", "[#최애직캠] #tripleS_Aura SEOAH (트리플에스 아우라 서아) 직캠",
+                "PT3M11S", "none");
+        var shionSolo = video("shion", "[#최애직캠] tripleS PARK SHION (트리플에스 박시온) – Dream Drip | 쇼! 음악중심",
+                "PT3M11S", "none");
+        var group = video("group", "[#음중풀캠] tripleS Aura (트리플에스 아우라) – Dream Drip FullCam | 쇼! 음악중심",
+                "PT3M11S", "none");
+        var duet = video("duet", "서아 지연 직캠", "PT3M11S", "none");
+        var interview = video("interview", "서아 인터뷰", "PT3M11S", "none");
+        var unitCast = MediaChannelSyncService.resolveCast(solo, artists, artists.stream().map(Artist::getName).toList());
+        assertThat(unitCast).containsExactlyInAnyOrderElementsOf(artists);
+        assertThat(MediaStoredCast.match(solo.title(), "", artists)).containsExactly(seoah);
+        assertThat(MediaStoredCast.match(tagged.title(), "", artists)).containsExactly(seoah);
+        assertThat(MediaStoredCast.match(shionSolo.title(), "", withShion)).containsExactly(shion);
+
+        int soloSize = MediaChannelSyncService.placementCastSize(solo, artists, unitCast);
+        int groupSize = MediaChannelSyncService.placementCastSize(group, artists, unitCast);
+        int duetSize = MediaChannelSyncService.placementCastSize(duet, artists, Set.of(seoah, jiyeon));
+        assertThat(soloSize).isEqualTo(1);
+        assertThat(MediaChannelSyncService.placementCastSize(tagged, artists, unitCast)).isEqualTo(1);
+        assertThat(MediaChannelSyncService.placementCastSize(shionSolo, withShion, unitCast)).isEqualTo(1);
+        assertThat(groupSize).isEqualTo(4);
+        assertThat(duetSize).isEqualTo(2);
+        assertThat(MediaChannelSyncService.placementCastSize(interview, artists, unitCast)).isEqualTo(4);
+        assertThat(unitCast).hasSize(4);
+        assertThat(placement.place(new MediaUploadPlacement.Upload(solo.title(), "", "", false, false, false,
+                soloSize)).subsection()).isEqualTo("solo");
+        assertThat(placement.place(new MediaUploadPlacement.Upload(group.title(), "", "", false, false, false,
+                groupSize)).subsection()).isEqualTo("group");
+        assertThat(placement.place(new MediaUploadPlacement.Upload(duet.title(), "", "", false, false, false,
+                duetSize)).subsection()).isEqualTo("group");
     }
 
     private static YoutubeDataApiClient.ChannelVideo video(String id, String title, String iso, String live) {
@@ -1188,5 +1449,65 @@ class MediaChannelSyncServiceTest {
         artist.setName(name);
         artist.setEngName(eng);
         return artist;
+    }
+
+    private static MediaSyncWindow windowAt(String instant) {
+        return new MediaSyncWindow(Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
+    }
+
+    @Test
+    void quietWindowSkipsBackgroundYoutubeCalls() {
+        ReflectionTestUtils.setField(service, "feedEnabled", true);
+        time.set(Instant.parse("2026-12-19T16:00:00Z"));
+        service.scheduledLatest();
+        service.scheduledSearch();
+        service.importFreshShorts();
+        verifyNoInteractions(youtube);
+        verifyNoInteractions(namu);
+    }
+
+    @Test
+    void searchUsesKstBoundariesWithUtcClock() {
+        time.set(Instant.parse("2026-12-19T22:59:59Z"));
+        service.scheduledSearch();
+        verifyNoInteractions(youtube);
+        assertThat(service.status().searchSliceNextAt()).isEqualTo(Instant.parse("2026-12-19T23:00:00Z"));
+        stubEmptySliceSearch();
+        time.set(Instant.parse("2026-12-19T23:00:00Z"));
+        service.scheduledSearch();
+        verify(youtube, times(5)).searchVideoPage(any(), any(), any(), any());
+        assertThat(service.status().searchSliceNextAt()).isEqualTo(Instant.parse("2026-12-20T01:00:00Z"));
+    }
+
+    @Test
+    void restoredSlotClaimPreventsASecondSearchAfterRestart() {
+        Instant slot = Instant.parse("2026-12-19T23:00:00Z");
+        var repository = mock(com.example.triplesweb.repository.YoutubeQuotaStateRepository.class);
+        when(repository.loadSince(any())).thenReturn(List.of(
+                new com.example.triplesweb.repository.YoutubeQuotaStateRepository.Row(
+                        LocalDate.of(2026, 12, 19),
+                        com.example.triplesweb.repository.YoutubeQuotaStateRepository.Counts.ZERO,
+                        slot, null, slot)));
+        var ledger = new com.example.triplesweb.infra.YoutubeQuotaLedger(clock, repository);
+        ReflectionTestUtils.invokeMethod(ledger, "restore");
+        ReflectionTestUtils.setField(service, "quotaLedger", ledger);
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.searchAllowed()).thenReturn(true);
+        service.scheduledSearch();
+        verify(youtube, never()).searchVideoPage(any(), any(), any(), any());
+        verify(repository, never()).claimSlice(any(), any(), any());
+    }
+
+    @Test
+    void adminSyncFullStillRunsDuringQuietWindow() {
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
+        when(namu.videoIds()).thenReturn(List.of());
+        when(namu.externalVideoIds()).thenReturn(List.of());
+        ReflectionTestUtils.setField(service, "syncWindow", windowAt("2026-12-19T16:00:00Z"));
+        assertThat(service.syncFull().scanned()).isGreaterThanOrEqualTo(0);
+        verify(youtube, atLeastOnce()).hasApiKey();
+        verify(youtube, atLeastOnce()).resolveUploadsPlaylist(any(), any());
     }
 }

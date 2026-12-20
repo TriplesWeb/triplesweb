@@ -1,10 +1,12 @@
 package com.example.triplesweb.infra;
 
 import com.example.triplesweb.media.ShortsFrame;
+import com.example.triplesweb.repository.YoutubeQuotaStateRepository.Counts;
 import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -18,8 +20,11 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -30,7 +35,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * YouTube Data API v3로 동영상 snippet·재생시간·조회수와 채널 업로드 목록을 조회한다(외부 API, DB 미사용).
@@ -46,11 +53,18 @@ public class YoutubeDataApiClient {
     private static final int MAX_PLAYLIST_PAGES = 500;
     private static final int MAX_SEARCH_PAGES = 10;
     private static final Duration SEARCH_PAUSE = Duration.ofMinutes(30);
+    static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
+    private static final Duration QUOTA_RESUME_DELAY = Duration.ofMinutes(2);
 
     private final RestTemplate rest;
     private final RestTemplate syncRest;
     private final Map<String, String> cachedUploadsPlaylists = new ConcurrentHashMap<>();
     private final Map<String, String> cachedChannelIds = new ConcurrentHashMap<>();
+    private final YoutubeChannelFeeds channelFeeds = new YoutubeChannelFeeds();
+    private final AtomicBoolean quotaPauseLogged = new AtomicBoolean(false);
+    private Clock clock = Clock.systemUTC();
+    private YoutubeQuotaBudget quotaBudget;
+    private YoutubeQuotaLedger quotaLedger = new YoutubeQuotaLedger(clock, null);
     private volatile Instant searchRetryAt = Instant.EPOCH;
 
     @Value("${youtube.api.key:}")
@@ -66,8 +80,91 @@ public class YoutubeDataApiClient {
         this.syncRest = rest;
     }
 
+    @Autowired
+    void configureQuota(Clock clock, YoutubeQuotaBudget quotaBudget, YoutubeQuotaLedger quotaLedger) {
+        this.clock = clock;
+        this.quotaBudget = quotaBudget;
+        this.quotaLedger = quotaLedger;
+    }
+
     public boolean hasApiKey() {
         return !apiKey().isEmpty();
+    }
+
+    public Map<String, List<String>> latestChannelFeeds(Set<String> channels) {
+        return channelFeeds.latest(channels);
+    }
+
+    public boolean dataQuotaPaused() {
+        Instant until = quotaLedger.pausedUntil();
+        boolean paused = until != null && clock.instant().isBefore(until);
+        if (!paused && !clock.instant().isBefore(searchRetryAt)) quotaPauseLogged.set(false);
+        return paused;
+    }
+
+    public boolean searchQuotaPaused() {
+        return dataQuotaPaused() || clock.instant().isBefore(searchRetryAt);
+    }
+
+    public Instant quotaPausedUntil() {
+        Instant dataRetryAt = quotaLedger.pausedUntil();
+        Instant until = dataRetryAt != null && dataRetryAt.isAfter(searchRetryAt) ? dataRetryAt : searchRetryAt;
+        return until.isAfter(clock.instant()) ? until : null;
+    }
+
+    public long estimatedQuotaUnitsToday() {
+        return quotaCounts().units();
+    }
+
+    public Map<String, Long> estimatedQuotaByEndpoint() {
+        Counts counts = quotaCounts();
+        Map<String, Long> endpoints = new LinkedHashMap<>();
+        if (counts.search() != 0) endpoints.put("search.list", counts.search());
+        if (counts.videos() != 0) endpoints.put("videos.list", counts.videos());
+        if (counts.channels() != 0) endpoints.put("channels.list", counts.channels());
+        if (counts.playlistItems() != 0) endpoints.put("playlistItems.list", counts.playlistItems());
+        if (counts.other() != 0) endpoints.put("unknown", counts.other());
+        return Map.copyOf(endpoints);
+    }
+
+    public long liveViewUnitsToday() {
+        return quotaCounts().liveViews();
+    }
+
+    private Counts quotaCounts() {
+        return quotaLedger.counts(YoutubeQuotaLedger.day(clock.instant()));
+    }
+
+    public long quotaDailyBudget() {
+        return quotaBudget == null ? 8500 : quotaBudget.dailyBudget();
+    }
+
+    public YoutubeQuotaBudget.State quotaGovernorState() {
+        LocalDate day = YoutubeQuotaLedger.day(clock.instant());
+        return quotaBudget == null ? YoutubeQuotaBudget.State.OK
+                : quotaBudget.state(day, quotaLedger.counts(day).units(), dataQuotaPaused(), quotaLedger.restored(day));
+    }
+
+    public synchronized boolean searchAllowed() {
+        return !searchQuotaPaused() && allow(YoutubeQuotaBudget.Work.SEARCH, 100);
+    }
+
+    public synchronized boolean liveViewAllowed() {
+        return allow(YoutubeQuotaBudget.Work.LIVE_VIEW, 1);
+    }
+
+    public synchronized boolean viewRefreshAllowed() {
+        return allow(YoutubeQuotaBudget.Work.REFRESH, 1);
+    }
+
+    static Instant nextPacificMidnight(Instant now) {
+        return now.atZone(PACIFIC).toLocalDate().plusDays(1).atStartOfDay(PACIFIC).toInstant();
+    }
+
+    static Instant quotaResumeAt(Instant now, Instant retryAfter) {
+        Instant resume = nextPacificMidnight(now).plus(QUOTA_RESUME_DELAY);
+        if (retryAfter != null && retryAfter.isAfter(resume)) return retryAfter;
+        return resume;
     }
 
     /** 환경 변수에 붙은 공백·개행은 URI 쿼리에서 허용되지 않는다. */
@@ -80,8 +177,12 @@ public class YoutubeDataApiClient {
      * 한 요청에 최대 50개이며, 키가 없거나 호출이 실패하면 빈 맵을 반환한다.
      */
     public Map<String, LiveVideo> fetchLive(Collection<String> videoIds) {
+        return fetchLive(videoIds, YoutubeQuotaBudget.Work.DISCOVERY);
+    }
+
+    public Map<String, LiveVideo> fetchLive(Collection<String> videoIds, YoutubeQuotaBudget.Work work) {
         Map<String, LiveVideo> live = new LinkedHashMap<>();
-        for (ChannelVideo video : fetchChannelVideos(videoIds, rest, false)) {
+        for (ChannelVideo video : fetchChannelVideos(videoIds, rest, false, work)) {
             live.put(video.id(), new LiveVideo(video.viewCount(), video.publishedOn(), video.duration()));
         }
         return live;
@@ -92,7 +193,7 @@ public class YoutubeDataApiClient {
      */
     public Map<String, Long> fetchViewCounts(Collection<String> videoIds) {
         Map<String, Long> counts = new LinkedHashMap<>();
-        fetchLive(videoIds).forEach((id, video) -> {
+        fetchLive(videoIds, YoutubeQuotaBudget.Work.REFRESH).forEach((id, video) -> {
             if (video.viewCount() != null) counts.put(id, video.viewCount());
         });
         return counts;
@@ -104,13 +205,11 @@ public class YoutubeDataApiClient {
     public String resolveUploadsPlaylist(String handle, String channelId) {
         if (!hasApiKey()) return null;
         String key = (handle == null ? "" : handle.trim()) + "|" + (channelId == null ? "" : channelId.trim());
-        String cached = cachedUploadsPlaylists.get(key);
-        if (cached != null) return cached;
-        String playlist = fetchUploadsByHandle(handle);
-        if (playlist == null || playlist.isBlank()) playlist = fetchUploadsByChannelId(channelId);
-        if (playlist == null || playlist.isBlank()) return null;
-        cachedUploadsPlaylists.put(key, playlist);
-        return playlist;
+        return cachedUploadsPlaylists.computeIfAbsent(key, ignored -> {
+            String playlist = fetchUploadsByHandle(handle);
+            if (playlist == null || playlist.isBlank()) playlist = fetchUploadsByChannelId(channelId);
+            return playlist == null || playlist.isBlank() ? null : playlist;
+        });
     }
 
     /**
@@ -118,13 +217,17 @@ public class YoutubeDataApiClient {
      * 첫 페이지 요청이 실패하면 null.
      */
     public List<String> listUploadedVideoIds(String playlistId, int maxPages) {
+        return listUploadedVideoIds(playlistId, maxPages, PAGE_SIZE);
+    }
+
+    public List<String> listUploadedVideoIds(String playlistId, int maxPages, int pageSize) {
         if (!hasApiKey() || playlistId == null || playlistId.isBlank()) return null;
         List<String> ids = new ArrayList<>();
         String pageToken = null;
         int pages = 0;
         int limit = maxPages > 0 ? Math.min(maxPages, MAX_PLAYLIST_PAGES) : MAX_PLAYLIST_PAGES;
         do {
-            PlaylistItemsResponse response = requestPlaylistItems(playlistId, pageToken);
+            PlaylistItemsResponse response = requestPlaylistItems(playlistId, pageToken, pageSize);
             if (response == null) return pages == 0 ? null : ids;
             pages++;
             if (response.getItems() != null) {
@@ -288,6 +391,11 @@ public class YoutubeDataApiClient {
     }
 
     private List<ChannelVideo> fetchChannelVideos(Collection<String> videoIds, RestTemplate template, boolean publicOnly) {
+        return fetchChannelVideos(videoIds, template, publicOnly, YoutubeQuotaBudget.Work.DISCOVERY);
+    }
+
+    private List<ChannelVideo> fetchChannelVideos(Collection<String> videoIds, RestTemplate template, boolean publicOnly,
+                                                  YoutubeQuotaBudget.Work work) {
         if (!hasApiKey() || videoIds == null || videoIds.isEmpty()) return List.of();
         List<String> ids = new ArrayList<>();
         for (String raw : new LinkedHashSet<>(videoIds)) {
@@ -296,7 +404,7 @@ public class YoutubeDataApiClient {
         List<ChannelVideo> videos = new ArrayList<>();
         for (int offset = 0; offset < ids.size(); offset += PAGE_SIZE) {
             List<String> chunk = ids.subList(offset, Math.min(offset + PAGE_SIZE, ids.size()));
-            VideosResponse response = requestVideos(chunk, template, publicOnly);
+            VideosResponse response = requestVideos(chunk, template, publicOnly, work);
             if (response == null || response.getItems() == null) continue;
             for (VideosResponse.Item item : response.getItems()) {
                 if (publicOnly && (item == null || item.getStatus() == null
@@ -335,7 +443,7 @@ public class YoutubeDataApiClient {
     }
 
     private SearchResponse requestSearch(String query, String channelId, String pageToken, String order) {
-        if (Instant.now().isBefore(searchRetryAt)) return null;
+        if (searchQuotaPaused() || dataQuotaPaused()) return null;
         UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(SEARCH)
                 .queryParam("part", "snippet")
                 .queryParam("type", "video")
@@ -345,22 +453,25 @@ public class YoutubeDataApiClient {
                 .queryParam("key", apiKey());
         if (channelId != null && !channelId.isBlank()) builder.queryParam("channelId", channelId.trim());
         if (pageToken != null && !pageToken.isBlank()) builder.queryParam("pageToken", pageToken);
+        if (!admit("search.list", 100, YoutubeQuotaBudget.Work.SEARCH)) return null;
         try {
             return syncRest.getForObject(builder.encode().build().toUri(), SearchResponse.class);
         } catch (RestClientResponseException error) {
-            if (error.getStatusCode().value() == 429 || (error.getStatusCode().value() == 403
-                    && error.getResponseBodyAsString().contains("quotaExceeded"))) {
-                Instant now = Instant.now();
+            Instant now = clock.instant();
+            HttpHeaders headers = error.getResponseHeaders();
+            Instant retryAfter = parseRetryAfter(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER), now);
+            if (error.getStatusCode().value() == 403 && quotaExceeded(error)) {
+                pauseQuota(now, retryAfter);
+            } else if (error.getStatusCode().value() == 429) {
                 Instant retryAt = now.plus(SEARCH_PAUSE);
-                HttpHeaders headers = error.getResponseHeaders();
-                Instant retryAfter = parseRetryAfter(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER), now);
                 searchRetryAt = retryAfter.isAfter(retryAt) ? retryAfter : retryAt;
-                log.warn("YouTube search.list returned HTTP {}. Search paused until {}.", error.getStatusCode().value(), searchRetryAt);
+                log.warn("YouTube search.list paused after HTTP 429 ({})", error.getClass().getSimpleName());
             } else {
-                log.warn("YouTube search.list returned HTTP {}.", error.getStatusCode().value());
+                log.warn("YouTube search.list failed ({})", error.getClass().getSimpleName());
             }
             return null;
-        } catch (RestClientException ignored) {
+        } catch (RestClientException error) {
+            log.warn("YouTube search.list failed ({})", error.getClass().getSimpleName());
             return null;
         }
     }
@@ -420,22 +531,27 @@ public class YoutubeDataApiClient {
         }
     }
 
-    private PlaylistItemsResponse requestPlaylistItems(String playlistId, String pageToken) {
+    private PlaylistItemsResponse requestPlaylistItems(String playlistId, String pageToken, int pageSize) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(PLAYLIST_ITEMS)
                 .queryParam("part", "contentDetails")
                 .queryParam("playlistId", playlistId)
-                .queryParam("maxResults", PAGE_SIZE)
+                .queryParam("maxResults", Math.max(1, Math.min(pageSize, PAGE_SIZE)))
                 .queryParam("key", apiKey());
         if (pageToken != null && !pageToken.isBlank()) builder.queryParam("pageToken", pageToken);
         return get(syncRest, builder.encode().build().toUri(), PlaylistItemsResponse.class);
     }
 
     private VideosResponse requestVideos(List<String> ids, RestTemplate template, boolean publicOnly) {
+        return requestVideos(ids, template, publicOnly, YoutubeQuotaBudget.Work.DISCOVERY);
+    }
+
+    private VideosResponse requestVideos(List<String> ids, RestTemplate template, boolean publicOnly,
+                                         YoutubeQuotaBudget.Work work) {
         try {
             String url = VIDEOS
                     + "?part=snippet,contentDetails,statistics" + (publicOnly ? ",status" : "") + "&id=" + String.join(",", ids)
                     + "&key=" + apiKey();
-            return get(template, URI.create(url), VideosResponse.class);
+            return get(template, URI.create(url), VideosResponse.class, work);
         } catch (IllegalArgumentException ignored) {
             return null;
         }
@@ -536,12 +652,71 @@ public class YoutubeDataApiClient {
         return requestVideos(List.of(videoId), rest, false);
     }
 
-    private static <T> T get(RestTemplate template, URI uri, Class<T> type) {
+    private <T> T get(RestTemplate template, URI uri, Class<T> type) {
+        return get(template, uri, type, YoutubeQuotaBudget.Work.DISCOVERY);
+    }
+
+    private <T> T get(RestTemplate template, URI uri, Class<T> type, YoutubeQuotaBudget.Work work) {
+        if (!admit(endpointOf(uri), 1, work)) return null;
         try {
             return template.getForObject(uri, type);
-        } catch (Throwable ignored) {
+        } catch (RestClientResponseException error) {
+            if (error.getStatusCode().value() == 403 && quotaExceeded(error)) {
+                Instant now = clock.instant();
+                HttpHeaders headers = error.getResponseHeaders();
+                Instant retryAfter = parseRetryAfter(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER), now);
+                pauseQuota(now, retryAfter);
+            } else {
+                log.warn("YouTube {} failed ({})", endpointOf(uri), error.getClass().getSimpleName());
+            }
+            return null;
+        } catch (RestClientException error) {
+            log.warn("YouTube {} failed ({})", endpointOf(uri), error.getClass().getSimpleName());
             return null;
         }
+    }
+
+    private void pauseQuota(Instant now, Instant retryAfter) {
+        Instant resume = quotaResumeAt(now, retryAfter);
+        quotaLedger.pause(now, resume);
+        if (quotaPauseLogged.compareAndSet(false, true)) {
+            log.warn("YouTube Data API quota exceeded. Requests paused until {}.", resume);
+        }
+    }
+
+    private static boolean quotaExceeded(RestClientResponseException error) {
+        String body = error.getResponseBodyAsString();
+        return body != null && body.contains("quotaExceeded");
+    }
+
+    private boolean allow(YoutubeQuotaBudget.Work work, int units) {
+        Instant now = clock.instant();
+        return allow(work, units, now, YoutubeQuotaLedger.day(now));
+    }
+
+    private boolean allow(YoutubeQuotaBudget.Work work, int units, Instant now, LocalDate day) {
+        if (quotaBudget == null) return !dataQuotaPaused();
+        Counts counts = quotaLedger.counts(day);
+        return quotaBudget.allow(work, units, day, now, counts.units(), counts.search(), counts.liveViews(),
+                dataQuotaPaused(), quotaLedger.restored(day));
+    }
+
+    private synchronized boolean admit(String endpoint, int units, YoutubeQuotaBudget.Work work) {
+        Instant now = clock.instant();
+        LocalDate day = YoutubeQuotaLedger.day(now);
+        if (!allow(work, units, now, day)) return false;
+        quotaLedger.charge(day, endpoint, units, work == YoutubeQuotaBudget.Work.LIVE_VIEW);
+        return true;
+    }
+
+    private static String endpointOf(URI uri) {
+        if (uri == null || uri.getPath() == null) return "unknown";
+        String path = uri.getPath();
+        if (path.endsWith("/search")) return "search.list";
+        if (path.endsWith("/videos")) return "videos.list";
+        if (path.endsWith("/channels")) return "channels.list";
+        if (path.endsWith("/playlistItems")) return "playlistItems.list";
+        return "unknown";
     }
 
     private static RestTemplate restTemplate(int connectMs, int readMs) {
