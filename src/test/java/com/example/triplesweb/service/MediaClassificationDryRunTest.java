@@ -77,7 +77,8 @@ class MediaClassificationDryRunTest {
                         MediaGroupMentions.membersIn(video.title(), video.description(), units));
                 result.put("cast", cast.stream().map(Artist::getName).toList());
                 result.put("destination", rules.place(new MediaUploadPlacement.Upload(video.title(), video.description(),
-                        channel, policy.officialChannel(channel), portrait, playlist.contains(video.id()), cast.size())));
+                        channel, policy.officialChannel(channel), portrait, playlist.contains(video.id()),
+                        MediaChannelSyncService.placementCastSize(video, artists, cast))));
             }
             output.put(video.id(), result);
         }

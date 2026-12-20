@@ -3114,13 +3114,13 @@
         emptyText: '등록된 탭이 없습니다.',
         wholeLabel: '전체',
         fields: { color: true },
-        deleteCopy: (name) => '「' + name + '」 탭을 삭제할까요? 영상은 미디어 전체에 남습니다.',
+        deleteCopy: (name) => '「' + name + '」 탭을 삭제할까요? 영상은 가장 비슷한 탭이나 기타로 옮겨집니다. 옮길 곳이 없으면 보류함에 남습니다.',
         childView: (row) => ({
             apiBase: '/api/media/official/nav/tabs/' + encodeURIComponent(row.key) + '/subsections',
             title: row.label + ' 속탭 관리',
             nameLabel: '속탭 이름',
             emptyText: '등록된 속탭이 없습니다.',
-            deleteCopy: (name) => '「' + name + '」 속탭을 삭제할까요? 영상은 상위 탭의 전체에 남습니다.'
+            deleteCopy: (name) => '「' + name + '」 속탭을 삭제할까요? 영상은 다른 속탭이나 탭으로 옮겨집니다. 옮길 곳이 없으면 상위 탭의 전체에 남습니다.'
         }),
         onOpen: rememberPlace,
         onChange: async () => {

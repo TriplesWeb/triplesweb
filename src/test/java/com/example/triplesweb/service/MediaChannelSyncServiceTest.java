@@ -4,7 +4,11 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.infra.NamuWikiYoutubeClient;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.media.MediaStoredCast;
 import com.example.triplesweb.media.MediaSubsection;
+import com.example.triplesweb.media.MediaKeywordPlacement.Sub;
+import com.example.triplesweb.media.MediaKeywordPlacement.Tab;
+import com.example.triplesweb.media.MediaUploadPlacement;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
@@ -1028,7 +1032,7 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
-    void mvSuffixAloneDoesNotReplacePlaylistMembership() {
+    void officialMvTitleCanClassifyAnUploadOutsideThePlaylist() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UU1");
@@ -1046,7 +1050,8 @@ class MediaChannelSyncServiceTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Media>> captor = ArgumentCaptor.forClass(List.class);
         verify(mediaRepository).saveAll(captor.capture());
-        assertThat(captor.getValue().get(0).getTab()).isEqualTo("contents");
+        assertThat(captor.getValue().get(0).getTab()).isEqualTo("mv");
+        assertThat(captor.getValue().get(0).getSubsection()).isEqualTo("video");
     }
 
     @Test
@@ -1386,6 +1391,50 @@ class MediaChannelSyncServiceTest {
         when(youtube.searchAllowed()).thenReturn(true);
         when(youtube.searchVideoPage(any(), any(), any(), any())).thenReturn(
                 new YoutubeDataApiClient.SearchPage(List.of(), ""));
+    }
+
+    @Test
+    void fancamPlacementUsesTheNamedIndividualWithoutChangingTheStoredUnitCast() {
+        Artist seoah = artist("서아", "SeoAh");
+        Artist jiyeon = artist("지연", "JiYeon");
+        Artist shion = artist("박시온", "ShiOn");
+        List<Artist> artists = List.of(seoah, jiyeon, artist("김채원", "ChaeWon"), artist("설린", "Sullin"));
+        List<Artist> withShion = List.of(seoah, jiyeon, shion, artist("김채원", "ChaeWon"), artist("설린", "Sullin"));
+        var placement = new MediaUploadPlacement(
+                List.of(new Tab("fancam", "직캠", List.of(new Sub("solo", "개인"), new Sub("group", "단체")))),
+                List.of(), LocalDate.of(2026, 12, 20));
+        var solo = video("solo", "[#최애직캠] tripleS Aura SEOAH (트리플에스 아우라 서아) – Dream Drip | 쇼! 음악중심 | MBC261212",
+                "PT3M11S", "none");
+        var tagged = video("tagged", "[#최애직캠] #tripleS_Aura SEOAH (트리플에스 아우라 서아) 직캠",
+                "PT3M11S", "none");
+        var shionSolo = video("shion", "[#최애직캠] tripleS PARK SHION (트리플에스 박시온) – Dream Drip | 쇼! 음악중심",
+                "PT3M11S", "none");
+        var group = video("group", "[#음중풀캠] tripleS Aura (트리플에스 아우라) – Dream Drip FullCam | 쇼! 음악중심",
+                "PT3M11S", "none");
+        var duet = video("duet", "서아 지연 직캠", "PT3M11S", "none");
+        var interview = video("interview", "서아 인터뷰", "PT3M11S", "none");
+        var unitCast = MediaChannelSyncService.resolveCast(solo, artists, artists.stream().map(Artist::getName).toList());
+        assertThat(unitCast).containsExactlyInAnyOrderElementsOf(artists);
+        assertThat(MediaStoredCast.match(solo.title(), "", artists)).containsExactly(seoah);
+        assertThat(MediaStoredCast.match(tagged.title(), "", artists)).containsExactly(seoah);
+        assertThat(MediaStoredCast.match(shionSolo.title(), "", withShion)).containsExactly(shion);
+
+        int soloSize = MediaChannelSyncService.placementCastSize(solo, artists, unitCast);
+        int groupSize = MediaChannelSyncService.placementCastSize(group, artists, unitCast);
+        int duetSize = MediaChannelSyncService.placementCastSize(duet, artists, Set.of(seoah, jiyeon));
+        assertThat(soloSize).isEqualTo(1);
+        assertThat(MediaChannelSyncService.placementCastSize(tagged, artists, unitCast)).isEqualTo(1);
+        assertThat(MediaChannelSyncService.placementCastSize(shionSolo, withShion, unitCast)).isEqualTo(1);
+        assertThat(groupSize).isEqualTo(4);
+        assertThat(duetSize).isEqualTo(2);
+        assertThat(MediaChannelSyncService.placementCastSize(interview, artists, unitCast)).isEqualTo(4);
+        assertThat(unitCast).hasSize(4);
+        assertThat(placement.place(new MediaUploadPlacement.Upload(solo.title(), "", "", false, false, false,
+                soloSize)).subsection()).isEqualTo("solo");
+        assertThat(placement.place(new MediaUploadPlacement.Upload(group.title(), "", "", false, false, false,
+                groupSize)).subsection()).isEqualTo("group");
+        assertThat(placement.place(new MediaUploadPlacement.Upload(duet.title(), "", "", false, false, false,
+                duetSize)).subsection()).isEqualTo("group");
     }
 
     private static YoutubeDataApiClient.ChannelVideo video(String id, String title, String iso, String live) {

@@ -14,6 +14,7 @@ import com.example.triplesweb.media.MediaKeywordPlacement;
 import com.example.triplesweb.media.OtherIdolNames;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaStoredCast;
+import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.media.MediaUploadPlacement;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.entity.MediaFancamChannel;
@@ -1015,7 +1016,7 @@ public class MediaChannelSyncService {
             if (placement == null) placement = placement();
             Set<Artist> cast = resolveCast(video, artists, groupCast.membersMentioned(video.title(), video.description()));
             var dest = placement.place(new MediaUploadPlacement.Upload(video.title(), video.description(),
-                    video.channelId(), official, platformShort, mvIds.contains(video.id()), cast.size()));
+                    video.channelId(), official, platformShort, mvIds.contains(video.id()), placementCastSize(video, artists, cast)));
             if (dest.newSubsectionLabel() != null) {
                 String key = mediaNav.ensureUploadSeason(dest.tab(), dest.newSubsectionLabel());
                 dest = MediaKeywordPlacement.Destination.of(dest.tab(), key);
@@ -1038,6 +1039,14 @@ public class MediaChannelSyncService {
         }
         if (!batch.isEmpty()) mediaRepository.saveAll(batch);
         return new UpsertOutcome(new Result(scanned, inserted, 0, skipped), inserted > 0, settled);
+    }
+
+    static int placementCastSize(YoutubeDataApiClient.ChannelVideo video, List<Artist> artists, Set<Artist> cast) {
+        if (MediaTabClassifier.isFancam(video.title())
+                && MediaStoredCast.match(video.title(), "", artists).size() == 1) {
+            return 1;
+        }
+        return cast.size();
     }
 
     static Set<Artist> resolveCast(YoutubeDataApiClient.ChannelVideo video, List<Artist> artists, List<String> groups) {

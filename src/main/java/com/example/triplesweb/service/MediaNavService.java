@@ -1,11 +1,14 @@
 package com.example.triplesweb.service;
 
-import com.example.triplesweb.entity.Media;
 import com.example.triplesweb.entity.MediaNavMeta;
 import com.example.triplesweb.entity.MediaNavSubsection;
 import com.example.triplesweb.entity.MediaNavSubsectionId;
 import com.example.triplesweb.entity.MediaNavTab;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaNavRelocation;
+import com.example.triplesweb.media.MediaNavRelocation.Destination;
+import com.example.triplesweb.media.MediaNavRelocation.Label;
+import com.example.triplesweb.media.MediaNavRelocation.Tab;
 import com.example.triplesweb.media.MediaUploadPlacement;
 import com.example.triplesweb.repository.MediaNavMetaRepository;
 import com.example.triplesweb.repository.MediaNavSubsectionRepository;
@@ -25,16 +28,17 @@ import java.util.List;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 공식 미디어 탭과 속탭 이름. 속탭 '전체'는 행이 아니라 탭을 연 상태다.
  * 탭·속탭을 만들거나 이름을 바꿔도 이미 저장된 영상 분류는 그대로 둔다.
- * 탭을 지우면 그 탭 영상만 pool로 옮기고, 속탭만 지우면 상위 탭은 두고 그 속탭만 비운다.
+ * 탭이나 속탭을 지울 때만 대상 영상의 위치를 삭제 직전 탐색 구조에 따라 옮긴다.
  */
 @Service
 @RequiredArgsConstructor
 public class MediaNavService {
-    public static final String POOL = "pool";
+    public static final String POOL = MediaNavRelocation.POOL_TAB;
     public static final String DEFAULT_COLOR = "#00F5D4";
     private static final int META_ID = 1;
     private static final int LABEL_MAX = 40;
@@ -230,11 +234,14 @@ public class MediaNavService {
 
     @Transactional
     public void deleteTab(String key) {
+        // 다른 삭제 트랜잭션이 목적지로 고른 탭을 동시에 지우지 않도록 직렬화한다.
         ensureReady();
+        meta.lockForDeletion(META_ID);
         requireTab(key);
+        var plan = relocation().deleteTab(key);
         subsections.deleteByIdTabKey(key);
         tabs.deleteById(key);
-        mediaRepository.moveTabToPool(key, POOL);
+        relocateVideos(key, plan);
         navigationChanged();
     }
 
@@ -352,9 +359,11 @@ public class MediaNavService {
     public void deleteSubsection(String tabKey, String subKey) {
         rejectWhole(subKey);
         ensureReady();
+        meta.lockForDeletion(META_ID);
         requireSub(tabKey, subKey);
+        var plan = relocation().deleteSubsection(tabKey, subKey);
         subsections.deleteById(new MediaNavSubsectionId(tabKey, subKey));
-        releaseDeletedSubsection(tabKey, subKey);
+        relocateVideos(tabKey, plan);
         navigationChanged();
     }
 
@@ -420,35 +429,24 @@ public class MediaNavService {
         }
     }
 
-    /** 지운 속탭에 들어 있던 영상만 상위 탭에 두고 그 속탭을 뺀다. 관리자 분류도 같다. */
-    private void releaseDeletedSubsection(String tabKey, String subKey) {
-        mediaRepository.clearSubsection(tabKey, subKey);
-        List<Media> changed = new ArrayList<>();
-        for (Media media : mediaRepository.findByTabOrderBySortOrderAscIdAsc(tabKey)) {
-            String next = withoutSubsection(media.getSubsection(), subKey);
-            if (next == null) continue;
-            media.setSubsection(next);
-            changed.add(media);
-        }
-        if (!changed.isEmpty()) mediaRepository.saveAll(changed);
+    private MediaNavRelocation relocation() {
+        return new MediaNavRelocation(orderedTabs().stream().map(tab -> new Tab(
+                new Label(tab.getTabKey(), tab.getLabel(), tab.getSortOrder()),
+                orderedSubsections(tab.getTabKey()).stream().map(sub -> new Label(
+                        sub.getId().getSubKey(), sub.getLabel(), sub.getSortOrder())).toList())).toList());
     }
 
-    /** 쉼표로 이은 속탭에서 지운 키만 뺀다. 해당 없으면 null. */
-    private static String withoutSubsection(String stored, String subKey) {
-        if (stored == null || stored.isBlank() || stored.equals(subKey) || !stored.contains(",")) return null;
-        List<String> kept = new ArrayList<>();
-        boolean found = false;
-        for (String part : stored.split(",")) {
-            String key = part.trim();
-            if (key.isEmpty()) continue;
-            if (key.equals(subKey)) {
-                found = true;
-                continue;
+    private void relocateVideos(String tab, Function<String, Destination> plan) {
+        for (String stored : mediaRepository.findDistinctSubsections(tab)) {
+            Destination destination = plan.apply(stored);
+            if (destination != null) {
+                if (stored == null) {
+                    mediaRepository.relocateNullSubsection(tab, destination.tab(), destination.subsection());
+                } else {
+                    mediaRepository.relocate(tab, stored, destination.tab(), destination.subsection());
+                }
             }
-            kept.add(key);
         }
-        if (!found) return null;
-        return kept.isEmpty() ? "" : String.join(",", kept);
     }
 
     private static String fold(String label) {
