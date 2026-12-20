@@ -37,7 +37,7 @@
                 </a>
                 <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-manage" id="mediaNavOpen" data-admin-only>탭 관리</button>
                 <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-bulk" id="mediaTabMove" data-admin-only aria-pressed="false">탭 바꾸기</button>
-                <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaCastOpen" data-admin-only aria-haspopup="dialog">빈 출연 채우기</button>
+                <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaCastOpen" data-admin-only aria-haspopup="dialog">멤버 다중 수정</button>
                 <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaAddOpen" data-admin-only>미디어 추가</button>
             </div>
         </div>
@@ -460,26 +460,96 @@
     <div class="ar-dialog-backdrop" aria-hidden="true"></div>
     <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="mediaCastLabel">
         <div class="ar-dialog-head">
-            <h2 id="mediaCastLabel">빈 출연 채우기</h2>
-            <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
-        </div>
-        <div class="media-cast-toolbar">
-            <p id="mediaCastStatus" role="status"></p>
-            <p>확신도가 높은 영상만 미리 선택했어요. 멤버 이름을 누르면 제외하거나 다시 넣을 수 있어요.</p>
-            <button type="button" class="ar-text-btn" id="mediaCastLookup" hidden>추정 불가 영상 YouTube 추가 조회 (최대 20회)</button>
-            <div class="media-cast-controls">
-                <button type="button" class="ar-text-btn" id="mediaCastAll">전체 선택</button>
-                <button type="button" class="ar-text-btn" id="mediaCastClear">전체 해제</button>
-                <button type="button" class="ar-text-btn" id="mediaCastPrev" aria-label="이전 페이지">‹</button>
-                <span id="mediaCastPage"></span>
-                <button type="button" class="ar-text-btn" id="mediaCastNext" aria-label="다음 페이지">›</button>
+            <h2 id="mediaCastLabel">멤버 다중 수정</h2>
+            <div class="media-pick-header-actions">
+                <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaCastAll">전체 선택</button>
+                <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaCastClear">전체 해제</button>
+                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
             </div>
         </div>
-        <div id="mediaCastList"></div>
+        <div class="media-cast-body">
+            <div class="ar-toolbar media-toolbar media-cast-toolbar">
+                <form class="ar-filter-tools media-pick-mini" id="mediaCastFilters">
+                    <div class="media-pick-tabs">
+                        <div class="objekt-filter ar-sort">
+                            <span class="objekt-filter-label">분류</span>
+                            <span class="ar-sort-control">
+                                <select id="mediaCastTab" aria-label="분류">
+                                    <option value="">전체</option>
+                                    {{#formTabs}}
+                                    <option value="{{key}}">{{label}}</option>
+                                    {{/formTabs}}
+                                </select>
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                            </span>
+                        </div>
+                        <div class="objekt-filter ar-sort" id="mediaCastSubField" hidden>
+                            <span class="objekt-filter-label">속탭</span>
+                            <span class="ar-sort-control">
+                                <select id="mediaCastSub" aria-label="속탭">
+                                    <option value="">전체</option>
+                                </select>
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="media-pick-filters">
+                        <div class="objekt-filter ar-sort">
+                            <span class="objekt-filter-label">정렬</span>
+                            <span class="ar-sort-control">
+                                <select id="mediaCastSort" aria-label="정렬">
+                                    {{#sortOptions}}
+                                    <option value="{{value}}">{{label}}</option>
+                                    {{/sortOptions}}
+                                </select>
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                            </span>
+                        </div>
+                        {{#castDateFilter}}{{>partials/date-range-filter}}{{/castDateFilter}}
+                        <div class="objekt-filter ar-sort">
+                            <span class="objekt-filter-label">확신도</span>
+                            <span class="ar-sort-control">
+                                <select id="mediaCastConfidence" aria-label="확신도">
+                                    <option value="all">전체</option>
+                                    <option value="high">높음</option>
+                                    <option value="medium">중간</option>
+                                    <option value="low">낮음</option>
+                                </select>
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                            </span>
+                        </div>
+                        <div class="objekt-filter ar-sort">
+                            <span class="objekt-filter-label">상태</span>
+                            <span class="ar-sort-control">
+                                <select id="mediaCastState" aria-label="상태">
+                                    <option value="all">전체</option>
+                                    <option value="saved">멤버 있음</option>
+                                    <option value="suggested">제안 있음</option>
+                                    <option value="unmatched">추정 불가</option>
+                                </select>
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="media-pick-search-row">
+                        {{<partials/ui/search-control}}
+                            {{$controlClass}} search-control--compact media-pick-search{{/controlClass}}
+                            {{$inputAttributes}}id="mediaCastSearch" placeholder="제목 또는 영상 ID 검색" aria-label="영상 제목 또는 ID 검색" autocomplete="off" autocapitalize="off" spellcheck="false"{{/inputAttributes}}
+                        {{/partials/ui/search-control}}
+                        <button type="button" class="site-btn site-btn--reset site-btn--sm" id="mediaCastReset" hidden>필터 초기화</button>
+                    </div>
+                </form>
+                <div class="media-cast-status-row">
+                    <p id="mediaCastStatus" role="status"></p>
+                    <button type="button" class="ar-text-btn" id="mediaCastLookup" hidden>YouTube 추가 조회 (최대 20개)</button>
+                </div>
+            </div>
+            <div id="mediaCastList" aria-busy="false"></div>
+            <div id="mediaCastPager"></div>
+        </div>
         <div class="ar-dialog-foot">
-            <strong id="mediaCastCount" aria-live="polite"></strong>
-            <button type="button" class="ar-text-btn" data-ar-close>닫기</button>
-            <button type="button" class="ar-submit" id="mediaCastApply" disabled>적용</button>
+            <strong id="mediaCastCount" aria-live="polite">0개 선택</strong>
+            <button type="button" class="ar-submit site-btn site-btn--primary" id="mediaCastApply" disabled>적용</button>
         </div>
     </div>
 </div>

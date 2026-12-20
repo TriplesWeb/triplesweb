@@ -18,16 +18,19 @@ import com.example.triplesweb.repository.UnitRepository;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.MemberPortraitOptions;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -39,6 +42,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** 관리자가 검토하는 제안이다. 목록을 열거나 동기화할 때 저장하지 않는다. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MediaCastSuggestionService {
@@ -50,69 +54,68 @@ public class MediaCastSuggestionService {
     private final UnitRepository units;
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
-    private final MediaNavService nav;
+    private final PlatformTransactionManager transactionManager;
     private final NamedParameterJdbcTemplate jdbc;
     private final MediaCatalogCache cache;
     private final YoutubeDataApiClient youtube;
 
-    public record Suggestion(String youtubeId, String title, String thumbnail, String tabLabel,
-                             String subsectionLabel, List<String> names, List<String> reasons, boolean highConfidence) {}
-    public record Preview(List<Suggestion> suggestions, int unmatched, boolean lookupAvailable, int snippetsRead) {}
-    public record Selection(String youtubeId, List<String> names) {}
+    public record Suggestion(List<String> names, List<String> reasons, String confidence) {}
+    public record Selection(String youtubeId, List<String> names, List<String> before) {}
     public record Result(String youtubeId, boolean applied, String reason) {}
+    public record Labels(String tab, String subsection) {}
     private record GroupHit(String kind, String label, List<String> members, LocalDate formedOn) {}
+    private record MatchGroup(GroupHit hit, MediaGroupMentions.Prepared aliases) {}
+    private record Snapshot(String revision, Map<String, Suggestion> suggestions) {}
+    private Snapshot snapshot;
 
     @Transactional(readOnly = true)
-    public Preview preview() {
-        return collect(false);
-    }
-
-    // 외부 요청을 기다리는 동안 DB 트랜잭션을 열어 두지 않는다.
-    public Preview lookup() {
-        return collect(true);
-    }
-
-    private Preview collect(boolean lookup) {
+    public synchronized Map<String, Suggestion> suggestions(String revision, Map<String, Labels> labels) {
+        if (snapshot != null && Objects.equals(revision, snapshot.revision())) return snapshot.suggestions();
         List<Artist> roster = artists.findAll();
-        var tabs = nav.state().tabs();
-        List<Suggestion> suggestions = new ArrayList<>();
-        Map<Media, Suggestion> missing = new LinkedHashMap<>();
-        for (Media row : media.findEmptyCast()) {
-            var tab = tabs.stream().filter(t -> t.key().equals(row.getTab())).findFirst().orElse(null);
-            String sub = row.getSubsection();
-            if (sub == null) {
-                sub = MediaSubsection.automaticKey(row.getTab(), row.getMediaTitle(), row.getChannelId(), row.getPublishedOn());
-            }
-            List<String> keys = sub == null ? List.of() : Arrays.asList(sub.split(","));
-            String label = tab == null ? "" : tab.subsections().stream().filter(s -> keys.contains(s.key()))
-                    .map(MediaNavService.SubDef::label).collect(Collectors.joining(", "));
-            Suggestion suggestion = suggest(row, tab == null ? row.getTab() : tab.label(), label, roster);
-            if (suggestion.names().isEmpty()) missing.put(row, suggestion);
-            else suggestions.add(suggestion);
-        }
-        Map<String, String> snippets = lookup
-                ? youtube.castSnippets(missing.values().stream().map(Suggestion::youtubeId).toList()) : Map.of();
-        int unmatched = missing.size();
-        for (var entry : missing.entrySet()) {
-            Suggestion original = entry.getValue();
-            String extra = snippets.get(original.youtubeId());
+        List<MatchGroup> groups = loadGroups(roster.size());
+        Map<String, Suggestion> result = media.findEmptyCast().stream()
+                .filter(row -> labels.containsKey(row.getYoutubeId()))
+                .collect(Collectors.toUnmodifiableMap(Media::getYoutubeId, row -> {
+                    Labels label = labels.get(row.getYoutubeId());
+                    return suggest(row, label.tab(), label.subsection(), roster, groups);
+                }));
+        snapshot = new Snapshot(revision, result);
+        return result;
+    }
+
+    public Map<String, Suggestion> lookup(List<String> ids) {
+        if (ids.isEmpty()) return Map.of();
+        List<Media> candidates = media.findEmptyCastByIds(ids);
+        Set<String> eligible = candidates.stream().map(Media::getYoutubeId).collect(Collectors.toSet());
+        Map<String, String> snippets = youtube.castSnippets(ids.stream().filter(eligible::contains).toList());
+        if (snippets.isEmpty()) return Map.of();
+        List<Artist> roster = artists.findAll();
+        List<MatchGroup> groups = loadGroups(roster.size());
+        Map<String, Suggestion> found = new LinkedHashMap<>();
+        for (Media row : candidates) {
+            String extra = snippets.get(row.getYoutubeId());
             if (extra == null) continue;
-            Media row = entry.getKey();
-            Media copy = Media.builder().youtubeId(original.youtubeId()).mediaTitle(original.title())
+            Media copy = Media.builder().youtubeId(row.getYoutubeId()).mediaTitle(row.getMediaTitle())
                     .description(extra).publishedOn(row.getPublishedOn()).subsection(row.getSubsection())
                     .channelId(row.getChannelId()).tab(row.getTab()).build();
-            Suggestion inferred = suggest(copy, original.tabLabel(), original.subsectionLabel(), roster);
-            if (inferred.names().isEmpty()) continue;
-            suggestions.add(new Suggestion(original.youtubeId(), original.title(), original.thumbnail(),
-                    original.tabLabel(), original.subsectionLabel(), inferred.names(),
-                    List.of("YouTube 추가 조회 · " + String.join(" · ", inferred.reasons())), false));
-            unmatched--;
+            Suggestion inferred = suggest(copy, "", "", roster, groups);
+            if (!inferred.names().isEmpty()) {
+                found.put(row.getYoutubeId(), new Suggestion(inferred.names(),
+                        List.of("YouTube 추가 조회 · " + String.join(" · ", inferred.reasons())), "medium"));
+            }
         }
-        suggestions.sort(Comparator.comparing(Suggestion::highConfidence).reversed());
-        return new Preview(suggestions, unmatched, youtube.hasApiKey() && !lookup, snippets.size());
+        return found;
+    }
+
+    public boolean lookupAvailable() {
+        return youtube.hasApiKey();
     }
 
     Suggestion suggest(Media row, String tab, String sub, List<Artist> roster) {
+        return suggest(row, tab, sub, roster, loadGroups(roster.size()));
+    }
+
+    private Suggestion suggest(Media row, String tab, String sub, List<Artist> roster, List<MatchGroup> groups) {
         String title = row.getMediaTitle();
         String description = row.getDescription();
         List<String> reasons = new ArrayList<>();
@@ -122,6 +125,7 @@ public class MediaCastSuggestionService {
         addMatches("하위 탭", sub, roster, names, reasons);
         addMatches("탭", tab, roster, names, reasons);
 
+        int directCount = names.size();
         if (MediaSubsection.isMemberChannel(row.getChannelId())) {
             String host = "chaeyeon".equals(MediaSubsection.memberKey(row.getChannelId())) ? "김채연" : "정하연";
             if (roster.stream().anyMatch(a -> host.equals(a.getName())) && names.add(host)) {
@@ -137,10 +141,13 @@ public class MediaCastSuggestionService {
         // 직접 이름·지정 채널 단서가 있으면 유닛·케미·그룹 전원으로 넓히지 않는다.
         if (!names.isEmpty()) {
             List<String> sorted = names.stream().sorted(Comparator.comparingInt(MemberPortraitOptions::memberIndex)).toList();
-            return suggestion(row, tab, sub, sorted, reasons, names.size() <= 4);
+            return suggestion(sorted, reasons, directCount > 0 && names.size() <= 4 ? "high" : "medium");
         }
 
-        List<GroupHit> hits = groupHits(title, description, roster);
+        var matches = MediaGroupMentions.matcher(title, description);
+        List<GroupHit> hits = groups.stream()
+                .filter(group -> matches.test(group.aliases()))
+                .map(MatchGroup::hit).toList();
         List<GroupHit> unitsHit = hits.stream().filter(hit -> "유닛".equals(hit.kind())).toList();
         List<GroupHit> chemHits = hits.stream().filter(hit -> "케미".equals(hit.kind())).toList();
         if (!unitsHit.isEmpty() || !chemHits.isEmpty()) {
@@ -155,7 +162,7 @@ public class MediaCastSuggestionService {
             boolean high = unitsHit.size() == 1 && chemHits.isEmpty() && row.getPublishedOn() != null
                     && formedBy(unitsHit.get(0), row.getPublishedOn()) && !names.isEmpty();
             List<String> sorted = names.stream().sorted(Comparator.comparingInt(MemberPortraitOptions::memberIndex)).toList();
-            return suggestion(row, tab, sub, sorted, reasons, high);
+            return suggestion(sorted, reasons, high ? "high" : "medium");
         }
         if (MediaHashtags.mentionsTripleS(title, description)
                 && !MediaHashtags.looksFanMade(title, description) && !"solo".equals(row.getSubsection())
@@ -165,52 +172,46 @@ public class MediaCastSuggestionService {
                     : "그룹 언급: tripleS 전원 (" + row.getPublishedOn() + " 기준)");
         }
         List<String> sorted = names.stream().sorted(Comparator.comparingInt(MemberPortraitOptions::memberIndex)).toList();
-        return suggestion(row, tab, sub, sorted, reasons, false);
+        return suggestion(sorted, reasons, "low");
     }
 
-    private static Suggestion suggestion(Media row, String tab, String sub, List<String> names,
-                                         List<String> reasons, boolean high) {
-        return new Suggestion(row.getYoutubeId(), row.getMediaTitle(),
-                "https://img.youtube.com/vi/" + row.getYoutubeId() + "/mqdefault.jpg",
-                tab, sub, names, reasons, high && !names.isEmpty());
+    private static Suggestion suggestion(List<String> names, List<String> reasons, String confidence) {
+        return new Suggestion(names, List.copyOf(reasons), names.isEmpty() ? "" : confidence);
     }
 
-    private List<GroupHit> groupHits(String title, String description, List<Artist> roster) {
-        List<GroupHit> hits = new ArrayList<>();
+    private List<MatchGroup> loadGroups(int rosterSize) {
+        List<MatchGroup> hits = new ArrayList<>();
         List<Unit> loaded = units.findAllForUnitPage();
         Set<Long> containers = new HashSet<>(jdbc.getJdbcTemplate().query(
                 "select distinct parent_unit_id from unit where parent_unit_id is not null",
                 (rs, row) -> rs.getLong(1)));
-        int rosterSize = roster.size();
         for (Unit unit : loaded) {
             if (unit.getUnitId() != null && containers.contains(unit.getUnitId())) continue;
             List<String> members = unitMembers(unit);
             if (members.isEmpty() || members.size() >= rosterSize) continue;
-            if (!mentioned(title, description, unit.getUnitName(), unit.getSmallName(), members)) continue;
-            hits.add(new GroupHit("유닛", unit.getUnitName(), members, MediaOrdering.parseDate(unit.getFormationDate())));
+            hits.add(matchGroup(new GroupHit("유닛", unit.getUnitName(), members,
+                    MediaOrdering.parseDate(unit.getFormationDate())), unit.getUnitName(), unit.getSmallName()));
         }
         for (ChemistryDto chemistry : chemistryService.findAll()) {
             List<String> members = pairNames(chemistry.getMemberA(), chemistry.getMemberB());
             if (members.size() < 2) continue;
             String label = blankTo(chemistry.getLabel(), chemistry.getLabelEn());
-            if (!mentioned(title, description, chemistry.getLabel(), chemistry.getLabelEn(), members)) continue;
-            hits.add(new GroupHit("케미", label, members, null));
+            hits.add(matchGroup(new GroupHit("케미", label, members, null), chemistry.getLabel(), chemistry.getLabelEn()));
         }
         for (ChemistryGroupDto group : chemistryGroupService.findAll()) {
             List<String> members = group.getMembers() == null ? List.of() : group.getMembers();
             if (members.size() < 2 || members.size() >= rosterSize) continue;
             String label = blankTo(group.getLabel(), group.getLabelEn());
-            if (!mentioned(title, description, group.getLabel(), group.getLabelEn(), members)) continue;
-            hits.add(new GroupHit("케미", label, members, null));
+            hits.add(matchGroup(new GroupHit("케미", label, members, null), group.getLabel(), group.getLabelEn()));
         }
         return hits;
     }
 
-    private static boolean mentioned(String title, String description, String first, String second, List<String> members) {
-        List<MediaGroupMentions.Group> groups = new ArrayList<>();
-        if (first != null && !first.isBlank()) groups.add(new MediaGroupMentions.Group(first, members));
-        if (second != null && !second.isBlank()) groups.add(new MediaGroupMentions.Group(second, members));
-        return !groups.isEmpty() && !MediaGroupMentions.membersIn(title, description, groups).isEmpty();
+    private static MatchGroup matchGroup(GroupHit hit, String first, String second) {
+        List<MediaGroupMentions.Group> aliases = new ArrayList<>(2);
+        if (first != null && !first.isBlank()) aliases.add(new MediaGroupMentions.Group(first, hit.members()));
+        if (second != null && !second.isBlank()) aliases.add(new MediaGroupMentions.Group(second, hit.members()));
+        return new MatchGroup(hit, MediaGroupMentions.prepare(aliases));
     }
 
     private static boolean formedBy(GroupHit hit, LocalDate published) {
@@ -266,48 +267,67 @@ public class MediaCastSuggestionService {
         }).map(Artist::getName).toList();
     }
 
-    /** 부모 행 잠금 대기 후 최신 출연을 다시 읽는다. media 자체는 version을 포함해 갱신하지 않는다. */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    /** 영상별 커밋으로 앞서 완료된 교체를 유지한다. */
     public List<Result> apply(List<Selection> selections) {
-        if (selections == null || selections.isEmpty()) return List.of();
         Map<String, Long> artistIds = artists.findAll().stream()
-                .collect(Collectors.toMap(Artist::getName, Artist::getArtistId));
-        List<String> ids = selections.stream().map(Selection::youtubeId).filter(Objects::nonNull).distinct().sorted().toList();
-        if (ids.isEmpty()) return List.of();
-        Map<String, Long> locked = new HashMap<>();
-        jdbc.query("""
-                select id, youtube_id from media where youtube_id in (:ids)
-                order by id for update
-                """, Map.of("ids", ids), rs -> { locked.put(rs.getString(2), rs.getLong(1)); });
-        List<String> empty = jdbc.queryForList("""
-                select youtube_id from media m where youtube_id in (:ids)
-                  and not exists (select 1 from media_artist a where a.media_id = m.id)
-                  and not exists (select 1 from media_removal r where r.youtube_id = lower(m.youtube_id))
-                """, Map.of("ids", ids), String.class);
-        Set<String> available = new LinkedHashSet<>(empty);
-        List<Result> results = new ArrayList<>();
-        List<Long[]> links = new ArrayList<>();
-        for (Selection selection : selections) {
-            String id = selection.youtubeId();
-            Long mediaId = locked.get(id);
-            List<Long> valid = selection.names() == null ? List.of() : selection.names().stream()
-                    .map(artistIds::get).filter(Objects::nonNull).distinct().toList();
-            if (mediaId == null) results.add(new Result(id, false, "영상을 찾을 수 없음"));
-            else if (valid.isEmpty()) results.add(new Result(id, false, "유효한 멤버 없음"));
-            else if (!available.remove(id)) results.add(new Result(id, false, "이미 출연이 있거나 삭제된 영상"));
-            else {
-                for (Long artistId : valid) links.add(new Long[]{mediaId, artistId});
-                results.add(new Result(id, true, ""));
+                .collect(Collectors.toMap(a -> MediaOrdering.memberKey(a.getName()), Artist::getArtistId,
+                        (first, second) -> first));
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        List<Result> results = new ArrayList<>(selections.size());
+        boolean applied = false;
+        try {
+            for (Selection selection : selections) {
+                try {
+                    Result result = transaction.execute(status -> replaceCast(selection, artistIds));
+                    results.add(result);
+                    applied |= result.applied();
+                } catch (DataAccessException | TransactionException ex) {
+                    log.warn("영상 멤버 교체 실패 ({}): {}", selection.youtubeId(), ex.getClass().getSimpleName());
+                    results.add(new Result(selection.youtubeId(), false, "저장 실패"));
+                }
             }
+            return results;
+        } finally {
+            if (applied) cache.evictAfterCommit();
         }
-        if (!links.isEmpty()) {
-            jdbc.getJdbcTemplate().batchUpdate("insert into media_artist (media_id, artist_id) values (?, ?)",
-                    links, 500, (ps, link) -> {
-                        ps.setLong(1, link[0]);
-                        ps.setLong(2, link[1]);
-                    });
-            cache.evictAfterCommit();
+    }
+
+    private Result replaceCast(Selection selection, Map<String, Long> artistIds) {
+        String id = selection.youtubeId();
+        Map<String, String> args = Map.of("id", id);
+        List<Long> locked = jdbc.queryForList("select id from media where youtube_id = :id for update", args, Long.class);
+        if (locked.isEmpty()) return new Result(id, false, "영상을 찾을 수 없음");
+        if (!jdbc.queryForList("select youtube_id from media_removal where youtube_id = lower(:id)",
+                args, String.class).isEmpty()) return new Result(id, false, "삭제된 영상");
+        Map<String, Long> parent = Map.of("mediaId", locked.get(0));
+        Set<String> current = normalized(jdbc.queryForList("""
+                select a.name from media_artist ma join artist a on a.artist_id = ma.artist_id
+                where ma.media_id = :mediaId
+                """, parent, String.class));
+        if (selection.before() == null || !current.equals(normalized(selection.before()))) {
+            return new Result(id, false, "다른 곳에서 먼저 수정됨");
         }
-        return results;
+        if (selection.names() != null && selection.names().size() > 24) {
+            return new Result(id, false, "최대 24명까지 적용할 수 있음");
+        }
+        Set<String> valid = normalized(selection.names());
+        valid.retainAll(artistIds.keySet());
+        if (valid.isEmpty()) return new Result(id, false, "유효한 멤버 없음");
+        if (valid.equals(current)) return new Result(id, false, "변경 없음");
+        jdbc.update("delete from media_artist where media_id = :mediaId", parent);
+        jdbc.getJdbcTemplate().batchUpdate("insert into media_artist (media_id, artist_id) values (?, ?)",
+                valid.stream().map(artistIds::get).toList(), 24, (statement, artistId) -> {
+                    statement.setLong(1, locked.get(0));
+                    statement.setLong(2, artistId);
+                });
+        return new Result(id, true, "");
+    }
+
+    private static Set<String> normalized(List<String> names) {
+        if (names == null) return new LinkedHashSet<>();
+        return names.stream().filter(Objects::nonNull).map(MediaOrdering::memberKey)
+                .filter(key -> !key.isEmpty()).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 }

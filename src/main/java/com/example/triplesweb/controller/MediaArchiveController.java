@@ -275,7 +275,9 @@ public class MediaArchiveController {
         }
         model.addAttribute("mediaCatalogJson", catalogJson(catalog, true));
         model.addAttribute("mediaPickCatalogJson", "[]");
-        model.addAttribute("pickDateFilter", Map.of("from", "", "to", "", "hasDateFilter", false));
+        var emptyDateFilter = Map.of("from", "", "to", "", "hasDateFilter", false);
+        model.addAttribute("pickDateFilter", emptyDateFilter);
+        model.addAttribute("castDateFilter", emptyDateFilter);
         List<Map<String, Object>> unitOptions = resultsPartial ? List.of() : safeUnitOptions();
         List<ChemistryDto> chemistries = resultsPartial ? List.of() : safeChemistries();
         List<ChemistryGroupDto> chemistryGroups = resultsPartial ? List.of() : safeChemistryGroups();
@@ -350,7 +352,7 @@ public class MediaArchiveController {
                 () -> pickJson(includeShorts));
     }
 
-    private String pickJson(boolean includeShorts) {
+    List<MediaDto> pickVideos(boolean includeShorts) {
         List<MediaDto> videos = new ArrayList<>();
         for (MediaDto video : media.listAll()) {
             boolean isShort = shortForm(video);
@@ -360,6 +362,22 @@ public class MediaArchiveController {
             videos.add(copy);
         }
         applyNavLabels(videos, visibleTabs());
+        return videos;
+    }
+
+    Map<String, Object> castEditRow(String youtubeId) {
+        return media.findOneForCastEdit(youtubeId).map(video -> {
+            List<MediaDto> single = List.of(video);
+            List<Artist> artists = loadArtists();
+            applyNavLabels(single, visibleTabs());
+            attachMemberBadges(single, artists);
+            MemberTextLinks.apply(video, MemberTextLinks.aliases(artists));
+            return catalogRow(video, true);
+        }).orElse(null);
+    }
+
+    private String pickJson(boolean includeShorts) {
+        List<MediaDto> videos = pickVideos(includeShorts);
         List<Map<String, Object>> rows = new ArrayList<>(videos.size());
         for (MediaDto video : videos) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -907,43 +925,44 @@ public class MediaArchiveController {
     }
 
     private String catalogJson(List<MediaDto> videos, boolean includeDescription) {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (MediaDto video : videos) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", video.getId() == null ? 0L : video.getId());
-            row.put("youtubeId", video.getYoutubeId());
-            row.put("channelId", video.getChannelId() == null ? "" : video.getChannelId());
-            row.put("tab", video.getTab());
-            row.put("subsection", catalogSubsection(video));
-            row.put("tabLabel", video.getTabLabel());
-            row.put("subsectionLabel", video.getSubsectionLabel());
-            row.put("tabColor", video.getTabColor());
-            row.put("subsectionColor", video.getSubsectionColor());
-            if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
-                MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
-                row.put("signalEra", pinned != null ? pinned.getKey()
-                        : MediaSignalEra.from(video.getPublishedOn(), video.getTitle()).getKey());
-            }
-            row.put("title", video.getTitle() == null ? "" : video.getTitle());
-            if (includeDescription) {
-                row.put("description", video.getDescription() == null ? "" : video.getDescription());
-            }
-            row.put("publishedOn", video.getPublishedOn() == null ? "" : video.getPublishedOn());
-            row.put("publishedLabel", video.getPublishedLabel());
-            row.put("duration", video.getDuration() == null ? "" : video.getDuration());
-            row.put("views", video.getViews() == null ? 0L : video.getViews());
-            row.put("viewCountFmt", video.getViewCountFmt() == null ? "" : video.getViewCountFmt());
-            row.put("artistNames", video.getArtistNames() == null ? "" : video.getArtistNames());
-            row.put("memberBadges", video.getMemberBadges() == null ? List.of() : video.getMemberBadges());
-            row.put("linkedHeading", video.getLinkedHeading() == null ? "" : video.getLinkedHeading());
-            row.put("linkedDescription", video.getLinkedDescription() == null ? "" : video.getLinkedDescription());
-            rows.add(row);
-        }
+        List<Map<String, Object>> rows = videos.stream().map(video -> catalogRow(video, includeDescription)).toList();
         try {
             return objectMapper.writeValueAsString(rows).replace("<", "\\u003c");
         } catch (JsonProcessingException ex) {
             return "[]";
         }
+    }
+
+    private Map<String, Object> catalogRow(MediaDto video, boolean includeDescription) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", video.getId() == null ? 0L : video.getId());
+        row.put("youtubeId", video.getYoutubeId());
+        row.put("channelId", video.getChannelId() == null ? "" : video.getChannelId());
+        row.put("tab", video.getTab());
+        row.put("subsection", catalogSubsection(video));
+        row.put("tabLabel", video.getTabLabel());
+        row.put("subsectionLabel", video.getSubsectionLabel());
+        row.put("tabColor", video.getTabColor());
+        row.put("subsectionColor", video.getSubsectionColor());
+        if (MediaTab.SIGNAL.getKey().equals(video.getTab())) {
+            MediaSignalEra pinned = MediaSignalEra.fromKey(video.getSubsection());
+            row.put("signalEra", pinned != null ? pinned.getKey()
+                    : MediaSignalEra.from(video.getPublishedOn(), video.getTitle()).getKey());
+        }
+        row.put("title", video.getTitle() == null ? "" : video.getTitle());
+        if (includeDescription) {
+            row.put("description", video.getDescription() == null ? "" : video.getDescription());
+        }
+        row.put("publishedOn", video.getPublishedOn() == null ? "" : video.getPublishedOn());
+        row.put("publishedLabel", video.getPublishedLabel());
+        row.put("duration", video.getDuration() == null ? "" : video.getDuration());
+        row.put("views", video.getViews() == null ? 0L : video.getViews());
+        row.put("viewCountFmt", video.getViewCountFmt() == null ? "" : video.getViewCountFmt());
+        row.put("artistNames", video.getArtistNames() == null ? "" : video.getArtistNames());
+        row.put("memberBadges", video.getMemberBadges() == null ? List.of() : video.getMemberBadges());
+        row.put("linkedHeading", video.getLinkedHeading() == null ? "" : video.getLinkedHeading());
+        row.put("linkedDescription", video.getLinkedDescription() == null ? "" : video.getLinkedDescription());
+        return row;
     }
 
     private void attachAlbumLinks(List<MediaDto> videos) {
@@ -1201,7 +1220,7 @@ public class MediaArchiveController {
         return activeSubs.contains(resolvedSubKey(video, defs));
     }
 
-    private String catalogSubsection(MediaDto video) {
+    String catalogSubsection(MediaDto video) {
         if (video.getAppliedSubsection() != null) return video.getAppliedSubsection();
         if (video.getSubsection() != null) return video.getSubsection();
         MediaNavService.NavState state = mediaNav.state();

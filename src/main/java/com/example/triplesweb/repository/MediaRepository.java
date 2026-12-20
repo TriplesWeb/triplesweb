@@ -60,6 +60,12 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
             """)
     List<Media> findEmptyCast();
 
+    @Query("""
+            select m from Media m where m.youtubeId in :ids and m.artists is empty
+              and not exists (select r from MediaRemoval r where r.youtubeId = lower(m.youtubeId))
+            """)
+    List<Media> findEmptyCastByIds(@Param("ids") Collection<String> ids);
+
     List<Media> findByYoutubeIdIn(Collection<String> youtubeIds);
 
     /** 복수 속탭은 호출부에서 펼친다. 같은 조합에서 가장 최근 공개일만 필요하다. */

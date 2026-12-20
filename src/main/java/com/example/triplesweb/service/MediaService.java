@@ -52,13 +52,29 @@ public class MediaService {
     }
     @Transactional(readOnly = true)
     public Optional<MediaDto> findOne(MediaTab tab, String youtubeId) {
+        return findOne(tab, youtubeId, this::toDto);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<MediaDto> findOneForCastEdit(String youtubeId) {
+        return findOne(MediaTab.MV, youtubeId, entity -> {
+            MediaDto video = toDto(entity);
+            String stored = entity.getDescription();
+            video.setDescription(stored != null && stored.startsWith(ADMIN_DESCRIPTION)
+                    ? visibleDescription(stored) : stored);
+            return video;
+        });
+    }
+
+    private Optional<MediaDto> findOne(MediaTab tab, String youtubeId,
+                                       java.util.function.Function<Media, MediaDto> map) {
         if (localCatalog.isHidden(youtubeId)) return Optional.empty();
-        Optional<MediaDto> found = mediaRepository.findByTabAndYoutubeIdIgnoreCase(tab.getKey(),youtubeId).map(this::toDto);
-        if (found.isPresent()) return found;
-        return mediaRepository.findByYoutubeIdIgnoreCase(youtubeId).map(this::toDto)
+        return mediaRepository.findByTabAndYoutubeIdIgnoreCase(tab.getKey(), youtubeId).map(map)
+                .or(() -> mediaRepository.findByYoutubeIdIgnoreCase(youtubeId).map(map))
                 .or(() -> localCatalog.findOne(youtubeId)
                         .filter(video -> !removals.existsById(removalKey(youtubeId))));
     }
+
     @Transactional(readOnly = true)
     public List<MediaDto> related(MediaTab tab, String excludeId, int limit) {
         if (usesAdjustedTabs(tab.getKey())) {
@@ -529,7 +545,7 @@ public class MediaService {
         Media media = existing.get();
         String nextTab = mediaTab(tab);
         if (title != null) media.setMediaTitle(title.strip());
-        media.setDescription(storeAdminDescription(description));
+        if (description != null) media.setDescription(storeAdminDescription(description));
         media.setPublishedOn(parseDate(publishedOn));
         replaceArtists(media, artistNames);
         if (nextTab != null) {
