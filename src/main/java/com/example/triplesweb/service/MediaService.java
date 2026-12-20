@@ -67,28 +67,42 @@ public class MediaService {
         }
         return mediaRepository.findByTabOrderBySortOrderAscIdAsc(tab.getKey()).stream().filter(v->!v.getYoutubeId().equalsIgnoreCase(excludeId)).limit(limit).map(this::toDto).toList();
     }
-    private record TabIndex(List<MediaDto> source, Map<String, List<MediaDto>> byTab) {}
+    private record CatalogIndex(List<MediaDto> source, Map<String, List<MediaDto>> byTab,
+                                Map<String, MediaDto> byYoutubeId) {}
 
-    private volatile TabIndex tabIndex;
+    private volatile CatalogIndex tabIndex;
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> allByTab(String tab) {
         if (Arrays.stream(MediaTab.values()).noneMatch(value -> value.getKey().equals(tab))) return loadTab(tab);
         List<MediaDto> all = cachedAll();
-        return tabMap(all).getOrDefault(tab, List.of());
+        return indexCatalog(all).byTab().getOrDefault(tab, List.of());
+    }
+
+    @Transactional(readOnly = true, propagation = Propagation.SUPPORTS)
+    public Map<String, MediaDto> catalogByYoutubeId(Collection<String> youtubeIds) {
+        Map<String, MediaDto> index = indexCatalog(cachedAll()).byYoutubeId();
+        Map<String, MediaDto> found = new HashMap<>();
+        for (String id : youtubeIds) {
+            MediaDto video = index.get(id);
+            if (video != null) found.put(id, video);
+        }
+        return Map.copyOf(found);
     }
 
     /** 앱 시작 직후 카탈로그 전체와 탭별 인덱스를 미리 채워 첫 방문자가 계산을 기다리지 않게 한다. */
     @Transactional(propagation = Propagation.SUPPORTS)
     public void warmCatalog() {
-        tabMap(cachedAll());
+        indexCatalog(cachedAll());
     }
 
-    private Map<String, List<MediaDto>> tabMap(List<MediaDto> all) {
-        TabIndex current = tabIndex;
-        if (current != null && current.source() == all) return current.byTab();
+    private CatalogIndex indexCatalog(List<MediaDto> all) {
+        CatalogIndex current = tabIndex;
+        if (current != null && current.source() == all) return current;
         Map<String, List<MediaDto>> grouped = new LinkedHashMap<>();
+        Map<String, MediaDto> byYoutubeId = new HashMap<>();
         for (MediaDto video : all) {
+            if (video.getYoutubeId() != null) byYoutubeId.putIfAbsent(video.getYoutubeId(), video);
             if (video.getTab() == null) continue;
             grouped.computeIfAbsent(video.getTab(), ignored -> new ArrayList<>()).add(video);
         }
@@ -96,8 +110,8 @@ public class MediaService {
         for (var entry : grouped.entrySet()) {
             immutable.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
-        Map<String, List<MediaDto>> snapshot = Map.copyOf(immutable);
-        tabIndex = new TabIndex(all, snapshot);
+        CatalogIndex snapshot = new CatalogIndex(all, Map.copyOf(immutable), Map.copyOf(byYoutubeId));
+        tabIndex = snapshot;
         return snapshot;
     }
 

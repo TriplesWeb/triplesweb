@@ -39,7 +39,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -141,6 +144,7 @@ class MediaArchiveControllerTest {
         String response = mvc.perform(get("/api/media/official/recommendations")
                         .param("youtubeId", anchor.getYoutubeId()).param("tab", "mv"))
                 .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Cache-Control"))
                 .andExpect(jsonPath("$.length()").value(5))
                 .andReturn().getResponse().getContentAsString();
         var rows = objectMapper.readTree(response);
@@ -150,6 +154,35 @@ class MediaArchiveControllerTest {
             ids.add(row.get("youtubeId").asText());
         }
         assertThat(ids).doesNotContain(anchor.getYoutubeId()).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void acceptsBoundedPersonalizationOnBothRecommendationPaths() throws Exception {
+        MediaDto anchor = video(0, "mv", "앵커", "3:11", "2024-05-06");
+        MediaDto saved = video(80, "mv", "재생목록", "3:11", "2024-05-06");
+        MediaDto other = video(81, "mv", "추천", "3:11", "2024-05-06");
+        when(media.findOne(MediaTab.MV, anchor.getYoutubeId())).thenReturn(Optional.of(anchor));
+        when(media.allByTab("mv")).thenReturn(List.of(anchor, saved, other));
+        List<String> history = IntStream.rangeClosed(1, 31).mapToObj(i -> "test%07d".formatted(i)).toList();
+        Set<String> expected = new java.util.LinkedHashSet<>(history.subList(0, 30));
+        expected.add(saved.getYoutubeId());
+        when(media.catalogByYoutubeId(expected)).thenReturn(Map.of(saved.getYoutubeId(), saved));
+
+        for (String route : List.of("/api/media/official/recommendations", "/media/recommendations.json")) {
+            mvc.perform(get(route).param("youtubeId", anchor.getYoutubeId()).param("tab", "mv")
+                            .param("history", "invalid, " + history.get(0) + "," + history.get(0) + "," + String.join(",", history))
+                            .param("playlist", saved.getYoutubeId() + ",bad," + saved.getYoutubeId()))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "private, no-store"))
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].youtubeId").value(other.getYoutubeId()));
+            mvc.perform(get(route).param("youtubeId", anchor.getYoutubeId()).param("tab", "mv")
+                            .param("history", "").param("playlist", ""))
+                    .andExpect(status().isOk())
+                    .andExpect(header().doesNotExist("Cache-Control"))
+                    .andExpect(jsonPath("$.length()").value(2));
+        }
+        verify(media, org.mockito.Mockito.times(2)).catalogByYoutubeId(expected);
     }
 
     @Test
@@ -260,6 +293,8 @@ class MediaArchiveControllerTest {
         }
         assertThat(document.select("#mediaAddOpen.ar-submit")).hasSize(1);
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
+        assertThat(document.select("#mediaPickModal #mediaPickCount[role=status][aria-live=polite] + #mediaPickConfirm"))
+                .hasSize(1);
         assertThat(document.select("#mediaPickMini")).hasSize(1);
         assertThat(document.select("#mediaMemberPanel")).hasSize(1);
         assertThat(document.select("#mediaPickPager")).hasSize(1);

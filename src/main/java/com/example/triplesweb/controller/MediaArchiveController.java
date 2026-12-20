@@ -8,6 +8,7 @@ import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaCastNames;
 import com.example.triplesweb.media.MediaRecommendations;
+import com.example.triplesweb.media.MediaViewerProfile;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
@@ -394,17 +395,39 @@ public class MediaArchiveController {
     @GetMapping(value = {"/api/media/official/recommendations", "/media/recommendations.json"}, produces = "application/json")
     @ResponseBody
     public String playlistRecommendations(@RequestParam String youtubeId,
-                                          @RequestParam(defaultValue = "") String tab) {
-        if (!youtubeId.matches("[A-Za-z0-9_-]{11}")) return "[]";
+                                          @RequestParam(defaultValue = "") String tab,
+                                          @RequestParam(defaultValue = "") String history,
+                                          @RequestParam(defaultValue = "") String playlist,
+                                          HttpServletResponse response) {
+        if (!history.isBlank() || !playlist.isBlank()) response.setHeader("Cache-Control", "private, no-store");
+        if (!RECOMMENDATION_ID.matcher(youtubeId).matches()) return "[]";
         MediaDto anchor = media.findOne(MediaTab.from(tab), youtubeId).orElse(null);
         if (anchor == null) return "[]";
         List<MediaDto> candidates = media.allByTab(anchor.getTab()).stream()
                 .filter(video -> belongsToTab(video, anchor.getTab()))
                 .toList();
-        List<MediaDto> chosen = media.detach(MediaRecommendations.choose(anchor, candidates));
+        List<String> historyIds = recommendationIds(history);
+        List<String> playlistIds = recommendationIds(playlist);
+        Set<String> signalIds = new LinkedHashSet<>(historyIds);
+        signalIds.addAll(playlistIds);
+        MediaViewerProfile profile = signalIds.isEmpty() ? null
+                : new MediaViewerProfile(historyIds, playlistIds, media.catalogByYoutubeId(signalIds));
+        List<MediaDto> chosen = media.detach(MediaRecommendations.choose(anchor, candidates, profile));
         if (chosen.isEmpty()) return "[]";
         attachMemberBadges(chosen, loadArtists());
         return catalogJson(chosen, true);
+    }
+
+    private static final java.util.regex.Pattern RECOMMENDATION_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
+    private static final int RECOMMENDATION_SIGNAL_LIMIT = 30;
+
+    private static List<String> recommendationIds(String value) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String id : value.split(",")) {
+            if (RECOMMENDATION_ID.matcher(id).matches()) ids.add(id);
+            if (ids.size() == RECOMMENDATION_SIGNAL_LIMIT) break;
+        }
+        return List.copyOf(ids);
     }
 
     @GetMapping(value = {"/api/media/official/youtube-members", "/media/youtube-members.json"}, produces = "application/json")

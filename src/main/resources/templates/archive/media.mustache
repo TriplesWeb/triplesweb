@@ -165,7 +165,10 @@
             </aside>
         </div>
         <div class="media-suggest is-collapsed" id="mediaSuggest" hidden>
-            <h2 class="media-suggest__title">추천 동영상</h2>
+            <div class="media-suggest__heading">
+                <h2 class="media-suggest__title">추천 동영상</h2>
+                <button type="button" class="site-btn site-btn--ghost site-btn--sm media-suggest__clear" id="mediaClearWatchHistory" hidden>시청 기록 지우기</button>
+            </div>
             <div class="media-suggest__list" id="mediaSuggestList" aria-label="추천 동영상"></div>
         </div>
     </section>
@@ -373,6 +376,7 @@
                 <div id="mediaPickPager"></div>
             </div>
             <div class="site-modal-footer">
+                <span class="media-pick-count" id="mediaPickCount" role="status" aria-live="polite">0개 선택</span>
                 <button type="button" class="site-btn site-btn--primary" id="mediaPickConfirm">선택 완료</button>
             </div>
         </div>

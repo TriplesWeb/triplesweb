@@ -109,6 +109,13 @@ ${read('css/media-page.css')}
         <div class="media-playlist__list" id="mediaPlaylistList"></div>
       </aside>
     </div>
+    <div class="media-suggest is-collapsed" id="mediaSuggest" hidden>
+      <div class="media-suggest__heading">
+        <h2 class="media-suggest__title">추천 동영상</h2>
+        <button type="button" class="site-btn site-btn--ghost site-btn--sm media-suggest__clear" id="mediaClearWatchHistory" hidden>시청 기록 지우기</button>
+      </div>
+      <div class="media-suggest__list" id="mediaSuggestList"></div>
+    </div>
   </section>
   <section class="media-archive">
     <div class="media-archive__head">
@@ -221,6 +228,7 @@ ${read('css/media-page.css')}
         <div id="mediaPickPager"></div>
       </div>
       <div class="site-modal-footer">
+        <span class="media-pick-count" id="mediaPickCount" role="status" aria-live="polite">0개 선택</span>
         <button type="button" class="site-btn site-btn--primary" id="mediaPickConfirm">선택 완료</button>
       </div>
     </div>
@@ -1102,6 +1110,138 @@ ${read('css/media-page.css')}
   await page.close();
 }
 
+async function verifyPersonalizedRecommendations(browser) {
+  const fixture = html.replace(/vid\d{3}/g, (id) => id + '00000');
+  const catalog = videos.map((video) => ({ ...video, youtubeId: video.youtubeId + '00000' }));
+  const [oldAnchor, added, , suggested, watched] = catalog;
+  const historyKey = 'triples-media-history';
+  const playlistKey = 'triples-media-playlist';
+  const recommendationUrl = (url) => new URL(url).pathname === '/api/media/official/recommendations';
+
+  for (const blockHistory of [false, true]) {
+    const page = await browser.newPage();
+    await page.clock.install();
+    await page.addInitScript(({ historyKey, playlistKey, oldAnchor, watched, blockHistory }) => {
+      if (window.top !== window) return;
+      localStorage.setItem(playlistKey, JSON.stringify([oldAnchor]));
+      localStorage.setItem(historyKey, JSON.stringify([{ id: watched.youtubeId, at: Date.now() }]));
+      if (blockHistory) {
+        const read = Storage.prototype.getItem;
+        Storage.prototype.getItem = function (key) {
+          if (key === historyKey) throw new DOMException('Storage unavailable', 'SecurityError');
+          return read.call(this, key);
+        };
+      }
+    }, { historyKey, playlistKey, oldAnchor, watched, blockHistory });
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (recommendationUrl(url)) return route.fulfill({ json: [suggested] });
+      if (url.pathname.endsWith('/pick-catalog')) return route.fulfill({ json: catalog });
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
+      if (url.origin === 'https://media.test' && route.request().isNavigationRequest() && !route.request().frame().parentFrame()) {
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture });
+      }
+      return route.fulfill({ status: 204 });
+    });
+    const waitRecommendation = () => page.waitForRequest((request) => recommendationUrl(request.url()))
+      .then((request) => new URL(request.url()).searchParams);
+    const opening = waitRecommendation();
+    await page.goto('https://media.test/media/official');
+    const initial = await opening;
+    assert.equal(initial.get('history'), blockHistory ? null : watched.youtubeId);
+    assert.equal(initial.get('playlist'), blockHistory ? null : oldAnchor.youtubeId);
+    await page.locator('#mediaSuggestList a').waitFor();
+    const clear = page.locator('#mediaClearWatchHistory');
+    if (blockHistory) {
+      assert.equal(await clear.isVisible(), false);
+      await page.close();
+      continue;
+    }
+
+    await page.locator('[data-playlist-add].media-playlist-add--head').click();
+    await page.locator(`#mediaPickGrid input[value="${added.youtubeId}"]`).check();
+    const adding = waitRecommendation();
+    await page.locator('#mediaPickConfirm').click();
+    const afterAdd = await adding;
+    assert.equal(afterAdd.get('history'), watched.youtubeId);
+    assert.equal(afterAdd.get('playlist'), added.youtubeId + ',' + oldAnchor.youtubeId);
+    const removing = waitRecommendation();
+    await page.locator(`[data-playlist-remove="${oldAnchor.youtubeId}"]`).click();
+    const afterRemove = await removing;
+    assert.equal(afterRemove.get('youtubeId'), afterAdd.get('youtubeId'));
+    assert.equal(afterRemove.get('playlist'), added.youtubeId);
+
+    await page.locator('#mediaSuggestList a').click();
+    await page.locator('#ytModal.is-open').waitFor();
+    await page.clock.fastForward(9_000);
+    const hidePlayer = () => page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
+    await hidePlayer();
+    await page.clock.fastForward(2_000);
+    assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).map(({ id }) => id), historyKey),
+      [watched.youtubeId]);
+    await page.locator('#mediaSuggestList a').click();
+    await page.locator('#ytModal.is-open').waitFor();
+    await page.clock.fastForward(10_000);
+    assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).map(({ id }) => id), historyKey),
+      [suggested.youtubeId, watched.youtubeId]);
+    const viewing = waitRecommendation();
+    await hidePlayer();
+    assert.equal((await viewing).get('history'), suggested.youtubeId + ',' + watched.youtubeId);
+
+    await clear.click();
+    const clearing = waitRecommendation();
+    await page.locator('.site-feedback-dialog [value="accept"]').click();
+    const afterClear = await clearing;
+    assert.equal(afterClear.get('history'), null);
+    assert.equal(afterClear.get('playlist'), added.youtubeId);
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), historyKey), null);
+    assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).map((item) => item.youtubeId), playlistKey),
+      [added.youtubeId]);
+    assert.equal(await clear.isVisible(), false);
+    await page.close();
+  }
+}
+
+async function verifyPlaylistKeepsFocusOnFilter(browser) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const first = videos[0];
+  const second = videos[1];
+  try {
+    await page.addInitScript(({ first, second }) => {
+      if (window.top !== window) return;
+      localStorage.setItem('triples-media-playlist', JSON.stringify([first, second]));
+    }, { first, second });
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.host !== 'live-media.test') return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/catalog-revision')) return route.fulfill({ json: { revision: '1' } });
+      if (url.pathname.includes('recommendations')) return route.fulfill({ json: [] });
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
+      if (url.pathname !== '/media/official') return route.fulfill({ status: 204 });
+      const query = url.searchParams.get('q') || '';
+      const body = html.replace('<main class="media-shell">', '<main class="media-shell" data-catalog-revision="1" data-current-page="1">')
+        .replace('<input type="hidden" name="tab" value="all">',
+          `<input type="hidden" name="tab" value="all"><input name="q" value="${query}">`);
+      return route.fulfill({ contentType: 'text/html', body });
+    });
+    await page.goto('https://live-media.test/media/official');
+    await page.locator('#mediaPlaylistList .media-playlist__item').nth(1).click();
+    assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item.is-current').getAttribute('data-ytid'),
+      second.youtubeId);
+    assert.equal(await page.locator('.media-feature__hero').getAttribute('data-ytid'), second.youtubeId);
+    await page.locator('#mediaFilterForm [name=q]').fill('영상');
+    await page.waitForURL(/q=/);
+    await page.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
+    await page.waitForFunction((id) => document.querySelector('.media-feature__hero')?.dataset.ytid === id, second.youtubeId);
+    assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item.is-current').getAttribute('data-ytid'),
+      second.youtubeId);
+    assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item').count(), 2);
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   try {
@@ -1116,6 +1256,8 @@ ${read('css/media-page.css')}
     await verifyShortsDelete(browser, artifactDir);
     await verifyAdminToolsAndSelectAll(browser, artifactDir);
     await verifyMediaManagement(browser, artifactDir);
+    await verifyPersonalizedRecommendations(browser);
+    await verifyPlaylistKeepsFocusOnFilter(browser);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let releaseMemberLookup;
     const memberLookupPending = new Promise((resolve) => { releaseMemberLookup = resolve; });
@@ -1316,7 +1458,15 @@ ${read('css/media-page.css')}
     await page.locator('#mediaPickModal .site-modal-panel').screenshot({ path: path.join(artifactDir, 'media-pick-modal.png') });
     const pickViewport = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
+    const mobilePick = page.locator('#mediaPickGrid input.media-pick-check').first();
+    await mobilePick.check();
+    const countBox = await page.locator('#mediaPickCount').boundingBox();
+    const confirmBox = await page.locator('#mediaPickConfirm').boundingBox();
+    assert.ok(countBox.x + countBox.width <= confirmBox.x && countBox.y >= confirmBox.y
+      && countBox.y + countBox.height <= confirmBox.y + confirmBox.height, 'mobile count and confirm share a row');
     await page.locator('#mediaPickModal .site-modal-panel').screenshot({ path: path.join(artifactDir, 'media-pick-modal-mobile.png') });
+    await page.locator('#mediaPickModal .site-modal-footer').screenshot({ path: path.join(artifactDir, 'media-pick-footer-390.png') });
+    await mobilePick.uncheck();
     if (pickViewport) await page.setViewportSize(pickViewport);
     await page.locator('#mediaPickMemberToggle').click();
     await page.locator('#mediaPickMemberModal.is-open').waitFor();
@@ -1401,19 +1551,26 @@ ${read('css/media-page.css')}
     assert.equal(await page.locator('#mediaPickReset').count(), 0);
     assert.equal(await page.locator('#mediaPickSubField').isVisible(), false);
     await page.locator('#mediaPickAll').click();
+    assert.equal(await page.locator('#mediaPickCount.is-active').textContent(), '13개 선택');
+    await page.locator('#mediaPickSearch').fill('없는영상');
+    assert.equal(await page.locator('#mediaPickCount').textContent(), '13개 선택');
+    await page.locator('#mediaPickSearch').fill('');
     assert.equal(await page.locator('#mediaPickGrid input.media-pick-check:checked').count(), 12);
     await page.locator('#mediaPickPager').getByRole('button', { name: '다음' }).click();
     assert.equal(await page.locator('#mediaPickGrid input.media-pick-check:checked').count(), 1);
     await page.locator('#mediaPickClear').click();
+    assert.equal(await page.locator('#mediaPickCount').textContent(), '0개 선택');
     assert.equal(await page.locator('#mediaPickGrid input.media-pick-check:checked').count(), 0);
     await page.locator('#mediaPickPager').getByRole('button', { name: '이전' }).click();
     await page.locator('#mediaPickGrid input.media-pick-check').first().check();
+    assert.equal(await page.locator('#mediaPickCount.is-active').textContent(), '1개 선택');
     await page.locator('#mediaPickModal .site-modal-close').click();
     await page.getByRole('button', { name: '아니오' }).click();
     await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item').count(), 0);
     await page.getByRole('button', { name: '재생목록 추가' }).click();
     await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
+    assert.equal(await page.locator('#mediaPickCount').textContent(), '0개 선택');
     await page.locator('#mediaPickModal .site-modal-close').click();
     await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.site-feedback-dialog[open]').count(), 0);

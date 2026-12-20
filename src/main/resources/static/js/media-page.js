@@ -525,7 +525,7 @@
     const archiveGrid = document.querySelector('.media-grid');
     const serverHasFiveColumns = archiveGrid?.dataset.cols === '5';
     const requestedCols = new URLSearchParams(location.search).get('cols');
-    const storedCols = localStorage.getItem(COLS_KEY);
+    const storedCols = readLocal(COLS_KEY);
     let selectedCols = ['3', '4', '5'].includes(requestedCols) ? requestedCols
         : (storedCols === '4' || storedCols === '5' ? storedCols : '3');
     function paintMediaCols() {
@@ -546,7 +546,7 @@
         if (cols !== '3' && cols !== '4' && cols !== '5') return;
         const pageSizeChanged = (cols === '5') !== (selectedCols === '5');
         selectedCols = cols;
-        localStorage.setItem(COLS_KEY, cols);
+        writeLocal(COLS_KEY, cols);
         paintMediaCols();
         if (pageSizeChanged) form?.dispatchEvent(new Event('media-page-size-change'));
     });
@@ -725,7 +725,6 @@
                 if (hasFeature !== needsFeature) {
                     swapSection(shell, nextShell, 'media-feature');
                     capturePlaylist();
-                    renderPlaylist();
                 }
                 parkArchiveTools();
                 swapSection(shell, nextShell, 'media-archive');
@@ -760,6 +759,7 @@
                     catalog.textContent = nextCatalog.textContent;
                     reloadCatalog();
                 }
+                if (hasFeature !== needsFeature) renderPlaylist();
                 const nextRevision = nextShell.dataset.catalogRevision;
                 if (nextRevision && nextRevision !== revision) {
                     revision = nextRevision;
@@ -1204,6 +1204,14 @@
 
     const PLAYLIST_KEY = 'triples-media-playlist';
     const PLAYLIST_COLLAPSED_KEY = 'triples-media-playlist-collapsed';
+    const HISTORY_KEY = 'triples-media-history';
+    const HISTORY_LIMIT = 60;
+    const HISTORY_MAX_AGE = 90 * 24 * 60 * 60 * 1000;
+    const HISTORY_MIN_WATCH = 10_000;
+    const HISTORY_REPEAT_WINDOW = 30 * 60 * 1000;
+    const RECOMMENDATION_SIGNAL_LIMIT = 30;
+    const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+    let watchTimer;
     let playlistList = null;
     let playlistTitle = null;
     let playlistCount = null;
@@ -1211,7 +1219,7 @@
     let originalCount = '00';
     let featuredVideo = null;
     let recommendations = new Map();
-    let recommendationAnchor = null;
+    let recommendationKey = null;
     let recommendationRequest = null;
 
     function capturePlaylist() {
@@ -1220,7 +1228,7 @@
         playlistCount = document.getElementById('mediaPlaylistCount');
         originalTitle = playlistTitle ? playlistTitle.textContent : '추천 재생목록';
         originalCount = playlistCount ? playlistCount.textContent : '00';
-        paintPlaylistCollapse(localStorage.getItem(PLAYLIST_COLLAPSED_KEY) === '1');
+        paintPlaylistCollapse(readLocal(PLAYLIST_COLLAPSED_KEY) === '1');
     }
 
     function paintPlaylistCollapse(collapsed) {
@@ -1248,13 +1256,30 @@
         const toggle = event.target.closest('[data-media-playlist-toggle]');
         if (!toggle) return;
         const collapsed = toggle.getAttribute('aria-expanded') === 'true';
-        localStorage.setItem(PLAYLIST_COLLAPSED_KEY, collapsed ? '1' : '0');
+        writeLocal(PLAYLIST_COLLAPSED_KEY, collapsed ? '1' : '0');
         paintPlaylistCollapse(collapsed);
     });
 
+    function readLocal(key) {
+        try {
+            return localStorage.getItem(key);
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function writeLocal(key, value) {
+        try {
+            localStorage.setItem(key, value);
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
     function readPlaylist() {
         try {
-            const parsed = JSON.parse(localStorage.getItem(PLAYLIST_KEY) || '[]');
+            const parsed = JSON.parse(readLocal(PLAYLIST_KEY) || '[]');
             return Array.isArray(parsed) ? parsed.filter((item) => item && item.youtubeId) : [];
         } catch (error) {
             return [];
@@ -1262,8 +1287,52 @@
     }
 
     function writePlaylist(items) {
-        localStorage.setItem(PLAYLIST_KEY, JSON.stringify(items.slice(0, 50)));
+        writeLocal(PLAYLIST_KEY, JSON.stringify(items.slice(0, 50)));
     }
+
+    function readWatchHistory() {
+        let raw;
+        try {
+            raw = localStorage.getItem(HISTORY_KEY);
+        } catch (_) {
+            return null;
+        }
+        if (!raw) return [];
+        try {
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            const cutoff = Date.now() - HISTORY_MAX_AGE;
+            const seen = new Set();
+            return parsed.filter((row) => row && VIDEO_ID.test(row.id) &&
+                Number.isFinite(row.at) && row.at > cutoff).sort((a, b) => b.at - a.at)
+                .filter((row) => {
+                    if (seen.has(row.id)) return false;
+                    seen.add(row.id);
+                    return true;
+                }).slice(0, HISTORY_LIMIT);
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function cancelWatchTimer() {
+        window.clearTimeout(watchTimer);
+    }
+
+    function trackWatch(id) {
+        cancelWatchTimer();
+        if (!VIDEO_ID.test(id)) return;
+        watchTimer = window.setTimeout(() => {
+            if (!ytModal.classList.contains('is-open') || requestedVideoId !== id) return;
+            const history = readWatchHistory();
+            if (!history) return;
+            const at = Date.now();
+            if (history[0]?.id === id && at - history[0].at < HISTORY_REPEAT_WINDOW) return;
+            writeLocal(HISTORY_KEY, JSON.stringify([{ id, at }, ...history.filter((row) => row.id !== id)]
+                .slice(0, HISTORY_LIMIT)));
+        }, HISTORY_MIN_WATCH);
+    }
+    window.addEventListener('pagehide', cancelWatchTimer);
 
     function paintAddButtons(items) {
         const ids = new Set(items.map((item) => item.youtubeId));
@@ -1356,7 +1425,7 @@
         if (playlistCount) playlistCount.textContent = String(items.length).padStart(2, '0');
         playlistList.replaceChildren(...items.map(playlistRow));
         focusPlaylist();
-        paintSuggestions(items[0]);
+        paintSuggestions(items[0], saved);
     }
 
     function clearHero() {
@@ -1417,40 +1486,80 @@
         return card;
     }
 
-    async function paintSuggestions(anchor) {
+    function profileSignature(historyIds, playlistIds, tab) {
+        let hash = 2166136261;
+        for (const char of historyIds.join(',') + '|' + playlistIds.join(',') + '|' + tab) {
+            hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+        }
+        return (hash >>> 0).toString(36);
+    }
+
+    function refreshSuggestions() {
+        const link = playlistList?.querySelector('.media-playlist__item');
+        paintSuggestions(link ? { youtubeId: link.dataset.ytid, tab: link.dataset.tab } : null);
+    }
+
+    async function paintSuggestions(anchor, saved = readPlaylist()) {
         const box = document.getElementById('mediaSuggest');
         const list = document.getElementById('mediaSuggestList');
+        const clear = document.getElementById('mediaClearWatchHistory');
+        const watchHistory = box ? readWatchHistory() : [];
+        const historyIds = (watchHistory || []).slice(0, RECOMMENDATION_SIGNAL_LIMIT).map((row) => row.id);
+        const playlistIds = [...new Set(saved.map((row) => row.youtubeId).filter((id) => VIDEO_ID.test(id)))];
         const youtubeId = list ? anchor?.youtubeId || null : null;
-        if (youtubeId === recommendationAnchor) return;
-        recommendationAnchor = youtubeId;
+        const key = box ? youtubeId + ':' + profileSignature(historyIds, playlistIds, anchor?.tab || '') : null;
+        if (clear) clear.hidden = !watchHistory?.length;
+        if (key === recommendationKey) return;
+        recommendationKey = key;
         recommendationRequest?.abort();
         recommendationRequest = null;
         recommendations = new Map();
         if (!box || !list) return;
         list.replaceChildren();
-        setCollapsed(box, true);
+        setCollapsed(box, !clear || clear.hidden);
         if (!youtubeId) return;
 
         const request = new AbortController();
         recommendationRequest = request;
         try {
             const params = new URLSearchParams({ youtubeId, tab: anchor.tab || '' });
+            if (historyIds.length) params.set('history', historyIds.join(','));
+            if (watchHistory && playlistIds.length) {
+                params.set('playlist', playlistIds.slice(0, RECOMMENDATION_SIGNAL_LIMIT).join(','));
+            }
             const response = await fetch('/api/media/official/recommendations?' + params, {
                 credentials: 'same-origin',
                 signal: request.signal
             });
             if (!response.ok) throw new Error(String(response.status));
-            const items = await response.json();
+            const rows = await response.json();
             if (request !== recommendationRequest || !list.isConnected) return;
+            const savedIds = new Set(playlistIds);
+            const items = rows.filter((item) => !savedIds.has(item.youtubeId));
             recommendations = new Map(items.map((item) => [item.youtubeId, item]));
             list.replaceChildren(...items.map(suggestCard));
-            setCollapsed(box, items.length === 0);
+            setCollapsed(box, items.length === 0 && (!clear || clear.hidden));
         } catch (error) {
-            if (request === recommendationRequest) recommendationAnchor = null;
+            if (request === recommendationRequest) recommendationKey = null;
         } finally {
             if (request === recommendationRequest) recommendationRequest = null;
         }
     }
+
+    document.addEventListener('click', async (event) => {
+        if (!event.target.closest('#mediaClearWatchHistory')) return;
+        const message = '시청 기록을 지울까요? 이 브라우저에 저장된 기록만 지워집니다.';
+        const confirmed = window.SiteFeedback?.confirm
+            ? await window.SiteFeedback.confirm(message)
+            : window.confirm(message);
+        if (!confirmed) return;
+        try {
+            localStorage.removeItem(HISTORY_KEY);
+        } catch (_) {
+            return;
+        }
+        refreshSuggestions();
+    });
 
     function removePlaylist(id) {
         writePlaylist(readPlaylist().filter((item) => item.youtubeId !== id));
@@ -1585,6 +1694,7 @@
     function openVideo(trigger) {
         const id = trigger.getAttribute('data-ytid');
         if (!ytModal || !ytPlayer || !id) return;
+        if (requestedVideoId !== id) trackWatch(id);
         if (!ytModal.classList.contains('is-open')) {
             rememberPlace();
             playerOpener = trigger.isConnected ? trigger : null;
@@ -2361,7 +2471,16 @@
     let pickPage = 1;
     const pickChecked = new Set();
 
+    function paintPickCount() {
+        const count = document.getElementById('mediaPickCount');
+        if (!count) return;
+        const label = pickChecked.size + '개 선택';
+        if (count.textContent !== label) count.textContent = label;
+        count.classList.toggle('is-active', pickChecked.size > 0);
+    }
+
     function paintPickPage() {
+        paintPickCount();
         const grid = document.getElementById('mediaPickGrid');
         const pager = document.getElementById('mediaPickPager');
         if (!grid) return;
@@ -2390,6 +2509,7 @@
             check.addEventListener('change', () => {
                 if (check.checked) pickChecked.add(item.youtubeId);
                 else pickChecked.delete(item.youtubeId);
+                paintPickCount();
             });
             const thumb = document.createElement('span');
             thumb.className = 'media-pick-thumb';
@@ -2474,6 +2594,7 @@
         if (!modal) return;
         pickPage = 1;
         pickChecked.clear();
+        paintPickCount();
         paintPickSubs();
         paintPickReset();
         showModal(modal);
@@ -2595,6 +2716,11 @@
         }
     }
     const pickModal = document.getElementById('mediaPickModal');
+    pickModal?.addEventListener('site-modal:hidden', (event) => {
+        if (event.target !== pickModal) return;
+        pickChecked.clear();
+        paintPickCount();
+    });
     pickModal?.addEventListener('click', (event) => {
         const dismiss = event.target.closest?.('[data-site-dismiss="modal"]');
         if (!dismiss || !pickModal.contains(dismiss)) return;
@@ -2668,6 +2794,8 @@
     }
 
     ytModal?.addEventListener('site-modal:hidden', () => {
+        cancelWatchTimer();
+        refreshSuggestions();
         modalMembersRequest?.abort();
         modalMembersRequest = null;
         requestedVideoId = null;
