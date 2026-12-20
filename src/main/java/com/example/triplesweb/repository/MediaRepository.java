@@ -1,6 +1,7 @@
 package com.example.triplesweb.repository;
 
 import com.example.triplesweb.entity.Media;
+import com.example.triplesweb.media.MediaProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -32,11 +33,17 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
      */
     @Query("""
             select m.id, m.youtubeId, m.tab, m.mediaTitle, m.mediaDur, m.viewCount,
-                   m.publishedOn, m.channelId, m.subsection, a.name, m.adminClassified
+                   m.publishedOn, m.channelId, m.subsection, a.name, m.adminClassified,
+                   m.provider, m.providerPostId, m.sourceUrl
             from Media m left join m.artists a
             order by m.sortOrder asc, m.id asc
             """)
     List<Object[]> findCatalogRows();
+
+    boolean existsByProviderPostIdIsNotNull();
+
+    @Query("select distinct m.subsection from Media m where m.tab = :tab and m.providerPostId is not null")
+    List<String> findSocialSubsections(@Param("tab") String tab);
 
     /** 관리자가 저장한 설명만. 앞에 폭 없는 공백이 붙어 있다. */
     @Query("select m.youtubeId, m.description from Media m where m.description like concat(:mark, '%')")
@@ -50,17 +57,26 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @Query("select distinct m from Media m where m.tab in :tabs order by m.sortOrder asc, m.id asc")
     List<Media> findAllWithArtistsByTabs(@Param("tabs") Collection<String> tabs);
 
-    @Query("select m.youtubeId from Media m order by m.id asc")
+    @Query("select m.youtubeId from Media m where m.providerPostId is null order by m.id asc")
     List<String> findAllYoutubeIds();
 
     @Query("""
-            select m from Media m where m.artists is empty
+            select m from Media m where m.providerPostId is null and m.artists is empty
               and not exists (select r from MediaRemoval r where r.youtubeId = lower(m.youtubeId))
             order by m.publishedOn desc, m.id desc
             """)
     List<Media> findEmptyCast();
 
-    List<Media> findByYoutubeIdIn(Collection<String> youtubeIds);
+    @Query("""
+            select m from Media m where m.providerPostId is null and m.youtubeId in :ids and m.artists is empty
+              and not exists (select r from MediaRemoval r where r.youtubeId = lower(m.youtubeId))
+            """)
+    List<Media> findEmptyCastByIds(@Param("ids") Collection<String> ids);
+
+    Optional<Media> findByProviderAndProviderPostId(MediaProvider provider, String providerPostId);
+
+    @Query("select m from Media m where m.providerPostId is null and m.youtubeId in :ids")
+    List<Media> findByYoutubeIdIn(@Param("ids") Collection<String> youtubeIds);
 
     /** 복수 속탭은 호출부에서 펼친다. 같은 조합에서 가장 최근 공개일만 필요하다. */
     @Query("select m.tab, m.subsection, max(m.publishedOn) from Media m where m.publishedOn is not null group by m.tab, m.subsection")

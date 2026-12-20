@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * 제목·설명·해시태그에 나온 케미명과 유닛명을 출연 멤버로 펼친다.
@@ -63,6 +64,13 @@ public final class MediaGroupMentions {
             }
         }
         return List.copyOf(found);
+    }
+
+    /** 한 영상에서 여러 그룹의 일치 여부를 확인할 때 정규화된 텍스트를 재사용한다. */
+    public static Predicate<Prepared> matcher(String title, String description) {
+        String text = fold(title) + "\n" + fold(description);
+        String compact = text.replace(" ", "").replace("\n", "");
+        return prepared -> prepared.needles().stream().anyMatch(needle -> mentioned(text, compact, needle));
     }
 
     private static List<String> aliases(String raw) {

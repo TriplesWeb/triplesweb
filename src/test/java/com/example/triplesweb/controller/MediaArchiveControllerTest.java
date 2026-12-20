@@ -39,7 +39,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -68,6 +71,7 @@ class MediaArchiveControllerTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired MediaCatalogCache catalogCache;
     @MockitoBean MediaService media;
+    @MockitoBean com.example.triplesweb.media.SocialMediaLinks socialLinks;
     @MockitoBean MediaViewCountService mediaViewCounts;
     @MockitoBean MediaYoutubeCastService youtubeCast;
     @MockitoBean MediaGroupCast groupCast;
@@ -141,6 +145,7 @@ class MediaArchiveControllerTest {
         String response = mvc.perform(get("/api/media/official/recommendations")
                         .param("youtubeId", anchor.getYoutubeId()).param("tab", "mv"))
                 .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Cache-Control"))
                 .andExpect(jsonPath("$.length()").value(5))
                 .andReturn().getResponse().getContentAsString();
         var rows = objectMapper.readTree(response);
@@ -150,6 +155,35 @@ class MediaArchiveControllerTest {
             ids.add(row.get("youtubeId").asText());
         }
         assertThat(ids).doesNotContain(anchor.getYoutubeId()).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void acceptsBoundedPersonalizationOnBothRecommendationPaths() throws Exception {
+        MediaDto anchor = video(0, "mv", "앵커", "3:11", "2024-05-06");
+        MediaDto saved = video(80, "mv", "재생목록", "3:11", "2024-05-06");
+        MediaDto other = video(81, "mv", "추천", "3:11", "2024-05-06");
+        when(media.findOne(MediaTab.MV, anchor.getYoutubeId())).thenReturn(Optional.of(anchor));
+        when(media.allByTab("mv")).thenReturn(List.of(anchor, saved, other));
+        List<String> history = IntStream.rangeClosed(1, 31).mapToObj(i -> "test%07d".formatted(i)).toList();
+        Set<String> expected = new java.util.LinkedHashSet<>(history.subList(0, 30));
+        expected.add(saved.getYoutubeId());
+        when(media.catalogByYoutubeId(expected)).thenReturn(Map.of(saved.getYoutubeId(), saved));
+
+        for (String route : List.of("/api/media/official/recommendations", "/media/recommendations.json")) {
+            mvc.perform(get(route).param("youtubeId", anchor.getYoutubeId()).param("tab", "mv")
+                            .param("history", "invalid, " + history.get(0) + "," + history.get(0) + "," + String.join(",", history))
+                            .param("playlist", saved.getYoutubeId() + ",bad," + saved.getYoutubeId()))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "private, no-store"))
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].youtubeId").value(other.getYoutubeId()));
+            mvc.perform(get(route).param("youtubeId", anchor.getYoutubeId()).param("tab", "mv")
+                            .param("history", "").param("playlist", ""))
+                    .andExpect(status().isOk())
+                    .andExpect(header().doesNotExist("Cache-Control"))
+                    .andExpect(jsonPath("$.length()").value(2));
+        }
+        verify(media, org.mockito.Mockito.times(2)).catalogByYoutubeId(expected);
     }
 
     @Test
@@ -256,10 +290,12 @@ class MediaArchiveControllerTest {
             assertThat(form.select(".member-portrait-picker [data-keep-option=true]")).hasSize(1);
             assertThat(form.select("[data-unit-checks], [data-artist-inputs]")).hasSize(2);
             assertThat(form.select(".ar-dialog-foot [role=status]")).hasSize(1);
-            assertThat(form.select("textarea[name=description]")).hasSize(mode.equals("Edit") ? 1 : 0);
+            assertThat(form.select("textarea[name=description]")).hasSize(1);
         }
         assertThat(document.select("#mediaAddOpen.ar-submit")).hasSize(1);
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
+        assertThat(document.select("#mediaPickModal #mediaPickCount[role=status][aria-live=polite] + #mediaPickConfirm"))
+                .hasSize(1);
         assertThat(document.select("#mediaPickMini")).hasSize(1);
         assertThat(document.select("#mediaMemberPanel")).hasSize(1);
         assertThat(document.select("#mediaPickPager")).hasSize(1);
@@ -338,6 +374,81 @@ class MediaArchiveControllerTest {
                 .contains("encore")
                 .contains("단체");
         assertThat(html).contains("출연하지 않은 멤버만 빼 주세요.");
+    }
+
+    @Test
+    void guestsCannotResolveOrRegisterSocialLinks() throws Exception {
+        org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN)).when(aboutAdminAuth).requireAdmin(any(), any());
+        mvc.perform(post("/media/official/new").param("provider", "TIKTOK")
+                        .param("sourceUrl", "https://vm.tiktok.com/share/"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(socialLinks);
+        verify(media, never()).registerMedia(any(), any(), any());
+    }
+
+    @Test
+    void manualSocialRoutesUseTheStorageKeyAndBypassYoutube() throws Exception {
+        String key = "ig:Reel_1";
+        String url = "https://www.instagram.com/reel/Reel_1/";
+        var provider = com.example.triplesweb.media.MediaProvider.INSTAGRAM;
+        var post = new com.example.triplesweb.media.SocialMediaLinks.Post(provider, "Reel_1", url);
+        when(socialLinks.resolve(provider, url)).thenReturn(post);
+        when(socialLinks.resolve(provider, "https://example.org")).thenThrow(new IllegalArgumentException("원본 주소를 확인해 주세요."));
+        var add = post("/media/official/new").param("provider", "INSTAGRAM").param("sourceUrl", url)
+                .param("title", "릴스 제목");
+        mvc.perform(add).andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/media/official?tab=shorts"));
+        mvc.perform(add.header("X-Requested-With", "XMLHttpRequest")).andExpect(status().isNoContent());
+        verify(media, org.mockito.Mockito.times(2)).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"),
+                org.mockito.ArgumentMatchers.argThat(form -> key.equals(form.getYoutubeId())
+                        && form.isSocial() && url.equals(form.getSourceUrl())), org.mockito.ArgumentMatchers.eq(""));
+        mvc.perform(post("/media/official/new").param("provider", "INSTAGRAM").param("sourceUrl", "https://example.org")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isBadRequest()).andExpect(content().string("원본 주소를 확인해 주세요."));
+        org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "이미 등록된 영상입니다."))
+                .when(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"), any(), any());
+        mvc.perform(add).andExpect(status().isConflict());
+
+        when(media.updateDetails(key, null, null, "", "all", null, "새 제목", "0:30")).thenReturn(true);
+        mvc.perform(post("/media/official/{youtubeId}/edit", key).param("title", "새 제목").param("duration", "0:30")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/media/official/{youtubeId}/delete", key).header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        verify(media).remove(key);
+        mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", key))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+        verifyNoInteractions(youtubeCast);
+        verify(media, never()).makeYoutubeInfo(any());
+    }
+
+    @Test
+    void socialDetailAndPickCatalogExposeTheSourceWithoutYoutubeMarkup() throws Exception {
+        String key = "ig:Reel_1";
+        String url = "https://www.instagram.com/reel/Reel_1/";
+        var reel = MediaDto.builder().id(91L).youtubeId(key).tab("shorts").title("릴스")
+                .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM)
+                .providerPostId("Reel_1").sourceUrl(url).build();
+        when(media.findOne(MediaTab.MV, key)).thenReturn(java.util.Optional.of(reel));
+        when(media.findOne(MediaTab.SHORTS, key)).thenReturn(java.util.Optional.of(reel));
+        when(socialLinks.instagramEmbeddable(url)).thenReturn(true);
+        when(media.listAll()).thenReturn(List.of(reel, video(1, "mv", "유튜브", "2:00", "2026-12-20")));
+        String html = mvc.perform(get("/media/official/{youtubeId}", key)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select("[data-social-detail] a").attr("href")).isEqualTo(url);
+        assertThat(Jsoup.parse(html).select("iframe")).isEmpty();
+        mvc.perform(get("/api/media/official/social/{id}/embed", key))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.available").value(true));
+        mvc.perform(get("/api/media/official/pick-catalog").param("includeShorts", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].youtubeId").value(key))
+                .andExpect(jsonPath("$[0].social").value(true))
+                .andExpect(jsonPath("$[0].provider").value("INSTAGRAM"))
+                .andExpect(jsonPath("$[0].sourceUrl").value(url))
+                .andExpect(jsonPath("$[0].providerLabel").value("Instagram 릴스"))
+                .andExpect(jsonPath("$[1].social").value(false));
     }
 
     @Test

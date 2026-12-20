@@ -220,12 +220,16 @@ public class MemberSpotlightService {
     private List<Map<String, Object>> mediaCards(List<MediaDto> media) {
         List<Map<String, Object>> cards = new ArrayList<>();
         for (MediaDto item : media) {
-            String image = item.getYoutubeId() == null || item.getYoutubeId().isBlank()
+            String image = item.isSocial() || item.getYoutubeId() == null || item.getYoutubeId().isBlank()
                     ? ""
                     : "https://img.youtube.com/vi/" + item.getYoutubeId() + "/hqdefault.jpg";
-            String meta = joinMeta("공식 미디어", item.getTabLabel(), item.getViewCountFmt() == null ? "" : "조회수 " + item.getViewCountFmt());
-            cards.add(card(item.getTitle(), "/media/official/" + item.getYoutubeId(),
-                    !image.isBlank(), image, meta, !image.isBlank()));
+            String stats = item.isSocial() ? item.getProviderLabel()
+                    : item.getViewCountFmt() == null ? "" : "조회수 " + item.getViewCountFmt();
+            String meta = joinMeta("공식 미디어", item.getTabLabel(), stats);
+            Map<String, Object> card = card(item.getTitle(), "/media/official/" + item.getYoutubeId(),
+                    !image.isBlank(), image, meta, !image.isBlank());
+            if (item.isSocial()) card.put("mediaProviderLabel", item.getProviderLabel());
+            cards.add(card);
         }
         return cards;
     }

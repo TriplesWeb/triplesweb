@@ -1,5 +1,6 @@
 package com.example.triplesweb.entity;
 
+import com.example.triplesweb.media.MediaProvider;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.DynamicUpdate;
@@ -15,7 +16,10 @@ import java.util.stream.Collectors;
 @DynamicUpdate
 @Table(
         name = "media",
-        uniqueConstraints = @UniqueConstraint(name = "uk_media_youtube", columnNames = {"youtube_id"}),
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_media_youtube", columnNames = "youtube_id"),
+                @UniqueConstraint(name = "uk_media_provider_post", columnNames = {"provider", "provider_post_id"})
+        },
         indexes = @Index(name = "idx_media_tab_sort", columnList = "tab, sort_order")
 )
 @Getter
@@ -31,6 +35,27 @@ public class Media {
 
     @Column(nullable = false, length = 32)
     private String youtubeId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    @Builder.Default
+    private MediaProvider provider = MediaProvider.YOUTUBE;
+
+    @Column(length = 64)
+    private String providerPostId;
+
+    @Column(length = 512)
+    private String sourceUrl;
+
+    @Transient
+    public boolean isSocial() {
+        return providerPostId != null;
+    }
+
+    @Transient
+    public MediaProvider effectiveProvider() {
+        return isSocial() ? provider : MediaProvider.YOUTUBE;
+    }
 
     @Column(nullable = false, length = 32)
     private String tab;

@@ -60,7 +60,8 @@
                                 <a href="{{href}}" class="artist-content-card-link" {{#external}}target="_blank" rel="noopener noreferrer"{{/external}}>
                                     <div class="artist-content-thumb{{#objektFeed}} artist-content-thumb--objekt{{/objektFeed}}">
                                         {{#hasImage}}<img src="{{image}}" loading="lazy" alt="{{title}}">{{/hasImage}}
-                                        {{^hasImage}}<span class="material-symbols-outlined artist-content-play" aria-hidden="true">{{icon}}</span>{{/hasImage}}
+                                        {{#mediaProviderLabel}}<span>{{mediaProviderLabel}}</span>{{/mediaProviderLabel}}
+                                        {{^mediaProviderLabel}}{{^hasImage}}<span class="material-symbols-outlined artist-content-play" aria-hidden="true">{{icon}}</span>{{/hasImage}}{{/mediaProviderLabel}}
                                     </div>
                                     <div class="artist-content-body">
                                         <h3 class="artist-content-card-title">{{title}}</h3>

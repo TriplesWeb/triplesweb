@@ -5,6 +5,7 @@ import com.example.triplesweb.entity.MediaNavSubsection;
 import com.example.triplesweb.entity.MediaNavSubsectionId;
 import com.example.triplesweb.entity.MediaNavTab;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaNavRelocation;
 import com.example.triplesweb.media.MediaNavRelocation.Destination;
 import com.example.triplesweb.media.MediaNavRelocation.Label;
@@ -238,6 +239,9 @@ public class MediaNavService {
         ensureReady();
         meta.lockForDeletion(META_ID);
         requireTab(key);
+        if (MediaTab.SHORTS.getKey().equals(key) && mediaRepository.existsByProviderPostIdIsNotNull()) {
+            throw new IllegalArgumentException("등록된 TikTok·Instagram 영상이 있어 Shorts & 릴스 탭을 삭제할 수 없습니다.");
+        }
         var plan = relocation().deleteTab(key);
         subsections.deleteByIdTabKey(key);
         tabs.deleteById(key);
@@ -362,6 +366,10 @@ public class MediaNavService {
         meta.lockForDeletion(META_ID);
         requireSub(tabKey, subKey);
         var plan = relocation().deleteSubsection(tabKey, subKey);
+        if (MediaTab.SHORTS.getKey().equals(tabKey) && mediaRepository.findSocialSubsections(tabKey).stream()
+                .map(plan).anyMatch(destination -> destination != null && !tabKey.equals(destination.tab()))) {
+            throw new IllegalArgumentException("등록된 TikTok·Instagram 영상이 이 속탭을 사용하고 있습니다.");
+        }
         subsections.deleteById(new MediaNavSubsectionId(tabKey, subKey));
         relocateVideos(tabKey, plan);
         navigationChanged();
