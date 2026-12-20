@@ -9,6 +9,8 @@ import com.example.triplesweb.infra.YoutubeOembedClient;
 import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaSubsection;
+import com.example.triplesweb.media.MediaProvider;
+import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.repository.MediaRepository;
@@ -20,6 +22,9 @@ import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -173,6 +178,13 @@ public class MediaService {
                         row[5] instanceof Number number ? number.longValue() : 0L,
                         MediaOrdering.localDate(row[6]),
                         string(row[7]), catalogSubsection(row[8]), Boolean.TRUE.equals(row[10]));
+                dto.setProviderPostId((String) row[12]);
+                dto.setProvider(dto.isSocial() ? (MediaProvider) row[11] : MediaProvider.YOUTUBE);
+                dto.setSourceUrl((String) row[13]);
+                if (dto.isSocial()) {
+                    dto.setViews(null);
+                    dto.setViewCountFmt("");
+                }
                 byId.put(id, dto);
                 names.put(id, new LinkedHashSet<>());
             }
@@ -182,7 +194,7 @@ public class MediaService {
         for (Map.Entry<Long, MediaDto> entry : byId.entrySet()) {
             MediaDto video = entry.getValue();
             video.setArtistNames(joinNames(names.get(entry.getKey())));
-            if (!video.isAdminClassified()) localCatalog.applyTabOverride(video);
+            if (!video.isSocial() && !video.isAdminClassified()) localCatalog.applyTabOverride(video);
             video.setTab(visibleTab(video.getTab(), video.getTitle(), video.isAdminClassified() || video.getSubsection() != null));
         }
         applyAdminDescriptions(byId.values());
@@ -255,6 +267,8 @@ public class MediaService {
                 .id(source.getId())
                 .tab(source.getTab())
                 .youtubeId(source.getYoutubeId())
+                .provider(source.isSocial() ? source.getProvider() : MediaProvider.YOUTUBE)
+                .providerPostId(source.getProviderPostId()).sourceUrl(source.getSourceUrl())
                 .channelId(source.getChannelId())
                 .subsection(source.getSubsection())
                 .adminClassified(source.isAdminClassified())
@@ -277,6 +291,11 @@ public class MediaService {
         addMedia(tab,dto,addFirst,dto == null ? "" : dto.getArtistNames());
     }
     public void addMedia(String tab, MediaDto dto, boolean addFirst, String artistNames) {
+        if (dto != null && (dto.isSocial() || dto.getProvider() == MediaProvider.TIKTOK
+                || dto.getProvider() == MediaProvider.INSTAGRAM)) {
+            addSocialMedia(dto, addFirst, artistNames);
+            return;
+        }
         if(dto==null || dto.getYoutubeId()==null || dto.getYoutubeId().isBlank()) return;
         String ytId=dto.getYoutubeId().trim();
         String storedTab = mediaTab(tab);
@@ -284,6 +303,9 @@ public class MediaService {
         storedTab = visibleTab(storedTab, dto.getTitle(), true);
         Media entity = mediaRepository.findByYoutubeIdIgnoreCase(ytId)
                 .orElseGet(() -> Media.builder().youtubeId(ytId).build());
+        if (entity.isSocial() || SocialMediaLinks.isStorageKey(ytId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "유튜브 영상 ID를 확인해 주세요.");
+        }
         entity.setTab(storedTab);
         entity.setAdminClassified(true);
         entity.setMediaTitle(dto.getTitle() == null ? "" : dto.getTitle());
@@ -300,12 +322,85 @@ public class MediaService {
         evictCatalog();
     }
 
+    private void addSocialMedia(MediaDto dto, boolean addFirst, String artistNames) {
+        SocialMediaLinks.Post post;
+        try {
+            post = SocialMediaLinks.canonicalPost(dto.getProvider(), dto.getSourceUrl());
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        if (!post.id().equals(dto.getProviderPostId()) || !post.storageKey().equals(dto.getYoutubeId())
+                || post.url().length() > 512) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "원본 주소와 게시물 ID를 확인해 주세요.");
+        }
+        String shorts = MediaTab.SHORTS.getKey();
+        if (mediaNav != null && !mediaNav.hasTab(shorts)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Shorts & 릴스 탭을 먼저 활성화해 주세요.");
+        }
+        String title = socialTitle(dto.getTitle());
+        String duration = socialDuration(dto.getDuration());
+        LocalDate date = socialDate(dto.getPublishedOn());
+        String subsection = socialSubsection(dto.getSubsection());
+        if (mediaRepository.findByProviderAndProviderPostId(post.provider(), post.id()).isPresent()
+                || mediaRepository.findByYoutubeIdIgnoreCase(post.storageKey()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 등록된 영상입니다.");
+        }
+        Media row = Media.builder()
+                .provider(post.provider()).providerPostId(post.id()).sourceUrl(post.url())
+                .youtubeId(post.storageKey()).tab(shorts).adminClassified(true).viewCount(0L)
+                .mediaTitle(title).mediaDur(duration).publishedOn(date).subsection(subsection)
+                .description(storeAdminDescription(dto.getDescription()))
+                .sortOrder(addFirst ? mediaRepository.minSortOrder(shorts) - 1 : mediaRepository.maxSortOrder(shorts) + 1)
+                .build();
+        replaceArtists(row, artistNames);
+        try {
+            mediaRepository.saveAndFlush(row);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 등록된 영상입니다.", ex);
+        }
+        evictCatalog();
+    }
+
+    private static String socialTitle(String raw) {
+        String title = raw == null ? "" : raw.strip();
+        if (title.isEmpty() || title.length() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "영상 제목을 1~200자 사이로 입력해 주세요.");
+        }
+        return title;
+    }
+
+    private static String socialDuration(String raw) {
+        String duration = raw == null ? "" : raw.strip();
+        if (!duration.isEmpty() && !duration.matches("[0-9]{1,2}:[0-5][0-9]")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "길이는 분:초 형식으로 입력해 주세요.");
+        }
+        return duration;
+    }
+
+    private static LocalDate socialDate(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return LocalDate.parse(raw.strip());
+        } catch (DateTimeParseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "공개일을 확인해 주세요.", ex);
+        }
+    }
+
+    private String socialSubsection(String raw) {
+        String subsection = adminSubsection(MediaTab.SHORTS.getKey(), raw);
+        if (raw != null && !raw.isBlank() && Arrays.stream(raw.split(",", -1))
+                .map(String::strip).anyMatch(key -> key.isEmpty() || storedSubsection(MediaTab.SHORTS.getKey(), key) == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 속탭을 다시 확인해 주세요.");
+        }
+        return subsection == null ? "" : subsection;
+    }
+
     public boolean remove(String youtubeId) {
         if (youtubeId == null || youtubeId.isBlank()) return false;
         String id = youtubeId.trim();
         Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(id);
         if (existing.isEmpty() && localCatalog.findOne(id).isEmpty()) return false;
-        removals.save(new MediaRemoval(removalKey(id)));
+        if (existing.filter(Media::isSocial).isEmpty()) removals.save(new MediaRemoval(removalKey(id)));
         existing.ifPresent(mediaRepository::delete);
         evictCatalog();
         return true;
@@ -390,6 +485,11 @@ public class MediaService {
     }
     public void registerMedia(String tab,MediaDto form) { registerMedia(tab,form,form==null?"":form.getArtistNames()); }
     public void registerMedia(String tab,MediaDto form,String artistNames) {
+        if (form != null && (form.isSocial() || form.getProvider() == MediaProvider.TIKTOK
+                || form.getProvider() == MediaProvider.INSTAGRAM)) {
+            addMedia(MediaTab.SHORTS.getKey(), form, form.isAddFirst(), artistNames);
+            return;
+        }
         if(form==null||form.getYoutubeId()==null||form.getYoutubeId().isBlank()) return;
         String ytId = YoutubeIdExtractor.extract(form.getYoutubeId());
         if (ytId.isBlank()) return;
@@ -454,13 +554,14 @@ public class MediaService {
                     : media.getViewCount();
 
             MediaDto dto = MediaDto.builder()
-                    .tab(media.getTab())
+                    .id(media.getId()).tab(media.getTab())
                     .youtubeId(media.getYoutubeId())
+                    .provider(media.effectiveProvider()).providerPostId(media.getProviderPostId()).sourceUrl(media.getSourceUrl())
                     .channelId(media.getChannelId())
                     .subsection(media.getSubsection())
                     .title(media.getMediaTitle())
-                    .views(views)
-                    .viewCountFmt(numberFormat.format(views))
+                    .views(media.isSocial() ? null : views)
+                    .viewCountFmt(media.isSocial() ? "" : numberFormat.format(views))
                     .duration(media.getMediaDur())
                     .description(visibleDescription(media.getDescription()))
                     .artistNames(media.getArtistNames())
@@ -491,12 +592,13 @@ public class MediaService {
     private MediaDto toDto(Media m) {
         long views=m.getViewCount()!=null?m.getViewCount():0L;
         MediaDto dto = MediaDto.builder().id(m.getId()).tab(m.getTab()).youtubeId(m.getYoutubeId()).channelId(m.getChannelId())
+                .provider(m.effectiveProvider()).providerPostId(m.getProviderPostId()).sourceUrl(m.getSourceUrl())
                 .subsection(m.getSubsection())
                 .adminClassified(m.isAdminClassified())
-                .title(m.getMediaTitle()).duration(m.getMediaDur()).views(views)
-                .viewCountFmt(NumberFormat.getInstance().format(views)).description(visibleDescription(m.getDescription()))
+                .title(m.getMediaTitle()).duration(m.getMediaDur()).views(m.isSocial() ? null : views)
+                .viewCountFmt(m.isSocial() ? "" : NumberFormat.getInstance().format(views)).description(visibleDescription(m.getDescription()))
                 .artistNames(m.getArtistNames()).publishedOn(m.getPublishedOn()==null?"":m.getPublishedOn().toString()).build();
-        if (!m.isAdminClassified()) localCatalog.applyTabOverride(dto);
+        if (!m.isSocial() && !m.isAdminClassified()) localCatalog.applyTabOverride(dto);
         dto.setTab(visibleTab(dto.getTab(), dto.getTitle(), m.isAdminClassified() || m.getSubsection() != null));
         return dto;
     }
@@ -538,11 +640,29 @@ public class MediaService {
 
     public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames,
                                  String tab, String subsection, String title) {
+        return updateDetails(youtubeId, description, publishedOn, artistNames, tab, subsection, title, null);
+    }
+
+    public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames,
+                                 String tab, String subsection, String title, String duration) {
         if (youtubeId == null || youtubeId.isBlank()) return false;
-        if (title != null && (YoutubeIdExtractor.missingTitle(title) || title.length() > 255)) return false;
         Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(youtubeId.trim());
         if (existing.isEmpty()) return false;
         Media media = existing.get();
+        if (media.isSocial()) {
+            if (tab != null && !tab.isBlank() && !"all".equals(tab) && !MediaTab.SHORTS.getKey().equals(tab)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "소셜 영상은 Shorts & 릴스 탭에서만 수정할 수 있습니다.");
+            }
+            if (title != null) media.setMediaTitle(socialTitle(title));
+            if (duration != null) media.setMediaDur(socialDuration(duration));
+            if (description != null) media.setDescription(storeAdminDescription(description));
+            media.setPublishedOn(socialDate(publishedOn));
+            if (subsection != null) media.setSubsection(socialSubsection(subsection));
+            replaceArtists(media, artistNames);
+            evictCatalog();
+            return true;
+        }
+        if (title != null && (YoutubeIdExtractor.missingTitle(title) || title.length() > 255)) return false;
         String nextTab = mediaTab(tab);
         if (title != null) media.setMediaTitle(title.strip());
         if (description != null) media.setDescription(storeAdminDescription(description));
@@ -571,6 +691,13 @@ public class MediaService {
             Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(raw.trim());
             if (existing.isEmpty()) continue;
             Media row = existing.get();
+            if (row.isSocial()) {
+                if (MediaTab.SHORTS.getKey().equals(next) && subsection != null) {
+                    row.setSubsection(socialSubsection(subsection));
+                }
+                changed = true;
+                continue;
+            }
             row.setTab(visibleTab(next, row.getMediaTitle(), true));
             row.setAdminClassified(true);
             String kept = adminSubsection(row.getTab(), subsection == null ? row.getSubsection() : subsection);

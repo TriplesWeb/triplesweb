@@ -66,6 +66,11 @@ class MediaInsertOnlyTest {
 
     @Test
     void readinessThenTwoImportsNeverChangeStoredRowsOrReaddRemovedOrRejectedVideos() {
+        var social = media.save(Media.builder().youtubeId("ig:Abc").providerPostId("Abc")
+                .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM)
+                .sourceUrl("https://www.instagram.com/reel/Abc/")
+                .tab("shorts").subsection("").mediaTitle("릴스").mediaDur("0:15").description("설명")
+                .adminClassified(true).sortOrder(31L).publishedOn(LocalDate.of(2026, 12, 20)).build());
         assertOriginals();
         String badge = nav.createTab("배지 전쟁").key();
         nav.createSubsection(badge, "시즌4");
@@ -91,6 +96,10 @@ class MediaInsertOnlyTest {
         assertThat(corrected.getArtists()).extracting(Artist::getName).contains("윤서연");
         assertThat(sync.syncLatest().inserted()).isZero();
         assertOriginals();
+        assertThat(media.findByYoutubeIdIgnoreCase("ig:Abc").orElseThrow())
+                .usingRecursiveComparison().ignoringFields("artists").isEqualTo(social);
+        assertThat(media.findAllWithArtistsByTab("shorts")).filteredOn(Media::isSocial)
+                .singleElement().satisfies(item -> assertThat(item.getArtists()).isEmpty());
         assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder("existing001", "existing002", "newVideo001",
                 "newVideo002", "newVideo003", "newVideo004", "newVideo005", "newVideo006");
         assertThat(nav.state().tabs().stream().filter(t -> t.key().equals(badge)).flatMap(t -> t.subsections().stream()))

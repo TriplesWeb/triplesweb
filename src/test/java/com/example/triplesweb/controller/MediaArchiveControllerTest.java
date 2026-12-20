@@ -71,6 +71,7 @@ class MediaArchiveControllerTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired MediaCatalogCache catalogCache;
     @MockitoBean MediaService media;
+    @MockitoBean com.example.triplesweb.media.SocialMediaLinks socialLinks;
     @MockitoBean MediaViewCountService mediaViewCounts;
     @MockitoBean MediaYoutubeCastService youtubeCast;
     @MockitoBean MediaGroupCast groupCast;
@@ -289,7 +290,7 @@ class MediaArchiveControllerTest {
             assertThat(form.select(".member-portrait-picker [data-keep-option=true]")).hasSize(1);
             assertThat(form.select("[data-unit-checks], [data-artist-inputs]")).hasSize(2);
             assertThat(form.select(".ar-dialog-foot [role=status]")).hasSize(1);
-            assertThat(form.select("textarea[name=description]")).hasSize(mode.equals("Edit") ? 1 : 0);
+            assertThat(form.select("textarea[name=description]")).hasSize(1);
         }
         assertThat(document.select("#mediaAddOpen.ar-submit")).hasSize(1);
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
@@ -373,6 +374,81 @@ class MediaArchiveControllerTest {
                 .contains("encore")
                 .contains("단체");
         assertThat(html).contains("출연하지 않은 멤버만 빼 주세요.");
+    }
+
+    @Test
+    void guestsCannotResolveOrRegisterSocialLinks() throws Exception {
+        org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN)).when(aboutAdminAuth).requireAdmin(any(), any());
+        mvc.perform(post("/media/official/new").param("provider", "TIKTOK")
+                        .param("sourceUrl", "https://vm.tiktok.com/share/"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(socialLinks);
+        verify(media, never()).registerMedia(any(), any(), any());
+    }
+
+    @Test
+    void manualSocialRoutesUseTheStorageKeyAndBypassYoutube() throws Exception {
+        String key = "ig:Reel_1";
+        String url = "https://www.instagram.com/reel/Reel_1/";
+        var provider = com.example.triplesweb.media.MediaProvider.INSTAGRAM;
+        var post = new com.example.triplesweb.media.SocialMediaLinks.Post(provider, "Reel_1", url);
+        when(socialLinks.resolve(provider, url)).thenReturn(post);
+        when(socialLinks.resolve(provider, "https://example.org")).thenThrow(new IllegalArgumentException("원본 주소를 확인해 주세요."));
+        var add = post("/media/official/new").param("provider", "INSTAGRAM").param("sourceUrl", url)
+                .param("title", "릴스 제목");
+        mvc.perform(add).andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/media/official?tab=shorts"));
+        mvc.perform(add.header("X-Requested-With", "XMLHttpRequest")).andExpect(status().isNoContent());
+        verify(media, org.mockito.Mockito.times(2)).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"),
+                org.mockito.ArgumentMatchers.argThat(form -> key.equals(form.getYoutubeId())
+                        && form.isSocial() && url.equals(form.getSourceUrl())), org.mockito.ArgumentMatchers.eq(""));
+        mvc.perform(post("/media/official/new").param("provider", "INSTAGRAM").param("sourceUrl", "https://example.org")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isBadRequest()).andExpect(content().string("원본 주소를 확인해 주세요."));
+        org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "이미 등록된 영상입니다."))
+                .when(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"), any(), any());
+        mvc.perform(add).andExpect(status().isConflict());
+
+        when(media.updateDetails(key, null, null, "", "all", null, "새 제목", "0:30")).thenReturn(true);
+        mvc.perform(post("/media/official/{youtubeId}/edit", key).param("title", "새 제목").param("duration", "0:30")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/media/official/{youtubeId}/delete", key).header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        verify(media).remove(key);
+        mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", key))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+        verifyNoInteractions(youtubeCast);
+        verify(media, never()).makeYoutubeInfo(any());
+    }
+
+    @Test
+    void socialDetailAndPickCatalogExposeTheSourceWithoutYoutubeMarkup() throws Exception {
+        String key = "ig:Reel_1";
+        String url = "https://www.instagram.com/reel/Reel_1/";
+        var reel = MediaDto.builder().id(91L).youtubeId(key).tab("shorts").title("릴스")
+                .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM)
+                .providerPostId("Reel_1").sourceUrl(url).build();
+        when(media.findOne(MediaTab.MV, key)).thenReturn(java.util.Optional.of(reel));
+        when(media.findOne(MediaTab.SHORTS, key)).thenReturn(java.util.Optional.of(reel));
+        when(socialLinks.instagramEmbeddable(url)).thenReturn(true);
+        when(media.listAll()).thenReturn(List.of(reel, video(1, "mv", "유튜브", "2:00", "2026-12-20")));
+        String html = mvc.perform(get("/media/official/{youtubeId}", key)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(html).select("[data-social-detail] a").attr("href")).isEqualTo(url);
+        assertThat(Jsoup.parse(html).select("iframe")).isEmpty();
+        mvc.perform(get("/api/media/official/social/{id}/embed", key))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.available").value(true));
+        mvc.perform(get("/api/media/official/pick-catalog").param("includeShorts", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].youtubeId").value(key))
+                .andExpect(jsonPath("$[0].social").value(true))
+                .andExpect(jsonPath("$[0].provider").value("INSTAGRAM"))
+                .andExpect(jsonPath("$[0].sourceUrl").value(url))
+                .andExpect(jsonPath("$[0].providerLabel").value("Instagram 릴스"))
+                .andExpect(jsonPath("$[1].social").value(false));
     }
 
     @Test

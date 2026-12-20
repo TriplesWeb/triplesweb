@@ -2,6 +2,7 @@ package com.example.triplesweb.controller;
 
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.MediaCastSuggestionService;
@@ -86,7 +87,7 @@ public class MediaCastController {
     public ResponseEntity<Map<String, Object>> video(@RequestParam String youtubeId, HttpServletRequest request,
                                                      HttpSession session) {
         auth.requireAdmin(request, session);
-        Map<String, Object> row = removals.existsById(youtubeId.toLowerCase(Locale.ROOT))
+        Map<String, Object> row = invalidId(youtubeId) || removals.existsById(youtubeId.toLowerCase(Locale.ROOT))
                 ? null : archive.castEditRow(youtubeId);
         return row == null ? ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build()
                 : noStore(row);
@@ -118,7 +119,7 @@ public class MediaCastController {
 
     private List<Candidate> filtered(Map<String, String> params) {
         String revision = cache.revision();
-        List<MediaDto> videos = archive.pickVideos(true);
+        List<MediaDto> videos = archive.youtubeCastVideos();
         Map<String, Labels> labels = videos.stream()
                 .filter(video -> video.getArtistNames() == null || video.getArtistNames().isBlank())
                 .collect(Collectors.toMap(MediaDto::getYoutubeId,
@@ -213,7 +214,7 @@ public class MediaCastController {
     }
 
     private static boolean invalidId(String id) {
-        return id == null || id.isBlank() || id.length() > 32;
+        return id == null || id.isBlank() || id.length() > 32 || SocialMediaLinks.isStorageKey(id);
     }
 
     private static <T> ResponseEntity<T> noStore(T body) {

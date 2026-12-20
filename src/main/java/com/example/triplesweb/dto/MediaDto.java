@@ -4,6 +4,7 @@ import com.example.triplesweb.media.MediaShortsCategory;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.MediaTab;
+import com.example.triplesweb.media.MediaProvider;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
@@ -17,6 +18,17 @@ public class MediaDto {
     private Long id;
     @NotBlank private String tab;
     @NotBlank private String youtubeId;
+    @Builder.Default private MediaProvider provider = MediaProvider.YOUTUBE;
+    private String providerPostId;
+    private String sourceUrl;
+
+    public boolean isSocial() {
+        return providerPostId != null;
+    }
+
+    public String getProviderLabel() {
+        return (isSocial() ? provider : MediaProvider.YOUTUBE).getLabel();
+    }
     /** 유튜브 채널 ID. 외부 콘텐츠 속탭을 가릴 때 쓴다. */
     private String channelId;
     /** 관리자가 지정한 속탭 키. 비어 있으면 자동 분류. */

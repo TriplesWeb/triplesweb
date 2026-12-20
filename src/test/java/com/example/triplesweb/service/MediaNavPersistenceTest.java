@@ -89,6 +89,31 @@ class MediaNavPersistenceTest {
     }
 
     @Test
+    void socialRowsStayOnShortsWhenTabsAreDeletedAndLegacyInstagramRowsDoNotBlock() {
+        service.state();
+        media.saveAndFlush(Media.builder().youtubeId("abcdefghijk")
+                .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM)
+                .tab("shorts").subsection("challenge").mediaTitle("레거시 쇼츠").mediaDur("0:15")
+                .adminClassified(true).build());
+        media.saveAndFlush(Media.builder().youtubeId("tt:123456")
+                .provider(com.example.triplesweb.media.MediaProvider.TIKTOK)
+                .providerPostId("123456").sourceUrl("https://www.tiktok.com/@account/video/123456")
+                .tab("shorts").subsection("challenge").mediaTitle("틱톡").mediaDur("").adminClassified(true).build());
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.deleteTab("shorts"));
+        assertThat(media.findByYoutubeIdIgnoreCase("tt:123456")).get()
+                .extracting(Media::getTab, Media::getSubsection).containsExactly("shorts", "challenge");
+        assertThat(media.findByYoutubeIdIgnoreCase("abcdefghijk")).get()
+                .extracting(Media::getProvider).isEqualTo(com.example.triplesweb.media.MediaProvider.INSTAGRAM);
+
+        media.delete(media.findByYoutubeIdIgnoreCase("tt:123456").orElseThrow());
+        entityManager.flush();
+        service.deleteTab("shorts");
+        assertThat(media.findByYoutubeIdIgnoreCase("abcdefghijk")).get()
+                .extracting(Media::getTab).isNotEqualTo("shorts");
+    }
+
+    @Test
     void addingASubsectionStoresTheDefaultTabFirst() {
         MediaNavService.SubDef created = service.createSubsection("signal", "새 시기");
 

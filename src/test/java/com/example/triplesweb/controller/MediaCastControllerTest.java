@@ -59,6 +59,22 @@ class MediaCastControllerTest {
     }
 
     @Test
+    void socialPostsAreExcludedFromCastListingAndYoutubeLookup() throws Exception {
+        Cookie admin = login();
+        media.save(Media.builder().youtubeId("tt:123").providerPostId("123")
+                .provider(com.example.triplesweb.media.MediaProvider.TIKTOK)
+                .sourceUrl("https://www.tiktok.com/@test/video/123")
+                .tab("shorts").mediaTitle("socialcast 김나경").mediaDur("").adminClassified(true).build());
+        cache.evict();
+        mvc.perform(get(API + "/list").cookie(admin).param("q", "socialcast"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(post(API + "/youtube").cookie(admin).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("[\"tt:123\"]"))
+                .andExpect(status().isBadRequest());
+        verify(youtube, never()).castSnippets(any());
+    }
+
+    @Test
     void rejectsGuestsAndWritesWithoutCsrf() throws Exception {
         Cookie admin = login();
         String body = "[{\"youtubeId\":\"denied00001\",\"names\":[\"김나경\"],\"before\":[]}]";

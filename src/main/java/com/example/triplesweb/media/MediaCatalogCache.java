@@ -115,7 +115,7 @@ public class MediaCatalogCache {
         Generation current = generation;
         for (Entry entry : current.entries.values()) {
             for (MediaDto video : entry.videos()) {
-                if (video.getYoutubeId() == null) continue;
+                if (video.isSocial() || video.getYoutubeId() == null) continue;
                 Long views = counts.get(video.getYoutubeId());
                 if (views == null || views.equals(video.getViews())) continue;
                 video.setViews(views);

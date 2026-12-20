@@ -97,7 +97,7 @@ public class MediaViewCountService {
         if (stored == null || stored.isEmpty()) return List.of();
         Map<String, Media> byId = new LinkedHashMap<>();
         for (Media media : stored) {
-            if (media.getYoutubeId() != null) byId.put(media.getYoutubeId(), media);
+            if (!media.isSocial() && media.getYoutubeId() != null) byId.put(media.getYoutubeId(), media);
         }
         Map<String, Long> counts = readLive(byId.keySet());
         NumberFormat format = NumberFormat.getInstance();
@@ -156,7 +156,7 @@ public class MediaViewCountService {
     private static List<String> idsOf(Collection<MediaDto> videos) {
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         for (MediaDto video : videos) {
-            if (video != null && video.getYoutubeId() != null) ids.add(video.getYoutubeId());
+            if (video != null && !video.isSocial() && video.getYoutubeId() != null) ids.add(video.getYoutubeId());
         }
         return validIds(ids);
     }
@@ -177,7 +177,7 @@ public class MediaViewCountService {
         if (counts.isEmpty()) return;
         NumberFormat format = NumberFormat.getInstance();
         for (MediaDto video : videos) {
-            if (video == null || video.getYoutubeId() == null) continue;
+            if (video == null || video.isSocial() || video.getYoutubeId() == null) continue;
             Long views = counts.get(video.getYoutubeId());
             if (views == null || views.equals(video.getViews())) continue;
             video.setViews(views);
@@ -186,9 +186,11 @@ public class MediaViewCountService {
     }
 
     private List<String> nextBatch() {
-        List<String> all = new TransactionTemplate(transactionManager).execute(status ->
+        List<String> stored = new TransactionTemplate(transactionManager).execute(status ->
                 mediaRepository.findAllYoutubeIds());
-        if (all == null || all.isEmpty()) return List.of();
+        if (stored == null || stored.isEmpty()) return List.of();
+        List<String> all = stored.stream().filter(id -> id != null && id.matches("^[A-Za-z0-9_-]{11}$")).toList();
+        if (all.isEmpty()) return List.of();
         int size = all.size();
         int take = Math.min(Math.max(1, Math.min(batchSize, LIVE_LIMIT)), size);
         int start = Math.floorMod(cursor, size);
@@ -203,6 +205,7 @@ public class MediaViewCountService {
         Boolean changed = new TransactionTemplate(transactionManager).execute(status -> {
             boolean updated = false;
             for (Media media : mediaRepository.findByYoutubeIdIn(live.keySet())) {
+                if (media.isSocial()) continue;
                 YoutubeDataApiClient.LiveVideo next = live.get(media.getYoutubeId());
                 if (next == null) continue;
                 if (next.viewCount() != null && !next.viewCount().equals(media.getViewCount())) {

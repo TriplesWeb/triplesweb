@@ -759,7 +759,7 @@
                     catalog.textContent = nextCatalog.textContent;
                     reloadCatalog();
                 }
-                if (hasFeature !== needsFeature) renderPlaylist();
+                if (hasFeature !== needsFeature || readPlaylist().some((item) => isSocialKey(item.youtubeId))) renderPlaylist();
                 const nextRevision = nextShell.dataset.catalogRevision;
                 if (nextRevision && nextRevision !== revision) {
                     revision = nextRevision;
@@ -1277,6 +1277,23 @@
         }
     }
 
+    function isSocialKey(id) {
+        return /^(?:tt:[0-9]{1,28}|ig:[A-Za-z0-9_-]{1,28})$/.test(id || '');
+    }
+
+    function sourcePreview(item) {
+        if (item.social || isSocialKey(item.youtubeId)) {
+            const placeholder = document.createElement('span');
+            placeholder.className = 'media-source-placeholder';
+            placeholder.textContent = item.providerLabel || '';
+            return placeholder;
+        }
+        const image = document.createElement('img');
+        image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
+        image.alt = '';
+        return image;
+    }
+
     function readPlaylist() {
         try {
             const parsed = JSON.parse(readLocal(PLAYLIST_KEY) || '[]');
@@ -1361,10 +1378,7 @@
         link.dataset.published = item.publishedLabel || '';
         const thumb = document.createElement('span');
         thumb.className = 'media-playlist__thumb';
-        const image = document.createElement('img');
-        image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
-        image.alt = '';
-        thumb.appendChild(image);
+        thumb.append(sourcePreview(item));
         if (item.duration) {
             const time = document.createElement('em');
             time.textContent = item.duration;
@@ -1378,8 +1392,12 @@
         title.textContent = item.title || '';
         const meta = document.createElement('em');
         const views = document.createElement('span');
-        views.dataset.viewFor = item.youtubeId;
-        views.textContent = '조회수 ' + (item.viewCountFmt || '0');
+        if (isSocialKey(item.youtubeId)) {
+            views.textContent = item.providerLabel || '';
+        } else {
+            views.dataset.viewFor = item.youtubeId;
+            views.textContent = '조회수 ' + (item.viewCountFmt || '0');
+        }
         meta.append(views);
         if (item.publishedLabel) meta.append(' · ' + item.publishedLabel);
         copy.append(kind, title, meta);
@@ -1434,6 +1452,7 @@
         if (!hero) return;
         hero.classList.add('is-empty');
         hero.removeAttribute('data-ytid');
+        hero.querySelector('.media-source-placeholder')?.remove();
         hero.removeAttribute('data-site-toggle');
         hero.removeAttribute('data-site-target');
         hero.href = '/media/official';
@@ -1466,10 +1485,7 @@
         card.dataset.published = item.publishedLabel || '';
         const thumb = document.createElement('span');
         thumb.className = 'media-suggest__thumb';
-        const image = document.createElement('img');
-        image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
-        image.alt = '';
-        thumb.append(image);
+        thumb.append(sourcePreview(item));
         if (item.duration) {
             const time = document.createElement('em');
             time.textContent = item.duration;
@@ -1505,7 +1521,7 @@
         const clear = document.getElementById('mediaClearWatchHistory');
         const watchHistory = box ? readWatchHistory() : [];
         const historyIds = (watchHistory || []).slice(0, RECOMMENDATION_SIGNAL_LIMIT).map((row) => row.id);
-        const playlistIds = [...new Set(saved.map((row) => row.youtubeId).filter((id) => VIDEO_ID.test(id)))];
+        const playlistIds = [...new Set(saved.map((row) => row.youtubeId).filter((id) => VIDEO_ID.test(id) || isSocialKey(id)))];
         const youtubeId = list ? anchor?.youtubeId || null : null;
         const key = box ? youtubeId + ':' + profileSignature(historyIds, playlistIds, anchor?.tab || '') : null;
         if (clear) clear.hidden = !watchHistory?.length;
@@ -1599,6 +1615,7 @@
     reloadCatalog();
     const ytModal = document.getElementById('ytModal');
     let ytPlayer = document.getElementById('ytPlayer');
+    const socialPlayer = document.getElementById('socialPlayer');
     const editModal = document.getElementById('mediaEditModal');
     const editPicker = document.getElementById('media-edit-picker');
     let youtubePlayer = null;
@@ -1694,25 +1711,42 @@
     function openVideo(trigger) {
         const id = trigger.getAttribute('data-ytid');
         if (!ytModal || !ytPlayer || !id) return;
-        if (requestedVideoId !== id) trackWatch(id);
+        const social = isSocialKey(id);
+        if (social) cancelWatchTimer();
+        else if (requestedVideoId !== id) trackWatch(id);
         if (!ytModal.classList.contains('is-open')) {
             rememberPlace();
             playerOpener = trigger.isConnected ? trigger : null;
         }
         const row = videoFrom(trigger);
         currentVideo = row;
-        const shortClip = row.tab === 'shorts';
+        const shortClip = social || row.tab === 'shorts';
         const shortsSummary = shortClip && form?.elements.namedItem('tab')?.value === 'shorts';
         ytModal.classList.toggle('is-short-player', shortClip);
         ytModal.classList.toggle('is-shorts-tab-player', shortsSummary);
         const actions = ytModal.querySelector('.media-player-actions');
         const actionAnchor = ytModal.querySelector(shortClip ? '.media-player-summary' : '.media-player-body');
         if (actions && actionAnchor && actions.previousElementSibling !== actionAnchor) actionAnchor.after(actions);
-        ytPlayer.title = row.title || 'YouTube 영상 재생';
-        playMediaVideo(id);
+        if (social) {
+            stopYouTube();
+            window.MediaSocialPlayer?.mount(socialPlayer, row);
+        } else {
+            window.MediaSocialPlayer?.clear(socialPlayer);
+            ytPlayer.title = row.title || 'YouTube 영상 재생';
+            playMediaVideo(id);
+        }
+        ytPlayer.hidden = social;
+        if (socialPlayer) socialPlayer.hidden = !social;
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
         const kindRow = shortClip ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : row;
-        paintKindLabels(document.getElementById('ytModalKind'), kindRow, shortsSummary);
+        const kind = document.getElementById('ytModalKind');
+        paintKindLabels(kind, kindRow, shortsSummary);
+        if (social) {
+            const label = document.createElement('span');
+            label.className = 'ar-source-badge';
+            label.textContent = row.providerLabel || '';
+            kind?.append(label);
+        }
         paintRich('ytModalHeading', row.linkedHeading, row.title || '');
         paintPlayerMeta(row);
         paintModalMembers(row);
@@ -1737,7 +1771,7 @@
     async function loadModalMembers(video) {
         modalMembersRequest?.abort();
         modalMembersRequest = null;
-        if (!video.youtubeId) return;
+        if (!video.youtubeId || isSocialKey(video.youtubeId)) return;
 
         const request = new AbortController();
         modalMembersRequest = request;
@@ -2520,7 +2554,24 @@
         const id = document.getElementById('mediaEditId');
         const date = document.getElementById('mediaEditDate');
         const desc = document.getElementById('mediaEditDesc');
-        if (tab) tab.value = video.tab || 'contents';
+        const social = isSocialKey(video.youtubeId);
+        if (tab) {
+            tab.value = video.tab || 'contents';
+            tab.disabled = social;
+        }
+        setPlatformFields(mediaEditForm, '[data-social-edit]', social);
+        const platform = document.getElementById('mediaEditProvider');
+        const source = document.getElementById('mediaEditSocialUrl');
+        const duration = document.getElementById('mediaEditDuration');
+        const lookup = document.getElementById('mediaEditFetch');
+        if (platform) platform.value = video.providerLabel || '';
+        if (source) source.value = video.sourceUrl || '';
+        if (duration) duration.value = video.duration || '';
+        if (lookup) lookup.hidden = lookup.disabled = social;
+        if (editTitle) {
+            editTitle.maxLength = social ? 200 : 255;
+            editTitle.required = social;
+        }
         editPreview = {
             youtubeId: video.youtubeId,
             tab: video.tab || '',
@@ -2566,17 +2617,28 @@
         hero.dataset.ytid = item.youtubeId;
         hero.dataset.siteTarget = '#ytModal';
         const still = hero.querySelector('.media-feature__still');
+        const social = isSocialKey(item.youtubeId);
+        hero.querySelector('.media-source-placeholder')?.remove();
+        if (social) hero.prepend(sourcePreview(item));
         if (still) {
+            still.hidden = social;
             still.dataset.noPlaceholder = '1';
-            still.dataset.ytStill = item.youtubeId;
-            still.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.youtubeId) + '/maxresdefault.jpg';
+            if (social) {
+                delete still.dataset.ytStill;
+                still.removeAttribute('src');
+                still.removeAttribute('srcset');
+            } else {
+                still.dataset.ytStill = item.youtubeId;
+                still.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.youtubeId) + '/maxresdefault.jpg';
+            }
         }
         const title = document.getElementById('mediaFeatureTitle');
         if (title) title.textContent = item.title || '';
         const meta = document.getElementById('mediaFeatureMeta');
         if (meta) {
             const bits = [];
-            if (item.viewCountFmt) bits.push('조회수 ' + item.viewCountFmt);
+            if (social) bits.push(item.providerLabel || '');
+            else if (item.viewCountFmt) bits.push('조회수 ' + item.viewCountFmt);
             if (item.publishedLabel) bits.push(item.publishedLabel);
             meta.textContent = bits.join(' · ');
         }
@@ -2823,10 +2885,7 @@
             });
             const thumb = document.createElement('span');
             thumb.className = 'media-pick-thumb';
-            const image = document.createElement('img');
-            image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
-            image.alt = '';
-            thumb.appendChild(image);
+            thumb.append(sourcePreview(item));
             const copy = document.createElement('span');
             copy.className = 'media-pick-copy';
             const kind = document.createElement('small');
@@ -3103,11 +3162,7 @@
         applyHero(byId.get(link.dataset.ytid) || saved || videoFrom(link));
     }
 
-    ytModal?.addEventListener('site-modal:hidden', () => {
-        cancelWatchTimer();
-        refreshSuggestions();
-        modalMembersRequest?.abort();
-        modalMembersRequest = null;
+    function stopYouTube() {
         requestedVideoId = null;
         if (youtubePlayer) {
             youtubePlayer.stopVideo();
@@ -3119,6 +3174,15 @@
             ytPlayer.replaceWith(replacement);
             ytPlayer = replacement;
         }
+    }
+
+    ytModal?.addEventListener('site-modal:hidden', () => {
+        cancelWatchTimer();
+        refreshSuggestions();
+        modalMembersRequest?.abort();
+        modalMembersRequest = null;
+        stopYouTube();
+        window.MediaSocialPlayer?.clear(socialPlayer);
         ytModal.classList.remove('is-short-player');
         if (playerOpener?.isConnected) playerOpener.focus({ preventScroll: true });
         playerOpener = null;
@@ -3280,6 +3344,46 @@
         }
     }
 
+    function setPlatformFields(form, selector, enabled) {
+        form?.querySelectorAll(selector).forEach((field) => {
+            field.hidden = !enabled;
+            field.querySelectorAll('input, button, textarea').forEach((input) => { input.disabled = !enabled; });
+        });
+    }
+
+    function isSocialAdd(form) {
+        return ['TIKTOK', 'INSTAGRAM'].includes(form.elements.namedItem('provider')?.value);
+    }
+
+    function setAddPlatform(form) {
+        const social = isSocialAdd(form);
+        setPlatformFields(form, '[data-youtube-add]', !social);
+        setPlatformFields(form, '[data-social-add]', social);
+        const tab = form.elements.namedItem('tab');
+        if (tab) {
+            if (social) {
+                if (!tab.disabled) tab.dataset.youtubeTab = tab.value;
+                tab.value = 'shorts';
+            } else if (tab.disabled) {
+                tab.value = [...tab.options].some((option) => option.value === tab.dataset.youtubeTab)
+                    ? tab.dataset.youtubeTab : tab.options[0]?.value || '';
+            }
+            tab.disabled = social;
+        }
+        const title = document.getElementById('mediaAddTitle');
+        if (title) {
+            title.required = social;
+            title.placeholder = social ? '영상 제목 입력' : '정보 가져오기 후 자동 입력';
+        }
+        const source = form.elements.namedItem('sourceUrl');
+        if (source) source.required = social;
+        const duration = document.getElementById('mediaAddDuration');
+        if (duration) {
+            duration.readOnly = !social;
+            duration.placeholder = social ? '예 1:20' : '자동 입력';
+        }
+    }
+
     function resetAddForm(preserveSection = false) {
         const form = document.getElementById('mediaAddForm');
         if (!form) return;
@@ -3288,7 +3392,12 @@
         const subsection = form.elements.namedItem('subsection');
         const previousTab = tab?.value;
         const previousSubsection = subsection?.value;
+        const provider = form.elements.namedItem('provider');
+        const previousProvider = provider?.value;
         form.reset();
+        if (tab && !preserveSection) tab.disabled = false;
+        if (provider && preserveSection) provider.value = previousProvider;
+        setAddPlatform(form);
         clearUrlError();
         if (preserveSection && tab && [...tab.options].some((option) => option.value === previousTab)) {
             tab.value = previousTab;
@@ -3438,6 +3547,18 @@
         }
     }
 
+    document.getElementById('mediaAddProvider')?.addEventListener('change', (event) => {
+        addInfoRequest?.abort();
+        const form = event.target.form;
+        const title = document.getElementById('mediaAddTitle');
+        const duration = document.getElementById('mediaAddDuration');
+        if (title) title.value = '';
+        if (duration) duration.value = '';
+        setAddPlatform(form);
+        syncSubsectionField(form, '');
+        clearUrlError();
+        formStatus(form, '');
+    });
     document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {
         syncSubsectionField(event.target.form, '');
     });
@@ -3466,19 +3587,20 @@
         const form = event.target;
         window.MemberSelectionSummary?.paintArtistMeta(form);
         const url = document.getElementById('mediaAddUrl');
-        if (url && !url.value.trim()) {
+        const social = isSocialAdd(form);
+        if (!social && url && !url.value.trim()) {
             urlError('URL 또는 ID를 입력해주세요.');
             return;
         }
         if (!form.reportValidity()) return;
         const title = document.getElementById('mediaAddTitle');
-        if (missingTitle(title?.value)) {
+        if (!social && missingTitle(title?.value)) {
             const ok = await fetchYoutubeInfo();
             if (!ok || missingTitle(title?.value)) return;
         }
         if (window.SiteFeedback?.confirm && !await window.SiteFeedback.confirm('이 영상을 등록하시겠습니까?')) return;
         const viewsHidden = document.getElementById('mediaAddViewsHidden');
-        if (viewsHidden) viewsHidden.disabled = !viewsHidden.value;
+        if (viewsHidden) viewsHidden.disabled = social || !viewsHidden.value;
         await saveMediaForm(form);
     });
 
@@ -3513,7 +3635,8 @@
                 if (adding && dialog && !dialog.hidden) {
                     resetAddForm(true);
                     formStatus(form, '영상을 등록했습니다.');
-                    document.getElementById('mediaAddUrl')?.focus({ preventScroll: true });
+                    document.getElementById(isSocialAdd(form) ? 'mediaAddSocialUrl' : 'mediaAddUrl')
+                        ?.focus({ preventScroll: true });
                 } else if (!adding) {
                     editKindSaved = true;
                     closeArDialog(dialog);
@@ -3653,6 +3776,8 @@
             }
             try {
                 if (view !== location.pathname + location.search) placeScroll = window.scrollY;
+                const key = form.elements.namedItem('youtubeId')?.value;
+                if (isSocialKey(key)) removePlaylist(key);
                 await refreshSavedMedia?.();
             } catch {
                 card?.remove();

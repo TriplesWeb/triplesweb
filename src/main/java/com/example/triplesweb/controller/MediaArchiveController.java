@@ -11,6 +11,8 @@ import com.example.triplesweb.media.MediaRecommendations;
 import com.example.triplesweb.media.MediaViewerProfile;
 import com.example.triplesweb.media.MediaSignalEra;
 import com.example.triplesweb.media.MediaSubsection;
+import com.example.triplesweb.media.MediaProvider;
+import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.repository.AlbumRepository;
@@ -94,6 +96,7 @@ public class MediaArchiveController {
     private final MediaGroupCast groupCast;
     private final MediaCatalogCache catalogCache;
     private final MediaNavService mediaNav;
+    private final SocialMediaLinks socialLinks;
 
     private final java.util.concurrent.ConcurrentHashMap<String, SortedSplit> sortedSplitCache = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -213,7 +216,7 @@ public class MediaArchiveController {
             longForm = new ArrayList<>();
             shortForm = new ArrayList<>();
             for (MediaDto video : filtered) {
-                if (shortForm(video)) shortForm.add(video);
+                if (shortForm(video) && !(all && video.isSocial())) shortForm.add(video);
                 else longForm.add(video);
             }
         }
@@ -365,6 +368,10 @@ public class MediaArchiveController {
         return videos;
     }
 
+    List<MediaDto> youtubeCastVideos() {
+        return pickVideos(true).stream().filter(video -> !video.isSocial()).toList();
+    }
+
     Map<String, Object> castEditRow(String youtubeId) {
         return media.findOneForCastEdit(youtubeId).map(video -> {
             List<MediaDto> single = List.of(video);
@@ -383,6 +390,8 @@ public class MediaArchiveController {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", video.getId() == null ? 0L : video.getId());
             row.put("youtubeId", video.getYoutubeId());
+            putSource(row, video);
+            if (video.isSocial()) row.put("description", video.getDescription());
             row.put("tab", video.getTab());
             row.put("tabLabel", video.getTabLabel());
             row.put("subsection", catalogSubsection(video));
@@ -396,7 +405,7 @@ public class MediaArchiveController {
             row.put("publishedOn", video.getPublishedOn() == null ? "" : video.getPublishedOn());
             row.put("publishedLabel", video.getPublishedLabel());
             row.put("duration", video.getDuration() == null ? "" : video.getDuration());
-            row.put("views", video.getViews() == null ? 0L : video.getViews());
+            row.put("views", video.getViews() == null && !video.isSocial() ? Long.valueOf(0) : video.getViews());
             row.put("viewCountFmt", video.getViewCountFmt() == null ? "" : video.getViewCountFmt());
             String cast = video.getArtistNames() == null ? "" : video.getArtistNames();
             row.put("artistNames", cast);
@@ -418,7 +427,7 @@ public class MediaArchiveController {
                                           @RequestParam(defaultValue = "") String playlist,
                                           HttpServletResponse response) {
         if (!history.isBlank() || !playlist.isBlank()) response.setHeader("Cache-Control", "private, no-store");
-        if (!RECOMMENDATION_ID.matcher(youtubeId).matches()) return "[]";
+        if (!RECOMMENDATION_ID.matcher(youtubeId).matches() && !SocialMediaLinks.isStorageKey(youtubeId)) return "[]";
         MediaDto anchor = media.findOne(MediaTab.from(tab), youtubeId).orElse(null);
         if (anchor == null) return "[]";
         List<MediaDto> candidates = media.allByTab(anchor.getTab()).stream()
@@ -442,7 +451,7 @@ public class MediaArchiveController {
     private static List<String> recommendationIds(String value) {
         Set<String> ids = new LinkedHashSet<>();
         for (String id : value.split(",")) {
-            if (RECOMMENDATION_ID.matcher(id).matches()) ids.add(id);
+            if (RECOMMENDATION_ID.matcher(id).matches() || SocialMediaLinks.isStorageKey(id)) ids.add(id);
             if (ids.size() == RECOMMENDATION_SIGNAL_LIMIT) break;
         }
         return List.copyOf(ids);
@@ -467,6 +476,17 @@ public class MediaArchiveController {
         }
         if (cast.size() == saved.size()) return List.of();
         return memberBadges(String.join(",", cast), artistRepository.findAll());
+    }
+
+    @GetMapping(value = "/api/media/official/social/{id}/embed", produces = "application/json")
+    @ResponseBody
+    public ResponseEntity<Map<String, Boolean>> socialEmbed(@PathVariable String id) {
+        if (!SocialMediaLinks.isStorageKey(id)) return ResponseEntity.notFound().build();
+        MediaDto video = media.findOne(MediaTab.SHORTS, id).filter(MediaDto::isSocial)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
+        boolean available = video.getProvider() == MediaProvider.INSTAGRAM
+                && socialLinks.instagramEmbeddable(video.getSourceUrl());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("available", available));
     }
 
     @GetMapping("/media/official/{youtubeId}")
@@ -495,7 +515,7 @@ public class MediaArchiveController {
         List<MemberTextLinks.Alias> nameAliases = MemberTextLinks.aliases(detailArtists);
         MemberTextLinks.apply(video, nameAliases);
         for (MediaDto relatedVideo : relatedVideos) MemberTextLinks.apply(relatedVideo, nameAliases);
-        attachAlbumLinks(List.of(video));
+        if (!video.isSocial()) attachAlbumLinks(List.of(video));
         model.addAttribute("taggedArtists", detailArtists.stream()
                 .filter(a -> names.contains(a.getName()))
                 .toList());
@@ -526,6 +546,24 @@ public class MediaArchiveController {
                 .map(String::trim)
                 .distinct()
                 .toList();
+        if (binding.hasFieldErrors("provider")) {
+            return socialWriteError(HttpStatus.BAD_REQUEST, "미디어 플랫폼을 선택해 주세요.", request);
+        }
+        if (form.getProvider() == MediaProvider.TIKTOK || form.getProvider() == MediaProvider.INSTAGRAM) {
+            try {
+                SocialMediaLinks.Post post = socialLinks.resolve(form.getProvider(), form.getSourceUrl());
+                form.setProviderPostId(post.id());
+                form.setSourceUrl(post.url());
+                form.setYoutubeId(post.storageKey());
+                media.registerMedia(MediaTab.SHORTS.getKey(), form, String.join(",", selectedArtists));
+                return socialWriteSuccess(returnTo, request);
+            } catch (IllegalArgumentException ex) {
+                return socialWriteError(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+            } catch (ResponseStatusException ex) {
+                return socialWriteError(ex.getStatusCode(), ex.getReason(), request);
+            }
+        }
+        form.setProviderPostId(null);
         String tab = normalizeTab(form != null ? form.getTab() : "mv", visibleTabs());
         if ("all".equals(tab) || MediaNavService.POOL.equals(tab)) tab = "mv";
         String rawId = form != null && form.getYoutubeId() != null ? form.getYoutubeId() : "";
@@ -630,6 +668,7 @@ public class MediaArchiveController {
     public Object updateMedia(@PathVariable(required = false) String youtubeId,
                               @RequestParam(name = "youtubeId", required = false) String legacyYoutubeId,
                               @RequestParam(required = false) String title,
+                              @RequestParam(required = false) String duration,
                               @RequestParam(required = false) String description,
                               @RequestParam(required = false) String publishedOn,
                               @RequestParam(value = "artistNames", required = false) List<String> artistNames,
@@ -641,6 +680,16 @@ public class MediaArchiveController {
         aboutAdminAuth.requireAdmin(request, session);
         String names = artistNames == null ? "" : String.join(",", artistNames);
         String id = writeYoutubeId(youtubeId, legacyYoutubeId);
+        if (SocialMediaLinks.isStorageKey(id)) {
+            try {
+                if (!media.updateDetails(id, description, publishedOn, names, tab, subsection, title, duration)) {
+                    return socialWriteError(HttpStatus.NOT_FOUND, "수정할 영상을 찾을 수 없습니다.", request);
+                }
+                return socialWriteSuccess(returnTo, request);
+            } catch (ResponseStatusException ex) {
+                return socialWriteError(ex.getStatusCode(), ex.getReason(), request);
+            }
+        }
         if (title != null && YoutubeIdExtractor.missingTitle(title)) {
             title = (String) media.makeYoutubeInfo(id).get("title");
             if (YoutubeIdExtractor.missingTitle(title)) {
@@ -661,6 +710,18 @@ public class MediaArchiveController {
         String next = normalizeTab(tab, visibleTabs());
         if (MediaNavService.POOL.equals(next)) next = "all";
         return "redirect:/media/official?tab=" + next;
+    }
+
+    private static Object socialWriteSuccess(String returnTo, HttpServletRequest request) {
+        if (wantsAjax(request)) return ResponseEntity.noContent().build();
+        return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media/official?tab=shorts");
+    }
+
+    private static Object socialWriteError(org.springframework.http.HttpStatusCode status, String message,
+                                           HttpServletRequest request) {
+        if (wantsAjax(request)) return ResponseEntity.status(status)
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8)).body(message);
+        throw new ResponseStatusException(status, message);
     }
 
     private static ResponseEntity<String> invalidMedia(String message) {
@@ -753,7 +814,7 @@ public class MediaArchiveController {
         List<MediaDto> longForm = new ArrayList<>();
         List<MediaDto> shortForm = new ArrayList<>();
         for (MediaDto video : filtered) {
-            if (shortForm(video)) shortForm.add(video);
+            if (shortForm(video) && !(all && video.isSocial())) shortForm.add(video);
             else longForm.add(video);
         }
         SortedSplit built = new SortedSplit(source, List.copyOf(longForm), List.copyOf(shortForm));
@@ -937,6 +998,7 @@ public class MediaArchiveController {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", video.getId() == null ? 0L : video.getId());
         row.put("youtubeId", video.getYoutubeId());
+        putSource(row, video);
         row.put("channelId", video.getChannelId() == null ? "" : video.getChannelId());
         row.put("tab", video.getTab());
         row.put("subsection", catalogSubsection(video));
@@ -956,13 +1018,21 @@ public class MediaArchiveController {
         row.put("publishedOn", video.getPublishedOn() == null ? "" : video.getPublishedOn());
         row.put("publishedLabel", video.getPublishedLabel());
         row.put("duration", video.getDuration() == null ? "" : video.getDuration());
-        row.put("views", video.getViews() == null ? 0L : video.getViews());
+        row.put("views", video.getViews() == null && !video.isSocial() ? Long.valueOf(0) : video.getViews());
         row.put("viewCountFmt", video.getViewCountFmt() == null ? "" : video.getViewCountFmt());
         row.put("artistNames", video.getArtistNames() == null ? "" : video.getArtistNames());
         row.put("memberBadges", video.getMemberBadges() == null ? List.of() : video.getMemberBadges());
         row.put("linkedHeading", video.getLinkedHeading() == null ? "" : video.getLinkedHeading());
         row.put("linkedDescription", video.getLinkedDescription() == null ? "" : video.getLinkedDescription());
         return row;
+    }
+
+    private static void putSource(Map<String, Object> row, MediaDto video) {
+        row.put("social", video.isSocial());
+        row.put("provider", video.isSocial() ? video.getProvider() : MediaProvider.YOUTUBE);
+        row.put("providerLabel", video.getProviderLabel());
+        row.put("providerPostId", video.getProviderPostId());
+        row.put("sourceUrl", video.getSourceUrl());
     }
 
     private void attachAlbumLinks(List<MediaDto> videos) {
@@ -1325,7 +1395,7 @@ public class MediaArchiveController {
     }
 
     private static boolean shortForm(MediaDto video) {
-        return video != null && MediaTab.SHORTS.getKey().equals(video.getTab());
+        return video != null && (video.isSocial() || MediaTab.SHORTS.getKey().equals(video.getTab()));
     }
 
     private static boolean belongsToTab(MediaDto video, String tab) {

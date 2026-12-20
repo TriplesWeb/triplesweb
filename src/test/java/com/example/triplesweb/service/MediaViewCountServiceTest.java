@@ -45,6 +45,50 @@ class MediaViewCountServiceTest {
     private MediaCatalogCache mediaCatalogCache;
 
     @Test
+    void socialStorageKeysNeverReachLiveOrPublishedYoutubeLookups() {
+        var service = new MediaViewCountService(mediaRepository, youtube, transactionManager,
+                mediaCatalogCache, activeWindow(), activeClock());
+        String key = "tt:1234567890123456789";
+        var social = MediaDto.builder().youtubeId(key).providerPostId("1234567890123456789").build();
+        assertThat(service.published(List.of(key))).isEmpty();
+        service.apply(List.of(social));
+        assertThat(social.getViews()).isNull();
+        verifyNoInteractions(youtube, mediaRepository, transactionManager, mediaCatalogCache);
+    }
+
+    @Test
+    void refreshNeverSendsSocialStorageKeysToYoutube() {
+        when(youtube.viewRefreshAllowed()).thenReturn(true);
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(mediaRepository.findAllYoutubeIds()).thenReturn(List.of("tt:1234567890123456789", "abcdefghijk"));
+        when(youtube.fetchLive(any(), eq(Work.REFRESH))).thenReturn(Map.of());
+        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager,
+                mediaCatalogCache, activeWindow(), activeClock());
+        ReflectionTestUtils.setField(service, "refreshMs", 60_000L);
+        ReflectionTestUtils.setField(service, "batchSize", 50);
+
+        service.refreshIfDue();
+
+        verify(youtube).fetchLive(eq(List.of("abcdefghijk")), eq(Work.REFRESH));
+    }
+
+    @Test
+    void applyDoesNotWriteSocialRowsEvenIfTheyAreReturned() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        Media social = Media.builder().youtubeId("tt:1234567890123456789").providerPostId("1234567890123456789")
+                .tab("shorts").mediaTitle("틱톡").mediaDur("").viewCount(0L).build();
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of(social));
+        MediaViewCountService service = new MediaViewCountService(mediaRepository, youtube, transactionManager,
+                mediaCatalogCache, activeWindow(), activeClock());
+
+        ReflectionTestUtils.invokeMethod(service, "apply", Map.of("tt:1234567890123456789",
+                new YoutubeDataApiClient.LiveVideo(99L, "2026-12-20", "0:15")));
+
+        assertThat(social.getViewCount()).isZero();
+        verify(mediaCatalogCache, never()).applyViewCounts(any());
+    }
+
+    @Test
     void replacesStoredCountAndSkipsAnotherCallInsideTheInterval() {
         when(youtube.viewRefreshAllowed()).thenReturn(true);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());

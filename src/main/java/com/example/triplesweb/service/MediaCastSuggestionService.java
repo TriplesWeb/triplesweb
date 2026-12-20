@@ -87,6 +87,7 @@ public class MediaCastSuggestionService {
         if (ids.isEmpty()) return Map.of();
         List<Media> candidates = media.findEmptyCastByIds(ids);
         Set<String> eligible = candidates.stream().map(Media::getYoutubeId).collect(Collectors.toSet());
+        if (eligible.isEmpty()) return Map.of();
         Map<String, String> snippets = youtube.castSnippets(ids.stream().filter(eligible::contains).toList());
         if (snippets.isEmpty()) return Map.of();
         List<Artist> roster = artists.findAll();

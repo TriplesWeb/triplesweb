@@ -196,8 +196,9 @@
                    data-site-target="#ytModal"
                    data-ytid="{{youtubeId}}">
                     <span class="media-card__thumb">
-                        <img {{#-first}}src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" data-lazy-priority="low"{{/-first}} alt="" decoding="async">
-                        <img class="media-card__play" src="{{#asset}}/images/media/play-card.svg{{/asset}}" width="44" height="44" alt="" decoding="async">
+                        {{#social}}<span class="media-source-placeholder" aria-hidden="true">{{providerLabel}}</span>{{/social}}
+                        {{^social}}<img {{#-first}}src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" data-lazy-priority="low"{{/-first}} alt="" decoding="async">
+                        <img class="media-card__play" src="{{#asset}}/images/media/play-card.svg{{/asset}}" width="44" height="44" alt="" decoding="async">{{/social}}
                         {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
                     </span>
                     <span class="media-card__body">
@@ -207,7 +208,8 @@
                 </a>
                 <div class="media-card__foot">
                     <span class="media-card__meta">
-                        <span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
+                        {{#social}}<span>{{providerLabel}}</span>{{/social}}
+                        {{^social}}<span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{/social}}
                         {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
                     </span>
                     <div class="ar-actions media-card__actions" data-admin-only>
@@ -256,7 +258,8 @@
                    data-views="{{viewCountFmt}}"
                    data-published="{{publishedLabel}}">
                     <span class="media-short__thumb">
-                        <img class="media-short__still" src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="" loading="lazy" decoding="async">
+                        {{#social}}<span class="media-source-placeholder" aria-hidden="true">{{providerLabel}}</span>{{/social}}
+                        {{^social}}<img class="media-short__still" src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="" loading="lazy" decoding="async">{{/social}}
                         <img class="media-short__play" src="{{#asset}}/images/media/play-short.svg{{/asset}}" width="46" height="46" alt="" decoding="async">
                         {{#duration}}<span class="media-card__time" aria-label="재생시간 {{duration}}">{{duration}}</span>{{/duration}}
                     </span>
@@ -264,8 +267,9 @@
                         <small class="media-card__kind media-short__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
                         <strong>{{{linkedTitle}}}</strong>
                         <span class="media-short__meta">
-                            <span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>
-                            {{#publishedLabel}}<time datetime="{{publishedOn}}" aria-label="유튜브 등록일 {{publishedLabel}}">{{publishedLabel}}</time>{{/publishedLabel}}
+                            {{#social}}<span>{{providerLabel}}</span>{{/social}}
+                            {{^social}}<span data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{/social}}
+                            {{#publishedLabel}}<time datetime="{{publishedOn}}" aria-label="{{#social}}공개일{{/social}}{{^social}}유튜브 등록일{{/social}} {{publishedLabel}}">{{publishedLabel}}</time>{{/publishedLabel}}
                         </span>
                     </span>
                 </a>
@@ -285,6 +289,7 @@
                         {{$confirmation}}이 쇼츠를 삭제하시겠습니까?{{/confirmation}}
                     {{/partials/media-card-delete}}
                     {{/isShorts}}
+                    {{^isShorts}}{{#social}}{{>partials/media-card-delete}}{{/social}}{{/isShorts}}
                 </div>
             </article>
             {{/shorts}}
@@ -424,6 +429,7 @@
                         <iframe id="ytPlayer" src="" title="YouTube video player"
                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                                 allowfullscreen></iframe>
+                        <div class="media-social-player" id="socialPlayer" hidden></div>
                     </div>
                 </div>
                 <aside class="media-player-detail" aria-label="영상 상세">
@@ -566,14 +572,24 @@
             </div>
             <div class="ar-dialog-body">
                 {{<partials/media-admin-fields}}{{$prefix}}Add{{/prefix}}{{/partials/media-admin-fields}}
-                <div class="ar-field">
+                <label class="ar-field" for="mediaAddProvider">플랫폼
+                    <select name="provider" id="mediaAddProvider">
+                        <option value="YOUTUBE">YouTube</option>
+                        <option value="TIKTOK">TikTok</option>
+                        <option value="INSTAGRAM">Instagram 릴스</option>
+                    </select>
+                </label>
+                <div class="ar-field" data-youtube-add>
                     <label for="mediaAddUrl">유튜브 URL 또는 ID</label>
                     <span class="media-add-url">
                         <input id="mediaAddUrl" name="youtubeId" type="text" aria-describedby="mediaAddStatus" placeholder="영상 URL 또는 ID" required>
                         <button class="site-btn site-btn--secondary site-btn--sm" type="button" id="mediaAddFetch">정보 가져오기</button>
                     </span>
-                    <span class="ar-field-hint" id="mediaAddStatus" role="status"></span>
                 </div>
+                <label class="ar-field" data-social-add hidden>원본 URL
+                    <input id="mediaAddSocialUrl" name="sourceUrl" type="url" maxlength="2048" disabled>
+                </label>
+                <span class="ar-field-hint" id="mediaAddStatus" role="status"></span>
                 {{<partials/archive-admin-fields}}
                     {{$pickerAttributes}} id="media-add-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
@@ -586,11 +602,14 @@
                 <label class="ar-field">영상 길이
                     <input type="text" name="duration" id="mediaAddDuration" placeholder="자동 입력" readonly>
                 </label>
-                <label class="ar-field">조회수
+                <label class="ar-field" data-social-add hidden>상세 설명 (선택)
+                    <textarea name="description" rows="3" maxlength="60000" disabled></textarea>
+                </label>
+                <label class="ar-field" data-youtube-add>조회수
                     <input type="hidden" name="views" id="mediaAddViewsHidden" value="">
                     <input type="text" id="mediaAddViews" placeholder="자동 입력" readonly>
                 </label>
-                <div id="mediaAddThumb"></div>
+                <div id="mediaAddThumb" data-youtube-add></div>
             </div>
             <div class="ar-dialog-foot">
                 <p class="ar-field-hint" data-media-status role="status" hidden></p>
@@ -614,6 +633,15 @@
             </div>
             <div class="ar-dialog-body">
                 {{<partials/media-admin-fields}}{{$prefix}}Edit{{/prefix}}{{/partials/media-admin-fields}}
+                <label class="ar-field" data-social-edit hidden>플랫폼
+                    <input id="mediaEditProvider" type="text" readonly>
+                </label>
+                <label class="ar-field" data-social-edit hidden>원본 URL
+                    <input id="mediaEditSocialUrl" type="url" readonly>
+                </label>
+                <label class="ar-field" data-social-edit hidden>영상 길이
+                    <input id="mediaEditDuration" name="duration" type="text" placeholder="예 1:20" disabled>
+                </label>
                 <div class="ar-field">
                     <label for="mediaEditTitle">제목</label>
                     <span class="media-add-url">
@@ -664,6 +692,7 @@
 <script src="{{#asset}}/js/unit-checkbox-group.js{{/asset}}"></script>
 <script src="{{#asset}}/js/site-tab-manager.js{{/asset}}"></script>
 {{#openMediaAdd}}<script>window.__openMediaAdd = true;</script>{{/openMediaAdd}}
+<script src="{{#asset}}/js/media-social-player.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-page.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-view-live.js{{/asset}}"></script>
 {{#openMediaVideo}}
