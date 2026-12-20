@@ -114,6 +114,7 @@ class MediaInsertOnlyTest {
     private void assertOriginals() {
         var old = media.findAllWithArtistsByTab("contents").get(0);
         assertThat(old.getVersion()).isZero();
+        assertThat(old.getTab()).isEqualTo("contents");
         assertThat(old.getSubsection()).isEqualTo("other");
         assertThat(old.getMediaTitle()).isEqualTo("이전 제목 MV");
         assertThat(old.getDescription()).isEqualTo("저장된 설명");
@@ -125,6 +126,7 @@ class MediaInsertOnlyTest {
         assertThat(old.getArtists()).extracting(Artist::getName).containsExactly("카에데");
         var empty = media.findAllWithArtistsByTab("external").get(0);
         assertThat(empty.getVersion()).isZero();
+        assertThat(empty.getTab()).isEqualTo("external");
         assertThat(empty.getMediaTitle()).isEqualTo("https://youtu.be/existing002");
         assertThat(empty.getArtists()).isEmpty();
         assertThat(empty.getSubsection()).isNull();
