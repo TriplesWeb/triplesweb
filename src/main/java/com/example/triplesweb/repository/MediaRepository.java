@@ -40,7 +40,7 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
             """)
     List<Object[]> findCatalogRows();
 
-    boolean existsByProviderPostIdIsNotNull();
+    boolean existsByTabAndProviderPostIdIsNotNull(String tab);
 
     @Query("select distinct m.subsection from Media m where m.tab = :tab and m.providerPostId is not null")
     List<String> findSocialSubsections(@Param("tab") String tab);

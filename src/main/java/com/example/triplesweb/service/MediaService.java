@@ -301,7 +301,7 @@ public class MediaService {
     public void addMedia(String tab, MediaDto dto, boolean addFirst, String artistNames) {
         if (dto != null && (dto.isSocial() || dto.getProvider() == MediaProvider.TIKTOK
                 || dto.getProvider() == MediaProvider.INSTAGRAM)) {
-            addSocialMedia(dto, addFirst, artistNames);
+            addSocialMedia(tab, dto, addFirst, artistNames);
             return;
         }
         if(dto==null || dto.getYoutubeId()==null || dto.getYoutubeId().isBlank()) return;
@@ -330,7 +330,7 @@ public class MediaService {
         evictCatalog();
     }
 
-    private void addSocialMedia(MediaDto dto, boolean addFirst, String artistNames) {
+    private void addSocialMedia(String tab, MediaDto dto, boolean addFirst, String artistNames) {
         String token = dto.getProviderPostId();
         if (!SocialMediaLinks.supports(dto.getProvider()) || token == null || !token.matches("[a-f0-9]{20}")
                 || !SocialMediaLinks.storageKey(dto.getProvider(), token).equals(dto.getYoutubeId())
@@ -339,9 +339,12 @@ public class MediaService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "업로드한 영상과 커버를 확인해 주세요.");
         }
         String source = socialSourceUrl(dto.getProvider(), dto.getSourceUrl());
-        String shorts = MediaTab.SHORTS.getKey();
-        if (mediaNav != null && !mediaNav.hasTab(shorts)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Shorts & 릴스 탭을 먼저 활성화해 주세요.");
+        String chosen = mediaTab(tab);
+        if (chosen == null || "all".equals(chosen) || MediaNavService.POOL.equals(chosen)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭을 확인해 주세요.");
+        }
+        if (mediaNav != null && !mediaNav.hasTab(chosen)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭이 없거나 꺼져 있습니다. 탭 관리를 확인해 주세요.");
         }
         String title = socialTitle(dto.getTitle());
         String duration = socialDuration(dto.getDuration());
@@ -349,7 +352,7 @@ public class MediaService {
         if (date == null) {
             date = LocalDate.now(ZoneId.of("Asia/Seoul"));
         }
-        String subsection = socialSubsection(dto.getSubsection());
+        String subsection = socialSubsection(chosen, dto.getSubsection());
         if (mediaRepository.findByProviderAndProviderPostId(dto.getProvider(), token).isPresent()
                 || mediaRepository.findByYoutubeIdIgnoreCase(dto.getYoutubeId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 등록된 영상입니다.");
@@ -357,10 +360,10 @@ public class MediaService {
         Media row = Media.builder()
                 .provider(dto.getProvider()).providerPostId(token).sourceUrl(source)
                 .videoUrl(dto.getVideoUrl()).coverUrl(dto.getCoverUrl())
-                .youtubeId(dto.getYoutubeId()).tab(shorts).adminClassified(true).viewCount(0L)
+                .youtubeId(dto.getYoutubeId()).tab(chosen).adminClassified(true).viewCount(0L)
                 .mediaTitle(title).mediaDur(duration).publishedOn(date).subsection(subsection)
                 .description(storeAdminDescription(dto.getDescription()))
-                .sortOrder(addFirst ? mediaRepository.minSortOrder(shorts) - 1 : mediaRepository.maxSortOrder(shorts) + 1)
+                .sortOrder(addFirst ? mediaRepository.minSortOrder(chosen) - 1 : mediaRepository.maxSortOrder(chosen) + 1)
                 .build();
         replaceArtists(row, artistNames);
         try {
@@ -404,11 +407,11 @@ public class MediaService {
         }
     }
 
-    private String socialSubsection(String raw) {
-        String subsection = adminSubsection(MediaTab.SHORTS.getKey(), raw);
+    private String socialSubsection(String tab, String raw) {
+        String subsection = adminSubsection(tab, raw);
         if (raw != null && !raw.isBlank() && Arrays.stream(raw.split(",", -1))
-                .map(String::strip).anyMatch(key -> key.isEmpty() || storedSubsection(MediaTab.SHORTS.getKey(), key) == null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 속탭을 다시 확인해 주세요.");
+                .map(String::strip).anyMatch(key -> key.isEmpty() || storedSubsection(tab, key) == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 하위 탭을 다시 확인해 주세요.");
         }
         return subsection == null ? "" : subsection;
     }
@@ -515,7 +518,7 @@ public class MediaService {
     public void registerMedia(String tab,MediaDto form,String artistNames) {
         if (form != null && (form.isSocial() || form.getProvider() == MediaProvider.TIKTOK
                 || form.getProvider() == MediaProvider.INSTAGRAM)) {
-            addMedia(MediaTab.SHORTS.getKey(), form, form.isAddFirst(), artistNames);
+            addMedia(tab, form, form.isAddFirst(), artistNames);
             return;
         }
         if(form==null||form.getYoutubeId()==null||form.getYoutubeId().isBlank()) return;
@@ -685,15 +688,28 @@ public class MediaService {
         if (existing.isEmpty()) return false;
         Media media = existing.get();
         if (media.isSocial()) {
-            if (tab != null && !tab.isBlank() && !"all".equals(tab) && !MediaTab.SHORTS.getKey().equals(tab)) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "소셜 영상은 Shorts & 릴스 탭에서만 수정할 수 있습니다.");
+            String nextTab = null;
+            if (tab != null && !tab.isBlank() && !"all".equalsIgnoreCase(tab.strip())) {
+                nextTab = mediaTab(tab);
+                if (nextTab == null || MediaNavService.POOL.equals(nextTab)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭을 확인해 주세요.");
+                }
             }
             if (sourceUrl != null) media.setSourceUrl(socialSourceUrl(media.getProvider(), sourceUrl));
             if (title != null) media.setMediaTitle(socialTitle(title));
             if (duration != null) media.setMediaDur(socialDuration(duration));
             if (description != null) media.setDescription(storeAdminDescription(description));
             media.setPublishedOn(socialDate(publishedOn));
-            if (subsection != null) media.setSubsection(socialSubsection(subsection));
+            String previousTab = media.getTab();
+            if (nextTab != null) {
+                if (mediaNav != null && !mediaNav.hasTab(nextTab)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭이 없거나 꺼져 있습니다. 탭 관리를 확인해 주세요.");
+                }
+                media.setTab(visibleTab(nextTab, media.getMediaTitle(), true));
+                media.setAdminClassified(true);
+            }
+            if (subsection != null) media.setSubsection(socialSubsection(media.getTab(), subsection));
+            else if (!Objects.equals(previousTab, media.getTab())) media.setSubsection("");
             replaceArtists(media, artistNames);
             evictCatalog();
             return true;
@@ -727,13 +743,6 @@ public class MediaService {
             Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(raw.trim());
             if (existing.isEmpty()) continue;
             Media row = existing.get();
-            if (row.isSocial()) {
-                if (MediaTab.SHORTS.getKey().equals(next) && subsection != null) {
-                    row.setSubsection(socialSubsection(subsection));
-                }
-                changed = true;
-                continue;
-            }
             row.setTab(visibleTab(next, row.getMediaTitle(), true));
             row.setAdminClassified(true);
             String kept = adminSubsection(row.getTab(), subsection == null ? row.getSubsection() : subsection);

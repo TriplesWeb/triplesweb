@@ -2040,6 +2040,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     isolation: isolate;
     overscroll-behavior: contain;
 }
+#mediaSocialForm [data-subsection-field][hidden] { display: none; }
 #mediaSocialModal .u432-preview-frame { display: none; }
 #mediaSocialModal .ar-cover-stage { max-height: 50vh; }
 #mediaSocialModal .ar-cover-stage :is(video, img) { max-height: 50vh; }

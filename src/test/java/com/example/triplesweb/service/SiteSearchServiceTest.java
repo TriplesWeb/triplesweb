@@ -343,6 +343,18 @@ class SiteSearchServiceTest {
     }
 
     @Test
+    void includesSocialVideosInCustomTabsWithoutDuplicatingDefaultTabs() {
+        var standard = MediaDto.builder().tab("mv").youtubeId("ig:mv").title("서연 릴스")
+                .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM).providerPostId("mv").build();
+        var custom = MediaDto.builder().tab("stage").youtubeId("ig:stage").title("서연 릴스")
+                .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM).providerPostId("stage").build();
+        when(media.allByTab("mv")).thenReturn(List.of(standard));
+        when(media.listAll()).thenReturn(List.of(standard, custom));
+        assertThat(search.searchTab("서연", "media").getHits()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactlyInAnyOrder("/media/official/ig:mv", "/media/official/ig:stage");
+    }
+
+    @Test
     void initialSearchDefersInactiveTabsAndLazyTabsMatchTheFullSearch() {
         Archive photo = new Archive();
         photo.setDescription("서연 직캠");

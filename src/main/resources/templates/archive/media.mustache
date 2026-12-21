@@ -619,7 +619,6 @@
         <form id="mediaSocialForm" method="post" action="/media/official/social/upload" enctype="multipart/form-data"
               data-video-max="{{socialVideoMaxBytes}}" data-cover-max="{{socialCoverMaxBytes}}">
             {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
-            <input type="hidden" name="tab" value="shorts">
             <input type="hidden" name="duration">
             <div class="ar-dialog-head">
                 <h2 id="mediaSocialLabel">릴스·틱톡 업로드</h2>
@@ -666,7 +665,12 @@
                 <label class="ar-field ar-date-field">공개일 (비우면 오늘)
                     <input type="date" name="publishedOn" lang="ko" aria-label="공개일" data-ar-cal>
                 </label>
-                <label class="ar-field" data-subsection-field hidden>속탭
+                <label class="ar-field">탭 분류
+                    <select name="tab" id="mediaSocialTab" aria-label="탭 분류" required>
+                        {{#socialTabs}}<option value="{{key}}" data-media-color="{{color}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/socialTabs}}
+                    </select>
+                </label>
+                <label class="ar-field" data-subsection-field hidden>하위 탭
                     <select name="subsection" id="mediaSocialSub" aria-label="하위 탭"><option value="">전체</option></select>
                 </label>
                 {{<partials/archive-admin-fields}}

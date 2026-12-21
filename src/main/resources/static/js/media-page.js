@@ -988,7 +988,7 @@
                 const key = new URL(link.getAttribute('href'), location.href).searchParams.get('tab') || '';
                 return key && key !== 'all' ? [{ key, label: link.textContent.trim(), color: link.dataset.mediaColor }] : [];
             });
-            ['mediaAddTab', 'mediaEditTab', 'mediaPickTab'].forEach((id) => {
+            ['mediaAddTab', 'mediaEditTab', 'mediaPickTab', 'mediaSocialTab'].forEach((id) => {
                 const select = document.getElementById(id);
                 if (!select) return;
                 const current = select.value;
@@ -1004,13 +1004,15 @@
                     option.value = tab.key;
                     option.textContent = tab.label;
                     if (tab.color) option.dataset.mediaColor = tab.color;
+                    if (id === 'mediaSocialTab' && tab.key === 'shorts') option.defaultSelected = true;
                     select.append(option);
                 });
                 const values = [...select.options].map((option) => option.value);
-                select.value = values.includes(current) ? current : (values[0] || '');
+                const fallback = id === 'mediaSocialTab' && values.includes('shorts') ? 'shorts' : values[0];
+                select.value = values.includes(current) ? current : (fallback || '');
                 select.dispatchEvent(new Event('media-options'));
             });
-            ['mediaAddForm', 'mediaEditForm'].forEach((id) => {
+            ['mediaAddForm', 'mediaEditForm', 'mediaSocialForm'].forEach((id) => {
                 const target = document.getElementById(id);
                 syncSubsectionField(target, target?.querySelector('[name=subsection]')?.value || '');
             });
@@ -1718,7 +1720,7 @@
         }
         const row = videoFrom(trigger);
         currentVideo = row;
-        const shortClip = social || row.tab === 'shorts';
+        const shortClip = row.tab === 'shorts';
         const shortsSummary = shortClip && form?.elements.namedItem('tab')?.value === 'shorts';
         ytModal.classList.toggle('is-short-player', shortClip);
         ytModal.classList.toggle('is-shorts-tab-player', shortsSummary);
@@ -2631,10 +2633,7 @@
         const date = document.getElementById('mediaEditDate');
         const desc = document.getElementById('mediaEditDesc');
         const social = isSocialKey(video.youtubeId);
-        if (tab) {
-            tab.value = video.tab || 'contents';
-            tab.disabled = social;
-        }
+        if (tab) tab.value = video.tab || 'contents';
         setPlatformFields(mediaEditForm, '[data-social-edit]', social);
         const platform = document.getElementById('mediaEditProvider');
         const source = document.getElementById('mediaEditSocialUrl');
@@ -3513,6 +3512,7 @@
             if (!root.contains(event.target)) setOpen(false);
         });
         root.closest('.ar-dialog-panel')?.addEventListener('scroll', () => setOpen(false), { passive: true });
+        root.closest('#mediaSocialForm .ar-dialog-body')?.addEventListener('scroll', () => setOpen(false), { passive: true });
         return root;
     }
 
@@ -3593,6 +3593,9 @@
         paintEditedKind();
     });
     document.getElementById('mediaEditSub')?.addEventListener('change', paintEditedKind);
+    document.getElementById('mediaSocialTab')?.addEventListener('change', (event) => {
+        syncSubsectionField(event.target.form, '');
+    });
 
     function openAddModal() {
         const dialog = document.getElementById('mediaAddModal');
@@ -3604,16 +3607,23 @@
 
     window.MediaSocialUpload?.bind({
         authorize: authHeaders,
-        open(dialog, form) {
+        resetClassification(form) {
+            const tab = form.elements.tab;
+            tab.value = 'shorts';
+            if (tab.selectedIndex === -1) tab.selectedIndex = 0;
             syncSubsectionField(form, '');
+        },
+        open(dialog, form) {
             openArDialog(dialog);
             form.elements.provider.focus({ preventScroll: true });
         },
         close: closeArDialog,
         status: formStatus,
-        async saved() {
-            if (new URLSearchParams(location.search).get('tab') === 'shorts') await refreshSavedMedia?.();
-            else location.assign('/media/official?tab=shorts');
+        async saved(tab) {
+            const current = form?.elements.namedItem('tab')?.value
+                || new URLSearchParams(location.search).get('tab');
+            if (current === tab || current === 'all') await refreshSavedMedia?.();
+            else location.assign('/media/official?tab=' + encodeURIComponent(tab));
         }
     });
 

@@ -154,11 +154,13 @@
         trigger.addEventListener('click', () => {
             const browse = videoInput.closest('[data-file-drop]').querySelector('.u432-br');
             if (browse) browse.textContent = '파일 선택';
+            dialogs.resetClassification(form);
             dialogs.open(dialog, form);
         });
         dialog.addEventListener('media-dialog-close', () => {
             releaseVideo();
             form.reset();
+            dialogs.resetClassification(form);
             for (const input of [videoInput, coverInput]) window.FilePicker?.setFiles(input, []);
             if (noVideo) noVideo.hidden = false;
             const picker = document.getElementById('media-social-picker');
@@ -183,6 +185,7 @@
 
             window.MemberSelectionSummary?.paintArtistMeta(form);
             const body = new FormData(form);
+            const tab = body.get('tab') || 'shorts';
             body.set('title', title.value.trim());
             body.set('cover', cover);
             const xhr = new XMLHttpRequest();
@@ -216,7 +219,7 @@
                 }
                 dialogs.close(dialog);
                 try {
-                    await dialogs.saved();
+                    await dialogs.saved(tab);
                 } catch (_) {
                     window.SiteFeedback?.alert('영상을 등록했습니다. 목록을 새로 고치지 못했습니다.');
                 }

@@ -386,6 +386,15 @@ public class SiteSearchService {
                         blankTo(item.getArtistNames(), tab.getKor())), firstDate(item.getPublishedOn())));
             }
         }
+        for (MediaDto item : safeList(media::listAll)) {
+            String tab = item.getTab();
+            if (!item.isSocial() || tab == null || MediaNavService.POOL.equals(tab)
+                    || MediaTab.from(tab).getKey().equals(tab)) continue;
+            if (!contains(item.getTitle(), query) && !contains(item.getArtistNames(), query)) continue;
+            hits.add(new DatedHit(hit(blankTo(item.getTitle(), item.getYoutubeId()),
+                    "/media/official/" + item.getYoutubeId(), item.getProviderLabel(),
+                    blankTo(item.getArtistNames(), item.getProviderLabel())), firstDate(item.getPublishedOn())));
+        }
         return newest(hits, LIMIT);
     }
 

@@ -495,13 +495,20 @@ public class MediaArchiveController {
         MediaDto video = media.findOne(MediaTab.MV, youtubeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
         MediaTab videoTab = MediaTab.from(video.getTab());
-        List<MediaDto> relatedVideos = media.related(videoTab, youtubeId, 8);
+        String detailTab = video.isSocial() ? video.getTab() : videoTab.getKey();
+        String detailLabel = video.isSocial() ? visibleTabs().stream()
+                .filter(def -> def.key().equals(detailTab)).map(MediaNavService.TabDef::label)
+                .findFirst().orElse(videoTab.getKor()) : videoTab.getKor();
+        List<MediaDto> relatedVideos = video.isSocial() && !videoTab.getKey().equals(detailTab)
+                ? media.allByTab(detailTab).stream().filter(row -> !youtubeId.equalsIgnoreCase(row.getYoutubeId()))
+                        .limit(8).toList()
+                : media.related(videoTab, youtubeId, 8);
         List<MediaDto> liveTargets = new ArrayList<>();
         liveTargets.add(video);
         liveTargets.addAll(relatedVideos);
         mediaViewCounts.apply(liveTargets);
-        model.addAttribute("currentTab", videoTab.getKey());
-        model.addAttribute("tabNameKo", videoTab.getKor());
+        model.addAttribute("currentTab", detailTab);
+        model.addAttribute("tabNameKo", detailLabel);
         model.addAttribute("shortsVideo", videoTab == MediaTab.SHORTS);
         model.addAttribute("video", video);
         model.addAttribute("related", relatedVideos);
@@ -630,7 +637,9 @@ public class MediaArchiveController {
         form.setProviderPostId(null);
         form.setViews(null);
         form.setViewCountFmt(null);
-        form.setTab(MediaTab.SHORTS.getKey());
+        String tab = form.getTab() == null || form.getTab().isBlank()
+                ? MediaTab.SHORTS.getKey() : form.getTab().strip().toLowerCase(Locale.ROOT);
+        form.setTab(tab);
         if (binding.hasErrors() || !SocialMediaLinks.supports(form.getProvider())) {
             return invalidMedia("TikTok 또는 Instagram 릴스를 선택해 주세요.");
         }
@@ -655,7 +664,7 @@ public class MediaArchiveController {
             form.setVideoUrl(videoUrl);
             form.setCoverUrl(coverUrl);
             form.setAddFirst(true);
-            media.registerMedia(MediaTab.SHORTS.getKey(), form, String.join(",", names));
+            media.registerMedia(tab, form, String.join(",", names));
             registered = true;
             return ResponseEntity.noContent().build();
         } catch (IllegalArgumentException ex) {
@@ -700,7 +709,9 @@ public class MediaArchiveController {
         aboutAdminAuth.requireAdmin(request, session);
         MediaDto video = media.findOne(MediaTab.MV, youtubeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
-        return "redirect:/media/official?tab=" + video.normalizedTab() + "&edit=" + video.getYoutubeId();
+        String listTab = video.isSocial() && video.getTab() != null && !video.getTab().isBlank()
+                ? video.getTab() : video.normalizedTab();
+        return "redirect:/media/official?tab=" + listTab + "&edit=" + video.getYoutubeId();
     }
 
     @PostMapping("/api/media/official/bulk-tab")
@@ -1187,6 +1198,7 @@ public class MediaArchiveController {
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(tabLink("전체", "/media/official?tab=all", "all".equals(tab), null));
         List<Map<String, Object>> formTabs = new ArrayList<>();
+        List<Map<String, Object>> socialTabs = new ArrayList<>();
         Map<String, List<Map<String, String>>> choices = new LinkedHashMap<>();
         for (MediaNavService.TabDef def : defs) {
             boolean active = def.key().equals(tab);
@@ -1221,12 +1233,16 @@ public class MediaArchiveController {
             option.put("key", def.key());
             option.put("label", def.label());
             option.put("color", def.color());
+            Map<String, Object> socialOption = new LinkedHashMap<>(option);
+            if (MediaTab.SHORTS.getKey().equals(def.key())) socialOption.put("selected", true);
+            socialTabs.add(socialOption);
             if (selectedTab) option.put("selected", true);
             formTabs.add(option);
             items.add(item);
         }
         model.addAttribute("navItems", items);
         model.addAttribute("formTabs", formTabs);
+        model.addAttribute("socialTabs", socialTabs);
         try {
             model.addAttribute("mediaNavChoicesJson", objectMapper.writeValueAsString(choices).replace("<", "\\u003c"));
         } catch (JsonProcessingException ex) {
@@ -1454,7 +1470,7 @@ public class MediaArchiveController {
     }
 
     private static boolean shortForm(MediaDto video) {
-        return video != null && (video.isSocial() || MediaTab.SHORTS.getKey().equals(video.getTab()));
+        return video != null && MediaTab.SHORTS.getKey().equals(video.getTab());
     }
 
     private static boolean belongsToTab(MediaDto video, String tab) {

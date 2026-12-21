@@ -239,7 +239,7 @@ public class MediaNavService {
         ensureReady();
         meta.lockForDeletion(META_ID);
         requireTab(key);
-        if (MediaTab.SHORTS.getKey().equals(key) && mediaRepository.existsByProviderPostIdIsNotNull()) {
+        if (MediaTab.SHORTS.getKey().equals(key) && mediaRepository.existsByTabAndProviderPostIdIsNotNull(key)) {
             throw new IllegalArgumentException("등록된 TikTok·Instagram 영상이 있어 Shorts & 릴스 탭을 삭제할 수 없습니다.");
         }
         var plan = relocation().deleteTab(key);
