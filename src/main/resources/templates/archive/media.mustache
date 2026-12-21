@@ -725,7 +725,14 @@
                 {{<partials/archive-admin-fields}}
                     {{$pickerAttributes}} id="media-edit-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
-                    {{$artistInputs}}<div id="mediaEditMembers" data-artist-inputs></div>{{/artistInputs}}
+                    {{$artistInputs}}
+                        <div id="mediaEditMembers" data-artist-inputs></div>
+                        <div class="media-edit-member-suggestions" data-edit-member-suggestions hidden>
+                            <span>유튜브 설명 기준 추정 멤버:</span>
+                            <span data-edit-member-list></span>
+                            <button type="button" class="site-btn site-btn--secondary site-btn--sm" data-select-all-inferred>추정 멤버 모두 선택</button>
+                        </div>
+                    {{/artistInputs}}
                     {{$descriptionField}}
                     <label class="ar-field">상세 설명 (선택)
                         <textarea name="description" id="mediaEditDesc" rows="3" maxlength="60000"></textarea>

@@ -306,6 +306,220 @@ ${read('css/media-page.css')}
 <script>${read('js/media-page.js')}</script>
 </body></html>`;
 
+async function verifyInferredCast(browser, artifactDir) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  const template = fs.readFileSync(path.join(staticRoot, '../templates/archive/media.mustache'), 'utf8');
+  const suggestionMarkup = template.match(/<div class="media-edit-member-suggestions"[\s\S]*?<\/div>/)[0];
+  const [saved, first, second] = ['김유연', '공유빈', '정하연'];
+  const names = [saved, first, second];
+  const [short, empty, failed, slow, social] = ['infer000001', 'infer000002', 'infer000003', 'infer000004', 'tt:123'];
+  const rows = [short, empty, failed, slow, social].map(youtubeId => ({
+    youtubeId, tab: 'shorts', title: '출연 테스트', artistNames: saved
+  }));
+  const badges = names.map((name, index) => ({
+    name, inferred: index > 0, hasSymbol: true, image: '/symbol.png', artistId: index + 1
+  }));
+  const editControls = rows.map(row =>
+    '<button type="button" data-media-edit data-ytid="' + row.youtubeId + '">수정</button>').join('');
+  const picker = '<div class="member-portrait-picker" id="media-edit-picker">' + names.map(name =>
+    '<button type="button" class="mpp-item" data-value="' + name + '">' + name + '</button>').join('') +
+    '</div><div data-artist-tags><span data-picker-count></span></div><div data-artist-inputs></div>';
+  const fixture = html
+    .replaceAll(JSON.stringify(videos), JSON.stringify(rows))
+    .replace('name="tab" value="all"', 'name="tab" value="shorts"')
+    .replace('<div class="ar-dialog" id="mediaEditModal" hidden>', editControls + '<div class="ar-dialog" id="mediaEditModal" hidden>')
+    .replace('<form id="mediaEditForm" method="post">', '<form class="ar-dialog-panel" id="mediaEditForm" method="post">' +
+      '<div class="ar-dialog-body"><div class="ar-field">출연 멤버' + picker + suggestionMarkup + '</div></div>')
+    .replace('<script>' + read('js/media-page.js'), '<script>' + read('js/member-portrait-picker.js') +
+      '</script><script>' + read('js/media-page.js'));
+  const saves = [];
+  const lookups = [];
+  let admin = false;
+  let releaseSlow;
+  const slowResponse = new Promise(resolve => { releaseSlow = resolve; });
+  const edit = page.locator('#mediaEditModal');
+  const suggestions = edit.locator('[data-edit-member-suggestions]');
+  const selected = () => edit.locator('.mpp-item.is-active').allTextContents();
+  const openEdit = id => page.locator('[data-media-edit][data-ytid="' + id + '"]').click();
+  const closeEdit = () => edit.locator('[data-ar-close]').click();
+  const lookupFor = (url, id) => url.pathname.endsWith('/youtube-members') && url.searchParams.get('youtubeId') === id;
+  try {
+    await page.route('**/*', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.host !== 'inferred-cast.test') return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin } });
+      if (request.method() === 'POST') {
+        saves.push(Array.from(request.postDataBuffer().toString('utf8').matchAll(/name="artistNames"\r\n\r\n([^\r\n]+)/g),
+          match => match[1]));
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname.endsWith('/youtube-members')) {
+        const id = url.searchParams.get('youtubeId');
+        lookups.push(id);
+        if (id === failed) return route.fulfill({ status: 503 });
+        if (id === slow) await slowResponse;
+        return route.fulfill({ json: id === empty ? [] : badges });
+      }
+      if (url.pathname === '/media/official') return route.fulfill({
+        contentType: 'text/html', body: admin ? fixture : fixture.replace(' media-page site-admin-enabled"', ' media-page"')
+      });
+      return route.fulfill({ json: [] });
+    });
+    await page.goto('https://inferred-cast.test/media/official?tab=shorts');
+    const openPlayer = () => page.evaluate(id => {
+      const trigger = document.createElement('a');
+      trigger.dataset.ytid = id;
+      trigger.dataset.siteTarget = '#ytModal';
+      document.body.append(trigger);
+      trigger.click();
+    }, short);
+    const inferred = page.locator('#ytModalMembers .is-symbol.is-inferred[data-inferred="true"]');
+    const chip = inferred.first();
+    const borderStyle = () => chip.evaluate(element => getComputedStyle(element).borderStyle);
+    await page.evaluate(() => window.SiteAdmin.refresh());
+    assert.equal(await page.locator('body.site-admin-enabled').count(), 0);
+    await openPlayer();
+    await chip.waitFor();
+    assert.equal(await inferred.count(), 2);
+    assert.equal(await chip.getAttribute('title'), first);
+    assert.equal(await chip.getAttribute('aria-label'), first);
+    assert.notEqual(await borderStyle(), 'dashed');
+    await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
+    await page.locator('#ytModal').waitFor({ state: 'hidden' });
+    admin = true;
+    await page.evaluate(() => window.SiteAdmin.refresh());
+    await page.locator('body.site-admin-enabled').waitFor();
+    await openPlayer();
+    await chip.waitFor();
+    assert.equal(await chip.getAttribute('title'), first + ' · 유튜브 설명에서 추정 · 저장되지 않음');
+    assert.equal(await chip.getAttribute('aria-label'), first + ' · 유튜브 설명에서 추정 · 저장되지 않음');
+    assert.equal(await borderStyle(), 'dashed');
+    await page.locator('#ytModalEdit').click();
+    await page.waitForFunction(() => {
+      const form = document.getElementById('mediaEditForm');
+      return !form.querySelector('[data-edit-member-suggestions]').hidden ||
+        form.querySelectorAll('.mpp-item.is-active').length > 1;
+    });
+    assert.deepEqual(await selected(), [saved], 'inferred members require explicit selection');
+    await suggestions.waitFor();
+    assert.equal(await edit.locator('[data-picker-count]').textContent(), '1');
+
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await edit.evaluate(dialog => {
+        const panel = dialog.querySelector('.ar-dialog-panel');
+        const body = panel.querySelector('.ar-dialog-body');
+        return panel.scrollWidth <= panel.clientWidth + 1 && body.scrollWidth <= body.clientWidth + 1 &&
+          document.documentElement.scrollWidth <= innerWidth;
+      }), width + 'px edit dialog fits horizontally');
+      const button = suggestions.getByRole('button', { name: first + ' 선택' });
+      assert.ok((await button.boundingBox()).height >= 44);
+      if (width <= 390) await edit.locator('.ar-dialog-panel').screenshot({
+        path: path.join(artifactDir, 'media-edit-inferred-cast-' + width + '.png')
+      });
+    }
+    await edit.getByRole('button', { name: '저장' }).click();
+    await edit.waitFor({ state: 'hidden' });
+    assert.deepEqual(saves[0], [saved]);
+    await openEdit(short);
+    await suggestions.waitFor();
+    await suggestions.getByRole('button', { name: first + ' 선택' }).click();
+    assert.deepEqual(await selected(), [saved, first]);
+    assert.equal(await suggestions.getByRole('button', { name: first + ' 선택' }).count(), 0);
+    await suggestions.getByRole('button', { name: '추정 멤버 모두 선택' }).click();
+    await suggestions.waitFor({ state: 'hidden' });
+    assert.deepEqual(await selected(), names);
+    await edit.getByRole('button', { name: '저장' }).click();
+    await edit.waitFor({ state: 'hidden' });
+    assert.deepEqual(saves[1], names);
+
+    const slowStarted = page.waitForRequest(request => lookupFor(new URL(request.url()), slow));
+    await openEdit(slow);
+    await slowStarted;
+    const slowAborted = page.waitForEvent('requestfailed', request => lookupFor(new URL(request.url()), slow));
+    await closeEdit();
+    await slowAborted;
+    for (const id of [empty, failed]) {
+      const response = page.waitForResponse(response => lookupFor(new URL(response.url()), id));
+      await openEdit(id);
+      await (await response).finished();
+      assert.equal(await suggestions.isVisible(), false);
+      await closeEdit();
+    }
+    await openEdit(social);
+    releaseSlow();
+    assert.deepEqual(await selected(), [saved]);
+    assert.equal(await suggestions.isVisible(), false);
+    assert.deepEqual(lookups, [short, short, short, short, slow, empty, failed]);
+    await closeEdit();
+
+    // Hold the decoded body after the network completes so abort cannot discard it.
+    // Stale replies provide only the first suggestion, unlike the fresh response.
+    await page.evaluate(id => {
+      const fetch = window.fetch;
+      window.holdNextCastBody = () => {
+        let release;
+        window.castBodyReady = false;
+        const hold = new Promise(resolve => { release = resolve; });
+        window.releaseCastBody = release;
+        window.fetch = async (resource, options) => {
+          const url = new URL(resource, location.href);
+          if (!url.pathname.endsWith('/youtube-members') || url.searchParams.get('youtubeId') !== id) {
+            return fetch(resource, options);
+          }
+          window.fetch = fetch;
+          const response = await fetch(resource, options);
+          const json = response.json.bind(response);
+          response.json = async () => {
+            const badges = await json();
+            window.castBodyReady = true;
+            await hold;
+            return badges.slice(0, 2);
+          };
+          return response;
+        };
+      };
+    }, short);
+    const startDelayedEdit = async () => {
+      await page.evaluate(() => { window.holdNextCastBody(); });
+      await openEdit(short);
+      await page.waitForFunction(() => window.castBodyReady);
+    };
+    const releaseDelayedEdit = () => page.evaluate(async () => {
+      window.releaseCastBody();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    await startDelayedEdit();
+    await closeEdit();
+    const emptyResponse = page.waitForResponse(response => lookupFor(new URL(response.url()), empty));
+    await openEdit(empty);
+    await (await emptyResponse).finished();
+    await releaseDelayedEdit();
+    assert.equal(await suggestions.isVisible(), false, 'a closed video cannot populate another video');
+    await closeEdit();
+
+    await startDelayedEdit();
+    await closeEdit();
+    await openEdit(short);
+    const freshSuggestion = suggestions.getByRole('button', { name: second + ' 선택' });
+    await freshSuggestion.waitFor();
+    await releaseDelayedEdit();
+    assert.equal(await freshSuggestion.isVisible(), true, 'a previous request cannot replace results after reopening the same video');
+    await closeEdit();
+
+    await startDelayedEdit();
+    await edit.locator('#mediaEditId').evaluate((input, id) => { input.value = id; }, empty);
+    await releaseDelayedEdit();
+    assert.equal(await suggestions.isVisible(), false, 'a pending result must match the current form video ID');
+  } finally {
+    releaseSlow();
+    await page.close();
+  }
+}
+
 async function verifyMediaPlayerAndTitle(browser, artifactDir) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const template = fs.readFileSync(path.join(staticRoot, '../templates/archive/media.mustache'), 'utf8');
@@ -1505,6 +1719,7 @@ async function verifySocialMedia(browser, artifactDir) {
         ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui'));
     fs.mkdirSync(artifactDir, { recursive: true });
     await verifySocialMedia(browser, artifactDir);
+    await verifyInferredCast(browser, artifactDir);
     await verifyMediaPlayerAndTitle(browser, artifactDir);
     await verifyLiveListing(browser);
     await verifyMediaSearchDisclosure(browser);

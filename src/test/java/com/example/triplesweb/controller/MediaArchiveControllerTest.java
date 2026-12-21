@@ -1078,7 +1078,10 @@ class MediaArchiveControllerTest {
         mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", clip.getYoutubeId()).param("tab", "signal"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("코토네"))
-                .andExpect(jsonPath("$[1].name").value("곽연지"));
+                .andExpect(jsonPath("$[0].inferred").value(true))
+                .andExpect(jsonPath("$[1].name").value("곽연지"))
+                .andExpect(jsonPath("$[1].inferred").value(true));
+        assertThat(clip.getArtistNames()).isNull();
     }
 
     @Test
@@ -1110,8 +1113,10 @@ class MediaArchiveControllerTest {
         mvc.perform(get("/api/media/official/youtube-members").param("youtubeId", clip.getYoutubeId())
                         .param("tab", "signal"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].name").value("윤서연"));
+                .andExpect(jsonPath("$[0].name").value("윤서연"))
+                .andExpect(jsonPath("$[0].inferred").value(true));
         verify(units).findAllForUnitPage();
+        assertThat(clip.getArtistNames()).isNull();
     }
 
     @Test
@@ -1134,9 +1139,59 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].artistId").value(1))
+                .andExpect(jsonPath("$[0].inferred").value(false))
                 .andExpect(jsonPath("$[1].name").value("정하연"))
+                .andExpect(jsonPath("$[1].inferred").value(true))
                 .andExpect(jsonPath("$[1].artistId").value(19));
         assertThat(video.getArtistNames()).isEqualTo("SeoYeon");
+    }
+
+    @Test
+    void marksLiveDescriptionHashtagAsInferredWhenSavedCastIsEmpty() throws Exception {
+        MediaDto video = video(1, "shorts", "kiss my soul", "0:19", "2026-11-24");
+        when(media.findOne(MediaTab.SHORTS, video.getYoutubeId())).thenReturn(Optional.of(video));
+        when(youtubeCast.description(video.getYoutubeId())).thenReturn("#YuBin #유빈");
+
+        mvc.perform(get("/api/media/official/youtube-members")
+                        .param("youtubeId", video.getYoutubeId()).param("tab", "shorts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("공유빈"))
+                .andExpect(jsonPath("$[0].inferred").value(true));
+        assertThat(video.getArtistNames()).isNull();
+    }
+
+    @Test
+    void treatsSavedAliasAsStoredWhenAnotherMemberIsInferred() throws Exception {
+        MediaDto video = video(1, "shorts", "kiss my soul", "0:19", "2026-11-24");
+        video.setArtistNames("유빈");
+        when(media.findOne(MediaTab.SHORTS, video.getYoutubeId())).thenReturn(Optional.of(video));
+        when(youtubeCast.description(video.getYoutubeId())).thenReturn("#YuBin #유빈 #Hayeon");
+        when(youtubeCast.findMembers(video.getYoutubeId())).thenReturn(List.of("공유빈", "정하연"));
+
+        mvc.perform(get("/api/media/official/youtube-members")
+                        .param("youtubeId", video.getYoutubeId()).param("tab", "shorts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].name").value("공유빈"))
+                .andExpect(jsonPath("$[0].inferred").value(false))
+                .andExpect(jsonPath("$[1].name").value("정하연"))
+                .andExpect(jsonPath("$[1].inferred").value(true));
+        assertThat(video.getArtistNames()).isEqualTo("유빈");
+    }
+
+    @Test
+    void returnsNoBadgesWhenLiveCastMatchesSavedCast() throws Exception {
+        MediaDto video = video(1, "shorts", "kiss my soul", "0:19", "2026-11-24");
+        video.setArtistNames("공유빈");
+        when(media.findOne(MediaTab.SHORTS, video.getYoutubeId())).thenReturn(Optional.of(video));
+        when(youtubeCast.description(video.getYoutubeId())).thenReturn("#YuBin #유빈");
+        when(youtubeCast.findMembers(video.getYoutubeId())).thenReturn(List.of("공유빈"));
+
+        mvc.perform(get("/api/media/official/youtube-members")
+                        .param("youtubeId", video.getYoutubeId()).param("tab", "shorts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test

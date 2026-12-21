@@ -486,7 +486,14 @@ public class MediaArchiveController {
             if (existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)))) cast.add(name);
         }
         if (cast.size() == saved.size()) return List.of();
-        return memberBadges(String.join(",", cast), artistRepository.findAll());
+        Set<String> savedKeys = new LinkedHashSet<>();
+        for (String name : saved) savedKeys.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
+        List<Map<String, Object>> badges = memberBadges(String.join(",", cast), artistRepository.findAll());
+        for (Map<String, Object> badge : badges) {
+            badge.put("inferred", !savedKeys.contains(
+                    MediaOrdering.memberKey(MemberPortraitOptions.memberName((String) badge.get("name")))));
+        }
+        return badges;
     }
 
     @GetMapping("/media/official/{youtubeId}")

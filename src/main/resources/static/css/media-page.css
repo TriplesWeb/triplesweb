@@ -2228,6 +2228,24 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     object-fit: contain;
 }
 
+body.site-admin-enabled .unit-member-chip[data-inferred],
+body.site-admin-enabled .is-shorts-tab-player .unit-member-chip.is-symbol[data-inferred] {
+    border: 1px dashed var(--member-color, currentColor);
+    opacity: 0.85;
+}
+
+.media-edit-member-suggestions:not([hidden]),
+.media-edit-member-suggestions [data-edit-member-list],
+.media-edit-member-suggestions [data-edit-member-list] > span {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.media-edit-member-suggestions:not([hidden]) { margin-top: 0.5rem; }
+.media-edit-member-suggestions button { min-height: 44px; }
+
 .is-shorts-tab-player .media-player-meta {
     order: 2;
     font-size: 0.75rem;

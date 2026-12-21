@@ -1776,14 +1776,8 @@
         const request = new AbortController();
         modalMembersRequest = request;
         try {
-            const params = new URLSearchParams({ youtubeId: video.youtubeId, tab: video.tab || '' });
-            const response = await fetch('/api/media/official/youtube-members?' + params, {
-                credentials: 'same-origin',
-                signal: request.signal
-            });
-            if (!response.ok) return;
-            const badges = await response.json();
-            if (modalMembersRequest === request && currentVideo === video && Array.isArray(badges) && badges.length) {
+            const badges = await fetchYoutubeMembers(video, request.signal);
+            if (modalMembersRequest === request && currentVideo === video && badges.length) {
                 paintModalMembers({ memberBadges: badges });
             }
         } catch (error) {
@@ -1791,6 +1785,16 @@
         } finally {
             if (modalMembersRequest === request) modalMembersRequest = null;
         }
+    }
+
+    async function fetchYoutubeMembers(video, signal) {
+        const params = new URLSearchParams({ youtubeId: video.youtubeId, tab: video.tab || '' });
+        const response = await fetch('/api/media/official/youtube-members?' + params, {
+            credentials: 'same-origin',
+            signal
+        });
+        const badges = response.ok ? await response.json() : [];
+        return Array.isArray(badges) ? badges : [];
     }
 
     function paintModalMembers(video) {
@@ -1832,6 +1836,14 @@
                 const label = document.createElement('span');
                 label.textContent = badge.name || '';
                 chip.append(label);
+            }
+            if (badge.inferred) {
+                chip.dataset.inferred = 'true';
+                chip.classList.add('is-inferred');
+                if (document.body.classList.contains('site-admin-enabled')) {
+                    chip.title = (badge.name || '출연 멤버') + ' · 유튜브 설명에서 추정 · 저장되지 않음';
+                    chip.setAttribute('aria-label', chip.title);
+                }
             }
             members.append(chip);
         });
@@ -1982,7 +1994,10 @@
         if (dialog.id === 'mediaEditModal' && !editKindSaved) restoreEditedKind();
         editKindSaved = false;
         if (dialog.id === 'mediaAddModal') addInfoRequest?.abort();
-        if (dialog.id === 'mediaEditModal') editInfoRequest?.abort();
+        if (dialog.id === 'mediaEditModal') {
+            editInfoRequest?.abort();
+            clearEditMemberSuggestions();
+        }
         dialog.querySelector('.media-sub-multi__trigger[aria-expanded=true]')?.click();
         const calendar = dialog.querySelector('.ar-cal-board');
         if (calendar) calendar.hidden = true;
@@ -2557,6 +2572,7 @@
         const paint = () => {
             window.MemberSelectionSummary?.paintArtistMeta(root);
             window.UnitCheckboxGroup?.syncFromMembers(root.querySelector('[data-unit-checks]'), MemberPortraitPicker.selectedValues(picker));
+            if (root === mediaEditForm) paintEditMemberSuggestions();
         };
         MemberPortraitPicker.bindMultiSelect(picker, { multi: true, onChange: paint });
         window.UnitCheckboxGroup?.bindMemberHelper(root.querySelector('[data-unit-checks]'), {
@@ -2577,7 +2593,70 @@
 
     const mediaEditForm = document.getElementById('mediaEditForm');
     const editTitle = document.getElementById('mediaEditTitle');
+    const editMemberSuggestions = mediaEditForm?.querySelector('[data-edit-member-suggestions]');
+    let editMembersRequest;
+    let inferredEditMembers = [];
     let editInfoRequest;
+
+    function clearEditMemberSuggestions() {
+        editMembersRequest?.abort();
+        editMembersRequest = null;
+        inferredEditMembers = [];
+        paintEditMemberSuggestions();
+    }
+
+    function paintEditMemberSuggestions() {
+        if (!editMemberSuggestions || !editPicker || !window.MemberPortraitPicker) return;
+        const selected = MemberPortraitPicker.selectedValues(editPicker);
+        const names = inferredEditMembers.filter(name => !selected.includes(name));
+        const list = editMemberSuggestions.querySelector('[data-edit-member-list]');
+        list.replaceChildren();
+        editMemberSuggestions.hidden = !names.length;
+        for (const name of names) {
+            const item = document.createElement('span');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'site-btn site-btn--secondary site-btn--sm';
+            button.dataset.selectInferred = name;
+            button.textContent = '선택';
+            button.setAttribute('aria-label', name + ' 선택');
+            item.append(name, button);
+            list.append(item);
+        }
+    }
+
+    async function loadEditMemberSuggestions(video) {
+        if (!editMemberSuggestions || !editPicker || !window.MemberPortraitPicker || isSocialKey(video.youtubeId)) return;
+        const request = new AbortController();
+        editMembersRequest = request;
+        try {
+            const badges = await fetchYoutubeMembers(video, request.signal);
+            if (editMembersRequest !== request || editModal.hidden ||
+                document.getElementById('mediaEditId')?.value !== video.youtubeId) return;
+            const available = new Set(Array.from(editPicker.querySelectorAll('.mpp-item'),
+                item => item.dataset.value || item.dataset.name));
+            inferredEditMembers = [...new Set(badges.filter(badge => badge.inferred && available.has(badge.name))
+                .map(badge => badge.name))];
+            paintEditMemberSuggestions();
+        } catch (_) {
+            // Suggestions are optional.
+        } finally {
+            if (editMembersRequest === request) editMembersRequest = null;
+        }
+    }
+
+    editMemberSuggestions?.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const names = button.hasAttribute('data-select-all-inferred')
+            ? inferredEditMembers : [button.dataset.selectInferred];
+        const selected = MemberPortraitPicker.selectedValues(editPicker);
+        const combined = [...new Set([...selected, ...names.filter(name => inferredEditMembers.includes(name))])];
+        MemberPortraitPicker.setValues(editPicker, combined);
+        syncEditMembers();
+        window.UnitCheckboxGroup?.syncFromMembers(editModal.querySelector('[data-unit-checks]'), combined);
+        paintEditMemberSuggestions();
+    });
     editTitle?.addEventListener('input', () => {
         editInfoRequest?.abort();
         formStatus(mediaEditForm, '');
@@ -2626,6 +2705,7 @@
     function openEdit(video, fresh = false) {
         if (!fresh) video = latestVideo(video);
         if (!editModal || !video || !video.youtubeId) return;
+        clearEditMemberSuggestions();
         rememberPlace();
         if (!fresh) currentVideo = video;
         const tab = document.getElementById('mediaEditTab');
@@ -2680,6 +2760,7 @@
         }
         window.UnitCheckboxGroup?.syncFromMembers(editModal.querySelector('[data-unit-checks]'), names);
         openArDialog(editModal);
+        loadEditMemberSuggestions(video);
     }
 
     function applyHero(item) {
