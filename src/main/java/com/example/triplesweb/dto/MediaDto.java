@@ -21,6 +21,8 @@ public class MediaDto {
     @Builder.Default private MediaProvider provider = MediaProvider.YOUTUBE;
     private String providerPostId;
     private String sourceUrl;
+    private String videoUrl;
+    private String coverUrl;
 
     public boolean isSocial() {
         return providerPostId != null;

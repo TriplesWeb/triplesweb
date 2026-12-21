@@ -20,6 +20,8 @@ import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,6 +49,8 @@ public class MediaService {
     private MediaNavService mediaNav;
     @Autowired
     private MediaRemovalRepository removals;
+    @Autowired
+    private SocialMediaUploadFiles socialFiles;
 
     @Transactional(readOnly = true)
     public List<MediaDto> pageByTab(String tab, int page, int size) {
@@ -181,6 +185,8 @@ public class MediaService {
                 dto.setProviderPostId((String) row[12]);
                 dto.setProvider(dto.isSocial() ? (MediaProvider) row[11] : MediaProvider.YOUTUBE);
                 dto.setSourceUrl((String) row[13]);
+                dto.setVideoUrl((String) row[14]);
+                dto.setCoverUrl((String) row[15]);
                 if (dto.isSocial()) {
                     dto.setViews(null);
                     dto.setViewCountFmt("");
@@ -269,6 +275,7 @@ public class MediaService {
                 .youtubeId(source.getYoutubeId())
                 .provider(source.isSocial() ? source.getProvider() : MediaProvider.YOUTUBE)
                 .providerPostId(source.getProviderPostId()).sourceUrl(source.getSourceUrl())
+                .videoUrl(source.getVideoUrl()).coverUrl(source.getCoverUrl())
                 .channelId(source.getChannelId())
                 .subsection(source.getSubsection())
                 .adminClassified(source.isAdminClassified())
@@ -323,16 +330,14 @@ public class MediaService {
     }
 
     private void addSocialMedia(MediaDto dto, boolean addFirst, String artistNames) {
-        SocialMediaLinks.Post post;
-        try {
-            post = SocialMediaLinks.canonicalPost(dto.getProvider(), dto.getSourceUrl());
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        String token = dto.getProviderPostId();
+        if (!SocialMediaLinks.supports(dto.getProvider()) || token == null || !token.matches("[a-f0-9]{20}")
+                || !SocialMediaLinks.storageKey(dto.getProvider(), token).equals(dto.getYoutubeId())
+                || !SocialMediaUploadFiles.isVideoUrl(dto.getVideoUrl())
+                || !SocialMediaUploadFiles.isCoverUrl(dto.getCoverUrl())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "업로드한 영상과 커버를 확인해 주세요.");
         }
-        if (!post.id().equals(dto.getProviderPostId()) || !post.storageKey().equals(dto.getYoutubeId())
-                || post.url().length() > 512) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "원본 주소와 게시물 ID를 확인해 주세요.");
-        }
+        String source = socialSourceUrl(dto.getProvider(), dto.getSourceUrl());
         String shorts = MediaTab.SHORTS.getKey();
         if (mediaNav != null && !mediaNav.hasTab(shorts)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Shorts & 릴스 탭을 먼저 활성화해 주세요.");
@@ -341,13 +346,14 @@ public class MediaService {
         String duration = socialDuration(dto.getDuration());
         LocalDate date = socialDate(dto.getPublishedOn());
         String subsection = socialSubsection(dto.getSubsection());
-        if (mediaRepository.findByProviderAndProviderPostId(post.provider(), post.id()).isPresent()
-                || mediaRepository.findByYoutubeIdIgnoreCase(post.storageKey()).isPresent()) {
+        if (mediaRepository.findByProviderAndProviderPostId(dto.getProvider(), token).isPresent()
+                || mediaRepository.findByYoutubeIdIgnoreCase(dto.getYoutubeId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 등록된 영상입니다.");
         }
         Media row = Media.builder()
-                .provider(post.provider()).providerPostId(post.id()).sourceUrl(post.url())
-                .youtubeId(post.storageKey()).tab(shorts).adminClassified(true).viewCount(0L)
+                .provider(dto.getProvider()).providerPostId(token).sourceUrl(source)
+                .videoUrl(dto.getVideoUrl()).coverUrl(dto.getCoverUrl())
+                .youtubeId(dto.getYoutubeId()).tab(shorts).adminClassified(true).viewCount(0L)
                 .mediaTitle(title).mediaDur(duration).publishedOn(date).subsection(subsection)
                 .description(storeAdminDescription(dto.getDescription()))
                 .sortOrder(addFirst ? mediaRepository.minSortOrder(shorts) - 1 : mediaRepository.maxSortOrder(shorts) + 1)
@@ -361,6 +367,14 @@ public class MediaService {
         evictCatalog();
     }
 
+    private static String socialSourceUrl(MediaProvider provider, String raw) {
+        try {
+            return SocialMediaLinks.sourceUrl(provider, raw);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
     private static String socialTitle(String raw) {
         String title = raw == null ? "" : raw.strip();
         if (title.isEmpty() || title.length() > 200) {
@@ -371,7 +385,7 @@ public class MediaService {
 
     private static String socialDuration(String raw) {
         String duration = raw == null ? "" : raw.strip();
-        if (!duration.isEmpty() && !duration.matches("[0-9]{1,2}:[0-5][0-9]")) {
+        if (!duration.isEmpty() && !duration.matches("[0-9]{1,6}:[0-5][0-9]")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "길이는 분:초 형식으로 입력해 주세요.");
         }
         return duration;
@@ -402,6 +416,16 @@ public class MediaService {
         if (existing.isEmpty() && localCatalog.findOne(id).isEmpty()) return false;
         if (existing.filter(Media::isSocial).isEmpty()) removals.save(new MediaRemoval(removalKey(id)));
         existing.ifPresent(mediaRepository::delete);
+        existing.filter(Media::isSocial).ifPresent(row -> {
+            String video = row.getVideoUrl();
+            String cover = row.getCoverUrl();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    socialFiles.delete(video, cover);
+                }
+            });
+        });
         evictCatalog();
         return true;
     }
@@ -557,6 +581,7 @@ public class MediaService {
                     .id(media.getId()).tab(media.getTab())
                     .youtubeId(media.getYoutubeId())
                     .provider(media.effectiveProvider()).providerPostId(media.getProviderPostId()).sourceUrl(media.getSourceUrl())
+                    .videoUrl(media.getVideoUrl()).coverUrl(media.getCoverUrl())
                     .channelId(media.getChannelId())
                     .subsection(media.getSubsection())
                     .title(media.getMediaTitle())
@@ -593,6 +618,7 @@ public class MediaService {
         long views=m.getViewCount()!=null?m.getViewCount():0L;
         MediaDto dto = MediaDto.builder().id(m.getId()).tab(m.getTab()).youtubeId(m.getYoutubeId()).channelId(m.getChannelId())
                 .provider(m.effectiveProvider()).providerPostId(m.getProviderPostId()).sourceUrl(m.getSourceUrl())
+                .videoUrl(m.getVideoUrl()).coverUrl(m.getCoverUrl())
                 .subsection(m.getSubsection())
                 .adminClassified(m.isAdminClassified())
                 .title(m.getMediaTitle()).duration(m.getMediaDur()).views(m.isSocial() ? null : views)
@@ -645,6 +671,11 @@ public class MediaService {
 
     public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames,
                                  String tab, String subsection, String title, String duration) {
+        return updateDetails(youtubeId, description, publishedOn, artistNames, tab, subsection, title, duration, null);
+    }
+
+    public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames,
+                                 String tab, String subsection, String title, String duration, String sourceUrl) {
         if (youtubeId == null || youtubeId.isBlank()) return false;
         Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(youtubeId.trim());
         if (existing.isEmpty()) return false;
@@ -653,6 +684,7 @@ public class MediaService {
             if (tab != null && !tab.isBlank() && !"all".equals(tab) && !MediaTab.SHORTS.getKey().equals(tab)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "소셜 영상은 Shorts & 릴스 탭에서만 수정할 수 있습니다.");
             }
+            if (sourceUrl != null) media.setSourceUrl(socialSourceUrl(media.getProvider(), sourceUrl));
             if (title != null) media.setMediaTitle(socialTitle(title));
             if (duration != null) media.setMediaDur(socialDuration(duration));
             if (description != null) media.setDescription(storeAdminDescription(description));

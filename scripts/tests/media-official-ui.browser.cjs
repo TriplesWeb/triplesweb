@@ -1244,127 +1244,177 @@ async function verifyPlaylistKeepsFocusOnFilter(browser) {
 
 async function verifySocialMedia(browser, artifactDir) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const coverUrl = '/uploads/images/media-social/2026-12-21/cover.jpg';
+  const videoUrl = '/uploads/videos/media-social/2026-12-21/clip.webm';
   const tiktok = {
-    id: 91, youtubeId: 'tt:123456', social: true, provider: 'TIKTOK', providerLabel: 'TikTok', providerPostId: '123456',
+    id: 91, youtubeId: 'tt:a123456', social: true, provider: 'TIKTOK', providerLabel: 'TikTok',
+    providerPostId: 'a123456', coverUrl, videoUrl,
     sourceUrl: 'https://www.tiktok.com/@account/video/123456', title: '틱톡 챌린지',
     tab: 'shorts', tabLabel: 'Shorts & 릴스', duration: '0:15', publishedOn: '2026-12-11'
   };
-  const instagram = {
-    ...tiktok, id: 92, youtubeId: 'ig:AbCd', social: true, provider: 'INSTAGRAM', providerLabel: 'Instagram 릴스',
-    providerPostId: 'AbCd', sourceUrl: 'https://www.instagram.com/reel/AbCd/', title: '인스타 릴스'
-  };
-  let rows = [tiktok, instagram];
+  let rows = [tiktok];
+  let clip;
   const writes = [];
   const youtubeRequests = [];
+  const template = fs.readFileSync(path.join(__dirname, '../../src/main/resources/templates/archive/media.mustache'), 'utf8');
+  const upload = template.slice(template.indexOf('<div class="ar-dialog" id="mediaSocialModal"'),
+      template.indexOf('<div class="ar-dialog" id="mediaEditModal"'))
+    .replace(/\{\{#_csrf\}\}[\s\S]*?\{\{\/_csrf\}\}/g, '')
+    .replace(/\{\{<partials\/archive-admin-fields\}\}[\s\S]*?\{\{\/partials\/archive-admin-fields\}\}/g, '');
   function fixture() {
     const cards = rows.map(row => '<article class="media-short"><a class="media-short__open" ' +
       'data-site-target="#ytModal" data-ytid="' + row.youtubeId + '" href="/media/official/' + row.youtubeId +
-      '"><span class="media-source-placeholder">' + row.providerLabel + '</span>' + row.title + '</a></article>').join('');
+      '"><img class="media-short__still" src="' + row.coverUrl + '" alt="">' + row.title + '</a></article>').join('');
     return html.replace('<iframe id="ytPlayer" src="" title="player"></iframe>',
       '<iframe id="ytPlayer" title="player"></iframe><div class="media-social-player" id="socialPlayer" hidden></div>')
       .replace('<section class="media-shorts is-preview">', '<section class="media-shorts is-preview">' + cards)
       .replaceAll(JSON.stringify(videos), JSON.stringify([...videos, ...rows]))
-      .replace('<input id="mediaAddTitle" name="title" value="외부 영상">', '<label>플랫폼<select id="mediaAddProvider" name="provider">' +
-        '<option value="YOUTUBE">YouTube</option><option value="TIKTOK">TikTok</option><option value="INSTAGRAM">Instagram</option></select></label>' +
-        '<label data-youtube-add>YouTube URL <input id="mediaAddUrl" name="youtubeId" required></label>' +
-        '<label data-social-add hidden>원본 URL <input id="mediaAddSocialUrl" name="sourceUrl" type="url" disabled></label>' +
-        '<label>탭 <select id="mediaAddTab" name="tab"><option value="mv">MV</option><option value="shorts">Shorts &amp; 릴스</option></select></label>' +
-        '<label>제목 <input id="mediaAddTitle" name="title"></label><span id="mediaAddStatus"></span><p data-media-status hidden></p>')
+      .replace('<input id="mediaAddTitle"', '<input id="mediaAddUrl" name="youtubeId"><input id="mediaAddTitle"')
       .replace('<input type="hidden" id="mediaEditId"', '<select id="mediaEditTab" name="tab"><option value="shorts">Shorts</option></select>' +
-        '<label data-social-edit hidden>원본 URL <input id="mediaEditSocialUrl" type="url" readonly></label>' +
-        '<label>제목 <input id="mediaEditTitle" name="title"></label><label data-social-edit hidden>영상 길이 <input id="mediaEditDuration" name="duration"></label>' +
-        '<input type="hidden" id="mediaEditId"')
-      .replace('<script>' + read('js/media-page.js') + '</script>',
-        () => '<script>' + read('js/media-social-player.js').replaceAll('</script>', '<\\/script>') +
-          '</script><script>' + read('js/media-page.js') + '</script>');
+        '<label data-social-edit hidden>원본 URL <input id="mediaEditSocialUrl" name="sourceUrl" type="url"></label>' +
+        '<label>제목 <input id="mediaEditTitle" name="title"></label><input type="hidden" id="mediaEditId"')
+      .replace('<script>' + read('js/media-page.js') + '</script>', () =>
+        '<button type="button" id="mediaSocialOpen" data-admin-only aria-haspopup="dialog">릴스·틱톡 업로드</button>' + upload +
+        '<style>' + read('css/file-picker.css') + read('css/archive-cover-picker.css') + '</style>' +
+        ['file-picker', 'media-social-player', 'media-social-upload', 'media-page'].map(name =>
+          '<script>' + read('js/' + name + '.js').replaceAll('</script>', '<\\/script>') + '</script>').join(''));
   }
   try {
-    await page.route('**/*', route => {
+    await page.route(/^https?:\/\//, route => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.host === 'www.tiktok.com' && url.pathname === '/player/v1/123456') {
-        return route.fulfill({ contentType: 'text/html', body: '<p>TikTok player fixture</p>' });
-      }
       if (/youtube|ytimg/.test(url.host) && /(?:tt|ig)(?:%3A|:)/i.test(url.href)) youtubeRequests.push(url.href);
       if (url.host !== 'social-media.test') return route.fulfill({ status: 204 });
+      if (url.pathname === videoUrl && clip) return route.fulfill({ contentType: 'video/webm', body: clip });
+      if (url.pathname === coverUrl) return route.fulfill({ contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2foAAAAASUVORK5CYII=', 'base64') });
       if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
       if (url.pathname.endsWith('/pick-catalog')) return route.fulfill({ json: [...videos, ...rows] });
-      if (url.pathname.endsWith('/embed')) return route.fulfill({ json: { available: false } });
       if (request.method() === 'POST') {
-        const body = request.postData() || '';
-        writes.push({ path: decodeURIComponent(url.pathname), body });
-        if (decodeURIComponent(url.pathname).endsWith('/tt:123456/edit')) {
-          rows = rows.map(row => row.id === 91 ? { ...row, title: '틱톡 수정' } : row);
+        const body = request.postDataBuffer()?.toString('latin1') || '';
+        const endpoint = decodeURIComponent(url.pathname);
+        writes.push({ path: endpoint, body });
+        if (endpoint.endsWith('/tt:a123456/edit')) {
+          rows = rows.map(row => ({ ...row, title: '틱톡 수정', sourceUrl: '' }));
         }
-        if (decodeURIComponent(url.pathname).endsWith('/tt:123456/delete')) rows = rows.filter(row => row.id !== 91);
+        if (endpoint.endsWith('/tt:a123456/delete')) rows = [];
+        if (endpoint.endsWith('/social/upload') && writes.filter(write => write.path === endpoint).length === 1) {
+          return route.fulfill({ status: 415, contentType: 'text/plain; charset=utf-8', body: '파일의 형식을 확인해 주세요.' });
+        }
         return route.fulfill({ status: 204 });
       }
       if (url.pathname.includes('/api/')) return route.fulfill({ json: [] });
       return route.fulfill({ contentType: 'text/html', body: fixture() });
     });
-    await page.goto('https://social-media.test/media/official');
+    await page.goto('https://social-media.test/media/official?tab=shorts');
     await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
-    const card = page.locator('.media-short__open[data-ytid="tt:123456"]');
-    assert.equal(await card.locator('.media-source-placeholder').textContent(), 'TikTok');
-    assert.equal(await card.locator('[data-view-for], img').count(), 0);
+    clip = Buffer.from(await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 96;
+      document.body.append(canvas);
+      const context = canvas.getContext('2d');
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const stream = canvas.captureStream(0);
+      const track = stream.getVideoTracks()[0];
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
+      const chunks = [];
+      const done = new Promise(resolve => { recorder.onstop = resolve; });
+      recorder.ondataavailable = event => chunks.push(event.data);
+      recorder.start();
+      for (let frame = 0; frame < 18; frame++) {
+        context.fillStyle = frame % 2 ? 'blue' : 'green';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        track.requestFrame();
+        await new Promise(resolve => setTimeout(resolve, 44));
+      }
+      recorder.stop();
+      await done;
+      track.stop();
+      canvas.remove();
+      return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+    }));
+    assert.equal(clip.subarray(0, 4).toString('hex'), '1a45dfa3');
+    const card = page.locator('.media-short__open[data-ytid="tt:a123456"]');
+    assert.equal(await card.locator('img').getAttribute('src'), coverUrl);
     await page.locator('[data-playlist-add].media-playlist-add--head').click();
-    await page.locator('#mediaPickGrid input[value="tt:123456"]').check();
+    await page.locator('#mediaPickGrid input[value="tt:a123456"]').check();
     await page.locator('#mediaPickConfirm').click();
-    await page.locator('#mediaPlaylistList [data-ytid="tt:123456"]').click();
-    await page.locator('.media-feature__hero[data-ytid="tt:123456"]').click();
+    assert.equal(await page.locator('#mediaPlaylistList [data-ytid="tt:a123456"] img').getAttribute('src'), coverUrl);
+    await card.click();
     const player = page.locator('#ytModal');
-    const embed = player.locator('#socialPlayer iframe');
-    await embed.waitFor();
-    assert.equal(await embed.getAttribute('src'), 'https://www.tiktok.com/player/v1/123456');
-    assert.ok((await embed.boundingBox()).height > 100);
+    const localVideo = player.locator('#socialPlayer video');
+    await localVideo.waitFor();
+    assert.equal(await localVideo.getAttribute('src'), videoUrl);
+    assert.equal(await localVideo.getAttribute('poster'), coverUrl);
+    assert.equal(await localVideo.evaluate(video => video.paused), true);
     assert.equal(await player.locator('#ytPlayer').isVisible(), false);
+    assert.equal(await player.getByRole('link', { name: 'TikTok에서 원본 보기' }).getAttribute('href'), tiktok.sourceUrl);
     await player.screenshot({ path: path.join(artifactDir, 'social-player-mobile.png') });
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      const bounds = await embed.boundingBox();
+      const bounds = await localVideo.boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, 'player at ' + width);
     }
+    const previousVideo = await localVideo.elementHandle();
+    await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
+    await localVideo.waitFor({ state: 'detached' });
+    assert.equal(await previousVideo.evaluate(video => video.paused && !video.hasAttribute('src')), true);
+
     await page.setViewportSize({ width: 390, height: 844 });
+    await card.click();
     await player.locator('#ytModalEdit').click();
     const edit = page.locator('#mediaEditForm');
     assert.equal(await edit.locator('#mediaEditSocialUrl').inputValue(), tiktok.sourceUrl);
-    assert.equal(await edit.locator('#mediaEditSocialUrl').getAttribute('readonly'), '');
+    await edit.locator('#mediaEditSocialUrl').fill('');
     await edit.locator('[name=title]').fill('틱톡 수정');
     await edit.getByRole('button', { name: '저장' }).click();
-    await card.filter({ hasText: '틱톡 수정' }).waitFor();
     await card.filter({ hasText: '틱톡 수정' }).click();
+    assert.equal(await player.getByRole('link', { name: 'TikTok에서 원본 보기' }).count(), 0);
     await player.locator('#ytModalDelete button').click();
-    await page.locator('#mediaPlaylistList [data-ytid="tt:123456"]').waitFor({ state: 'detached' });
-    await page.locator('.media-short__open[data-ytid="ig:AbCd"]').click();
-    const original = player.getByRole('link', { name: 'Instagram 릴스에서 원본 보기' });
-    await original.waitFor();
-    assert.equal(await original.getAttribute('href'), instagram.sourceUrl);
-    assert.equal(await player.locator('#socialPlayer iframe').count(), 0);
-    await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
+    await page.locator('#mediaPlaylistList [data-ytid="tt:a123456"]').waitFor({ state: 'detached' });
+
     await page.locator('#mediaAddOpen').click();
     const add = page.locator('#mediaAddForm');
-    await add.locator('#mediaAddProvider').selectOption('TIKTOK');
-    assert.equal(await add.locator('#mediaAddTab').inputValue(), 'shorts');
-    assert.ok(await add.locator('#mediaAddTab').isDisabled());
-    assert.equal(await add.locator('#mediaAddSocialUrl').isVisible(), true);
-    assert.equal(await add.locator('#mediaAddUrl').isVisible(), false);
-    assert.ok(await add.locator('#mediaAddUrl').isDisabled());
-    await add.locator('#mediaAddProvider').selectOption('YOUTUBE');
-    assert.equal(await add.locator('#mediaAddUrl').isVisible(), true);
-    assert.equal(await add.locator('#mediaAddUrl').isDisabled(), false);
-    assert.ok(await add.locator('#mediaAddSocialUrl').isDisabled());
-    await add.locator('#mediaAddProvider').selectOption('TIKTOK');
-    await add.locator('#mediaAddSocialUrl').fill('https://vm.tiktok.com/shareCode/');
-    await add.locator('#mediaAddTitle').fill('직접 등록한 틱톡');
-    await add.screenshot({ path: path.join(artifactDir, 'social-upload-mobile.png') });
-    await add.getByRole('button', { name: '저장' }).click();
-    await add.getByText('영상을 등록했습니다.').waitFor();
-    assert.equal(await add.locator('#mediaAddProvider').inputValue(), 'TIKTOK');
-    assert.equal(await add.locator('#mediaAddSocialUrl').inputValue(), '');
+    assert.equal(await add.locator('[name=provider], [name=sourceUrl], [data-social-add]').count(), 0);
+    await page.keyboard.press('Escape');
+    await page.locator('#mediaSocialOpen').click();
+    const social = page.locator('#mediaSocialForm');
+    await social.locator('[name=title]').fill('직접 등록한 틱톡');
+    await social.locator('[name=video]').setInputFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: clip });
+    try {
+      await social.getByText('영상에서 선택한 커버').waitFor({ timeout: 8000 });
+    } catch (error) {
+      const previewState = await social.evaluate(form => {
+        const video = form.querySelector('.ar-cover-stage video');
+        return { files: form.elements.video.files.length, src: video.getAttribute('src'),
+          time: video.currentTime, duration: String(video.duration), ready: video.readyState,
+          seeking: video.seeking, error: video.error?.message, status: form.innerText };
+      });
+      throw new Error(JSON.stringify(previewState), { cause: error });
+    }
+    assert.match(await social.locator('[name=duration]').inputValue(), /^\d+:[0-5]\d$/);
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await social.evaluate(form => form.scrollWidth <= form.clientWidth), true, 'upload at ' + width);
+      if (width <= 390) {
+        await social.locator('.ar-cover-stage').evaluate(stage => stage.scrollIntoView({ block: 'center' }));
+        await page.screenshot({ path: path.join(artifactDir, 'social-upload-' + width + '.png') });
+      }
+    }
+    await social.getByRole('button', { name: '업로드', exact: true }).click();
+    await social.getByText('파일의 형식을 확인해 주세요.').waitFor();
+    await social.getByRole('button', { name: '업로드', exact: true }).click();
+    await social.waitFor({ state: 'hidden' });
     assert.deepEqual(writes.map(write => write.path), [
-      '/media/official/tt:123456/edit', '/media/official/tt:123456/delete', '/media/official/new'
+      '/media/official/tt:a123456/edit', '/media/official/tt:a123456/delete',
+      '/media/official/social/upload', '/media/official/social/upload'
     ]);
-    assert.match(writes[2].body, /https:\/\/vm\.tiktok\.com\/shareCode\//);
+    assert.match(writes[2].body, /name="provider"\r\n\r\nTIKTOK/);
+    assert.match(writes[2].body, /name="title"\r\n\r\n[^\r\n]+/);
+    assert.match(writes[2].body, /name="video"; filename="clip.webm"/);
+    assert.match(writes[2].body, /name="cover"; filename="cover.jpg"[\s\S]*?Content-Type: image\/jpeg/);
+    assert.match(writes[2].body, /name="duration"\r\n\r\n\d+:[0-5]\d/);
     assert.doesNotMatch(writes[2].body, /name="youtubeId"/);
     assert.deepEqual(youtubeRequests, []);
   } finally {
@@ -1373,7 +1423,9 @@ async function verifySocialMedia(browser, artifactDir) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
+  const args = ['--no-sandbox'];
+  if (process.platform === 'win32') args.push('--disable-gpu', '--disable-accelerated-video-encode');
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args });
   try {
     const artifactDir = process.env.MEDIA_TEST_ARTIFACT_DIR ||
       (process.platform !== 'win32' && fs.existsSync('/opt/cursor/artifacts')

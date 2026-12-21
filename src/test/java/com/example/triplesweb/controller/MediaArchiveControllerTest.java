@@ -65,13 +65,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(MediaArchiveController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import({MustacheConfig.class, MediaCatalogCache.class})
+@Import({MustacheConfig.class, MediaCatalogCache.class, com.example.triplesweb.service.SocialMediaUploadFiles.class})
 class MediaArchiveControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired MediaCatalogCache catalogCache;
     @MockitoBean MediaService media;
-    @MockitoBean com.example.triplesweb.media.SocialMediaLinks socialLinks;
+    @MockitoBean com.example.triplesweb.service.FileStorageService socialStorage;
     @MockitoBean MediaViewCountService mediaViewCounts;
     @MockitoBean MediaYoutubeCastService youtubeCast;
     @MockitoBean MediaGroupCast groupCast;
@@ -290,9 +290,19 @@ class MediaArchiveControllerTest {
             assertThat(form.select(".member-portrait-picker [data-keep-option=true]")).hasSize(1);
             assertThat(form.select("[data-unit-checks], [data-artist-inputs]")).hasSize(2);
             assertThat(form.select(".ar-dialog-foot [role=status]")).hasSize(1);
-            assertThat(form.select("textarea[name=description]")).hasSize(1);
+            assertThat(form.select("textarea[name=description]")).hasSize(mode.equals("Edit") ? 1 : 0);
         }
         assertThat(document.select("#mediaAddOpen.ar-submit")).hasSize(1);
+        assertThat(document.select("#mediaAddForm [name=provider], #mediaAddForm [name=sourceUrl]")).isEmpty();
+        assertThat(document.select("#mediaSocialOpen[data-admin-only]")).hasSize(1);
+        var socialForm = document.selectFirst("#mediaSocialModal form#mediaSocialForm");
+        assertThat(socialForm).isNotNull();
+        assertThat(socialForm.attr("action")).isEqualTo("/media/official/social/upload");
+        assertThat(socialForm.attr("enctype")).isEqualTo("multipart/form-data");
+        assertThat(socialForm.select("select[name=provider] option").eachAttr("value"))
+                .containsExactly("TIKTOK", "INSTAGRAM");
+        assertThat(socialForm.select("input[type=file][name=video], input[type=file][name=cover]")).hasSize(2);
+        assertThat(socialForm.select("textarea[name=description]")).hasSize(1);
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
         assertThat(document.select("#mediaPickModal #mediaPickCount[role=status][aria-live=polite] + #mediaPickConfirm"))
                 .hasSize(1);
@@ -376,43 +386,49 @@ class MediaArchiveControllerTest {
         assertThat(html).contains("출연하지 않은 멤버만 빼 주세요.");
     }
 
+    private static final String SOCIAL_VIDEO = "/uploads/videos/media-social/2026-12-21/" + "a".repeat(32) + ".webm";
+    private static final String SOCIAL_COVER = "/uploads/images/media-social/2026-12-21/" + "b".repeat(32) + ".jpg";
+
+    private static org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder socialUpload() {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/media/official/social/upload")
+                .file(new org.springframework.mock.web.MockMultipartFile("video", "clip.webm", "video/webm",
+                        new byte[]{0x1a, 0x45, (byte) 0xdf, (byte) 0xa3}))
+                .file(new org.springframework.mock.web.MockMultipartFile("cover", "cover.jpg", "image/jpeg",
+                        new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff}));
+    }
+
     @Test
-    void guestsCannotResolveOrRegisterSocialLinks() throws Exception {
+    void guestsCannotUploadSocialFiles() throws Exception {
         org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN)).when(aboutAdminAuth).requireAdmin(any(), any());
-        mvc.perform(post("/media/official/new").param("provider", "TIKTOK")
-                        .param("sourceUrl", "https://vm.tiktok.com/share/"))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(socialLinks);
+        mvc.perform(socialUpload().param("provider", "TIKTOK")).andExpect(status().isForbidden());
+        verifyNoInteractions(socialStorage);
         verify(media, never()).registerMedia(any(), any(), any());
     }
 
     @Test
-    void manualSocialRoutesUseTheStorageKeyAndBypassYoutube() throws Exception {
+    void uploadsFilesAndUsesTheStorageKeyWithoutYoutube() throws Exception {
         String key = "ig:Reel_1";
         String url = "https://www.instagram.com/reel/Reel_1/";
-        var provider = com.example.triplesweb.media.MediaProvider.INSTAGRAM;
-        var post = new com.example.triplesweb.media.SocialMediaLinks.Post(provider, "Reel_1", url);
-        when(socialLinks.resolve(provider, url)).thenReturn(post);
-        when(socialLinks.resolve(provider, "https://example.org")).thenThrow(new IllegalArgumentException("원본 주소를 확인해 주세요."));
-        var add = post("/media/official/new").param("provider", "INSTAGRAM").param("sourceUrl", url)
-                .param("title", "릴스 제목");
-        mvc.perform(add).andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/media/official?tab=shorts"));
-        mvc.perform(add.header("X-Requested-With", "XMLHttpRequest")).andExpect(status().isNoContent());
-        verify(media, org.mockito.Mockito.times(2)).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"),
-                org.mockito.ArgumentMatchers.argThat(form -> key.equals(form.getYoutubeId())
-                        && form.isSocial() && url.equals(form.getSourceUrl())), org.mockito.ArgumentMatchers.eq(""));
-        mvc.perform(post("/media/official/new").param("provider", "INSTAGRAM").param("sourceUrl", "https://example.org")
-                        .header("X-Requested-With", "XMLHttpRequest"))
-                .andExpect(status().isBadRequest()).andExpect(content().string("원본 주소를 확인해 주세요."));
-        org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.CONFLICT, "이미 등록된 영상입니다."))
-                .when(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"), any(), any());
-        mvc.perform(add).andExpect(status().isConflict());
-
-        when(media.updateDetails(key, null, null, "", "all", null, "새 제목", "0:30")).thenReturn(true);
-        mvc.perform(post("/media/official/{youtubeId}/edit", key).param("title", "새 제목").param("duration", "0:30")
+        when(socialStorage.saveWithMeta(any(), org.mockito.ArgumentMatchers.eq("media-social")))
+                .thenReturn(com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_VIDEO).build(),
+                        com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_COVER).build());
+        mvc.perform(socialUpload().param("provider", "INSTAGRAM").param("sourceUrl", url).param("title", "릴스 제목")
+                        .param("youtubeId", "abcdefghijk").param("videoUrl", "/uploads/videos/evil.mp4")
+                        .param("coverUrl", "/uploads/images/evil.jpg").param("providerPostId", "injected")
+                        .param("views", "99").param("tab", "mv"))
+                .andExpect(status().isNoContent());
+        verify(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"),
+                org.mockito.ArgumentMatchers.argThat(form -> form.getYoutubeId().matches("ig:[a-f0-9]{20}")
+                        && form.isSocial() && form.isAddFirst() && url.equals(form.getSourceUrl())
+                        && SOCIAL_VIDEO.equals(form.getVideoUrl()) && SOCIAL_COVER.equals(form.getCoverUrl())
+                        && form.getViews() == null && "shorts".equals(form.getTab())),
+                org.mockito.ArgumentMatchers.eq(""));
+        mvc.perform(post("/media/official/new").param("provider", "TIKTOK"))
+                .andExpect(status().isBadRequest()).andExpect(content().string(
+                        "릴스·TikTok은 「릴스·틱톡 업로드」 버튼으로 등록해 주세요."));
+        when(media.updateDetails(key, null, null, "", "all", null, "새 제목", null, "")).thenReturn(true);
+        mvc.perform(post("/media/official/{youtubeId}/edit", key).param("title", "새 제목").param("sourceUrl", "")
                         .header("X-Requested-With", "XMLHttpRequest"))
                 .andExpect(status().isNoContent());
         mvc.perform(post("/media/official/{youtubeId}/delete", key).header("X-Requested-With", "XMLHttpRequest"))
@@ -425,23 +441,58 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void rejectsInvalidProviderSourceAndMissingCoverBeforeStorage() throws Exception {
+        mvc.perform(socialUpload().param("provider", "YOUTUBE")).andExpect(status().isBadRequest());
+        mvc.perform(socialUpload().param("provider", "TIKTOK").param("sourceUrl", "https://instagram.com/reel/Abc"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/media/official/social/upload")
+                        .file(new org.springframework.mock.web.MockMultipartFile("video", "clip.webm", "video/webm",
+                                new byte[]{0x1a, 0x45, (byte) 0xdf, (byte) 0xa3}))
+                        .param("provider", "TIKTOK"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(socialStorage);
+    }
+
+    @Test
+    void removesSavedFilesWhenRegistrationFails() throws Exception {
+        when(socialStorage.saveWithMeta(any(), org.mockito.ArgumentMatchers.eq("media-social")))
+                .thenReturn(com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_VIDEO).build(),
+                        com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_COVER).build());
+        org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "이미 등록된 영상입니다."))
+                .when(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"), any(), any());
+        mvc.perform(socialUpload().param("provider", "TIKTOK")).andExpect(status().isConflict());
+        verify(socialStorage).deleteFile(SOCIAL_VIDEO);
+        verify(socialStorage).deleteFile(SOCIAL_COVER);
+    }
+
+    @Test
+    void removesVideoWhenSavingTheCoverFails() throws Exception {
+        when(socialStorage.saveWithMeta(any(), org.mockito.ArgumentMatchers.eq("media-social")))
+                .thenReturn(com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_VIDEO).build())
+                .thenThrow(new java.io.IOException("커버 저장 실패"));
+        mvc.perform(socialUpload().param("provider", "TIKTOK")).andExpect(status().isInternalServerError())
+                .andExpect(content().string("업로드를 저장하지 못했습니다. 다시 시도해 주세요."));
+        verify(socialStorage).deleteFile(SOCIAL_VIDEO);
+        verify(media, never()).registerMedia(any(), any(), any());
+    }
+
+    @Test
     void socialDetailAndPickCatalogExposeTheSourceWithoutYoutubeMarkup() throws Exception {
         String key = "ig:Reel_1";
         String url = "https://www.instagram.com/reel/Reel_1/";
         var reel = MediaDto.builder().id(91L).youtubeId(key).tab("shorts").title("릴스")
                 .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM)
-                .providerPostId("Reel_1").sourceUrl(url).build();
+                .providerPostId("Reel_1").sourceUrl(url).videoUrl(SOCIAL_VIDEO).coverUrl(SOCIAL_COVER).build();
         when(media.findOne(MediaTab.MV, key)).thenReturn(java.util.Optional.of(reel));
         when(media.findOne(MediaTab.SHORTS, key)).thenReturn(java.util.Optional.of(reel));
-        when(socialLinks.instagramEmbeddable(url)).thenReturn(true);
         when(media.listAll()).thenReturn(List.of(reel, video(1, "mv", "유튜브", "2:00", "2026-12-20")));
         String html = mvc.perform(get("/media/official/{youtubeId}", key)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(Jsoup.parse(html).select("[data-social-detail] a").attr("href")).isEqualTo(url);
         assertThat(Jsoup.parse(html).select("iframe")).isEmpty();
-        mvc.perform(get("/api/media/official/social/{id}/embed", key))
-                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.available").value(true));
+        assertThat(Jsoup.parse(html).select("[data-social-detail] video").attr("poster")).isEqualTo(SOCIAL_COVER);
+        assertThat(Jsoup.parse(html).select("[data-social-detail] video").attr("src")).isEqualTo(SOCIAL_VIDEO);
         mvc.perform(get("/api/media/official/pick-catalog").param("includeShorts", "true"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].youtubeId").value(key))
                 .andExpect(jsonPath("$[0].social").value(true))
@@ -465,9 +516,23 @@ class MediaArchiveControllerTest {
         mvc.perform(post("/media/official/new").param("youtubeId", url).param("title", url)
                         .param("tab", "behind").header("X-Requested-With", "XMLHttpRequest"))
                 .andExpect(status().isNoContent());
-        verify(media).registerMedia(org.mockito.ArgumentMatchers.eq("behind"),
-                org.mockito.ArgumentMatchers.argThat(form -> id.equals(form.getYoutubeId()) && "새 제목".equals(form.getTitle())),
-                org.mockito.ArgumentMatchers.eq(""));
+        mvc.perform(post("/media/official/new").param("youtubeId", id).param("title", "경로 주입")
+                        .param("tab", "behind").param("videoUrl", "/uploads/videos/evil.mp4")
+                        .param("coverUrl", "/uploads/images/evil.jpg").param("providerPostId", "injected")
+                        .param("sourceUrl", "https://evil.test/x")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        var forms = org.mockito.ArgumentCaptor.forClass(MediaDto.class);
+        verify(media, org.mockito.Mockito.times(2)).registerMedia(
+                org.mockito.ArgumentMatchers.eq("behind"), forms.capture(), org.mockito.ArgumentMatchers.eq(""));
+        assertThat(forms.getAllValues().get(0).getYoutubeId()).isEqualTo(id);
+        assertThat(forms.getAllValues().get(0).getTitle()).isEqualTo("새 제목");
+        MediaDto injected = forms.getAllValues().get(1);
+        assertThat(injected.getYoutubeId()).isEqualTo(id);
+        assertThat(injected.getVideoUrl()).isNull();
+        assertThat(injected.getCoverUrl()).isNull();
+        assertThat(injected.getProviderPostId()).isNull();
+        assertThat(injected.getSourceUrl()).isNull();
         when(media.updateDetails(id, null, null, "", "behind", null, "새 제목")).thenReturn(true);
         mvc.perform(post("/media/official/" + id + "/edit").param("title", url).param("tab", "behind")
                         .header("X-Requested-With", "XMLHttpRequest"))

@@ -61,7 +61,7 @@ class MediaCatalogQueryTest {
 
         List<Object[]> rows = media.findCatalogRows();
         assertThat(rows).hasSize(2);
-        assertThat(rows).allSatisfy(row -> assertThat(row).hasSize(14));
+        assertThat(rows).allSatisfy(row -> assertThat(row).hasSize(16));
         assertThat(rows).extracting(row -> row[1]).containsExactlyInAnyOrder("abcdefghijk", "lmnopqrstuv");
         assertThat(rows).filteredOn(row -> "abcdefghijk".equals(row[1]))
                 .singleElement()
@@ -73,6 +73,8 @@ class MediaCatalogQueryTest {
                             .isEqualTo(LocalDate.of(2024, 5, 6));
                     assertThat(row[7]).isEqualTo("channel");
                     assertThat(row[8]).isEqualTo("live");
+                    assertThat(row[14]).isNull();
+                    assertThat(row[15]).isNull();
                 });
         assertThat(rows).filteredOn(row -> "lmnopqrstuv".equals(row[1]))
                 .singleElement()

@@ -111,7 +111,9 @@
 
 ### TikTok·Instagram 릴스 수동 등록
 
-- 관리자 「미디어 추가」에서만 등록합니다. 자동 업로드·조회수 갱신·멤버 추정은 소셜 행을 갱신하거나 외부 API로 조회하지 않습니다. 소셜 여부는 `provider_post_id IS NOT NULL`로 판단합니다.
+- 관리자 「릴스·틱톡 업로드」에서 영상과 커버 파일을 등록합니다. 원본 링크는 선택 사항입니다. 자동 업로드·조회수 갱신·멤버 추정은 소셜 행을 갱신하거나 외부 API로 조회하지 않습니다. 소셜 여부는 `provider_post_id IS NOT NULL`로 판단합니다.
+- 영상은 MP4·M4V·MOV·WebM, 최대 500MB이고 커버는 JPEG·PNG·WebP, 최대 10MB입니다. 앱의 Spring 멀티파트 한도는 이보다 큽니다. Cloudflare 등 앞단 프록시의 업로드 한도는 이 작업에서 확인하지 못했습니다. MOV·M4V는 브라우저에 따라 재생되지 않을 수 있습니다.
+- 소셜 행을 삭제하면 DB 행을 지운 뒤 커밋이 끝난 다음에 `/uploads/videos/media-social/`·`/uploads/images/media-social/` 아래 파일만 지웁니다. 소셜 삭제는 YouTube 재등록 방지 기록(`media_removal`)을 남기지 않습니다.
 - 운영에서는 과거 Hibernate `update`로 기존 YouTube 행의 `provider`가 `INSTAGRAM`으로 채워졌습니다. `provider_post_id`가 NULL이면 YouTube로 처리하며, 사용자가 요청할 때만 값을 정규화합니다.
 - 소셜 행의 `youtube_id`에는 TikTok의 `tt:`, Instagram의 `ig:` 접두사가 붙은 보관 키를 저장합니다.
 

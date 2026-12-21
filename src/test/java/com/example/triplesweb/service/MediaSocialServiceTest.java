@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
         "spring.jpa.properties.hibernate.session_factory.statement_inspector=com.example.triplesweb.service.MediaSocialServiceTest$Statements"
 })
 @ActiveProfiles("test")
-@Import({MediaService.class, MediaCatalogCache.class})
+@Import({MediaService.class, MediaCatalogCache.class, SocialMediaUploadFiles.class})
 class MediaSocialServiceTest {
     public static class Statements implements StatementInspector {
         private static final ThreadLocal<List<String>> CAPTURED = new ThreadLocal<>();
@@ -65,6 +65,7 @@ class MediaSocialServiceTest {
     @MockitoBean YoutubeDataApiClient youtube;
     @MockitoBean YoutubeOembedClient oembed;
     @MockitoBean MediaNavService nav;
+    @MockitoBean FileStorageService storage;
 
     @BeforeEach
     void setup() {
@@ -85,6 +86,8 @@ class MediaSocialServiceTest {
         assertThat(row.getProvider()).isEqualTo(provider);
         assertThat(row.getProviderPostId()).isEqualTo(form.getProviderPostId());
         assertThat(row.getSourceUrl()).isEqualTo(form.getSourceUrl());
+        assertThat(row.getVideoUrl()).isEqualTo(form.getVideoUrl());
+        assertThat(row.getCoverUrl()).isEqualTo(form.getCoverUrl());
         assertThat(row.getTab()).isEqualTo("shorts");
         assertThat(row.isAdminClassified()).isTrue();
         assertThat(row.isCuratedTab()).isFalse();
@@ -120,7 +123,10 @@ class MediaSocialServiceTest {
         assertThat(detail.getDuration()).isEqualTo("2:05");
         assertThat(detail.getSubsection()).isEqualTo("challenge");
         assertThat(detail.getArtistNames()).isEqualTo(artist.getName());
-        assertThat(service.catalogByYoutubeId(List.of(key))).containsKey(key);
+        assertThat(service.catalogByYoutubeId(List.of(key)).get(key)).satisfies(catalog -> {
+            assertThat(catalog.getVideoUrl()).isEqualTo(form.getVideoUrl());
+            assertThat(catalog.getCoverUrl()).isEqualTo(form.getCoverUrl());
+        });
         assertThat(service.remove(key)).isTrue();
         assertThat(service.remove(key)).isFalse();
         assertThat(removals.existsById(key)).isFalse();
@@ -200,14 +206,54 @@ class MediaSocialServiceTest {
         assertThat(video.getProvider()).isEqualTo(MediaProvider.YOUTUBE);
         assertThat(video.getProviderLabel()).isEqualTo("YouTube");
         assertThat(video.getViews()).isEqualTo(100L);
+        assertThat(video.getVideoUrl()).isNull();
+        assertThat(video.getCoverUrl()).isNull();
     }
 
     private static MediaDto form(MediaProvider provider) {
-        var post = SocialMediaLinks.canonicalPost(provider, provider == MediaProvider.TIKTOK
-                ? "https://www.tiktok.com/@test/video/123"
-                : "https://www.instagram.com/reel/Short_1/");
-        return MediaDto.builder().provider(provider).providerPostId(post.id())
-                .sourceUrl(post.url()).youtubeId(post.storageKey()).title("제목").addFirst(false).build();
+        String token = SocialMediaLinks.newToken();
+        return MediaDto.builder().provider(provider).providerPostId(token)
+                .sourceUrl(provider == MediaProvider.TIKTOK ? "https://www.tiktok.com/@test/video/123"
+                        : "https://www.instagram.com/reel/Short_1/")
+                .youtubeId(SocialMediaLinks.storageKey(provider, token))
+                .videoUrl("/uploads/videos/media-social/2026-12-21/" + "a".repeat(32) + ".mp4")
+                .coverUrl("/uploads/images/media-social/2026-12-21/" + "b".repeat(32) + ".jpg")
+                .title("제목").addFirst(false).build();
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(propagation =
+            org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void deletesOwnedFilesAfterCommitEvenIfOneRemovalFails() {
+        MediaDto form = form(MediaProvider.TIKTOK);
+        service.registerMedia("shorts", form, "");
+        when(storage.deleteFile(form.getVideoUrl())).thenThrow(new IllegalStateException("저장소 오류"));
+        assertThat(service.remove(form.getYoutubeId())).isTrue();
+        assertThat(media.findByYoutubeIdIgnoreCase(form.getYoutubeId())).isEmpty();
+        org.mockito.Mockito.verify(storage).deleteFile(form.getVideoUrl());
+        org.mockito.Mockito.verify(storage).deleteFile(form.getCoverUrl());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(propagation =
+            org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void skipsDeletingSocialFilesOutsideTheUploadDirectories() {
+        MediaDto form = form(MediaProvider.TIKTOK);
+        service.registerMedia("shorts", form, "");
+        var row = media.findByYoutubeIdIgnoreCase(form.getYoutubeId()).orElseThrow();
+        row.setVideoUrl("/uploads/videos/archive/secret.mp4");
+        row.setCoverUrl("/uploads/images/archive/secret.jpg");
+        media.saveAndFlush(row);
+        assertThat(service.remove(form.getYoutubeId())).isTrue();
+        org.mockito.Mockito.verify(storage, org.mockito.Mockito.never()).deleteFile("/uploads/videos/archive/secret.mp4");
+        org.mockito.Mockito.verify(storage, org.mockito.Mockito.never()).deleteFile("/uploads/images/archive/secret.jpg");
+    }
+
+    @Test
+    void permitsSameTitleForSeparateUploads() {
+        service.registerMedia("shorts", form(MediaProvider.TIKTOK), "");
+        service.registerMedia("shorts", form(MediaProvider.TIKTOK), "");
+        assertThat(media.count()).isEqualTo(2);
     }
 
     private Artist artist() {

@@ -61,15 +61,17 @@ class MediaCastControllerTest {
     @Test
     void socialPostsAreExcludedFromCastListingAndYoutubeLookup() throws Exception {
         Cookie admin = login();
-        media.save(Media.builder().youtubeId("tt:123").providerPostId("123")
+        media.save(Media.builder().youtubeId("tt:abcdef0123456789abcd").providerPostId("abcdef0123456789abcd")
                 .provider(com.example.triplesweb.media.MediaProvider.TIKTOK)
                 .sourceUrl("https://www.tiktok.com/@test/video/123")
+                .videoUrl("/uploads/videos/media-social/2026-12-21/" + "a".repeat(32) + ".webm")
+                .coverUrl("/uploads/images/media-social/2026-12-21/" + "b".repeat(32) + ".jpg")
                 .tab("shorts").mediaTitle("socialcast 김나경").mediaDur("").adminClassified(true).build());
         cache.evict();
         mvc.perform(get(API + "/list").cookie(admin).param("q", "socialcast"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         mvc.perform(post(API + "/youtube").cookie(admin).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("[\"tt:123\"]"))
+                        .contentType(MediaType.APPLICATION_JSON).content("[\"tt:abcdef0123456789abcd\"]"))
                 .andExpect(status().isBadRequest());
         verify(youtube, never()).castSnippets(any());
     }
@@ -169,6 +171,9 @@ class MediaCastControllerTest {
         Cookie admin = login();
         Media row = media.save(video("ctrlcast010", "ctrlcast 교체"));
         cache.evict();
+        mvc.perform(get(API + "/list").cookie(admin).param("q", "ctrlcast010"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].state").value("unmatched"));
         String revision = cache.revision();
         mvc.perform(post(API).cookie(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("""
                         [{"youtubeId":"ctrlcast010","names":[" 김나경 ","가짜"],"before":[]}]
@@ -187,6 +192,11 @@ class MediaCastControllerTest {
         assertThat(stored.isAdminClassified()).isEqualTo(row.isAdminClassified());
         assertThat(stored.getVersion()).isEqualTo(row.getVersion());
         assertThat(cache.revision()).isNotEqualTo(revision);
+        mvc.perform(get(API + "/list").cookie(admin).param("q", "ctrlcast010"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].youtubeId").value("ctrlcast010"))
+                .andExpect(jsonPath("$.items[0].state").value("saved"))
+                .andExpect(jsonPath("$.items[0].before[0]").value("김나경"));
         mvc.perform(post(API).cookie(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("""
                         [{"youtubeId":"ctrlcast010","names":["김채연"],"before":[]}]
                         """))

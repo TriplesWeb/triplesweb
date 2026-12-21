@@ -34,7 +34,7 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @Query("""
             select m.id, m.youtubeId, m.tab, m.mediaTitle, m.mediaDur, m.viewCount,
                    m.publishedOn, m.channelId, m.subsection, a.name, m.adminClassified,
-                   m.provider, m.providerPostId, m.sourceUrl
+                   m.provider, m.providerPostId, m.sourceUrl, m.videoUrl, m.coverUrl
             from Media m left join m.artists a
             order by m.sortOrder asc, m.id asc
             """)
