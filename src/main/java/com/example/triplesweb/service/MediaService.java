@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.text.NumberFormat;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -345,6 +346,9 @@ public class MediaService {
         String title = socialTitle(dto.getTitle());
         String duration = socialDuration(dto.getDuration());
         LocalDate date = socialDate(dto.getPublishedOn());
+        if (date == null) {
+            date = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        }
         String subsection = socialSubsection(dto.getSubsection());
         if (mediaRepository.findByProviderAndProviderPostId(dto.getProvider(), token).isPresent()
                 || mediaRepository.findByYoutubeIdIgnoreCase(dto.getYoutubeId()).isPresent()) {

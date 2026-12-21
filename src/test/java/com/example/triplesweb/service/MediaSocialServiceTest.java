@@ -11,6 +11,7 @@ import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.repository.MediaRepository;
+import com.example.triplesweb.util.MediaOrdering;
 import jakarta.persistence.EntityManager;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -134,6 +136,44 @@ class MediaSocialServiceTest {
     }
 
     @Test
+    void defaultsBlankUploadDateToTodayInSeoulAndSortsItFirst() {
+        MediaDto older = form(MediaProvider.TIKTOK);
+        older.setPublishedOn("2020-01-01");
+        service.registerMedia("shorts", older, "");
+
+        MediaDto latest = form(MediaProvider.INSTAGRAM);
+        latest.setPublishedOn(" ");
+        ZoneId seoul = ZoneId.of("Asia/Seoul");
+        LocalDate before = LocalDate.now(seoul);
+        service.registerMedia("shorts", latest, "");
+        LocalDate after = LocalDate.now(seoul);
+        em.clear();
+
+        assertThat(media.findByYoutubeIdIgnoreCase(latest.getYoutubeId()).orElseThrow().getPublishedOn())
+                .isIn(before, after);
+        var listing = new ArrayList<>(service.allByTab("shorts"));
+        MediaOrdering.sort(listing, "latest");
+        assertThat(listing).extracting(MediaDto::getYoutubeId)
+                .containsExactly(latest.getYoutubeId(), older.getYoutubeId());
+    }
+
+    @Test
+    void preservesExplicitUploadDateAndLetsAnEditClearIt() {
+        MediaDto form = form(MediaProvider.TIKTOK);
+        form.setPublishedOn("2026-02-28");
+        service.registerMedia("shorts", form, "");
+        em.clear();
+
+        String key = form.getYoutubeId();
+        assertThat(media.findByYoutubeIdIgnoreCase(key).orElseThrow().getPublishedOn())
+                .isEqualTo(LocalDate.of(2026, 2, 28));
+        assertThat(service.updateDetails(key, null, "", "", "shorts", null)).isTrue();
+        em.flush();
+        em.clear();
+        assertThat(media.findByYoutubeIdIgnoreCase(key).orElseThrow().getPublishedOn()).isNull();
+    }
+
+    @Test
     void validatesManualFieldsAndTheCanonicalKey() {
         MediaDto form = form(MediaProvider.TIKTOK);
         when(nav.hasTab("shorts")).thenReturn(false);
@@ -148,7 +188,10 @@ class MediaSocialServiceTest {
         assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", form, ""));
         form.setDuration("2:00");
         form.setPublishedOn("2026-02-30");
-        assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", form, ""));
+        assertThatExceptionOfType(ResponseStatusException.class)
+                .isThrownBy(() -> service.registerMedia("shorts", form, ""))
+                .satisfies(ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST))
+                .withMessageContaining("공개일을 확인해 주세요.");
         form.setPublishedOn("2026-02-28");
         form.setSubsection("challenge,invalid");
         assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", form, ""));

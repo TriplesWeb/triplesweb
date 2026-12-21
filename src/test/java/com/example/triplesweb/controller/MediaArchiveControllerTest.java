@@ -303,6 +303,7 @@ class MediaArchiveControllerTest {
                 .containsExactly("TIKTOK", "INSTAGRAM");
         assertThat(socialForm.select("input[type=file][name=video], input[type=file][name=cover]")).hasSize(2);
         assertThat(socialForm.select("textarea[name=description]")).hasSize(1);
+        assertThat(socialForm.select("label.ar-date-field").eachText()).containsExactly("공개일 (비우면 오늘)");
         assertThat(document.select("#mediaPickModal #mediaPickConfirm").text()).isEqualTo("선택 완료");
         assertThat(document.select("#mediaPickModal #mediaPickCount[role=status][aria-live=polite] + #mediaPickConfirm"))
                 .hasSize(1);

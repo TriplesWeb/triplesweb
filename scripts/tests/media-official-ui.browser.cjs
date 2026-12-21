@@ -1380,6 +1380,8 @@ async function verifySocialMedia(browser, artifactDir) {
     await page.keyboard.press('Escape');
     await page.locator('#mediaSocialOpen').click();
     const social = page.locator('#mediaSocialForm');
+    const dateLabel = social.locator('label.ar-date-field');
+    assert.match((await dateLabel.textContent()).trim(), /^공개일 \(비우면 오늘\)/);
     await social.locator('[name=title]').fill('직접 등록한 틱톡');
     await social.locator('[name=video]').setInputFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: clip });
     try {
@@ -1398,7 +1400,7 @@ async function verifySocialMedia(browser, artifactDir) {
       await page.setViewportSize({ width, height: 844 });
       assert.equal(await social.evaluate(form => form.scrollWidth <= form.clientWidth), true, 'upload at ' + width);
       if (width <= 390) {
-        await social.locator('.ar-cover-stage').evaluate(stage => stage.scrollIntoView({ block: 'center' }));
+        await dateLabel.evaluate(label => label.scrollIntoView({ block: 'center' }));
         await page.screenshot({ path: path.join(artifactDir, 'social-upload-' + width + '.png') });
       }
     }
