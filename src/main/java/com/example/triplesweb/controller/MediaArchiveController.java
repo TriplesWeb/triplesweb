@@ -224,7 +224,7 @@ public class MediaArchiveController {
             longForm = new ArrayList<>();
             shortForm = new ArrayList<>();
             for (MediaDto video : filtered) {
-                if (shortForm(video) && !(all && video.isSocial())) shortForm.add(video);
+                if (shortForm(video)) shortForm.add(video);
                 else longForm.add(video);
             }
         }
@@ -502,11 +502,12 @@ public class MediaArchiveController {
         MediaDto video = media.findOne(MediaTab.MV, youtubeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "영상이 없습니다."));
         MediaTab videoTab = MediaTab.from(video.getTab());
-        String detailTab = video.isSocial() ? video.getTab() : videoTab.getKey();
-        String detailLabel = video.isSocial() ? visibleTabs().stream()
+        String detailTab = video.isSocial() && !blank(video.getTab()) ? video.getTab() : videoTab.getKey();
+        boolean legacyCustomTab = video.isSocial() && !videoTab.getKey().equals(detailTab);
+        String detailLabel = legacyCustomTab ? visibleTabs().stream()
                 .filter(def -> def.key().equals(detailTab)).map(MediaNavService.TabDef::label)
                 .findFirst().orElse(videoTab.getKor()) : videoTab.getKor();
-        List<MediaDto> relatedVideos = video.isSocial() && !videoTab.getKey().equals(detailTab)
+        List<MediaDto> relatedVideos = legacyCustomTab
                 ? media.allByTab(detailTab).stream().filter(row -> !youtubeId.equalsIgnoreCase(row.getYoutubeId()))
                         .limit(8).toList()
                 : media.related(videoTab, youtubeId, 8);
@@ -646,7 +647,11 @@ public class MediaArchiveController {
         form.setViewCountFmt(null);
         String tab = form.getTab() == null || form.getTab().isBlank()
                 ? MediaTab.SHORTS.getKey() : form.getTab().strip().toLowerCase(Locale.ROOT);
+        if (!MediaTab.SHORTS.getKey().equals(tab)) {
+            return invalidMedia("릴스·틱톡은 Shorts & 릴스 탭에만 올릴 수 있습니다.");
+        }
         form.setTab(tab);
+        form.setDescription(null);
         if (binding.hasErrors() || !SocialMediaLinks.supports(form.getProvider())) {
             return invalidMedia("TikTok 또는 Instagram 릴스를 선택해 주세요.");
         }
@@ -889,7 +894,7 @@ public class MediaArchiveController {
         List<MediaDto> longForm = new ArrayList<>();
         List<MediaDto> shortForm = new ArrayList<>();
         for (MediaDto video : filtered) {
-            if (shortForm(video) && !(all && video.isSocial())) shortForm.add(video);
+            if (shortForm(video)) shortForm.add(video);
             else longForm.add(video);
         }
         SortedSplit built = new SortedSplit(source, List.copyOf(longForm), List.copyOf(shortForm));
@@ -1205,7 +1210,6 @@ public class MediaArchiveController {
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(tabLink("전체", "/media/official?tab=all", "all".equals(tab), null));
         List<Map<String, Object>> formTabs = new ArrayList<>();
-        List<Map<String, Object>> socialTabs = new ArrayList<>();
         Map<String, List<Map<String, String>>> choices = new LinkedHashMap<>();
         for (MediaNavService.TabDef def : defs) {
             boolean active = def.key().equals(tab);
@@ -1240,16 +1244,12 @@ public class MediaArchiveController {
             option.put("key", def.key());
             option.put("label", def.label());
             option.put("color", def.color());
-            Map<String, Object> socialOption = new LinkedHashMap<>(option);
-            if (MediaTab.SHORTS.getKey().equals(def.key())) socialOption.put("selected", true);
-            socialTabs.add(socialOption);
             if (selectedTab) option.put("selected", true);
             formTabs.add(option);
             items.add(item);
         }
         model.addAttribute("navItems", items);
         model.addAttribute("formTabs", formTabs);
-        model.addAttribute("socialTabs", socialTabs);
         try {
             model.addAttribute("mediaNavChoicesJson", objectMapper.writeValueAsString(choices).replace("<", "\\u003c"));
         } catch (JsonProcessingException ex) {

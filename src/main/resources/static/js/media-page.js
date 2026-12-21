@@ -988,7 +988,7 @@
                 const key = new URL(link.getAttribute('href'), location.href).searchParams.get('tab') || '';
                 return key && key !== 'all' ? [{ key, label: link.textContent.trim(), color: link.dataset.mediaColor }] : [];
             });
-            ['mediaAddTab', 'mediaEditTab', 'mediaPickTab', 'mediaSocialTab'].forEach((id) => {
+            ['mediaAddTab', 'mediaEditTab', 'mediaPickTab'].forEach((id) => {
                 const select = document.getElementById(id);
                 if (!select) return;
                 const current = select.value;
@@ -1004,12 +1004,10 @@
                     option.value = tab.key;
                     option.textContent = tab.label;
                     if (tab.color) option.dataset.mediaColor = tab.color;
-                    if (id === 'mediaSocialTab' && tab.key === 'shorts') option.defaultSelected = true;
                     select.append(option);
                 });
                 const values = [...select.options].map((option) => option.value);
-                const fallback = id === 'mediaSocialTab' && values.includes('shorts') ? 'shorts' : values[0];
-                select.value = values.includes(current) ? current : (fallback || '');
+                select.value = values.includes(current) ? current : (values[0] || '');
                 select.dispatchEvent(new Event('media-options'));
             });
             ['mediaAddForm', 'mediaEditForm', 'mediaSocialForm'].forEach((id) => {
@@ -3674,9 +3672,6 @@
         paintEditedKind();
     });
     document.getElementById('mediaEditSub')?.addEventListener('change', paintEditedKind);
-    document.getElementById('mediaSocialTab')?.addEventListener('change', (event) => {
-        syncSubsectionField(event.target.form, '');
-    });
 
     function openAddModal() {
         const dialog = document.getElementById('mediaAddModal');
@@ -3689,9 +3684,6 @@
     window.MediaSocialUpload?.bind({
         authorize: authHeaders,
         resetClassification(form) {
-            const tab = form.elements.tab;
-            tab.value = 'shorts';
-            if (tab.selectedIndex === -1) tab.selectedIndex = 0;
             syncSubsectionField(form, '');
         },
         open(dialog, form) {
@@ -3700,11 +3692,11 @@
         },
         close: closeArDialog,
         status: formStatus,
-        async saved(tab) {
+        async saved() {
             const current = form?.elements.namedItem('tab')?.value
-                || new URLSearchParams(location.search).get('tab');
-            if (current === tab || current === 'all') await refreshSavedMedia?.();
-            else location.assign('/media/official?tab=' + encodeURIComponent(tab));
+                || new URLSearchParams(location.search).get('tab') || 'all';
+            if (current === 'shorts' || current === 'all') await refreshSavedMedia?.();
+            else location.assign('/media/official?tab=shorts');
         }
     });
 

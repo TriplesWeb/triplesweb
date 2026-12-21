@@ -73,12 +73,12 @@ class MediaClassificationDryRunTest {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("decision", decision);
             if (decision == MediaShortsPolicy.Decision.ACCEPTED) {
-                var cast = MediaChannelSyncService.resolveCast(video, artists,
-                        MediaGroupMentions.membersIn(video.title(), video.description(), units));
+                var groupMembers = MediaGroupMentions.membersIn(video.title(), video.description(), units);
+                var cast = MediaChannelSyncService.resolveCast(video, artists, groupMembers);
                 result.put("cast", cast.stream().map(Artist::getName).toList());
                 result.put("destination", rules.place(new MediaUploadPlacement.Upload(video.title(), video.description(),
                         channel, policy.officialChannel(channel), portrait, playlist.contains(video.id()),
-                        MediaChannelSyncService.placementCastSize(video, artists, cast))));
+                        MediaChannelSyncService.placementCastSize(video, artists, cast, groupMembers))));
             }
             output.put(video.id(), result);
         }

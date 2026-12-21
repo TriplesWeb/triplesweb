@@ -303,12 +303,10 @@ class MediaArchiveControllerTest {
         assertThat(socialForm.select("select[name=provider] option").eachAttr("value"))
                 .containsExactly("TIKTOK", "INSTAGRAM");
         assertThat(socialForm.select("input[type=file][name=video], input[type=file][name=cover]")).hasSize(2);
-        assertThat(socialForm.select("textarea[name=description]")).hasSize(1);
+        assertThat(socialForm.select("textarea[name=description]")).isEmpty();
         assertThat(socialForm.select("label.ar-date-field").eachText()).containsExactly("공개일 (비우면 오늘)");
-        assertThat(socialForm.select("select#mediaSocialTab[name=tab] option").eachAttr("value"))
-                .containsExactlyElementsOf(document.select("#mediaAddTab option").eachAttr("value"));
-        assertThat(socialForm.select("#mediaSocialTab option[selected]").eachAttr("value")).containsExactly("shorts");
-        assertThat(socialForm.select("input[type=hidden][name=tab]")).isEmpty();
+        assertThat(socialForm.select("select[name=tab]")).isEmpty();
+        assertThat(socialForm.select("input[type=hidden][name=tab]").eachAttr("value")).containsExactly("shorts");
         assertThat(socialForm.select("label:has(#mediaSocialSub)").text()).startsWith("하위 탭");
         assertThat(socialForm.select("#mediaSocialSub, #media-social-picker, [data-artist-inputs]"))
                 .extracting(node -> node.id()).containsExactly("mediaSocialSub", "media-social-picker", "");
@@ -384,8 +382,7 @@ class MediaArchiveControllerTest {
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select("#mediaAddTab option").eachText()).containsExactly("직캠", "무대");
         assertThat(document.select("#mediaEditTab option").eachText()).containsExactly("직캠", "무대");
-        assertThat(document.select("#mediaSocialTab option").eachText()).containsExactly("직캠", "무대");
-        assertThat(document.select("#mediaSocialTab option[selected]")).isEmpty();
+        assertThat(document.select("#mediaSocialForm select[name=tab]")).isEmpty();
         assertThat(document.select("#mediaPickTab option").eachText()).containsExactly("전체", "직캠", "무대");
         assertThat(document.select("#mediaAddSub option").eachText()).containsExactly("전체");
         assertThat(document.select("#mediaEditSub option").eachText()).containsExactly("전체");
@@ -430,15 +427,16 @@ class MediaArchiveControllerTest {
         mvc.perform(socialUpload().param("provider", "INSTAGRAM").param("sourceUrl", url).param("title", "릴스 제목")
                         .param("youtubeId", "abcdefghijk").param("videoUrl", "/uploads/videos/evil.mp4")
                         .param("coverUrl", "/uploads/images/evil.jpg").param("providerPostId", "injected")
-                        .param("views", "99").param("tab", " MV ").param("subsection", "teaser")
+                        .param("views", "99").param("tab", " shorts ").param("subsection", "challenge")
+                        .param("description", "이 설명은 저장하지 않음")
                         .param("artistNames", "코토네"))
                 .andExpect(status().isNoContent());
-        verify(media).registerMedia(org.mockito.ArgumentMatchers.eq("mv"),
+        verify(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"),
                 org.mockito.ArgumentMatchers.argThat(form -> form.getYoutubeId().matches("ig:[a-f0-9]{20}")
                         && form.isSocial() && form.isAddFirst() && url.equals(form.getSourceUrl())
                         && SOCIAL_VIDEO.equals(form.getVideoUrl()) && SOCIAL_COVER.equals(form.getCoverUrl())
-                        && form.getViews() == null && "mv".equals(form.getTab())
-                        && "teaser".equals(form.getSubsection())),
+                        && form.getViews() == null && "shorts".equals(form.getTab())
+                        && form.getDescription() == null && "challenge".equals(form.getSubsection())),
                 org.mockito.ArgumentMatchers.eq("코토네"));
         mvc.perform(post("/media/official/new").param("provider", "TIKTOK"))
                 .andExpect(status().isBadRequest()).andExpect(content().string(
@@ -483,25 +481,46 @@ class MediaArchiveControllerTest {
     }
 
     @Test
-    void exposesTabValidationFailuresFromRegistration() throws Exception {
+    void rejectsOtherUploadTabsBeforeSavingFiles() throws Exception {
+        mvc.perform(socialUpload().param("provider", "TIKTOK").param("tab", "mv"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string("릴스·틱톡은 Shorts & 릴스 탭에만 올릴 수 있습니다."));
+        mvc.perform(socialUpload().param("provider", "TIKTOK").param("tab", "ALL"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string("릴스·틱톡은 Shorts & 릴스 탭에만 올릴 수 있습니다."));
+        verifyNoInteractions(socialStorage);
+        when(socialStorage.saveWithMeta(any(), org.mockito.ArgumentMatchers.eq("media-social")))
+                .thenReturn(com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_VIDEO).build(),
+                        com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_COVER).build());
+        mvc.perform(socialUpload().param("provider", "TIKTOK").param("title", "대문자 탭")
+                        .param("tab", "SHORTS").param("subsection", "challenge"))
+                .andExpect(status().isNoContent());
+        verify(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"), any(), any());
+    }
+
+    @Test
+    void exposesSubsectionValidationFailuresFromRegistration() throws Exception {
         when(socialStorage.saveWithMeta(any(), org.mockito.ArgumentMatchers.eq("media-social")))
                 .thenReturn(com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_VIDEO).build(),
                         com.example.triplesweb.entity.SavedMeta.builder().url(SOCIAL_COVER).build());
         org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.BAD_REQUEST, "선택한 탭을 확인해 주세요."))
-                .when(media).registerMedia(org.mockito.ArgumentMatchers.eq("unknown"), any(), any());
-        mvc.perform(socialUpload().param("provider", "TIKTOK").param("tab", "unknown"))
-                .andExpect(status().isBadRequest()).andExpect(content().string("선택한 탭을 확인해 주세요."));
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "선택한 하위 탭을 다시 확인해 주세요."))
+                .when(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"), any(), any());
+        mvc.perform(socialUpload().param("provider", "TIKTOK").param("subsection", "teaser"))
+                .andExpect(status().isBadRequest()).andExpect(content().string("선택한 하위 탭을 다시 확인해 주세요."));
+        verify(socialStorage).deleteFile(SOCIAL_VIDEO);
+        verify(socialStorage).deleteFile(SOCIAL_COVER);
     }
 
     @Test
-    void placesSocialCardsInTheirSelectedTabsAndOnceInAll() throws Exception {
+    void placesNewSocialCardsInTheShortsPreviewAndFiltersBySubsection() throws Exception {
         MediaDto mv = video(91, "mv", "뮤비 릴스", "0:20", "2026-12-20");
         MediaDto shorts = video(92, "shorts", "쇼츠 릴스", "0:20", "2026-12-19");
         for (MediaDto item : List.of(mv, shorts)) {
             item.setProvider(com.example.triplesweb.media.MediaProvider.INSTAGRAM);
             item.setProviderPostId("reel" + item.getId());
         }
+        shorts.setSubsection("challenge");
         when(media.listAll()).thenReturn(List.of(mv, shorts));
         when(media.allByTab("mv")).thenReturn(List.of(mv));
         when(media.allByTab("shorts")).thenReturn(List.of(shorts));
@@ -513,12 +532,27 @@ class MediaArchiveControllerTest {
         assertThat(shortsPage.select(".media-shorts .media-short__caption strong").eachText()).containsExactly("쇼츠 릴스");
         var allPage = Jsoup.parse(mvc.perform(get("/media/official").param("tab", "all"))
                 .andReturn().getResponse().getContentAsString());
-        assertThat(allPage.select(".media-archive .media-card__title").eachText())
-                .containsExactlyInAnyOrder("뮤비 릴스", "쇼츠 릴스");
-        assertThat(allPage.select(".media-short__caption strong")).isEmpty();
-        var legacyPage = Jsoup.parse(mvc.perform(get("/media/official").param("tab", "all").param("kind", "shorts"))
+        assertThat(allPage.select(".media-archive .media-card__title").eachText()).containsExactly("뮤비 릴스");
+        assertThat(allPage.select(".media-shorts.is-preview .media-short__caption strong").eachText())
+                .containsExactly("쇼츠 릴스");
+        var searchPage = Jsoup.parse(mvc.perform(get("/media/official").param("q", "쇼츠"))
                 .andReturn().getResponse().getContentAsString());
-        assertThat(legacyPage.select(".media-card__title, .media-short__caption strong")).isEmpty();
+        assertThat(searchPage.select(".media-archive .media-card__title")).isEmpty();
+        assertThat(searchPage.select(".media-short__caption strong").eachText()).containsExactly("쇼츠 릴스");
+        var categoryPage = Jsoup.parse(mvc.perform(get("/media/official").param("tab", "shorts")
+                        .param("shortsCategory", "challenge")).andReturn().getResponse().getContentAsString());
+        assertThat(categoryPage.select(".media-short__caption strong").eachText()).containsExactly("쇼츠 릴스");
+        var otherCategory = Jsoup.parse(mvc.perform(get("/media/official").param("tab", "shorts")
+                        .param("shortsCategory", "collaboration")).andReturn().getResponse().getContentAsString());
+        assertThat(otherCategory.select(".media-short__caption strong")).isEmpty();
+        shorts.setArtistNames("코토네");
+        mv.setArtistNames("코토네");
+        var memberPage = Jsoup.parse(mvc.perform(get("/media/official").param("tab", "all")
+                        .param("members", "코토네")).andReturn().getResponse().getContentAsString());
+        assertThat(memberPage.select(".media-archive .media-card__title").eachText()).containsExactly("뮤비 릴스");
+        assertThat(memberPage.select(".media-shorts .media-short__caption strong").eachText())
+                .containsExactly("쇼츠 릴스");
+        assertThat(allPage.select(".media-archive .media-card")).hasSize(1);
     }
 
     @Test

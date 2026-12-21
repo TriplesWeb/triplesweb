@@ -620,6 +620,7 @@
               data-video-max="{{socialVideoMaxBytes}}" data-cover-max="{{socialCoverMaxBytes}}">
             {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
             <input type="hidden" name="duration">
+            <input type="hidden" name="tab" value="shorts">
             <div class="ar-dialog-head">
                 <h2 id="mediaSocialLabel">릴스·틱톡 업로드</h2>
                 <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
@@ -631,9 +632,18 @@
                 <label class="ar-field">제목
                     <input type="text" name="title" maxlength="200" required>
                 </label>
-                <label class="ar-field">설명 (선택)
-                    <textarea name="description" rows="3" maxlength="60000"></textarea>
+                <label class="ar-field ar-date-field">공개일 (비우면 오늘)
+                    <input type="date" name="publishedOn" lang="ko" aria-label="공개일" data-ar-cal>
                 </label>
+                <label class="ar-field" data-subsection-field hidden>하위 탭
+                    <select name="subsection" id="mediaSocialSub" aria-label="하위 탭"><option value="">전체</option></select>
+                </label>
+                {{<partials/archive-admin-fields}}
+                    {{$pickerAttributes}} id="media-social-picker"{{/pickerAttributes}}
+                    {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
+                    {{$artistInputs}}<div data-artist-inputs></div>{{/artistInputs}}
+                    {{$descriptionField}}{{/descriptionField}}
+                {{/partials/archive-admin-fields}}
                 <div class="ar-field">
                     <label for="mediaSocialVideo">영상 파일</label>
                     <div class="file-drop" data-file-drop="single" data-file-label="영상 파일">
@@ -662,23 +672,6 @@
                         </div>
                     </div>
                 </div>
-                <label class="ar-field ar-date-field">공개일 (비우면 오늘)
-                    <input type="date" name="publishedOn" lang="ko" aria-label="공개일" data-ar-cal>
-                </label>
-                <label class="ar-field">탭 분류
-                    <select name="tab" id="mediaSocialTab" aria-label="탭 분류" required>
-                        {{#socialTabs}}<option value="{{key}}" data-media-color="{{color}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/socialTabs}}
-                    </select>
-                </label>
-                <label class="ar-field" data-subsection-field hidden>하위 탭
-                    <select name="subsection" id="mediaSocialSub" aria-label="하위 탭"><option value="">전체</option></select>
-                </label>
-                {{<partials/archive-admin-fields}}
-                    {{$pickerAttributes}} id="media-social-picker"{{/pickerAttributes}}
-                    {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
-                    {{$artistInputs}}<div data-artist-inputs></div>{{/artistInputs}}
-                    {{$descriptionField}}{{/descriptionField}}
-                {{/partials/archive-admin-fields}}
                 <label class="ar-field">원본 링크 (선택)
                     <input name="sourceUrl" type="url" maxlength="512">
                 </label>

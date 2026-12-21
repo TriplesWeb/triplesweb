@@ -340,12 +340,7 @@ public class MediaService {
         }
         String source = socialSourceUrl(dto.getProvider(), dto.getSourceUrl());
         String chosen = mediaTab(tab);
-        if (chosen == null || "all".equals(chosen) || MediaNavService.POOL.equals(chosen)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭을 확인해 주세요.");
-        }
-        if (mediaNav != null && !mediaNav.hasTab(chosen)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭이 없거나 꺼져 있습니다. 탭 관리를 확인해 주세요.");
-        }
+        requireSocialTab(chosen);
         String title = socialTitle(dto.getTitle());
         String duration = socialDuration(dto.getDuration());
         LocalDate date = socialDate(dto.getPublishedOn());
@@ -362,7 +357,6 @@ public class MediaService {
                 .videoUrl(dto.getVideoUrl()).coverUrl(dto.getCoverUrl())
                 .youtubeId(dto.getYoutubeId()).tab(chosen).adminClassified(true).viewCount(0L)
                 .mediaTitle(title).mediaDur(duration).publishedOn(date).subsection(subsection)
-                .description(storeAdminDescription(dto.getDescription()))
                 .sortOrder(addFirst ? mediaRepository.minSortOrder(chosen) - 1 : mediaRepository.maxSortOrder(chosen) + 1)
                 .build();
         replaceArtists(row, artistNames);
@@ -404,6 +398,15 @@ public class MediaService {
             return LocalDate.parse(raw.strip());
         } catch (DateTimeParseException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "공개일을 확인해 주세요.", ex);
+        }
+    }
+
+    private void requireSocialTab(String tab) {
+        if (!MediaTab.SHORTS.getKey().equals(tab)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "릴스·틱톡은 Shorts & 릴스 탭에만 둘 수 있습니다.");
+        }
+        if (mediaNav != null && !mediaNav.hasTab(tab)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Shorts & 릴스 탭을 먼저 활성화해 주세요.");
         }
     }
 
@@ -691,9 +694,7 @@ public class MediaService {
             String nextTab = null;
             if (tab != null && !tab.isBlank() && !"all".equalsIgnoreCase(tab.strip())) {
                 nextTab = mediaTab(tab);
-                if (nextTab == null || MediaNavService.POOL.equals(nextTab)) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭을 확인해 주세요.");
-                }
+                requireSocialTab(nextTab);
             }
             if (sourceUrl != null) media.setSourceUrl(socialSourceUrl(media.getProvider(), sourceUrl));
             if (title != null) media.setMediaTitle(socialTitle(title));
@@ -702,13 +703,13 @@ public class MediaService {
             media.setPublishedOn(socialDate(publishedOn));
             String previousTab = media.getTab();
             if (nextTab != null) {
-                if (mediaNav != null && !mediaNav.hasTab(nextTab)) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "선택한 탭이 없거나 꺼져 있습니다. 탭 관리를 확인해 주세요.");
-                }
-                media.setTab(visibleTab(nextTab, media.getMediaTitle(), true));
+                media.setTab(nextTab);
                 media.setAdminClassified(true);
             }
-            if (subsection != null) media.setSubsection(socialSubsection(media.getTab(), subsection));
+            if (subsection != null) {
+                requireSocialTab(media.getTab());
+                media.setSubsection(socialSubsection(media.getTab(), subsection));
+            }
             else if (!Objects.equals(previousTab, media.getTab())) media.setSubsection("");
             replaceArtists(media, artistNames);
             evictCatalog();
@@ -743,9 +744,16 @@ public class MediaService {
             Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(raw.trim());
             if (existing.isEmpty()) continue;
             Media row = existing.get();
-            row.setTab(visibleTab(next, row.getMediaTitle(), true));
-            row.setAdminClassified(true);
-            String kept = adminSubsection(row.getTab(), subsection == null ? row.getSubsection() : subsection);
+            String kept;
+            if (row.isSocial()) {
+                if (!MediaTab.SHORTS.getKey().equals(next) || !next.equals(row.getTab()) || subsection == null) continue;
+                requireSocialTab(next);
+                kept = socialSubsection(next, subsection);
+            } else {
+                row.setTab(visibleTab(next, row.getMediaTitle(), true));
+                row.setAdminClassified(true);
+                kept = adminSubsection(row.getTab(), subsection == null ? row.getSubsection() : subsection);
+            }
             row.setSubsection(kept == null ? "" : kept);
             changed = true;
         }

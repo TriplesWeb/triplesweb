@@ -50,6 +50,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** 공식·외부 업로드에서 새 영상만 추가한다. 기존 영상의 분류·메타데이터는 건드리지 않는다. */
@@ -62,6 +63,9 @@ public class MediaChannelSyncService {
 
     private static final int SAVE_BATCH = 50;
     private static final int TITLE_MAX = 255;
+    private static final Pattern GROUP_FANCAM = Pattern.compile("(?<![\\p{L}\\p{N}])단체(?:\\s*직캠|(?![\\p{L}\\p{N}]))");
+    private static final Pattern DELAY_NOTICE = Pattern.compile(
+            "(?<![#\\p{L}\\p{N}])(?:(?:시작|공연|방송|입장|업로드)\\s+지연(?![\\p{L}\\p{N}])|지연\\s+(?:안내|공지))");
     private static final int FEED_QUEUE_LIMIT = 200;
     private static final long MIN_EXTERNAL_VIEWS = 10_000;
     private static final Set<String> EXCLUDED_VIDEO_IDS = Set.of("PR6mJ59QMNc", "OYx2SGkx6f0");
@@ -1014,9 +1018,10 @@ public class MediaChannelSyncService {
                 continue;
             }
             if (placement == null) placement = placement();
-            Set<Artist> cast = resolveCast(video, artists, groupCast.membersMentioned(video.title(), video.description()));
+            List<String> groupMembers = groupCast.membersMentioned(video.title(), video.description());
+            Set<Artist> cast = resolveCast(video, artists, groupMembers);
             var dest = placement.place(new MediaUploadPlacement.Upload(video.title(), video.description(),
-                    video.channelId(), official, platformShort, mvIds.contains(video.id()), placementCastSize(video, artists, cast)));
+                    video.channelId(), official, platformShort, mvIds.contains(video.id()), placementCastSize(video, artists, cast, groupMembers)));
             if (dest.newSubsectionLabel() != null) {
                 String key = mediaNav.ensureUploadSeason(dest.tab(), dest.newSubsectionLabel());
                 dest = MediaKeywordPlacement.Destination.of(dest.tab(), key);
@@ -1041,12 +1046,23 @@ public class MediaChannelSyncService {
         return new UpsertOutcome(new Result(scanned, inserted, 0, skipped), inserted > 0, settled);
     }
 
-    static int placementCastSize(YoutubeDataApiClient.ChannelVideo video, List<Artist> artists, Set<Artist> cast) {
-        if (MediaTabClassifier.isFancam(video.title())
-                && MediaStoredCast.match(video.title(), "", artists).size() == 1) {
-            return 1;
+    static int placementCastSize(YoutubeDataApiClient.ChannelVideo video, List<Artist> artists,
+                                 Set<Artist> cast, List<String> groupMembers) {
+        if (!MediaTabClassifier.isFancam(video.title())) return cast.size();
+        int inTitle = MediaStoredCast.match(withoutDelayNotice(video.title()), "", artists).size();
+        if (inTitle > 0) return inTitle;
+        int inDescription = MediaStoredCast.match("", withoutDelayNotice(video.description()), artists).size();
+        if (inDescription > 0) return inDescription;
+        if (!groupMembers.isEmpty() || MediaHashtags.mentionsTripleS(video.title(), video.description())
+                || GROUP_FANCAM.matcher(video.title() + "\n" + video.description()).find()) {
+            return 2;
         }
-        return cast.size();
+        return 0;
+    }
+
+    private static String withoutDelayNotice(String text) {
+        // 일정 지연 안내의 일반명사는 직캠 하위 탭을 결정할 때만 제외한다.
+        return text == null ? "" : DELAY_NOTICE.matcher(text).replaceAll(" ");
     }
 
     static Set<Artist> resolveCast(YoutubeDataApiClient.ChannelVideo video, List<Artist> artists, List<String> groups) {

@@ -185,7 +185,6 @@
 
             window.MemberSelectionSummary?.paintArtistMeta(form);
             const body = new FormData(form);
-            const tab = body.get('tab') || 'shorts';
             body.set('title', title.value.trim());
             body.set('cover', cover);
             const xhr = new XMLHttpRequest();
@@ -219,7 +218,7 @@
                 }
                 dialogs.close(dialog);
                 try {
-                    await dialogs.saved(tab);
+                    await dialogs.saved();
                 } catch (_) {
                     window.SiteFeedback?.alert('영상을 등록했습니다. 목록을 새로 고치지 못했습니다.');
                 }
