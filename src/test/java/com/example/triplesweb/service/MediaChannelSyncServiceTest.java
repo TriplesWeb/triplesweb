@@ -216,6 +216,134 @@ class MediaChannelSyncServiceTest {
         }
     }
 
+    @Test
+    void keywordFeedUsesUploadFormatsAndSavesOnlyNewNonLiveRows() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        String regular = "naseojiyu01";
+        String shortId = "naseojiyu02";
+        String live = "naseojiyu03";
+        String removed = "naseojiyu04";
+        Media existing = org.mockito.Mockito.spy(Media.builder().youtubeId("9Req_-sWqZU")
+                .tab("external").subsection("tab4").mediaTitle("기존 제목").mediaDur("4:00").build());
+        Media existingToo = org.mockito.Mockito.spy(Media.builder().youtubeId("bMNF7FhxAek")
+                .tab("external").subsection("tab4").mediaTitle("기존 제목 2").mediaDur("3:20").build());
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "", "", "",
+                        List.of(new MediaNavService.SubDef("tab4", "나 서 지 유 브이로그"))),
+                new MediaNavService.TabDef("shorts", "Shorts & 릴스", "", "", "",
+                        List.of(new MediaNavService.SubDef("preview", "미리보기"))))));
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).contains(channel);
+            return Map.of(channel, List.of(regular, shortId, live, removed, "9Req_-sWqZU", "bMNF7FhxAek"));
+        });
+        when(mediaRepository.findByYoutubeIdIn(any())).thenAnswer(call -> {
+            java.util.Collection<String> ids = call.getArgument(0);
+            List<Media> found = new java.util.ArrayList<>();
+            if (ids.contains("9Req_-sWqZU")) found.add(existing);
+            if (ids.contains("bMNF7FhxAek")) found.add(existingToo);
+            return found;
+        });
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of(removed));
+        when(youtube.fetchChannelVideos(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).containsExactlyInAnyOrder(regular, shortId, live);
+            return List.of(clip(regular, "일상 팬캠", "", channel, "나서지유", false, 100),
+                    clip(shortId, "주말 팬캠", "", channel, "나서지유", true, 100),
+                    new YoutubeDataApiClient.ChannelVideo(live, "생방송", "2026-12-01", "0:00", "PT0S",
+                            100L, "live", channel, "나서지유", ""));
+        });
+        when(youtube.listUploadFormatVideoIds(channel, true, 1)).thenReturn(List.of(shortId, live));
+        when(youtube.listUploadFormatVideoIds(channel, false, 1)).thenReturn(List.of(regular));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(pollFeeds().inserted()).isEqualTo(2);
+        verify(youtube).resolveUploadsPlaylist(null, channel);
+        verify(youtube, never()).fetchChannelAudiences(any());
+        verify(fancamChannels, never()).saveAll(any());
+        verify(existing, never()).setTab(any());
+        verify(existing, never()).setSubsection(any());
+        verify(existing, never()).setArtists(any());
+        verify(existing, never()).setMediaTitle(any());
+        verify(existingToo, never()).setTab(any());
+        verify(existingToo, never()).setSubsection(any());
+        verify(existingToo, never()).setArtists(any());
+        verify(existingToo, never()).setMediaTitle(any());
+        assertThat(existing.getMediaTitle()).isEqualTo("기존 제목");
+        assertThat(existingToo.getMediaTitle()).isEqualTo("기존 제목 2");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactlyInAnyOrder(tuple(regular, "external", "tab4"), tuple(shortId, "shorts", "preview"));
+        assertThat(saved.getValue()).noneMatch(row -> "9Req_-sWqZU".equals(row.getYoutubeId())
+                || "bMNF7FhxAek".equals(row.getYoutubeId()));
+    }
+
+    @Test
+    void fullSyncUsesDesignatedUploadsAndFormatsWithLowSubscriberCount() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        String fresh = "naseojiyu01";
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("vlog", "나서지유 브이로그", "", "", "", List.of()))));
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist("triplescosmos", "UCJnL-TBcsYrF2SLs7tmiC8Q")).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 0)).thenReturn(List.of());
+        lenient().when(youtube.resolveUploadsPlaylist(null, channel)).thenReturn("UU-naseojiyu");
+        when(youtube.listUploadedVideoIds("UU-naseojiyu", 0)).thenReturn(List.of(fresh));
+        lenient().when(youtube.listUploadFormatVideoIds(channel, false, 0)).thenReturn(List.of(fresh));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                clip(fresh, "브이로그", "", channel, "나서지유", true, 100)));
+        lenient().when(youtube.fetchChannelAudiences(eq(List.of(channel))))
+                .thenReturn(Map.of(channel, new YoutubeDataApiClient.ChannelAudience(9_820L, "")));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(service.syncFull().inserted()).isEqualTo(1);
+        verify(youtube).resolveUploadsPlaylist(null, channel);
+        verify(youtube).listUploadFormatVideoIds(channel, true, 0);
+        verify(youtube).listUploadFormatVideoIds(channel, false, 0);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactly(tuple(fresh, "vlog", ""));
+    }
+
+    @Test
+    void keywordChannelIsAbsentFromFeedAndPlaylistRequestsWithoutAMatchingTab() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).doesNotContain(channel);
+            return Map.of();
+        });
+
+        assertThat(pollFeeds().inserted()).isZero();
+        verify(youtube, never()).resolveUploadsPlaylist(isNull(), eq(channel));
+        verify(youtube, never()).listUploadFormatVideoIds(eq(channel), anyBoolean(), anyInt());
+        verify(mediaRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void inactiveKeywordChannelFromNamuOrHashtagIsNotSaved() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        String namuId = "namunaseo01";
+        String hashId = "hashnaseo01";
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist("triplescosmos", "UCJnL-TBcsYrF2SLs7tmiC8Q")).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 0)).thenReturn(List.of());
+        when(namu.videoIds()).thenReturn(List.of(namuId));
+        when(youtube.searchHashtagVideoIds(any(), anyInt())).thenReturn(List.of(hashId));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                clip(namuId, "나무위키에서 온 일상", "", channel, "나서지유", false, 100),
+                clip(hashId, "해시태그 일상 #트리플에스 #tripleS", "#트리플에스 #tripleS", channel, "나서지유", true, 100)));
+        lenient().when(youtube.fetchChannelAudiences(any()))
+                .thenReturn(Map.of(channel, new YoutubeDataApiClient.ChannelAudience(9_820L, "")));
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(service.syncFull().inserted()).isZero();
+        verify(youtube, never()).resolveUploadsPlaylist(isNull(), eq(channel));
+        verify(youtube, never()).listUploadFormatVideoIds(eq(channel), anyBoolean(), anyInt());
+        verify(mediaRepository, never()).saveAll(any());
+    }
+
     private MediaChannelSyncService.Result pollFeeds() {
         return ReflectionTestUtils.invokeMethod(service, "syncFeeds");
     }

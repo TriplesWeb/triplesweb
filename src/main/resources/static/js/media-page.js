@@ -610,10 +610,10 @@
             const imported = document.importNode(next, true);
             const filters = currentShell.querySelector('section.media-filters');
             const feature = currentShell.querySelector('section.media-feature');
-            const archive = currentShell.querySelector('section.media-archive');
+            const shorts = currentShell.querySelector('section.media-shorts');
             if (className === 'media-feature' && filters) filters.after(imported);
-            else if (className === 'media-archive') (feature || filters)?.after(imported);
-            else if (className === 'media-shorts') (archive || feature || filters)?.after(imported);
+            else if (className === 'media-shorts') (feature || filters)?.after(imported);
+            else if (className === 'media-archive') (shorts || feature || filters)?.after(imported);
         }
 
         const listingParams = ['tab', 'sub', 'era', 'shortsCategory', 'kind', 'cols'];
@@ -727,8 +727,8 @@
                     capturePlaylist();
                 }
                 parkArchiveTools();
-                swapSection(shell, nextShell, 'media-archive');
                 swapSection(shell, nextShell, 'media-shorts');
+                swapSection(shell, nextShell, 'media-archive');
                 placeSearchAdmin();
                 let keptSubtabs = false;
                 if (!sameListing) {
@@ -786,7 +786,10 @@
                     const active = shell.querySelector('nav.media-tabs > [aria-current="page"]');
                     active?.focus({ preventScroll: true });
                 }
-                if (pager) shell.querySelector('.media-archive, .media-shorts')?.scrollIntoView({ block: 'start' });
+                if (pager) {
+                    const section = shell.querySelector('.media-archive') || shell.querySelector('.media-shorts');
+                    section?.scrollIntoView({ block: 'start' });
+                }
                 else window.scrollTo(0, y);
                 if (preserve && !background) placeScroll = null;
             } catch (error) {
@@ -2567,13 +2570,26 @@
         if (!root || !window.MemberPortraitPicker) return;
         const picker = root.querySelector('.member-portrait-picker');
         if (!picker) return;
+        const unitChecks = root.querySelector('[data-unit-checks]');
         const paint = () => {
             window.MemberSelectionSummary?.paintArtistMeta(root);
-            window.UnitCheckboxGroup?.syncFromMembers(root.querySelector('[data-unit-checks]'), MemberPortraitPicker.selectedValues(picker));
+            window.UnitCheckboxGroup?.syncFromMembers(unitChecks, MemberPortraitPicker.selectedValues(picker));
             if (root === mediaEditForm) paintEditMemberSuggestions();
         };
-        MemberPortraitPicker.bindMultiSelect(picker, { multi: true, onChange: paint });
-        window.UnitCheckboxGroup?.bindMemberHelper(root.querySelector('[data-unit-checks]'), {
+        MemberPortraitPicker.bindMultiSelect(picker, {
+            multi: true,
+            onChange: paint,
+            selectOnly: (name) => {
+                const units = unitChecks?.querySelectorAll('input[type="checkbox"]:checked');
+                const group = window.UnitCheckboxGroup;
+                if (!units || !group || !Array.from(units).some(unit => group.parseMembers(unit).includes(name))) {
+                    return false;
+                }
+                group.setChecks(unitChecks, []);
+                return true;
+            }
+        });
+        window.UnitCheckboxGroup?.bindMemberHelper(unitChecks, {
             getMembers: () => MemberPortraitPicker.selectedValues(picker),
             applyMembers: (names) => {
                 MemberPortraitPicker.setValues(picker, names);

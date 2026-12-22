@@ -103,8 +103,6 @@ class MediaUploadPlacementScenarioTest {
                     target("external", "13년 차 신인 김채연")),
             example(new Upload("별빛 인터뷰", "", MediaSubsection.HAYEON_CHANNEL, false, false, false, 0),
                     target("external", "마법소녀 정하연")),
-            example(new Upload("별빛 인터뷰", "", MediaSubsection.NASEOJIYU_CHANNEL, false, false, false, 0),
-                    target("external", "나서지유")),
             example(upload("tripleS의 잠을 모짜렐라", false), target("external", "모짜렐라")),
             example(upload("KCON 무대", false), target("external", "행사 & 시상식")),
             example(upload("KCON Backstage", false), target("external", "기타")),

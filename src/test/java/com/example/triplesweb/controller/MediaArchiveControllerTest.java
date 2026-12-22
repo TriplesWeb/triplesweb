@@ -280,7 +280,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select("article.media-card .media-card__actions[data-admin-only] form[data-media-delete]"))
                 .hasSize(24);
         assertThat(document.select("[data-short-add]")).isEmpty();
-        assertThat(document.select(".media-short__actions [data-media-edit]")).hasSize(5);
+        assertThat(document.select(".media-short__actions [data-media-edit]")).hasSize(4);
         assertThat(document.select(".media-short__actions [data-media-edit]").eachAttr("data-tab"))
                 .containsOnly("shorts");
         assertThat(document.select("#mediaAddModal")).hasSize(1);
@@ -391,7 +391,7 @@ class MediaArchiveControllerTest {
                 .contains("앵콜")
                 .contains("encore")
                 .contains("단체");
-        assertThat(html).contains("출연하지 않은 멤버만 빼 주세요.");
+        assertThat(html).contains("해당 유닛의 멤버 한 명을 누르면 그 멤버만 선택됩니다.");
     }
 
     private static final String SOCIAL_VIDEO = "/uploads/videos/media-social/2026-12-21/" + "a".repeat(32) + ".webm";
@@ -722,6 +722,52 @@ class MediaArchiveControllerTest {
     }
 
     @Test
+    void homeShowsFourNewestShortsBeforeLongFormAndHidesEmptySection() throws Exception {
+        var rows = new java.util.ArrayList<MediaDto>();
+        for (int i = 1; i <= 6; i++) {
+            rows.add(video(80 + i, "shorts", "쇼츠 " + i, "0:20", "2026-12-0" + i));
+        }
+        rows.add(video(90, "mv", "롱폼", "4:00", "2026-12-07"));
+        when(media.listAll()).thenReturn(rows);
+        String home = mvc.perform(get("/media/official")).andReturn().getResponse().getContentAsString();
+        var page = Jsoup.parse(home);
+        assertThat(page.select(".media-shorts.is-preview .media-short__caption strong").eachText())
+                .containsExactly("쇼츠 6", "쇼츠 5", "쇼츠 4", "쇼츠 3");
+        assertThat(home.indexOf("class=\"media-shorts is-preview")).isLessThan(home.indexOf("class=\"media-archive\""));
+
+        when(media.listAll()).thenReturn(List.of(rows.get(6)));
+        String withoutShorts = mvc.perform(get("/media/official")).andReturn().getResponse().getContentAsString();
+        assertThat(Jsoup.parse(withoutShorts).select("section.media-shorts")).isEmpty();
+
+        when(media.listAll()).thenReturn(List.of(rows.get(0), rows.get(1), rows.get(6)));
+        var twoShorts = Jsoup.parse(mvc.perform(get("/media/official")).andReturn().getResponse().getContentAsString());
+        assertThat(twoShorts.select(".media-shorts.is-preview .media-short__caption strong").eachText())
+                .containsExactly("쇼츠 2", "쇼츠 1");
+        assertThat(twoShorts.select(".media-shorts.is-preview")).hasSize(1);
+    }
+
+    @Test
+    void homePreviewMixesSocialShortsIntoTheNewestFour() throws Exception {
+        MediaDto olderYoutube = video(81, "shorts", "유튜브 쇼츠 오래됨", "0:20", "2026-12-01");
+        MediaDto newerYoutube = video(82, "shorts", "유튜브 쇼츠 최근", "0:20", "2026-12-03");
+        MediaDto midYoutube = video(83, "shorts", "유튜브 쇼츠 중간", "0:20", "2026-12-02");
+        MediaDto oldestYoutube = video(84, "shorts", "유튜브 쇼츠 가장 오래됨", "0:20", "2026-11-30");
+        MediaDto reel = video(85, "shorts", "인스타 릴스", "0:20", "2026-12-06");
+        MediaDto tiktok = video(86, "shorts", "틱톡 영상", "0:20", "2026-12-04");
+        reel.setProvider(com.example.triplesweb.media.MediaProvider.INSTAGRAM);
+        reel.setProviderPostId("reel85");
+        tiktok.setProvider(com.example.triplesweb.media.MediaProvider.TIKTOK);
+        tiktok.setProviderPostId("tt86");
+        MediaDto longForm = video(90, "mv", "롱폼", "4:00", "2026-12-07");
+        when(media.listAll()).thenReturn(List.of(
+                olderYoutube, newerYoutube, midYoutube, oldestYoutube, reel, tiktok, longForm));
+
+        var page = Jsoup.parse(mvc.perform(get("/media/official")).andReturn().getResponse().getContentAsString());
+        assertThat(page.select(".media-shorts.is-preview .media-short__caption strong").eachText())
+                .containsExactly("인스타 릴스", "틱톡 영상", "유튜브 쇼츠 최근", "유튜브 쇼츠 중간");
+    }
+
+    @Test
     void shortsTabUsesStoredFormatAndShowsMetadata() throws Exception {
         MediaDto shortClip = video(20, "shorts",
                 "트리플에스가 말아주는 폭풍 칼군무 퍼포먼스 #MCOUNTDOWN #엠카운트다운 #tripleS",
@@ -754,7 +800,7 @@ class MediaArchiveControllerTest {
         var previewPage = Jsoup.parse(preview);
         assertThat(previewPage.select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
         assertThat(previewPage.select(".media-shell .ar-section-title h2").eachText())
-                .containsExactly("재생목록", "유튜브 아카이브", "Shorts & 릴스");
+                .containsExactly("재생목록", "Shorts & 릴스", "유튜브 아카이브");
         assertThat(previewPage.select("#mediaFilterForm .media-filter-search .search-control input[name=q]")).hasSize(1);
         assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .objekt-filter > .objekt-filter-label").eachText())
                 .containsExactly("정렬", "날짜", "멤버");

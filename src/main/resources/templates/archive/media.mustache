@@ -177,70 +177,6 @@
     </section>
     {{/shortsOnly}}{{/isAll}}
 
-    {{^shortsOnly}}
-    <section class="media-archive" aria-label="유튜브 및 미디어 아카이브">
-        <div class="ar-section-title media-archive__head">
-            <h2>유튜브 아카이브</h2>
-            <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools>
-                <label class="ar-density media-cols" data-media-cols-filter>
-                    <select id="mediaArchiveCols" data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 {{mediaArchiveColumns}}줄">
-                        <option value="3"{{^fiveMediaColumns}} selected{{/fiveMediaColumns}}>3줄</option>
-                        <option value="4">4줄</option>
-                        <option value="5"{{#fiveMediaColumns}} selected{{/fiveMediaColumns}}>5줄</option>
-                    </select>
-                </label>
-            </div>
-        </div>
-        <div class="media-grid" data-cols="{{mediaArchiveColumns}}">
-            {{#videos}}
-            <article class="ar-panel media-card">
-                <a class="media-card__link"
-                   href="/media/official/{{youtubeId}}"
-                   data-site-target="#ytModal"
-                   data-ytid="{{youtubeId}}">
-                    <span class="media-card__thumb">
-                        {{#social}}{{#coverUrl}}<img src="{{coverUrl}}" alt="" loading="lazy" decoding="async">{{/coverUrl}}{{/social}}
-                        {{^social}}<img {{#-first}}src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" data-lazy-priority="low"{{/-first}} alt="" decoding="async">
-                        <img class="media-card__play" src="{{#asset}}/images/media/play-card.svg{{/asset}}" width="44" height="44" alt="" decoding="async">{{/social}}
-                        {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
-                    </span>
-                    <span class="media-card__body">
-                        <small class="media-card__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
-                        <span class="media-card__title">{{{linkedTitle}}}</span>
-                    </span>
-                </a>
-                <div class="media-card__foot">
-                    <span class="media-card__meta">
-                        {{#social}}<span>{{providerLabel}}</span>{{/social}}
-                        {{^social}}<span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{/social}}
-                        {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
-                    </span>
-                    <div class="ar-actions media-card__actions" data-admin-only>
-                        <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit
-                                data-ytid="{{youtubeId}}"
-                                data-tab="{{tab}}"
-                                data-kind="{{tabLabel}}"
-                                data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
-                                data-title="{{title}}"
-                                data-duration="{{duration}}"
-                                data-views="{{viewCountFmt}}"
-                                data-published="{{publishedLabel}}"
-                                aria-label="영상 정보 수정">수정</button>
-                        {{>partials/media-card-delete}}
-                    </div>
-                </div>
-            </article>
-            {{/videos}}
-        </div>
-        {{^videos}}
-        <div class="ar-panel ar-empty media-empty" role="status">
-            <p>{{#mediaPastEnd}}현재 페이지에 영상이 없습니다.{{/mediaPastEnd}}{{^mediaPastEnd}}등록된 영상이 없습니다.{{/mediaPastEnd}}</p>
-        </div>
-        {{/videos}}
-        {{>partials/media-pager}}
-    </section>
-    {{/shortsOnly}}
-
     {{#hasShorts}}
     <section class="media-shorts{{#shortsPreview}} is-preview{{/shortsPreview}}" aria-label="Shorts와 릴스">
         <div class="ar-section-title media-shorts__head">
@@ -310,6 +246,70 @@
         {{/shortsOnly}}
     </section>
     {{/hasShorts}}
+
+    {{^shortsOnly}}
+    <section class="media-archive" aria-label="유튜브 및 미디어 아카이브">
+        <div class="ar-section-title media-archive__head">
+            <h2>유튜브 아카이브</h2>
+            <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools>
+                <label class="ar-density media-cols" data-media-cols-filter>
+                    <select id="mediaArchiveCols" data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 {{mediaArchiveColumns}}줄">
+                        <option value="3"{{^fiveMediaColumns}} selected{{/fiveMediaColumns}}>3줄</option>
+                        <option value="4">4줄</option>
+                        <option value="5"{{#fiveMediaColumns}} selected{{/fiveMediaColumns}}>5줄</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+        <div class="media-grid" data-cols="{{mediaArchiveColumns}}">
+            {{#videos}}
+            <article class="ar-panel media-card">
+                <a class="media-card__link"
+                   href="/media/official/{{youtubeId}}"
+                   data-site-target="#ytModal"
+                   data-ytid="{{youtubeId}}">
+                    <span class="media-card__thumb">
+                        {{#social}}{{#coverUrl}}<img src="{{coverUrl}}" alt="" loading="lazy" decoding="async">{{/coverUrl}}{{/social}}
+                        {{^social}}<img {{#-first}}src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" data-lazy-priority="low"{{/-first}} alt="" decoding="async">
+                        <img class="media-card__play" src="{{#asset}}/images/media/play-card.svg{{/asset}}" width="44" height="44" alt="" decoding="async">{{/social}}
+                        {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
+                    </span>
+                    <span class="media-card__body">
+                        <small class="media-card__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
+                        <span class="media-card__title">{{{linkedTitle}}}</span>
+                    </span>
+                </a>
+                <div class="media-card__foot">
+                    <span class="media-card__meta">
+                        {{#social}}<span>{{providerLabel}}</span>{{/social}}
+                        {{^social}}<span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{/social}}
+                        {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
+                    </span>
+                    <div class="ar-actions media-card__actions" data-admin-only>
+                        <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit
+                                data-ytid="{{youtubeId}}"
+                                data-tab="{{tab}}"
+                                data-kind="{{tabLabel}}"
+                                data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
+                                data-title="{{title}}"
+                                data-duration="{{duration}}"
+                                data-views="{{viewCountFmt}}"
+                                data-published="{{publishedLabel}}"
+                                aria-label="영상 정보 수정">수정</button>
+                        {{>partials/media-card-delete}}
+                    </div>
+                </div>
+            </article>
+            {{/videos}}
+        </div>
+        {{^videos}}
+        <div class="ar-panel ar-empty media-empty" role="status">
+            <p>{{#mediaPastEnd}}현재 페이지에 영상이 없습니다.{{/mediaPastEnd}}{{^mediaPastEnd}}등록된 영상이 없습니다.{{/mediaPastEnd}}</p>
+        </div>
+        {{/videos}}
+        {{>partials/media-pager}}
+    </section>
+    {{/shortsOnly}}
 </main>
 
 {{^resultsPartial}}

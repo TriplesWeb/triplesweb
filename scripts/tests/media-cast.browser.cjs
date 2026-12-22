@@ -44,7 +44,10 @@ async function verify(browser, width) {
     if (url.hostname !== 'media.test') return route.abort();
     if (pathname === '/media/official') {
       if (url.searchParams.has('partial')) refreshed = true;
-      return route.fulfill({ contentType: 'text/html', body: html });
+      const body = url.searchParams.has('unitCast')
+        ? html.replace(/("youtubeId":"manual00001"[^}]*"artistNames":)"김나경"/, '$1"정혜린,김유연,김나경,공유빈"')
+        : html;
+      return route.fulfill({ contentType: 'text/html', body });
     }
     if (pathname === '/media/official/manual00004/edit') {
       assert.equal(request.headers()['x-xsrf-token'], 'test-csrf');
@@ -101,6 +104,19 @@ async function verify(browser, width) {
     }
     return route.fulfill({ json: [] });
   });
+  await page.goto('https://media.test/media/official?unitCast=1');
+  await page.locator('[data-media-edit][data-ytid="manual00001"]').click();
+  const automatic = page.locator('#mediaEditModal');
+  const automaticUnit = automatic.locator('input[data-members*="김나경"][data-members*="정혜린"]').first();
+  assert.equal(await automaticUnit.isChecked(), true);
+  await automatic.locator('.mpp-item[data-value="김나경"]').press('Enter');
+  assert.equal(await automaticUnit.isChecked(), false);
+  if (width === 390) {
+    await automatic.locator('.ar-picker-meta').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(dir, 'cast-single-selection-390.png') });
+  }
+  assert.deepEqual(await automatic.locator('input[name=artistNames]').evaluateAll(items => items.map(item => item.value)), ['김나경']);
+
   await page.goto('https://media.test/media/official');
   const unitNames = ['정혜린', '김유연', '김나경', '공유빈'];
   const editTrigger = page.locator('[data-media-edit][data-ytid="manual00001"]');
@@ -113,8 +129,11 @@ async function verify(browser, width) {
     const selected = () => dialog.locator('input[name=artistNames]').evaluateAll(items => items.map(item => item.value));
     assert.deepEqual(await selected(), unitNames);
     await dialog.locator('.mpp-item[data-value="정혜린"]').click();
-    assert.equal(await unit.isChecked(), true);
-    assert.deepEqual(await selected(), unitNames.slice(1));
+    assert.equal(await unit.isChecked(), false);
+    assert.deepEqual(await selected(), ['정혜린']);
+    assert.equal(await dialog.locator('[data-picker-count]').textContent(), '1');
+    await dialog.locator('.mpp-item[data-value="김유연"]').click();
+    assert.deepEqual(await selected(), ['정혜린', '김유연']);
     await unit.evaluate(el => el.closest('[data-unit-checks]').scrollIntoView({ block: 'start' }));
     await page.keyboard.press('Escape');
     if (mode === 'Edit') {

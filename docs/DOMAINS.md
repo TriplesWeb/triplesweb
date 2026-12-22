@@ -265,6 +265,7 @@ DB Entity가 아니라 **JSON 파일 카탈로그** + YouTube API 메타데이�
 | 탭별 목록 | `mv`, `signal`, `behind`, `secret`, `contents` (`MediaTab`) |
 | 상세 | `/media/official/{youtubeId}` |
 | 등록·삭제 | ADMIN — URL/ID 입력 후 API로 메타 조회 → JSON append/remove |
+| 지정 계정 자동 수집 | 상위·하위 탭 이름에 나서지유가 있으면 해당 계정의 신규 YouTube 업로드를 수집합니다. [상세 규칙](MEDIA_RULES.md#지정-계정-자동-수집나서지유) |
 | Resolve API | `/api/media/official/resolve` — oEmbed / Data API로 미리보기 메타 |
 
 ### 흐름

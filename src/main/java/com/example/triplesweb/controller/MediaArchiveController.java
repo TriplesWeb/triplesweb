@@ -86,7 +86,7 @@ public class MediaArchiveController {
     private static final String LONG_TITLE = "제목을 255자 이내로 입력하세요.";
     private static final int PAGE_SIZE = 24;
     private static final int FIVE_COLUMN_PAGE_SIZE = 30;
-    private static final int SHORTS_PREVIEW = 8;
+    private static final int SHORTS_PREVIEW = 4;
 
     private final MediaService media;
     private final MediaViewCountService mediaViewCounts;
@@ -294,7 +294,7 @@ public class MediaArchiveController {
         List<ChemistryGroupDto> chemistryGroups = resultsPartial ? List.of() : safeChemistryGroups();
         model.addAttribute("unitCheckboxOptions", unitOptions);
         model.addAttribute("unitFieldHint",
-                "유닛을 고르면 소속 멤버 전원이 선택됩니다. 출연하지 않은 멤버만 빼 주세요. 선택한 유닛 밖의 멤버를 추가하면 유닛 체크가 풀립니다.");
+                "유닛을 고르면 소속 멤버 전원이 선택됩니다. 그 상태에서 해당 유닛의 멤버 한 명을 누르면 그 멤버만 선택됩니다.");
         model.addAttribute("chemistryNamesJson", MemberSetCatalogJson.chemistry(chemistries, chemistryGroups));
         model.addAttribute("unitRosterJson", MemberSetCatalogJson.units(unitOptions));
         model.addAttribute("openMediaAdd", add != null && (add.equals("1") || add.equalsIgnoreCase("true")));
