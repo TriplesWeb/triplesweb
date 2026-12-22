@@ -15,6 +15,7 @@ async function verify(browser, width) {
   page.setDefaultTimeout(8000);
   const errors = [];
   const listing = [];
+  const idsRequests = [];
   const saved = [];
   const details = [];
   const lookups = [];
@@ -22,7 +23,10 @@ async function verify(browser, width) {
   let edited = false;
   let rejectDetail = false;
   let rejectList = false;
-  let selectionFilters;
+  let rejectIds = false;
+  let twenty = false;
+  let releaseFirstList;
+  const firstIds = new Promise(resolve => { releaseFirstList = resolve; });
   const base = { tab: 'external', tabLabel: '외부 콘텐츠', subsection: 'other', subsectionLabel: '기타',
     publishedOn: '2025-02-03', views: 583, duration: '3:15', reasons: [] };
   const rows = [
@@ -40,7 +44,10 @@ async function verify(browser, width) {
     if (url.hostname !== 'media.test') return route.abort();
     if (pathname === '/media/official') {
       if (url.searchParams.has('partial')) refreshed = true;
-      return route.fulfill({ contentType: 'text/html', body: html });
+      const body = url.searchParams.has('unitCast')
+        ? html.replace(/("youtubeId":"manual00001"[^}]*"artistNames":)"김나경"/, '$1"정혜린,김유연,김나경,공유빈"')
+        : html;
+      return route.fulfill({ contentType: 'text/html', body });
     }
     if (pathname === '/media/official/manual00004/edit') {
       assert.equal(request.headers()['x-xsrf-token'], 'test-csrf');
@@ -53,8 +60,10 @@ async function verify(browser, width) {
     if (pathname === api + '/list') {
       const params = Object.fromEntries(url.searchParams);
       listing.push(params);
+      if (listing.length === 1) await firstIds;
       if (rejectList) return route.fulfill({ status: 503 });
-      const items = params.page === '2' ? rows.slice(2) : rows.slice(0, 3);
+      const items = (params.page === '2' ? rows.slice(2) : rows.slice(0, 3))
+        .filter(row => !params.q || row.youtubeId !== 'example0002');
       return route.fulfill({ json: {
         items: items.map(row => edited && row.youtubeId === 'manual00004'
           ? { ...row, before: ['김유연'], names: ['김유연'], state: 'saved' } : row),
@@ -62,8 +71,13 @@ async function verify(browser, width) {
       } });
     }
     if (pathname === api + '/ids') {
-      selectionFilters = Object.fromEntries(url.searchParams);
-      return route.fulfill({ json: rows });
+      const params = Object.fromEntries(url.searchParams);
+      idsRequests.push(params);
+      releaseFirstList();
+      if (rejectIds) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: twenty
+        ? Array.from({ length: 20 }, (_, index) => ({ ...rows[1], youtubeId: 'batch' + String(index).padStart(6, '0') }))
+        : rows.filter(row => !params.q || row.youtubeId !== 'example0002') });
     }
     if (pathname === api + '/video') {
       const id = url.searchParams.get('youtubeId');
@@ -90,6 +104,19 @@ async function verify(browser, width) {
     }
     return route.fulfill({ json: [] });
   });
+  await page.goto('https://media.test/media/official?unitCast=1');
+  await page.locator('[data-media-edit][data-ytid="manual00001"]').click();
+  const automatic = page.locator('#mediaEditModal');
+  const automaticUnit = automatic.locator('input[data-members*="김나경"][data-members*="정혜린"]').first();
+  assert.equal(await automaticUnit.isChecked(), true);
+  await automatic.locator('.mpp-item[data-value="김나경"]').press('Enter');
+  assert.equal(await automaticUnit.isChecked(), false);
+  if (width === 390) {
+    await automatic.locator('.ar-picker-meta').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(dir, 'cast-single-selection-390.png') });
+  }
+  assert.deepEqual(await automatic.locator('input[name=artistNames]').evaluateAll(items => items.map(item => item.value)), ['김나경']);
+
   await page.goto('https://media.test/media/official');
   const unitNames = ['정혜린', '김유연', '김나경', '공유빈'];
   const editTrigger = page.locator('[data-media-edit][data-ytid="manual00001"]');
@@ -102,8 +129,11 @@ async function verify(browser, width) {
     const selected = () => dialog.locator('input[name=artistNames]').evaluateAll(items => items.map(item => item.value));
     assert.deepEqual(await selected(), unitNames);
     await dialog.locator('.mpp-item[data-value="정혜린"]').click();
-    assert.equal(await unit.isChecked(), true);
-    assert.deepEqual(await selected(), unitNames.slice(1));
+    assert.equal(await unit.isChecked(), false);
+    assert.deepEqual(await selected(), ['정혜린']);
+    assert.equal(await dialog.locator('[data-picker-count]').textContent(), '1');
+    await dialog.locator('.mpp-item[data-value="김유연"]').click();
+    assert.deepEqual(await selected(), ['정혜린', '김유연']);
     await unit.evaluate(el => el.closest('[data-unit-checks]').scrollIntoView({ block: 'start' }));
     await page.keyboard.press('Escape');
     if (mode === 'Edit') {
@@ -120,14 +150,21 @@ async function verify(browser, width) {
   const title = dialog.getByRole('button', { name: rows[2].title });
   const checks = cast('List').getByRole('checkbox');
   const ready = () => page.waitForFunction(() => document.querySelector('#mediaCastList').getAttribute('aria-busy') === 'false');
-  const countIs = (value) => page.waitForFunction(value => document.querySelector('#mediaCastCount').textContent === value, value + '개 선택');
+  const countIs = (value) => page.waitForFunction(value => document.querySelector('#mediaCastCount').textContent.startsWith(value), value + '개 선택');
   const jump = dialog.getByRole('spinbutton', { name: '이동할 페이지' });
   const go = async (value) => {
-    await jump.fill(String(value));
-    await jump.press('Enter');
+    const request = page.waitForRequest(req => new URL(req.url()).pathname === api + '/list');
+    if (width <= 640) {
+      await cast('Pager').getByRole('button', { name: String(value > 1 ? 2 : 1), exact: true }).click();
+    } else {
+      await jump.fill(String(value));
+      await jump.press('Enter');
+    }
+    await request;
     await ready();
   };
   await ready();
+  assert.deepEqual(idsRequests, [{}]);
   for (const text of ['멤버 있음', '제안 있음', '추정 불가', '확신도 높음']) {
     await cast('List').getByText(text, { exact: true }).waitFor();
   }
@@ -138,10 +175,30 @@ async function verify(browser, width) {
   assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
   const body = page.locator('.media-cast-body');
   assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  const initialPager = await cast('Pager').boundingBox();
   await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  assert.equal((await cast('Pager').boundingBox()).y, initialPager.y);
+  await body.evaluate(el => { el.scrollTop = 0; });
+  if (width <= 640) {
+    assert.equal(await cast('FilterToggle').getAttribute('aria-expanded'), 'false');
+    assert.equal(await cast('FilterPanel').isHidden(), true);
+    assert.equal(await cast('Reset').isVisible(), true);
+    await cast('FilterToggle').click();
+    assert.equal(await cast('FilterToggle').getAttribute('aria-expanded'), 'true');
+    await page.screenshot({ path: path.join(dir, 'cast-multi-filters-' + width + '.png') });
+  } else {
+    assert.equal(await cast('FilterToggle').isHidden(), true);
+    assert.equal(await cast('FilterPanel').isVisible(), true);
+  }
   const pagerBox = await cast('Pager').boundingBox();
   const footBox = await dialog.locator('.ar-dialog-foot').boundingBox();
   assert.ok(pagerBox && footBox && pagerBox.y + pagerBox.height <= footBox.y + 1);
+
+  await go(2);
+  assert.equal(listing.at(-1).page, '2');
+  assert.equal(idsRequests.length, 1);
+  await go(1);
+  assert.equal(idsRequests.length, 1);
 
   await cast('Lookup').click();
   await page.getByText(/YouTube 추가 조회 · 1개 제안/).waitFor();
@@ -150,14 +207,18 @@ async function verify(browser, width) {
   await countIs(0);
 
   await cast('All').click();
-  await countIs(4);
-  assert.deepEqual(selectionFilters, {});
+  await countIs(2);
+  assert.deepEqual(idsRequests, [{}, {}]);
+  await cast('Status').getByText('2개 선택, 변경 대상이 아닌 2개 제외').waitFor();
   await go(999);
   assert.equal(listing.at(-1).page, '2');
-  assert.equal(await checks.last().isChecked(), true);
+  assert.equal(await checks.first().isChecked(), true);
+  assert.equal(await checks.last().isChecked(), false);
   await go(-2);
   assert.equal(listing.at(-1).page, '1');
+  assert.equal(idsRequests.length, 2);
   const pick = async (name, value, param = name.toLowerCase()) => {
+    const before = idsRequests.length;
     await cast(name).evaluate((el, value) => {
       el.value = value;
       el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -165,6 +226,8 @@ async function verify(browser, width) {
     await ready();
     assert.equal(listing.at(-1)[param], value);
     assert.equal(listing.at(-1).page, '1');
+    assert.equal(idsRequests.length, before + 1);
+    assert.equal(idsRequests.at(-1)[param], value);
   };
   await pick('Tab', 'external');
   const sub = await cast('Sub').evaluate(el => el.options[1].value);
@@ -189,8 +252,24 @@ async function verify(browser, width) {
   await searchRequest;
   await ready();
   assert.equal(listing.at(-1).page, '1');
-  await countIs(4);
+  assert.equal(idsRequests.length, 9);
+  assert.equal(idsRequests.at(-1).q, '트리플');
+  await countIs(2);
+  assert.match(await cast('Count').textContent(), /필터 밖 선택 포함/);
+  await page.evaluate(() => {
+    window.confirmations = [];
+    window.SiteFeedback.confirm = async message => {
+      window.confirmations.push(message);
+      return false;
+    };
+  });
+  await cast('Apply').click();
+  assert.deepEqual(await page.evaluate(() => window.confirmations), [
+    '2개 영상의 출연 멤버를 바꿉니다. 이 중 1개는 현재 필터 밖에 있습니다. 계속할까요?'
+  ]);
+  assert.equal(saved.length, 0);
   await go(2);
+  assert.equal(idsRequests.length, 9);
 
   const edit = page.locator('#mediaEditModal');
   rejectDetail = true;
@@ -224,12 +303,22 @@ async function verify(browser, width) {
   assert.equal(listing.at(-1).page, '2');
   assert.equal(listing.at(-1).tab, 'external');
   assert.equal(listing.at(-1).q, '트리플');
-  await countIs(3);
+  assert.equal(idsRequests.length, 10);
+  await countIs(1);
   await cast('Clear').click();
   await countIs(0);
+  rejectIds = true;
   await cast('Reset').click();
   await ready();
   assert.deepEqual(listing.at(-1), { page: '1' });
+  assert.deepEqual(idsRequests.at(-1), {});
+  assert.equal(idsRequests.length, 11);
+  assert.equal(await checks.count(), 3);
+  rejectIds = false;
+  await go(2);
+  assert.equal(idsRequests.length, 12);
+  await go(1);
+  assert.equal(idsRequests.length, 12);
 
   rejectList = true;
   await go(2);
@@ -244,14 +333,29 @@ async function verify(browser, width) {
   await checks.first().check();
   await checks.nth(1).check();
   await cast('Apply').click();
-  await page.getByText(/다른 곳에서 먼저 수정됨/).waitFor();
+  await cast('Status').getByText(/다른 곳에서 먼저 수정됨/).waitFor();
+  await ready();
+  assert.equal(idsRequests.length, 13);
+  assert.deepEqual(idsRequests.at(-1), {});
   await countIs(0);
   assert.deepEqual(saved, [[{ youtubeId: 'manual00001', names: ['김나경'], before: ['김나경', '공유빈'] },
     { youtubeId: 'example0002', names: ['이지우'], before: [] }]]);
   await page.waitForFunction(() => !document.querySelector('.media-shell').hasAttribute('aria-busy'));
   assert.equal(refreshed, true);
+  await page.evaluate(() => { window.confirmations = []; });
+  twenty = true;
+  await cast('All').click();
+  await countIs(20);
+  await cast('Apply').click();
+  assert.deepEqual(await page.evaluate(() => window.confirmations), ['20개 영상의 출연 멤버를 바꿉니다. 계속할까요?']);
+  assert.equal(saved.length, 1);
+  assert.equal(idsRequests.length, 14);
   await page.keyboard.press('Escape');
   assert.equal(await cast('Modal').isHidden(), true);
+  await trigger.click();
+  await ready();
+  assert.equal(idsRequests.length, 15);
+  assert.ok(idsRequests.every(params => !Object.hasOwn(params, 'page')));
   assert.deepEqual(errors, []);
   await page.close();
 }

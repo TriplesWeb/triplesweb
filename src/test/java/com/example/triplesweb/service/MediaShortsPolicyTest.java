@@ -175,6 +175,20 @@ class MediaShortsPolicyTest {
         return policy;
     }
 
+    @Test
+    void designatedChannelBypassesContentAndAudienceRestrictionsForAvailableVideos() {
+        MediaShortsPolicy policy = policy(mock(YoutubeDataApiClient.class));
+        assertThat(policy.designatedDecision(video("id", "small", "직캠", "")))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        assertThat(policy.designatedDecision(video("id", "small", "", "")))
+                .isEqualTo(MediaShortsPolicy.Decision.VIDEO_UNAVAILABLE);
+        assertThat(policy.designatedDecision(new ChannelVideo("id", "생방송", "2026-12-01",
+                "0:00", "PT0S", 100L, "upcoming", "small", "나서지유", "")))
+                .isEqualTo(MediaShortsPolicy.Decision.VIDEO_UNAVAILABLE);
+        assertThat(policy.designatedDecision(video("id", "small", "https://youtu.be/abcdefghijk", "")))
+                .isEqualTo(MediaShortsPolicy.Decision.VIDEO_UNAVAILABLE);
+    }
+
     private static ChannelVideo video(String id, String channel, String title, String description) {
         return new ChannelVideo(id, title, "2026-12-09", "0:30", "PT30S", 5L, "none", channel, "채널", description);
     }

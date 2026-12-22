@@ -82,10 +82,12 @@ public final class MediaUploadPlacement {
 
     private final List<Tab> tabs;
     private final List<Tab> all;
+    private final Map<String, MediaKeywordChannels.Rule> designated;
 
     /** 공개일을 모르는 탭과 새 빈 탭은 열어 둔다. 복수 속탭은 각 속탭의 최신일에 반영한다. */
     public MediaUploadPlacement(List<Tab> all, List<Object[]> publications, LocalDate today) {
         this.all = List.copyOf(all);
+        designated = MediaKeywordChannels.active(all);
         Map<String, LocalDate> latest = new HashMap<>();
         for (Object[] row : publications) {
             LocalDate date = MediaOrdering.localDate(row[2]);
@@ -114,6 +116,9 @@ public final class MediaUploadPlacement {
         String raw = video.title() == null ? "" : video.title();
         String title = fold(raw);
         if (video.shorts()) return shortDestination(video, raw);
+        if (video.channelId() != null && designated.containsKey(video.channelId())) {
+            return designatedLongForm(video, designated.get(video.channelId()));
+        }
         if (video.mvPlaylist()) return route(Owner.MV, title, GENERAL, "뮤비", "뮤직비디오", "mv");
         return video.official() ? officialLongForm(video, raw, title) : externalLongForm(video, raw, title);
     }
@@ -174,11 +179,31 @@ public final class MediaUploadPlacement {
         return named == null ? fallback(title, GENERAL) : infer(named, video);
     }
 
+    private Destination designatedLongForm(Upload video, MediaKeywordChannels.Rule rule) {
+        Tab external = owner(Owner.EXTERNAL);
+        Destination firstSubsection = Destination.manual();
+        Destination externalSubsection = null;
+        for (Tab tab : tabs) {
+            if (any(tab.label(), SHORTS)) continue;
+            if (rule.matches(tab.label())) return infer(tab, video);
+            for (Sub sub : tab.subsections()) {
+                if (!rule.matches(sub.label())) continue;
+                Destination destination = Destination.of(tab.key(), sub.key());
+                if (firstSubsection.tab() == null) firstSubsection = destination;
+                if (externalSubsection == null && external != null && external.key().equals(tab.key())) {
+                    externalSubsection = destination;
+                }
+            }
+        }
+        return externalSubsection == null ? firstSubsection : externalSubsection;
+    }
+
     private Destination externalLongForm(Upload video, String raw, String title) {
         String channel = video.channelId();
         if (MediaSubsection.CHAEYEON_CHANNEL.equals(channel)) return external(title, "김채연");
         if (MediaSubsection.HAYEON_CHANNEL.equals(channel)) return external(title, "마법소녀정하연");
-        if (MediaSubsection.NASEOJIYU_CHANNEL.equals(channel)) return external(title, "나서지유");
+        var legacyRule = MediaKeywordChannels.configuredRule(channel);
+        if (legacyRule != null) return external(title, legacyRule.keyword());
         if (title.contains("triples의잠을모짜렐라")) return external(title, "모짜렐라");
 
         Destination broadcast = broadcastDestination(video, raw, title);

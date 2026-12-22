@@ -11,6 +11,7 @@ import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.repository.MediaRepository;
+import com.example.triplesweb.util.MediaOrdering;
 import jakarta.persistence.EntityManager;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,7 +43,7 @@ import static org.mockito.Mockito.when;
         "spring.jpa.properties.hibernate.session_factory.statement_inspector=com.example.triplesweb.service.MediaSocialServiceTest$Statements"
 })
 @ActiveProfiles("test")
-@Import({MediaService.class, MediaCatalogCache.class})
+@Import({MediaService.class, MediaCatalogCache.class, SocialMediaUploadFiles.class})
 class MediaSocialServiceTest {
     public static class Statements implements StatementInspector {
         private static final ThreadLocal<List<String>> CAPTURED = new ThreadLocal<>();
@@ -65,27 +67,34 @@ class MediaSocialServiceTest {
     @MockitoBean YoutubeDataApiClient youtube;
     @MockitoBean YoutubeOembedClient oembed;
     @MockitoBean MediaNavService nav;
+    @MockitoBean FileStorageService storage;
 
     @BeforeEach
     void setup() {
         cache.evict();
         when(nav.hasTab("shorts")).thenReturn(true);
+        when(nav.hasTab("mv")).thenReturn(true);
         when(nav.place(any())).thenAnswer(call -> call.getArgument(0));
         when(nav.storedSubsection("shorts", "challenge")).thenReturn("challenge");
+        when(nav.storedSubsection("mv", "teaser")).thenReturn("teaser");
         when(local.appendMissing(any())).thenAnswer(call -> call.getArgument(0));
     }
 
     @ParameterizedTest
     @EnumSource(value = MediaProvider.class, names = {"TIKTOK", "INSTAGRAM"})
-    void registersEditsAndDeletesWithTheExistingEndpointsKey(MediaProvider provider) {
+    void registersInShortsAndKeepsTheExistingEndpointKey(MediaProvider provider) {
         MediaDto form = form(provider);
-        service.registerMedia("mv", form, "");
+        form.setDescription("업로드 설명");
+        service.registerMedia("shorts", form, "");
         String key = form.getYoutubeId();
         var row = media.findByYoutubeIdIgnoreCase(key).orElseThrow();
         assertThat(row.getProvider()).isEqualTo(provider);
         assertThat(row.getProviderPostId()).isEqualTo(form.getProviderPostId());
         assertThat(row.getSourceUrl()).isEqualTo(form.getSourceUrl());
+        assertThat(row.getVideoUrl()).isEqualTo(form.getVideoUrl());
+        assertThat(row.getCoverUrl()).isEqualTo(form.getCoverUrl());
         assertThat(row.getTab()).isEqualTo("shorts");
+        assertThat(row.getDescription()).isNull();
         assertThat(row.isAdminClassified()).isTrue();
         assertThat(row.isCuratedTab()).isFalse();
         assertThat(row.getChannelId()).isNull();
@@ -99,10 +108,6 @@ class MediaSocialServiceTest {
         assertStatus(HttpStatus.CONFLICT, () -> service.registerMedia("shorts", form, ""));
 
         Artist artist = artist();
-        assertStatus(HttpStatus.BAD_REQUEST,
-                () -> service.updateDetails(key, null, null, "", "mv", null, null, null));
-        assertThat(service.assignTabs(List.of(key), "mv")).isTrue();
-        assertThat(media.findByYoutubeIdIgnoreCase(key).orElseThrow().getTab()).isEqualTo("shorts");
         assertThat(service.updateDetails(key, "편집 설명", "2026-12-20", artist.getName(),
                 "shorts", "challenge", "편집 제목", "2:05")).isTrue();
         em.flush();
@@ -120,11 +125,94 @@ class MediaSocialServiceTest {
         assertThat(detail.getDuration()).isEqualTo("2:05");
         assertThat(detail.getSubsection()).isEqualTo("challenge");
         assertThat(detail.getArtistNames()).isEqualTo(artist.getName());
-        assertThat(service.catalogByYoutubeId(List.of(key))).containsKey(key);
+        assertThat(service.catalogByYoutubeId(List.of(key)).get(key)).satisfies(catalog -> {
+            assertThat(catalog.getVideoUrl()).isEqualTo(form.getVideoUrl());
+            assertThat(catalog.getCoverUrl()).isEqualTo(form.getCoverUrl());
+        });
         assertThat(service.remove(key)).isTrue();
         assertThat(service.remove(key)).isFalse();
         assertThat(removals.existsById(key)).isFalse();
         verifyNoInteractions(youtube, oembed);
+    }
+
+    @Test
+    void usesShortsSortOrderSubsectionsAndOptionalArtists() {
+        var earlier = form(MediaProvider.TIKTOK);
+        service.registerMedia("shorts", earlier, "");
+        var earlierRow = media.findByYoutubeIdIgnoreCase(earlier.getYoutubeId()).orElseThrow();
+        earlierRow.setSortOrder(-10L);
+        assertThat(earlierRow.getArtistNames()).isEmpty();
+
+        var upload = form(MediaProvider.INSTAGRAM);
+        upload.setAddFirst(true);
+        upload.setSubsection("challenge");
+        service.registerMedia("shorts", upload, artist().getName() + "," + artist("니엔", "Nien").getName());
+        var row = media.findByYoutubeIdIgnoreCase(upload.getYoutubeId()).orElseThrow();
+        assertThat(row.getTab()).isEqualTo("shorts");
+        assertThat(row.getSortOrder()).isEqualTo(-11);
+        assertThat(row.getSubsection()).isEqualTo("challenge");
+        assertThat(row.getArtistNames().split(",")).containsExactlyInAnyOrder("코토네", "니엔");
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.updateDetails(row.getYoutubeId(), null, null, "", "mv", null));
+        assertThat(service.assignTabs(List.of(row.getYoutubeId()), "mv", "teaser")).isFalse();
+        assertThat(row.getTab()).isEqualTo("shorts");
+        assertThat(row.getSubsection()).isEqualTo("challenge");
+        assertThat(row.getArtistNames().split(",")).containsExactlyInAnyOrder("코토네", "니엔");
+        assertThat(service.assignTabs(List.of(row.getYoutubeId()), "shorts", "")).isTrue();
+        assertThat(row.getSubsection()).isEmpty();
+        assertThat(service.assignTabs(List.of(row.getYoutubeId()), "shorts", "challenge")).isTrue();
+        assertThat(row.getSubsection()).isEqualTo("challenge");
+    }
+
+    @Test
+    void rejectsUnavailableTabsAndAnotherTabsSubsection() {
+        var upload = form(MediaProvider.TIKTOK);
+        for (String tab : List.of("unknown", "all", MediaNavService.POOL, "signal", "mv")) {
+            assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia(tab, upload, ""));
+        }
+        upload.setSubsection("teaser");
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", upload, ""));
+        when(nav.hasTab("shorts")).thenReturn(false);
+        upload.setSubsection("");
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", upload, ""));
+        assertThat(media.count()).isZero();
+    }
+
+    @Test
+    void defaultsBlankUploadDateToTodayInSeoulAndSortsItFirst() {
+        MediaDto older = form(MediaProvider.TIKTOK);
+        older.setPublishedOn("2020-01-01");
+        service.registerMedia("shorts", older, "");
+
+        MediaDto latest = form(MediaProvider.INSTAGRAM);
+        latest.setPublishedOn(" ");
+        ZoneId seoul = ZoneId.of("Asia/Seoul");
+        LocalDate before = LocalDate.now(seoul);
+        service.registerMedia("shorts", latest, "");
+        LocalDate after = LocalDate.now(seoul);
+        em.clear();
+
+        assertThat(media.findByYoutubeIdIgnoreCase(latest.getYoutubeId()).orElseThrow().getPublishedOn())
+                .isIn(before, after);
+        var listing = new ArrayList<>(service.allByTab("shorts"));
+        MediaOrdering.sort(listing, "latest");
+        assertThat(listing).extracting(MediaDto::getYoutubeId)
+                .containsExactly(latest.getYoutubeId(), older.getYoutubeId());
+    }
+
+    @Test
+    void preservesExplicitUploadDateAndLetsAnEditClearIt() {
+        MediaDto form = form(MediaProvider.TIKTOK);
+        form.setPublishedOn("2026-02-28");
+        service.registerMedia("shorts", form, "");
+        em.clear();
+
+        String key = form.getYoutubeId();
+        assertThat(media.findByYoutubeIdIgnoreCase(key).orElseThrow().getPublishedOn())
+                .isEqualTo(LocalDate.of(2026, 2, 28));
+        assertThat(service.updateDetails(key, null, "", "", "shorts", null)).isTrue();
+        em.flush();
+        em.clear();
+        assertThat(media.findByYoutubeIdIgnoreCase(key).orElseThrow().getPublishedOn()).isNull();
     }
 
     @Test
@@ -142,9 +230,14 @@ class MediaSocialServiceTest {
         assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", form, ""));
         form.setDuration("2:00");
         form.setPublishedOn("2026-02-30");
-        assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", form, ""));
+        assertThatExceptionOfType(ResponseStatusException.class)
+                .isThrownBy(() -> service.registerMedia("shorts", form, ""))
+                .satisfies(ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST))
+                .withMessageContaining("공개일을 확인해 주세요.");
         form.setPublishedOn("2026-02-28");
         form.setSubsection("challenge,invalid");
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", form, ""));
+        form.setSubsection("challenge,");
         assertStatus(HttpStatus.BAD_REQUEST, () -> service.registerMedia("shorts", form, ""));
         form.setSubsection("");
         form.setYoutubeId("tt:999");
@@ -192,6 +285,10 @@ class MediaSocialServiceTest {
         assertThat(updated.getSubsection()).isEqualTo("challenge");
         assertThat(updated.getArtistNames()).isEqualTo(artist.getName());
         assertThat(updated.getMediaTitle()).isEqualTo("고친 제목");
+        assertThat(service.assignTabs(List.of("abcdefghijk"), "mv", "challenge,teaser")).isTrue();
+        assertThat(updated.getTab()).isEqualTo("mv");
+        assertThat(updated.getSubsection()).isEqualTo("teaser");
+        assertThat(updated.getArtistNames()).isEqualTo(artist.getName());
         verifyNoInteractions(youtube, oembed);
     }
 
@@ -200,20 +297,89 @@ class MediaSocialServiceTest {
         assertThat(video.getProvider()).isEqualTo(MediaProvider.YOUTUBE);
         assertThat(video.getProviderLabel()).isEqualTo("YouTube");
         assertThat(video.getViews()).isEqualTo(100L);
+        assertThat(video.getVideoUrl()).isNull();
+        assertThat(video.getCoverUrl()).isNull();
     }
 
     private static MediaDto form(MediaProvider provider) {
-        var post = SocialMediaLinks.canonicalPost(provider, provider == MediaProvider.TIKTOK
-                ? "https://www.tiktok.com/@test/video/123"
-                : "https://www.instagram.com/reel/Short_1/");
-        return MediaDto.builder().provider(provider).providerPostId(post.id())
-                .sourceUrl(post.url()).youtubeId(post.storageKey()).title("제목").addFirst(false).build();
+        String token = SocialMediaLinks.newToken();
+        return MediaDto.builder().provider(provider).providerPostId(token)
+                .sourceUrl(provider == MediaProvider.TIKTOK ? "https://www.tiktok.com/@test/video/123"
+                        : "https://www.instagram.com/reel/Short_1/")
+                .youtubeId(SocialMediaLinks.storageKey(provider, token))
+                .videoUrl("/uploads/videos/media-social/2026-12-21/" + "a".repeat(32) + ".mp4")
+                .coverUrl("/uploads/images/media-social/2026-12-21/" + "b".repeat(32) + ".jpg")
+                .title("제목").addFirst(false).build();
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(propagation =
+            org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void deletesOwnedFilesAfterCommitEvenIfOneRemovalFails() {
+        MediaDto form = form(MediaProvider.TIKTOK);
+        service.registerMedia("shorts", form, "");
+        when(storage.deleteFile(form.getVideoUrl())).thenThrow(new IllegalStateException("저장소 오류"));
+        assertThat(service.remove(form.getYoutubeId())).isTrue();
+        assertThat(media.findByYoutubeIdIgnoreCase(form.getYoutubeId())).isEmpty();
+        org.mockito.Mockito.verify(storage).deleteFile(form.getVideoUrl());
+        org.mockito.Mockito.verify(storage).deleteFile(form.getCoverUrl());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(propagation =
+            org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void skipsDeletingSocialFilesOutsideTheUploadDirectories() {
+        MediaDto form = form(MediaProvider.TIKTOK);
+        service.registerMedia("shorts", form, "");
+        var row = media.findByYoutubeIdIgnoreCase(form.getYoutubeId()).orElseThrow();
+        row.setVideoUrl("/uploads/videos/archive/secret.mp4");
+        row.setCoverUrl("/uploads/images/archive/secret.jpg");
+        media.saveAndFlush(row);
+        assertThat(service.remove(form.getYoutubeId())).isTrue();
+        org.mockito.Mockito.verify(storage, org.mockito.Mockito.never()).deleteFile("/uploads/videos/archive/secret.mp4");
+        org.mockito.Mockito.verify(storage, org.mockito.Mockito.never()).deleteFile("/uploads/images/archive/secret.jpg");
+    }
+
+    @Test
+    void keepsLegacyOffShortsSocialRowsReadableAndDeletable() {
+        jdbc.update("""
+                insert into media (youtube_id, provider, provider_post_id, tab, media_title, media_dur, view_count,
+                    sort_order, subsection, curated_external, admin_classified, version, published_on,
+                    video_url, cover_url)
+                values ('tt:aaaaaaaaaaaaaaaaaaaa', 'TIKTOK', 'aaaaaaaaaaaaaaaaaaaa', 'mv', '이전 틱톡', '0:20',
+                    0, 1, 'teaser', false, true, 0, '2026-12-19',
+                    '/uploads/videos/media-social/2026-12-21/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4',
+                    '/uploads/images/media-social/2026-12-21/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg')
+                """);
+        em.clear();
+        var stored = media.findByYoutubeIdIgnoreCase("tt:aaaaaaaaaaaaaaaaaaaa").orElseThrow();
+        assertThat(stored.isSocial()).isTrue();
+        assertThat(stored.getTab()).isEqualTo("mv");
+        assertThat(service.findOne(MediaTab.MV, "tt:aaaaaaaaaaaaaaaaaaaa")).isPresent();
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.updateDetails(
+                "tt:aaaaaaaaaaaaaaaaaaaa", "설명", "2026-12-19", "", "mv", "teaser", "고친 제목"));
+        assertThat(media.findByYoutubeIdIgnoreCase("tt:aaaaaaaaaaaaaaaaaaaa").orElseThrow().getTab()).isEqualTo("mv");
+        assertThat(service.assignTabs(List.of("tt:aaaaaaaaaaaaaaaaaaaa"), "shorts", "challenge")).isFalse();
+        assertThat(media.findByYoutubeIdIgnoreCase("tt:aaaaaaaaaaaaaaaaaaaa").orElseThrow().getTab()).isEqualTo("mv");
+        assertThat(service.remove("tt:aaaaaaaaaaaaaaaaaaaa")).isTrue();
+        assertThat(media.findByYoutubeIdIgnoreCase("tt:aaaaaaaaaaaaaaaaaaaa")).isEmpty();
+    }
+
+    @Test
+    void permitsSameTitleForSeparateUploads() {
+        service.registerMedia("shorts", form(MediaProvider.TIKTOK), "");
+        service.registerMedia("shorts", form(MediaProvider.TIKTOK), "");
+        assertThat(media.count()).isEqualTo(2);
     }
 
     private Artist artist() {
+        return artist("코토네", "Kotone");
+    }
+
+    private Artist artist(String name, String engName) {
         Artist artist = new Artist();
-        artist.setName("코토네");
-        artist.setEngName("Kotone");
+        artist.setName(name);
+        artist.setEngName(engName);
         artist.setNationality("KR");
         artist.setBirthDate("2000-01-01");
         artist.setBirthPlace("Seoul");

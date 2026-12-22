@@ -89,7 +89,7 @@ class MediaNavPersistenceTest {
     }
 
     @Test
-    void socialRowsStayOnShortsWhenTabsAreDeletedAndLegacyInstagramRowsDoNotBlock() {
+    void onlySocialRowsInShortsBlockDeletingTheShortsTab() {
         service.state();
         media.saveAndFlush(Media.builder().youtubeId("abcdefghijk")
                 .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM)
@@ -106,11 +106,37 @@ class MediaNavPersistenceTest {
         assertThat(media.findByYoutubeIdIgnoreCase("abcdefghijk")).get()
                 .extracting(Media::getProvider).isEqualTo(com.example.triplesweb.media.MediaProvider.INSTAGRAM);
 
-        media.delete(media.findByYoutubeIdIgnoreCase("tt:123456").orElseThrow());
+        Media moved = media.findByYoutubeIdIgnoreCase("tt:123456").orElseThrow();
+        moved.setTab("mv");
+        moved.setSubsection("");
         entityManager.flush();
         service.deleteTab("shorts");
+        assertThat(media.findByYoutubeIdIgnoreCase("tt:123456")).get()
+                .extracting(Media::getTab, Media::getSubsection).containsExactly("mv", "");
         assertThat(media.findByYoutubeIdIgnoreCase("abcdefghijk")).get()
                 .extracting(Media::getTab).isNotEqualTo("shorts");
+    }
+
+    @Test
+    void deletingAnotherTabRelocatesItsSocialRowsAndKeepsUploadFiles() {
+        service.state();
+        Media social = media.saveAndFlush(Media.builder().youtubeId("tt:abcdef0123456789abcd")
+                .provider(com.example.triplesweb.media.MediaProvider.TIKTOK)
+                .providerPostId("abcdef0123456789abcd")
+                .sourceUrl("https://www.tiktok.com/@account/video/123456")
+                .videoUrl("/uploads/videos/media-social/2026-12-21/" + "a".repeat(32) + ".mp4")
+                .coverUrl("/uploads/images/media-social/2026-12-21/" + "b".repeat(32) + ".jpg")
+                .tab("mv").subsection("").mediaTitle("뮤비 틱톡").mediaDur("").adminClassified(true).build());
+
+        service.deleteTab("mv");
+        entityManager.flush();
+        entityManager.clear();
+
+        Media moved = media.findById(social.getId()).orElseThrow();
+        assertThat(moved.getTab()).isNotEqualTo("mv");
+        assertThat(moved.getVideoUrl()).isEqualTo(social.getVideoUrl());
+        assertThat(moved.getCoverUrl()).isEqualTo(social.getCoverUrl());
+        assertThat(moved.getProviderPostId()).isEqualTo("abcdef0123456789abcd");
     }
 
     @Test

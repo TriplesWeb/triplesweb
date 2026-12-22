@@ -22,11 +22,16 @@ class DotenvEnvironmentPostProcessorTest {
     private StandardEnvironment environment(String content, Map<String, Object> external) throws Exception {
         Path dotenv = directory.resolve(".env");
         Files.writeString(dotenv, content);
+        StandardEnvironment environment = isolatedEnvironment(external);
+        environment.getPropertySources().addFirst(new MapPropertySource("testOptions",
+                Map.of("app.dotenv.path", dotenv.toString())));
+        return environment;
+    }
+
+    private StandardEnvironment isolatedEnvironment(Map<String, Object> external) {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().replace("systemEnvironment",
                 new SystemEnvironmentPropertySource("systemEnvironment", external));
-        environment.getPropertySources().addFirst(new MapPropertySource("testOptions",
-                Map.of("app.dotenv.path", dotenv.toString())));
         return environment;
     }
 
@@ -45,6 +50,7 @@ class DotenvEnvironmentPostProcessorTest {
                 SPRING_PROFILES_ACTIVE=local
                 """);
         SpringApplication application = new SpringApplication(Probe.class);
+        application.setEnvironment(isolatedEnvironment(Map.of()));
         application.setWebApplicationType(WebApplicationType.NONE);
         application.setDefaultProperties(Map.of("app.dotenv.path", file.toString(),
                 "spring.main.banner-mode", "off"));
@@ -98,7 +104,8 @@ class DotenvEnvironmentPostProcessorTest {
         Path out = root.resolve("out/production");
         Files.createDirectories(out);
         Files.writeString(root.resolve("settings.gradle"), "");
-        Files.writeString(root.resolve(".env"), """
+        String filename = "working-directory-probe.env";
+        Files.writeString(root.resolve(filename), """
                 MYSQL_HOST=10.1.2.3
                 MYSQL_PORT=3306
                 MYSQL_DATABASE=triples
@@ -108,7 +115,7 @@ class DotenvEnvironmentPostProcessorTest {
         String previous = System.getProperty("user.dir");
         System.setProperty("user.dir", out.toString());
         try {
-            var env = new StandardEnvironment();
+            var env = isolatedEnvironment(Map.of("APP_DOTENV_PATH", filename));
             new DotenvEnvironmentPostProcessor().postProcessEnvironment(env, new SpringApplication());
             assertThat(env.getProperty("spring.datasource.url"))
                     .isEqualTo("jdbc:mariadb://10.1.2.3:3306/triples?useSSL=false");
@@ -129,6 +136,7 @@ class DotenvEnvironmentPostProcessorTest {
                 MYSQL_PASSWORD=secret
                 """);
         SpringApplication application = new SpringApplication(Probe.class);
+        application.setEnvironment(isolatedEnvironment(Map.of()));
         application.setWebApplicationType(WebApplicationType.NONE);
         application.setDefaultProperties(Map.of("app.dotenv.path", file.toString(),
                 "spring.main.banner-mode", "off",

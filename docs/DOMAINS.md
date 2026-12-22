@@ -249,7 +249,9 @@ erDiagram
 
 ---
 
-## 4. 공식 미디어 (YouTube 카탈로그)
+## 4. 공식 미디어
+
+관리자는 「릴스·틱톡 업로드」에서 영상과 커버 파일을 등록합니다. Shorts & 릴스 탭에 등록하며 관리자는 그 탭의 하위 탭만 고를 수 있습니다. 전체 화면에서는 Shorts & 릴스 구역에 표시합니다. 플랫폼의 HTTPS 원본 링크를 선택해 저장할 수 있습니다. 영상은 최대 500MB, 커버는 최대 10MB입니다. 삭제하면 커밋 뒤에 해당 소셜 업로드 파일만 지웁니다. 앞단 프록시의 업로드 한도는 확인하지 못했습니다.
 
 ### 역할
 
@@ -263,6 +265,7 @@ DB Entity가 아니라 **JSON 파일 카탈로그** + YouTube API 메타데이�
 | 탭별 목록 | `mv`, `signal`, `behind`, `secret`, `contents` (`MediaTab`) |
 | 상세 | `/media/official/{youtubeId}` |
 | 등록·삭제 | ADMIN — URL/ID 입력 후 API로 메타 조회 → JSON append/remove |
+| 지정 계정 자동 수집 | 상위·하위 탭 이름에 나서지유가 있으면 해당 계정의 신규 YouTube 업로드를 수집합니다. [상세 규칙](MEDIA_RULES.md#지정-계정-자동-수집나서지유) |
 | Resolve API | `/api/media/official/resolve` — oEmbed / Data API로 미리보기 메타 |
 
 ### 흐름

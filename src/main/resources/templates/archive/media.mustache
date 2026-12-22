@@ -1,6 +1,8 @@
 {{>layout/head-open}}
 {{^resultsPartial}}
 {{>layout/date-calendar-assets}}
+{{>layout/file-picker-assets}}
+<link rel="stylesheet" href="{{#asset}}/css/archive-cover-picker.css{{/asset}}">
 
 <link rel="stylesheet" href="{{#asset}}/css/bootstrap-compat.css{{/asset}}">
 <link rel="stylesheet" href="{{#asset}}/css/archive-page.css{{/asset}}">
@@ -39,6 +41,7 @@
                 <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-bulk" id="mediaTabMove" data-admin-only aria-pressed="false">탭 바꾸기</button>
                 <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaCastOpen" data-admin-only aria-haspopup="dialog">멤버 다중 수정</button>
                 <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaAddOpen" data-admin-only>미디어 추가</button>
+                <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaSocialOpen" data-admin-only aria-haspopup="dialog">릴스·틱톡 업로드</button>
             </div>
         </div>
     </header>
@@ -174,70 +177,6 @@
     </section>
     {{/shortsOnly}}{{/isAll}}
 
-    {{^shortsOnly}}
-    <section class="media-archive" aria-label="유튜브 및 미디어 아카이브">
-        <div class="ar-section-title media-archive__head">
-            <h2>유튜브 아카이브</h2>
-            <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools>
-                <label class="ar-density media-cols" data-media-cols-filter>
-                    <select id="mediaArchiveCols" data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 {{mediaArchiveColumns}}줄">
-                        <option value="3"{{^fiveMediaColumns}} selected{{/fiveMediaColumns}}>3줄</option>
-                        <option value="4">4줄</option>
-                        <option value="5"{{#fiveMediaColumns}} selected{{/fiveMediaColumns}}>5줄</option>
-                    </select>
-                </label>
-            </div>
-        </div>
-        <div class="media-grid" data-cols="{{mediaArchiveColumns}}">
-            {{#videos}}
-            <article class="ar-panel media-card">
-                <a class="media-card__link"
-                   href="/media/official/{{youtubeId}}"
-                   data-site-target="#ytModal"
-                   data-ytid="{{youtubeId}}">
-                    <span class="media-card__thumb">
-                        {{#social}}<span class="media-source-placeholder" aria-hidden="true">{{providerLabel}}</span>{{/social}}
-                        {{^social}}<img {{#-first}}src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" data-lazy-priority="low"{{/-first}} alt="" decoding="async">
-                        <img class="media-card__play" src="{{#asset}}/images/media/play-card.svg{{/asset}}" width="44" height="44" alt="" decoding="async">{{/social}}
-                        {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
-                    </span>
-                    <span class="media-card__body">
-                        <small class="media-card__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
-                        <span class="media-card__title">{{{linkedTitle}}}</span>
-                    </span>
-                </a>
-                <div class="media-card__foot">
-                    <span class="media-card__meta">
-                        {{#social}}<span>{{providerLabel}}</span>{{/social}}
-                        {{^social}}<span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{/social}}
-                        {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
-                    </span>
-                    <div class="ar-actions media-card__actions" data-admin-only>
-                        <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit
-                                data-ytid="{{youtubeId}}"
-                                data-tab="{{tab}}"
-                                data-kind="{{tabLabel}}"
-                                data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
-                                data-title="{{title}}"
-                                data-duration="{{duration}}"
-                                data-views="{{viewCountFmt}}"
-                                data-published="{{publishedLabel}}"
-                                aria-label="영상 정보 수정">수정</button>
-                        {{>partials/media-card-delete}}
-                    </div>
-                </div>
-            </article>
-            {{/videos}}
-        </div>
-        {{^videos}}
-        <div class="ar-panel ar-empty media-empty" role="status">
-            <p>{{#mediaPastEnd}}현재 페이지에 영상이 없습니다.{{/mediaPastEnd}}{{^mediaPastEnd}}등록된 영상이 없습니다.{{/mediaPastEnd}}</p>
-        </div>
-        {{/videos}}
-        {{>partials/media-pager}}
-    </section>
-    {{/shortsOnly}}
-
     {{#hasShorts}}
     <section class="media-shorts{{#shortsPreview}} is-preview{{/shortsPreview}}" aria-label="Shorts와 릴스">
         <div class="ar-section-title media-shorts__head">
@@ -258,7 +197,7 @@
                    data-views="{{viewCountFmt}}"
                    data-published="{{publishedLabel}}">
                     <span class="media-short__thumb">
-                        {{#social}}<span class="media-source-placeholder" aria-hidden="true">{{providerLabel}}</span>{{/social}}
+                        {{#social}}{{#coverUrl}}<img class="media-short__still" src="{{coverUrl}}" alt="" loading="lazy" decoding="async">{{/coverUrl}}{{/social}}
                         {{^social}}<img class="media-short__still" src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="" loading="lazy" decoding="async">{{/social}}
                         <img class="media-short__play" src="{{#asset}}/images/media/play-short.svg{{/asset}}" width="46" height="46" alt="" decoding="async">
                         {{#duration}}<span class="media-card__time" aria-label="재생시간 {{duration}}">{{duration}}</span>{{/duration}}
@@ -307,6 +246,70 @@
         {{/shortsOnly}}
     </section>
     {{/hasShorts}}
+
+    {{^shortsOnly}}
+    <section class="media-archive" aria-label="유튜브 및 미디어 아카이브">
+        <div class="ar-section-title media-archive__head">
+            <h2>유튜브 아카이브</h2>
+            <div class="ar-source-tools tab-manager-toolbar" data-media-archive-tools>
+                <label class="ar-density media-cols" data-media-cols-filter>
+                    <select id="mediaArchiveCols" data-media-cols-select aria-label="한 줄에 볼 영상 수, 현재 {{mediaArchiveColumns}}줄">
+                        <option value="3"{{^fiveMediaColumns}} selected{{/fiveMediaColumns}}>3줄</option>
+                        <option value="4">4줄</option>
+                        <option value="5"{{#fiveMediaColumns}} selected{{/fiveMediaColumns}}>5줄</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+        <div class="media-grid" data-cols="{{mediaArchiveColumns}}">
+            {{#videos}}
+            <article class="ar-panel media-card">
+                <a class="media-card__link"
+                   href="/media/official/{{youtubeId}}"
+                   data-site-target="#ytModal"
+                   data-ytid="{{youtubeId}}">
+                    <span class="media-card__thumb">
+                        {{#social}}{{#coverUrl}}<img src="{{coverUrl}}" alt="" loading="lazy" decoding="async">{{/coverUrl}}{{/social}}
+                        {{^social}}<img {{#-first}}src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" fetchpriority="high"{{/-first}}{{^-first}}data-lazy-src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" data-lazy-priority="low"{{/-first}} alt="" decoding="async">
+                        <img class="media-card__play" src="{{#asset}}/images/media/play-card.svg{{/asset}}" width="44" height="44" alt="" decoding="async">{{/social}}
+                        {{#duration}}<span class="media-card__time">{{duration}}</span>{{/duration}}
+                    </span>
+                    <span class="media-card__body">
+                        <small class="media-card__kind"><span {{#tabColor}}data-media-color style="--media-nav-color: {{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#labeledSubsection}} · <span {{#subsectionColor}}data-media-color style="--media-nav-color: {{subsectionColor}}"{{/subsectionColor}}>{{subsectionLabel}}</span>{{/labeledSubsection}}</small>
+                        <span class="media-card__title">{{{linkedTitle}}}</span>
+                    </span>
+                </a>
+                <div class="media-card__foot">
+                    <span class="media-card__meta">
+                        {{#social}}<span>{{providerLabel}}</span>{{/social}}
+                        {{^social}}<span class="media-card__views" data-view-for="{{youtubeId}}">조회수 {{viewCountFmt}}</span>{{/social}}
+                        {{#publishedLabel}}<span class="media-card__date">{{publishedLabel}}</span>{{/publishedLabel}}
+                    </span>
+                    <div class="ar-actions media-card__actions" data-admin-only>
+                        <button type="button" class="site-btn site-btn--primary site-btn--sm media-card__edit" data-media-edit
+                                data-ytid="{{youtubeId}}"
+                                data-tab="{{tab}}"
+                                data-kind="{{tabLabel}}"
+                                data-subsection="{{#appliedSubsection}}{{appliedSubsection}}{{/appliedSubsection}}{{^appliedSubsection}}{{subsection}}{{/appliedSubsection}}"
+                                data-title="{{title}}"
+                                data-duration="{{duration}}"
+                                data-views="{{viewCountFmt}}"
+                                data-published="{{publishedLabel}}"
+                                aria-label="영상 정보 수정">수정</button>
+                        {{>partials/media-card-delete}}
+                    </div>
+                </div>
+            </article>
+            {{/videos}}
+        </div>
+        {{^videos}}
+        <div class="ar-panel ar-empty media-empty" role="status">
+            <p>{{#mediaPastEnd}}현재 페이지에 영상이 없습니다.{{/mediaPastEnd}}{{^mediaPastEnd}}등록된 영상이 없습니다.{{/mediaPastEnd}}</p>
+        </div>
+        {{/videos}}
+        {{>partials/media-pager}}
+    </section>
+    {{/shortsOnly}}
 </main>
 
 {{^resultsPartial}}
@@ -476,6 +479,7 @@
         <div class="media-cast-body">
             <div class="ar-toolbar media-toolbar media-cast-toolbar">
                 <form class="ar-filter-tools media-pick-mini" id="mediaCastFilters">
+                    <div id="mediaCastFilterPanel">
                     <div class="media-pick-tabs">
                         <div class="objekt-filter ar-sort">
                             <span class="objekt-filter-label">분류</span>
@@ -537,22 +541,24 @@
                             </span>
                         </div>
                     </div>
+                    </div>
                     <div class="media-pick-search-row">
                         {{<partials/ui/search-control}}
                             {{$controlClass}} search-control--compact media-pick-search{{/controlClass}}
                             {{$inputAttributes}}id="mediaCastSearch" placeholder="제목 또는 영상 ID 검색" aria-label="영상 제목 또는 ID 검색" autocomplete="off" autocapitalize="off" spellcheck="false"{{/inputAttributes}}
                         {{/partials/ui/search-control}}
-                        <button type="button" class="site-btn site-btn--reset site-btn--sm" id="mediaCastReset" hidden>필터 초기화</button>
+                        <button type="button" class="site-btn site-btn--ghost site-btn--sm" id="mediaCastFilterToggle" aria-expanded="false" aria-controls="mediaCastFilterPanel">필터 <span id="mediaCastFilterCount" hidden></span></button>
+                        <button type="button" class="site-btn site-btn--reset site-btn--sm" id="mediaCastReset" disabled>필터 초기화</button>
                     </div>
                 </form>
                 <div class="media-cast-status-row">
                     <p id="mediaCastStatus" role="status"></p>
-                    <button type="button" class="ar-text-btn" id="mediaCastLookup" hidden>YouTube 추가 조회 (최대 20개)</button>
+                    <button type="button" class="ar-text-btn" id="mediaCastLookup" hidden>YouTube 추가 조회</button>
                 </div>
             </div>
             <div id="mediaCastList" aria-busy="false"></div>
-            <div id="mediaCastPager"></div>
         </div>
+        <div id="mediaCastPager"></div>
         <div class="ar-dialog-foot">
             <strong id="mediaCastCount" aria-live="polite">0개 선택</strong>
             <button type="button" class="ar-submit site-btn site-btn--primary" id="mediaCastApply" disabled>적용</button>
@@ -572,23 +578,13 @@
             </div>
             <div class="ar-dialog-body">
                 {{<partials/media-admin-fields}}{{$prefix}}Add{{/prefix}}{{/partials/media-admin-fields}}
-                <label class="ar-field" for="mediaAddProvider">플랫폼
-                    <select name="provider" id="mediaAddProvider">
-                        <option value="YOUTUBE">YouTube</option>
-                        <option value="TIKTOK">TikTok</option>
-                        <option value="INSTAGRAM">Instagram 릴스</option>
-                    </select>
-                </label>
-                <div class="ar-field" data-youtube-add>
+                <div class="ar-field">
                     <label for="mediaAddUrl">유튜브 URL 또는 ID</label>
                     <span class="media-add-url">
                         <input id="mediaAddUrl" name="youtubeId" type="text" aria-describedby="mediaAddStatus" placeholder="영상 URL 또는 ID" required>
                         <button class="site-btn site-btn--secondary site-btn--sm" type="button" id="mediaAddFetch">정보 가져오기</button>
                     </span>
                 </div>
-                <label class="ar-field" data-social-add hidden>원본 URL
-                    <input id="mediaAddSocialUrl" name="sourceUrl" type="url" maxlength="2048" disabled>
-                </label>
                 <span class="ar-field-hint" id="mediaAddStatus" role="status"></span>
                 {{<partials/archive-admin-fields}}
                     {{$pickerAttributes}} id="media-add-picker"{{/pickerAttributes}}
@@ -602,19 +598,88 @@
                 <label class="ar-field">영상 길이
                     <input type="text" name="duration" id="mediaAddDuration" placeholder="자동 입력" readonly>
                 </label>
-                <label class="ar-field" data-social-add hidden>상세 설명 (선택)
-                    <textarea name="description" rows="3" maxlength="60000" disabled></textarea>
-                </label>
-                <label class="ar-field" data-youtube-add>조회수
+                <label class="ar-field">조회수
                     <input type="hidden" name="views" id="mediaAddViewsHidden" value="">
                     <input type="text" id="mediaAddViews" placeholder="자동 입력" readonly>
                 </label>
-                <div id="mediaAddThumb" data-youtube-add></div>
+                <div id="mediaAddThumb"></div>
             </div>
             <div class="ar-dialog-foot">
                 <p class="ar-field-hint" data-media-status role="status" hidden></p>
                 <button type="button" class="ar-text-btn" data-ar-close>취소</button>
                 <button type="submit" class="ar-submit">추가하기</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="ar-dialog" id="mediaSocialModal" hidden>
+    <div class="ar-dialog-backdrop" aria-hidden="true"></div>
+    <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="mediaSocialLabel">
+        <form id="mediaSocialForm" method="post" action="/media/official/social/upload" enctype="multipart/form-data"
+              data-video-max="{{socialVideoMaxBytes}}" data-cover-max="{{socialCoverMaxBytes}}">
+            {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+            <input type="hidden" name="duration">
+            <input type="hidden" name="tab" value="shorts">
+            <div class="ar-dialog-head">
+                <h2 id="mediaSocialLabel">릴스·틱톡 업로드</h2>
+                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+            </div>
+            <div class="ar-dialog-body">
+                <label class="ar-field">플랫폼
+                    <select name="provider"><option value="TIKTOK">TikTok</option><option value="INSTAGRAM">Instagram 릴스</option></select>
+                </label>
+                <label class="ar-field">제목
+                    <input type="text" name="title" maxlength="200" required>
+                </label>
+                <label class="ar-field ar-date-field">공개일 (비우면 오늘)
+                    <input type="date" name="publishedOn" lang="ko" aria-label="공개일" data-ar-cal>
+                </label>
+                <label class="ar-field" data-subsection-field hidden>하위 탭
+                    <select name="subsection" id="mediaSocialSub" aria-label="하위 탭"><option value="">전체</option></select>
+                </label>
+                {{<partials/archive-admin-fields}}
+                    {{$pickerAttributes}} id="media-social-picker"{{/pickerAttributes}}
+                    {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
+                    {{$artistInputs}}<div data-artist-inputs></div>{{/artistInputs}}
+                    {{$descriptionField}}{{/descriptionField}}
+                {{/partials/archive-admin-fields}}
+                <div class="ar-field">
+                    <label for="mediaSocialVideo">영상 파일</label>
+                    <div class="file-drop" data-file-drop="single" data-file-label="영상 파일">
+                        <input type="file" id="mediaSocialVideo" name="video" accept="video/mp4,video/quicktime,video/webm,.mp4,.m4v,.mov,.webm">
+                    </div>
+                    <span class="ar-field-hint" data-social-video-empty>선택된 파일 없음</span>
+                    <span class="ar-field-hint">MOV·M4V는 브라우저에 따라 재생되지 않을 수 있습니다. 가능하면 MP4 또는 WebM을 올려 주세요.</span>
+                </div>
+                <div class="ar-field ar-cover-field">
+                    <label for="mediaSocialCover">커버</label>
+                    <div class="file-drop" data-file-drop="single" data-file-label="커버 이미지">
+                        <input type="file" id="mediaSocialCover" name="cover" accept="image/jpeg,image/png,image/webp">
+                    </div>
+                    <div class="ar-cover-picker">
+                        <div class="ar-cover-stage">
+                            <video muted playsinline preload="auto" hidden></video>
+                            <img alt="선택한 커버" hidden>
+                            <p class="ar-cover-empty">영상 파일을 선택해 주세요.</p>
+                        </div>
+                        <div class="ar-cover-rail">
+                            <input type="range" id="mediaSocialFrame" min="0" max="1000" step="1" value="0" aria-label="커버 장면 위치" disabled>
+                        </div>
+                        <div class="ar-cover-meta">
+                            <p class="ar-cover-status" role="status" data-social-cover-status></p>
+                            <button type="button" class="site-btn site-btn--secondary site-btn--sm" data-social-cover-reset>커버 초기화</button>
+                        </div>
+                    </div>
+                </div>
+                <label class="ar-field">원본 링크 (선택)
+                    <input name="sourceUrl" type="url" maxlength="512">
+                </label>
+            </div>
+            <div class="ar-dialog-foot">
+                <p class="ar-field-hint" data-media-status role="status" aria-live="polite" hidden></p>
+                <button type="button" class="site-btn site-btn--secondary" data-ar-close>취소</button>
+                <button type="submit" class="ar-submit site-btn site-btn--primary">업로드</button>
             </div>
         </form>
     </div>
@@ -637,11 +702,12 @@
                     <input id="mediaEditProvider" type="text" readonly>
                 </label>
                 <label class="ar-field" data-social-edit hidden>원본 URL
-                    <input id="mediaEditSocialUrl" type="url" readonly>
+                    <input id="mediaEditSocialUrl" name="sourceUrl" type="url" maxlength="512">
                 </label>
                 <label class="ar-field" data-social-edit hidden>영상 길이
-                    <input id="mediaEditDuration" name="duration" type="text" placeholder="예 1:20" disabled>
+                    <input id="mediaEditDuration" readonly type="text" placeholder="예 1:20" disabled>
                 </label>
+                <p class="ar-field-hint" data-social-edit hidden>영상과 커버 파일은 여기에서 바꿀 수 없습니다. 바꾸려면 삭제한 뒤 다시 올려 주세요.</p>
                 <div class="ar-field">
                     <label for="mediaEditTitle">제목</label>
                     <span class="media-add-url">
@@ -652,7 +718,14 @@
                 {{<partials/archive-admin-fields}}
                     {{$pickerAttributes}} id="media-edit-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
-                    {{$artistInputs}}<div id="mediaEditMembers" data-artist-inputs></div>{{/artistInputs}}
+                    {{$artistInputs}}
+                        <div id="mediaEditMembers" data-artist-inputs></div>
+                        <div class="media-edit-member-suggestions" data-edit-member-suggestions hidden>
+                            <span>유튜브 설명 기준 추정 멤버:</span>
+                            <span data-edit-member-list></span>
+                            <button type="button" class="site-btn site-btn--secondary site-btn--sm" data-select-all-inferred>추정 멤버 모두 선택</button>
+                        </div>
+                    {{/artistInputs}}
                     {{$descriptionField}}
                     <label class="ar-field">상세 설명 (선택)
                         <textarea name="description" id="mediaEditDesc" rows="3" maxlength="60000"></textarea>
@@ -693,6 +766,7 @@
 <script src="{{#asset}}/js/site-tab-manager.js{{/asset}}"></script>
 {{#openMediaAdd}}<script>window.__openMediaAdd = true;</script>{{/openMediaAdd}}
 <script src="{{#asset}}/js/media-social-player.js{{/asset}}"></script>
+<script src="{{#asset}}/js/media-social-upload.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-page.js{{/asset}}"></script>
 <script src="{{#asset}}/js/media-view-live.js{{/asset}}"></script>
 {{#openMediaVideo}}

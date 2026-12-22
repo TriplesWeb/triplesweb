@@ -28,9 +28,9 @@
     </nav>
     {{#video}}
         {{#social}}
-        <div class="media-detail-short media-social-player" data-social-detail data-youtube-id="{{youtubeId}}"
-             data-provider="{{provider}}" data-provider-post-id="{{providerPostId}}" data-source-url="{{sourceUrl}}">
-            <a class="site-btn site-btn--secondary media-social-original" href="{{sourceUrl}}" target="_blank" rel="noopener noreferrer">{{providerLabel}}에서 원본 보기</a>
+        <div class="media-detail-short media-social-player" data-social-detail>
+            {{#videoUrl}}<video controls playsinline preload="metadata" poster="{{coverUrl}}" src="{{videoUrl}}"></video>{{/videoUrl}}
+            {{#sourceUrl}}<a class="site-btn site-btn--secondary media-social-original" href="{{sourceUrl}}" target="_blank" rel="noopener noreferrer">{{providerLabel}}에서 원본 보기</a>{{/sourceUrl}}
         </div>
         {{/social}}
         {{^social}}
@@ -66,7 +66,7 @@
         {{#related}}
             <a class="related-card" href="/media/official/{{youtubeId}}">
                 <div class="related-thumb">
-                    {{#social}}<span class="media-source-placeholder">{{providerLabel}}</span>{{/social}}
+                    {{#social}}{{#coverUrl}}<img src="{{coverUrl}}" alt="{{title}}" loading="lazy">{{/coverUrl}}{{/social}}
                     {{^social}}
                     <img src="https://img.youtube.com/vi/{{youtubeId}}/hqdefault.jpg" alt="{{title}}">
                     {{/social}}

@@ -6,6 +6,7 @@ import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
 import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaSubsection;
 import com.example.triplesweb.media.OtherIdolNames;
+import com.example.triplesweb.util.YoutubeIdExtractor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -154,6 +155,13 @@ public class MediaShortsPolicy {
         Set<String> names = memberNames == null ? Set.of() : memberNames;
         if (!hasMemberInTitle(title, names) && !hasMemberInTitle(description, names)) return Decision.MEMBER_REQUIRED;
         return Decision.ACCEPTED;
+    }
+
+    /** 지정 계정 판정: 라이브·예정과 제목을 확인할 수 없는 영상만 거절한다. */
+    Decision designatedDecision(ChannelVideo video) {
+        return video == null || video.liveOrUpcoming()
+                || YoutubeIdExtractor.missingTitle(video.title())
+                ? Decision.VIDEO_UNAVAILABLE : Decision.ACCEPTED;
     }
 
     /** 검증한 형식·출처만 받아 신규 저장과 읽기 전용 검증에 같은 통과 기준을 적용한다. */

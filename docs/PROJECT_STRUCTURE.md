@@ -384,6 +384,8 @@ templates/
 
 ### 공식 미디어 등록 (ADMIN)
 
+릴스·틱톡은 관리자 「릴스·틱톡 업로드」가 POST /media/official/social/upload로 영상과 커버를 보냅니다. MediaArchiveController는 파일 저장 후 MediaService.registerMedia로 Shorts & 릴스 탭에 행을 추가합니다. 관리자는 그 탭의 하위 탭만 고를 수 있고 전체 화면에서는 Shorts & 릴스 구역에 표시합니다.
+
 ```
 POST /media/official/new
   → MediaArchiveController

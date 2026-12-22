@@ -1440,7 +1440,13 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     font-weight: 700;
 }
 
-.media-shorts.is-preview .media-short:nth-child(n + 9) { display: none; }
+.media-shorts.is-preview .media-shorts__grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.media-shorts.is-preview .media-shorts__more a { min-height: 44px; }
+
+.media-shorts.is-preview .media-short:nth-child(n + 6) { display: none; }
 
 .media-shorts__more {
     display: flex;
@@ -1497,6 +1503,24 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 .media-page .site-footer__links a[href="/privacy"] { color: #f4f5f7; }
 
 @media (max-width: 960px) {
+    .media-shorts.is-preview .media-shorts__grid {
+        display: flex;
+        gap: 12px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .media-shorts.is-preview .media-shorts__grid::-webkit-scrollbar { display: none; }
+
+    .media-shorts.is-preview .media-short {
+        display: flex;
+        flex: 0 0 max(140px, 30%);
+        height: auto;
+        scroll-snap-align: start;
+    }
+
     .media-shell { padding: 0 20px; }
     .media-intro__row { flex-wrap: wrap; }
     .media-page .media-toolbar .media-pick-mini {
@@ -1515,8 +1539,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     .media-grid[data-cols="3"],
     .media-grid[data-cols="4"],
     .media-grid[data-cols="5"],
-    .media-shorts__grid { grid-template-columns: 1fr 1fr; }
-    .media-shorts.is-preview .media-short:nth-child(n + 5) { display: none; }
+    .media-shorts:not(.is-preview) .media-shorts__grid { grid-template-columns: 1fr 1fr; }
     .media-shorts { margin: 0 -20px; padding: 28px 20px 40px; }
     .media-short { height: auto; aspect-ratio: 9 / 16; }
     .media-page .site-footer { flex-wrap: wrap; padding: 24px 20px; }
@@ -1571,8 +1594,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     .media-grid[data-cols="3"],
     .media-grid[data-cols="4"],
     .media-grid[data-cols="5"],
-    .media-shorts__grid { grid-template-columns: 1fr; }
-    .media-shorts.is-preview .media-short:nth-child(n + 3) { display: none; }
+    .media-shorts:not(.is-preview) .media-shorts__grid { grid-template-columns: 1fr; }
 }
 
 .media-playlist-add--head {
@@ -1729,6 +1751,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 
 .media-page #ytModal,
 .media-page #mediaAddModal,
+.media-page #mediaSocialModal,
 .media-page #mediaCastModal,
 .media-page #mediaEditModal,
 .media-page #mediaPickModal {
@@ -1746,7 +1769,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 /* 선택된 멤버의 프레임이 고정 저장 버튼 위에 그려지지 않게 한다. */
-:is(#mediaAddModal, #mediaEditModal) .member-portrait-picker { isolation: isolate; }
+:is(#mediaAddModal, #mediaEditModal, #mediaSocialModal) .member-portrait-picker { isolation: isolate; }
 
 #mediaCastModal .ar-dialog-panel {
     display: flex;
@@ -1791,7 +1814,7 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 #mediaCastSubField[hidden],
-#mediaCastReset[hidden] { display: none !important; }
+#mediaCastReset:disabled { display: none; }
 
 .media-cast-status-row {
     display: flex;
@@ -2002,18 +2025,6 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     border: 0;
 }
 
-.media-source-placeholder {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: start center;
-    padding: 0.7rem;
-    color: var(--site-ui-muted);
-    background: var(--site-ui-panel);
-    font-size: 0.78rem;
-    font-weight: 700;
-}
-
 .media-player-frame > [hidden],
 .media-feature__still[hidden],
 .media-social-player[hidden] { display: none; }
@@ -2025,13 +2036,62 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 }
 
 .media-player-frame .media-social-player { height: 100%; }
-.media-social-player iframe { flex: 1 1 0; min-height: 0; }
-.media-detail-short.media-social-player iframe { flex: auto; }
+.media-social-player video {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    max-height: 74dvh;
+    object-fit: contain;
+    background: #000;
+}
 .media-social-original { align-self: center; margin: 0.5rem; }
 
-.ar-field[data-social-add][hidden],
-.ar-field[data-social-edit][hidden],
-.ar-field[data-youtube-add][hidden] { display: none; }
+.ar-field[data-social-edit][hidden] { display: none; }
+
+#mediaSocialModal .ar-dialog-panel { overflow: hidden; }
+#mediaSocialForm {
+    display: flex;
+    flex-direction: column;
+    max-height: inherit;
+}
+#mediaSocialForm :is(.ar-dialog-head, .ar-dialog-foot) { flex: 0 0 auto; }
+#mediaSocialForm .ar-dialog-body {
+    min-height: 0;
+    overflow: auto;
+    isolation: isolate;
+    overscroll-behavior: contain;
+}
+#mediaSocialForm [data-subsection-field][hidden] { display: none; }
+#mediaSocialModal .u432-preview-frame { display: none; }
+#mediaSocialModal .ar-cover-stage { max-height: 50vh; }
+#mediaSocialModal .ar-cover-stage :is(video, img) { max-height: 50vh; }
+#mediaSocialModal .ar-cover-stage [hidden] { display: none; }
+#mediaSocialFrame { width: 100%; min-height: 2rem; accent-color: #91ecd9; }
+#mediaSocialForm .ar-dialog-foot { flex-wrap: wrap; }
+#mediaSocialForm [data-media-status]:not([hidden]) { flex-basis: 100%; }
+#mediaCastFilterPanel { display: grid; gap: .55rem; }
+#mediaCastFilterToggle { display: none; }
+#mediaCastPager { flex: 0 0 auto; }
+
+@media (max-width: 640px) {
+    #mediaCastFilters:not(.is-expanded) #mediaCastFilterPanel { display: none; }
+    #mediaCastFilterToggle { display: inline-flex; }
+    #mediaCastFilterCount:not([hidden]) {
+        border-radius: 1em;
+        padding: 0 .35em;
+        background: #91ecd9;
+        color: #142020;
+    }
+    #mediaCastModal .media-pick-search-row { order: -1; flex-wrap: nowrap; gap: .25rem; }
+    #mediaCastModal .media-pick-search-row > :first-child { min-width: 0; flex: 1 1 0; }
+    #mediaCastModal .media-pick-search-row button { white-space: nowrap; }
+    #mediaCastReset:disabled { display: inline-flex; }
+    .media-cast-status-row { flex-wrap: nowrap; gap: .4rem; }
+    #mediaCastLookup { flex-shrink: 0; }
+    #mediaCastPager .ar-page-jump { display: none; }
+    #mediaCastPager .ar-pager { justify-content: center; }
+}
 
 .media-pick-thumb, .media-playlist__thumb { position: relative; }
 
@@ -2189,6 +2249,24 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     background: transparent;
     object-fit: contain;
 }
+
+body.site-admin-enabled .unit-member-chip[data-inferred],
+body.site-admin-enabled .is-shorts-tab-player .unit-member-chip.is-symbol[data-inferred] {
+    border: 1px dashed var(--member-color, currentColor);
+    opacity: 0.85;
+}
+
+.media-edit-member-suggestions:not([hidden]),
+.media-edit-member-suggestions [data-edit-member-list],
+.media-edit-member-suggestions [data-edit-member-list] > span {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.media-edit-member-suggestions:not([hidden]) { margin-top: 0.5rem; }
+.media-edit-member-suggestions button { min-height: 44px; }
 
 .is-shorts-tab-player .media-player-meta {
     order: 2;
@@ -2584,25 +2662,8 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     .media-shorts__head .media-shorts__more { margin: 0; }
     .media-shorts__head .media-shorts__more a { min-height: 44px; }
 
-    .media-shorts.is-preview .media-shorts__grid {
-        display: flex;
-        gap: 12px;
-        overflow-x: auto;
-        scroll-snap-type: x mandatory;
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-    }
-
-    .media-shorts.is-preview .media-shorts__grid::-webkit-scrollbar { display: none; }
-
-    .media-shorts.is-preview .media-short,
-    .media-shorts.is-preview .media-short:nth-child(n + 3),
-    .media-shorts.is-preview .media-short:nth-child(n + 5) {
-        display: flex;
-        flex: 0 0 46%;
-        width: 46%;
-        height: auto;
-        scroll-snap-align: start;
+    .media-shorts.is-preview .media-short {
+        flex-basis: max(140px, 46%);
     }
 
     .media-shorts:not(.is-preview) .media-shorts__grid {

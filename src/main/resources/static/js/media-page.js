@@ -22,7 +22,7 @@
 
     const compactMediaQuery = window.matchMedia('(max-width: 760px)');
 
-    const adminToolIds = ['mediaNavOpen', 'mediaTabMove', 'mediaCastOpen', 'mediaAddOpen'];
+    const adminToolIds = ['mediaNavOpen', 'mediaTabMove', 'mediaCastOpen', 'mediaAddOpen', 'mediaSocialOpen'];
 
     function syncAdminMirrors() {
         document.querySelectorAll('[data-media-admin-mirror]').forEach((copy) => {
@@ -610,10 +610,10 @@
             const imported = document.importNode(next, true);
             const filters = currentShell.querySelector('section.media-filters');
             const feature = currentShell.querySelector('section.media-feature');
-            const archive = currentShell.querySelector('section.media-archive');
+            const shorts = currentShell.querySelector('section.media-shorts');
             if (className === 'media-feature' && filters) filters.after(imported);
-            else if (className === 'media-archive') (feature || filters)?.after(imported);
-            else if (className === 'media-shorts') (archive || feature || filters)?.after(imported);
+            else if (className === 'media-shorts') (feature || filters)?.after(imported);
+            else if (className === 'media-archive') (shorts || feature || filters)?.after(imported);
         }
 
         const listingParams = ['tab', 'sub', 'era', 'shortsCategory', 'kind', 'cols'];
@@ -727,8 +727,8 @@
                     capturePlaylist();
                 }
                 parkArchiveTools();
-                swapSection(shell, nextShell, 'media-archive');
                 swapSection(shell, nextShell, 'media-shorts');
+                swapSection(shell, nextShell, 'media-archive');
                 placeSearchAdmin();
                 let keptSubtabs = false;
                 if (!sameListing) {
@@ -786,7 +786,10 @@
                     const active = shell.querySelector('nav.media-tabs > [aria-current="page"]');
                     active?.focus({ preventScroll: true });
                 }
-                if (pager) shell.querySelector('.media-archive, .media-shorts')?.scrollIntoView({ block: 'start' });
+                if (pager) {
+                    const section = shell.querySelector('.media-archive') || shell.querySelector('.media-shorts');
+                    section?.scrollIntoView({ block: 'start' });
+                }
                 else window.scrollTo(0, y);
                 if (preserve && !background) placeScroll = null;
             } catch (error) {
@@ -1010,7 +1013,7 @@
                 select.value = values.includes(current) ? current : (values[0] || '');
                 select.dispatchEvent(new Event('media-options'));
             });
-            ['mediaAddForm', 'mediaEditForm'].forEach((id) => {
+            ['mediaAddForm', 'mediaEditForm', 'mediaSocialForm'].forEach((id) => {
                 const target = document.getElementById(id);
                 syncSubsectionField(target, target?.querySelector('[name=subsection]')?.value || '');
             });
@@ -1278,18 +1281,17 @@
     }
 
     function isSocialKey(id) {
-        return /^(?:tt:[0-9]{1,28}|ig:[A-Za-z0-9_-]{1,28})$/.test(id || '');
+        return /^(?:tt|ig):[A-Za-z0-9_-]{1,28}$/.test(id || '');
     }
 
     function sourcePreview(item) {
-        if (item.social || isSocialKey(item.youtubeId)) {
-            const placeholder = document.createElement('span');
-            placeholder.className = 'media-source-placeholder';
-            placeholder.textContent = item.providerLabel || '';
-            return placeholder;
-        }
         const image = document.createElement('img');
-        image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
+        if (item.social || isSocialKey(item.youtubeId)) {
+            if (!item.coverUrl) return document.createElement('span');
+            image.src = item.coverUrl;
+        } else {
+            image.src = 'https://img.youtube.com/vi/' + encodeURIComponent(item.youtubeId) + '/hqdefault.jpg';
+        }
         image.alt = '';
         return image;
     }
@@ -1452,7 +1454,6 @@
         if (!hero) return;
         hero.classList.add('is-empty');
         hero.removeAttribute('data-ytid');
-        hero.querySelector('.media-source-placeholder')?.remove();
         hero.removeAttribute('data-site-toggle');
         hero.removeAttribute('data-site-target');
         hero.href = '/media/official';
@@ -1720,7 +1721,7 @@
         }
         const row = videoFrom(trigger);
         currentVideo = row;
-        const shortClip = social || row.tab === 'shorts';
+        const shortClip = row.tab === 'shorts';
         const shortsSummary = shortClip && form?.elements.namedItem('tab')?.value === 'shorts';
         ytModal.classList.toggle('is-short-player', shortClip);
         ytModal.classList.toggle('is-shorts-tab-player', shortsSummary);
@@ -1776,14 +1777,8 @@
         const request = new AbortController();
         modalMembersRequest = request;
         try {
-            const params = new URLSearchParams({ youtubeId: video.youtubeId, tab: video.tab || '' });
-            const response = await fetch('/api/media/official/youtube-members?' + params, {
-                credentials: 'same-origin',
-                signal: request.signal
-            });
-            if (!response.ok) return;
-            const badges = await response.json();
-            if (modalMembersRequest === request && currentVideo === video && Array.isArray(badges) && badges.length) {
+            const badges = await fetchYoutubeMembers(video, request.signal);
+            if (modalMembersRequest === request && currentVideo === video && badges.length) {
                 paintModalMembers({ memberBadges: badges });
             }
         } catch (error) {
@@ -1791,6 +1786,16 @@
         } finally {
             if (modalMembersRequest === request) modalMembersRequest = null;
         }
+    }
+
+    async function fetchYoutubeMembers(video, signal) {
+        const params = new URLSearchParams({ youtubeId: video.youtubeId, tab: video.tab || '' });
+        const response = await fetch('/api/media/official/youtube-members?' + params, {
+            credentials: 'same-origin',
+            signal
+        });
+        const badges = response.ok ? await response.json() : [];
+        return Array.isArray(badges) ? badges : [];
     }
 
     function paintModalMembers(video) {
@@ -1833,6 +1838,14 @@
                 label.textContent = badge.name || '';
                 chip.append(label);
             }
+            if (badge.inferred) {
+                chip.dataset.inferred = 'true';
+                chip.classList.add('is-inferred');
+                if (document.body.classList.contains('site-admin-enabled')) {
+                    chip.title = (badge.name || '출연 멤버') + ' · 유튜브 설명에서 추정 · 저장되지 않음';
+                    chip.setAttribute('aria-label', chip.title);
+                }
+            }
             members.append(chip);
         });
         if (unit) {
@@ -1857,7 +1870,7 @@
     }
 
     const dialogTriggers = new WeakMap();
-    const dialogSelector = ['mediaCastModal', 'mediaAddModal', 'mediaEditModal']
+    const dialogSelector = ['mediaCastModal', 'mediaAddModal', 'mediaSocialModal', 'mediaEditModal']
         .map(id => '#' + id + ':not([hidden]):not([inert])').join(', ');
 
     function formStatus(form, message, error = false) {
@@ -1978,11 +1991,14 @@
     }
 
     function closeArDialog(dialog) {
-        if (!dialog) return;
+        if (!dialog || dialog.dataset.uploading) return;
         if (dialog.id === 'mediaEditModal' && !editKindSaved) restoreEditedKind();
         editKindSaved = false;
         if (dialog.id === 'mediaAddModal') addInfoRequest?.abort();
-        if (dialog.id === 'mediaEditModal') editInfoRequest?.abort();
+        if (dialog.id === 'mediaEditModal') {
+            editInfoRequest?.abort();
+            clearEditMemberSuggestions();
+        }
         dialog.querySelector('.media-sub-multi__trigger[aria-expanded=true]')?.click();
         const calendar = dialog.querySelector('.ar-cal-board');
         if (calendar) calendar.hidden = true;
@@ -2035,6 +2051,8 @@
         const confidenceLabels = { high: '높음', medium: '중간', low: '낮음' };
         const defaults = { Tab: '', Sub: '', Sort: 'latest', Confidence: 'all', State: 'all' };
         let rows = [];
+        let matchedIds = null;
+        let matchedKey = null;
         let page = 1;
         let totalPages = 1;
         let pending;
@@ -2083,7 +2101,13 @@
             const to = params.get('to') || '';
             dateFilter.querySelector('[data-date-toggle] .truncate').textContent = from || to ? from + ' ~ ' + to : '전체';
             dateFilter.classList.toggle('is-filtered', Boolean(from || to));
-            field('Reset').hidden = !params.size;
+            const badge = field('FilterCount');
+            if (badge) {
+                const count = Array.from(params.keys()).filter(key => key !== 'q').length;
+                badge.textContent = String(count);
+                badge.hidden = !count;
+            }
+            field('Reset').disabled = !params.size;
         }
 
         function candidateNames(row) {
@@ -2097,9 +2121,19 @@
             return drafts.get(row.youtubeId);
         }
 
+        function canApply(draft) {
+            return draft.names.length > 0 && !sameNames(draft.before, draft.names);
+        }
+
         function paintCount() {
-            const count = [...drafts.values()].filter(draft => draft.selected).length;
-            field('Count').textContent = count.toLocaleString() + '개 선택';
+            const selected = [...drafts.entries()].filter(([, draft]) => draft.selected);
+            const count = selected.filter(([, draft]) => canApply(draft)).length;
+            const hidden = matchedIds
+                ? selected.filter(([id, draft]) => canApply(draft) && !matchedIds.has(id)).length
+                : 0;
+            field('Count').textContent = count.toLocaleString() + '개 선택'
+                + (selected.length ? ' (필터를 바꿔도 유지됩니다)' : '')
+                + (hidden ? ' · 필터 밖 선택 포함' : '');
             field('Apply').disabled = action || !!pending || !count;
             field('All').disabled = action || !!pending || !rows.length;
             field('Clear').disabled = action || !drafts.size;
@@ -2250,18 +2284,37 @@
             if (hadFocus) pages.querySelector('[aria-current=page]')?.focus({ preventScroll: true });
         }
 
+        function invalidateMatchedIds() {
+            matchedIds = null;
+            matchedKey = null;
+        }
+
         async function load(target = 1, message = '', scroll = false) {
             pending?.abort();
             const controller = new AbortController();
             pending = controller;
             const params = filteredParams();
+            const key = params.toString();
+            if (matchedKey !== key) invalidateMatchedIds();
             params.set('page', target);
             list.setAttribute('aria-busy', 'true');
             status.textContent = message + ' 목록을 불러오는 중…';
             paintCount();
             try {
-                const data = await request('/list?' + params, undefined, controller.signal);
+                const idsRequest = matchedIds ? undefined : request('/ids?' + key, undefined, controller.signal)
+                    .then(matched => new Set(matched.map(row => row.youtubeId)));
+                const [listing, matched] = await Promise.allSettled([
+                    request('/list?' + params, undefined, controller.signal),
+                    idsRequest
+                ]);
                 if (pending !== controller || dialog.hidden) return;
+                if (matched.status === 'rejected') invalidateMatchedIds();
+                else if (idsRequest) {
+                    matchedIds = matched.value;
+                    matchedKey = key;
+                }
+                if (listing.status === 'rejected') throw listing.reason;
+                const data = listing.value;
                 rows = data.items;
                 page = data.page;
                 totalPages = data.totalPages;
@@ -2291,6 +2344,7 @@
         }
 
         function resetFilters() {
+            invalidateMatchedIds();
             clearTimeout(searchTimer);
             search.value = query = '';
             for (const [name, value] of Object.entries(defaults)) {
@@ -2337,6 +2391,12 @@
             searchTimer = setTimeout(applyFilters, 250);
         });
         field('Reset').onclick = () => { resetFilters(); load(); };
+        const filterToggle = field('FilterToggle');
+        const setFilterExpanded = (expanded) => {
+            filterToggle?.setAttribute('aria-expanded', String(expanded));
+            filters.classList.toggle('is-expanded', expanded);
+        };
+        filterToggle?.addEventListener('click', () => setFilterExpanded(filterToggle.getAttribute('aria-expanded') !== 'true'));
         for (const [name, label] of Object.entries({ Tab: '분류', Sub: '속탭', Sort: '정렬', Confidence: '확신도', State: '상태' })) {
             enhanceSort(field(name), label);
         }
@@ -2351,6 +2411,7 @@
             list.replaceChildren();
             pager.replaceChildren();
             resetFilters();
+            setFilterExpanded(false);
             openArDialog(dialog);
             load();
         };
@@ -2364,6 +2425,7 @@
             const draft = drafts.get(detail.youtubeId);
             if (draft && !sameNames(draft.before, detail.names)) drafts.delete(detail.youtubeId);
             extra.delete(detail.youtubeId);
+            invalidateMatchedIds();
             load(page);
         });
 
@@ -2374,13 +2436,25 @@
             try {
                 const selected = await request('/ids?' + params);
                 if (dialog.hidden || params !== filteredParams().toString()) return;
+                matchedIds = new Set(selected.map(row => row.youtubeId));
+                matchedKey = params;
+                let included = 0;
                 for (const row of selected) {
-                    const previous = drafts.get(row.youtubeId);
-                    if (previous && !sameNames(previous.before, row.before)) drafts.delete(row.youtubeId);
+                    let draft = drafts.get(row.youtubeId);
+                    if (draft && !sameNames(draft.before, row.before)) {
+                        drafts.delete(row.youtubeId);
+                        draft = null;
+                    }
+                    if (!canApply(draft || { before: row.before, names: candidateNames(row) })) continue;
                     draftFor(row).selected = true;
+                    included++;
                 }
+                status.textContent = included.toLocaleString() + '개 선택, 변경 대상이 아닌 '
+                    + (selected.length - included).toLocaleString() + '개 제외';
                 paintRows();
             } catch {
+                if (dialog.hidden || params !== filteredParams().toString()) return;
+                invalidateMatchedIds();
                 status.textContent = '전체 선택 목록을 불러오지 못했습니다. 다시 시도해 주세요.';
             } finally {
                 action = false;
@@ -2431,6 +2505,24 @@
                 else selected.push({ youtubeId, names: draft.names, before: draft.before });
             }
             action = true;
+            paintCount();
+            try {
+                const hidden = matchedIds
+                    ? selected.filter(item => !matchedIds.has(item.youtubeId)).length
+                    : 0;
+                if (selected.length >= 20 || hidden) {
+                    const message = selected.length.toLocaleString() + '개 영상의 출연 멤버를 바꿉니다.'
+                        + (hidden ? ' 이 중 ' + hidden.toLocaleString() + '개는 현재 필터 밖에 있습니다.' : '')
+                        + ' 계속할까요?';
+                    const confirmed = window.SiteFeedback?.confirm
+                        ? await window.SiteFeedback.confirm(message) : window.confirm(message);
+                    if (!confirmed || dialog.hidden) return;
+                }
+            } finally {
+                action = false;
+                paintCount();
+            }
+            action = true;
             list.inert = true;
             paintCount();
             let applied = 0;
@@ -2460,6 +2552,7 @@
                 if (interrupted) messages.push('요청이 중단됐습니다. 최신 목록을 확인해 주세요.');
                 for (const [reason, count] of skipped) messages.push(count + '개 건너뜀 (' + reason + ').');
                 if (skipped.has('다른 곳에서 먼저 수정됨')) messages.push('해당 영상의 편집을 해제하고 최신 값을 다시 불러옵니다.');
+                invalidateMatchedIds();
                 const [, refresh] = await Promise.allSettled([
                     dialog.hidden ? undefined : load(page, messages.join(' ')),
                     applied || interrupted ? refreshSavedMedia?.() : undefined
@@ -2477,12 +2570,26 @@
         if (!root || !window.MemberPortraitPicker) return;
         const picker = root.querySelector('.member-portrait-picker');
         if (!picker) return;
+        const unitChecks = root.querySelector('[data-unit-checks]');
         const paint = () => {
             window.MemberSelectionSummary?.paintArtistMeta(root);
-            window.UnitCheckboxGroup?.syncFromMembers(root.querySelector('[data-unit-checks]'), MemberPortraitPicker.selectedValues(picker));
+            window.UnitCheckboxGroup?.syncFromMembers(unitChecks, MemberPortraitPicker.selectedValues(picker));
+            if (root === mediaEditForm) paintEditMemberSuggestions();
         };
-        MemberPortraitPicker.bindMultiSelect(picker, { multi: true, onChange: paint });
-        window.UnitCheckboxGroup?.bindMemberHelper(root.querySelector('[data-unit-checks]'), {
+        MemberPortraitPicker.bindMultiSelect(picker, {
+            multi: true,
+            onChange: paint,
+            selectOnly: (name) => {
+                const units = unitChecks?.querySelectorAll('input[type="checkbox"]:checked');
+                const group = window.UnitCheckboxGroup;
+                if (!units || !group || !Array.from(units).some(unit => group.parseMembers(unit).includes(name))) {
+                    return false;
+                }
+                group.setChecks(unitChecks, []);
+                return true;
+            }
+        });
+        window.UnitCheckboxGroup?.bindMemberHelper(unitChecks, {
             getMembers: () => MemberPortraitPicker.selectedValues(picker),
             applyMembers: (names) => {
                 MemberPortraitPicker.setValues(picker, names);
@@ -2500,7 +2607,70 @@
 
     const mediaEditForm = document.getElementById('mediaEditForm');
     const editTitle = document.getElementById('mediaEditTitle');
+    const editMemberSuggestions = mediaEditForm?.querySelector('[data-edit-member-suggestions]');
+    let editMembersRequest;
+    let inferredEditMembers = [];
     let editInfoRequest;
+
+    function clearEditMemberSuggestions() {
+        editMembersRequest?.abort();
+        editMembersRequest = null;
+        inferredEditMembers = [];
+        paintEditMemberSuggestions();
+    }
+
+    function paintEditMemberSuggestions() {
+        if (!editMemberSuggestions || !editPicker || !window.MemberPortraitPicker) return;
+        const selected = MemberPortraitPicker.selectedValues(editPicker);
+        const names = inferredEditMembers.filter(name => !selected.includes(name));
+        const list = editMemberSuggestions.querySelector('[data-edit-member-list]');
+        list.replaceChildren();
+        editMemberSuggestions.hidden = !names.length;
+        for (const name of names) {
+            const item = document.createElement('span');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'site-btn site-btn--secondary site-btn--sm';
+            button.dataset.selectInferred = name;
+            button.textContent = '선택';
+            button.setAttribute('aria-label', name + ' 선택');
+            item.append(name, button);
+            list.append(item);
+        }
+    }
+
+    async function loadEditMemberSuggestions(video) {
+        if (!editMemberSuggestions || !editPicker || !window.MemberPortraitPicker || isSocialKey(video.youtubeId)) return;
+        const request = new AbortController();
+        editMembersRequest = request;
+        try {
+            const badges = await fetchYoutubeMembers(video, request.signal);
+            if (editMembersRequest !== request || editModal.hidden ||
+                document.getElementById('mediaEditId')?.value !== video.youtubeId) return;
+            const available = new Set(Array.from(editPicker.querySelectorAll('.mpp-item'),
+                item => item.dataset.value || item.dataset.name));
+            inferredEditMembers = [...new Set(badges.filter(badge => badge.inferred && available.has(badge.name))
+                .map(badge => badge.name))];
+            paintEditMemberSuggestions();
+        } catch (_) {
+            // Suggestions are optional.
+        } finally {
+            if (editMembersRequest === request) editMembersRequest = null;
+        }
+    }
+
+    editMemberSuggestions?.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const names = button.hasAttribute('data-select-all-inferred')
+            ? inferredEditMembers : [button.dataset.selectInferred];
+        const selected = MemberPortraitPicker.selectedValues(editPicker);
+        const combined = [...new Set([...selected, ...names.filter(name => inferredEditMembers.includes(name))])];
+        MemberPortraitPicker.setValues(editPicker, combined);
+        syncEditMembers();
+        window.UnitCheckboxGroup?.syncFromMembers(editModal.querySelector('[data-unit-checks]'), combined);
+        paintEditMemberSuggestions();
+    });
     editTitle?.addEventListener('input', () => {
         editInfoRequest?.abort();
         formStatus(mediaEditForm, '');
@@ -2527,6 +2697,7 @@
         if (mediaEditForm.reportValidity()) saveMediaForm(mediaEditForm);
     });
     bindMemberForm(document.getElementById('mediaAddForm'));
+    bindMemberForm(document.getElementById('mediaSocialForm'));
 
     function videoFrom(trigger) {
         const id = trigger?.getAttribute('data-ytid') || '';
@@ -2548,6 +2719,7 @@
     function openEdit(video, fresh = false) {
         if (!fresh) video = latestVideo(video);
         if (!editModal || !video || !video.youtubeId) return;
+        clearEditMemberSuggestions();
         rememberPlace();
         if (!fresh) currentVideo = video;
         const tab = document.getElementById('mediaEditTab');
@@ -2555,10 +2727,7 @@
         const date = document.getElementById('mediaEditDate');
         const desc = document.getElementById('mediaEditDesc');
         const social = isSocialKey(video.youtubeId);
-        if (tab) {
-            tab.value = video.tab || 'contents';
-            tab.disabled = social;
-        }
+        if (tab) tab.value = video.tab || 'contents';
         setPlatformFields(mediaEditForm, '[data-social-edit]', social);
         const platform = document.getElementById('mediaEditProvider');
         const source = document.getElementById('mediaEditSocialUrl');
@@ -2605,6 +2774,7 @@
         }
         window.UnitCheckboxGroup?.syncFromMembers(editModal.querySelector('[data-unit-checks]'), names);
         openArDialog(editModal);
+        loadEditMemberSuggestions(video);
     }
 
     function applyHero(item) {
@@ -2618,15 +2788,14 @@
         hero.dataset.siteTarget = '#ytModal';
         const still = hero.querySelector('.media-feature__still');
         const social = isSocialKey(item.youtubeId);
-        hero.querySelector('.media-source-placeholder')?.remove();
-        if (social) hero.prepend(sourcePreview(item));
         if (still) {
-            still.hidden = social;
+            still.hidden = social && !item.coverUrl;
             still.dataset.noPlaceholder = '1';
             if (social) {
                 delete still.dataset.ytStill;
                 still.removeAttribute('src');
                 still.removeAttribute('srcset');
+                if (item.coverUrl) still.src = item.coverUrl;
             } else {
                 still.dataset.ytStill = item.youtubeId;
                 still.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.youtubeId) + '/maxresdefault.jpg';
@@ -3351,39 +3520,6 @@
         });
     }
 
-    function isSocialAdd(form) {
-        return ['TIKTOK', 'INSTAGRAM'].includes(form.elements.namedItem('provider')?.value);
-    }
-
-    function setAddPlatform(form) {
-        const social = isSocialAdd(form);
-        setPlatformFields(form, '[data-youtube-add]', !social);
-        setPlatformFields(form, '[data-social-add]', social);
-        const tab = form.elements.namedItem('tab');
-        if (tab) {
-            if (social) {
-                if (!tab.disabled) tab.dataset.youtubeTab = tab.value;
-                tab.value = 'shorts';
-            } else if (tab.disabled) {
-                tab.value = [...tab.options].some((option) => option.value === tab.dataset.youtubeTab)
-                    ? tab.dataset.youtubeTab : tab.options[0]?.value || '';
-            }
-            tab.disabled = social;
-        }
-        const title = document.getElementById('mediaAddTitle');
-        if (title) {
-            title.required = social;
-            title.placeholder = social ? '영상 제목 입력' : '정보 가져오기 후 자동 입력';
-        }
-        const source = form.elements.namedItem('sourceUrl');
-        if (source) source.required = social;
-        const duration = document.getElementById('mediaAddDuration');
-        if (duration) {
-            duration.readOnly = !social;
-            duration.placeholder = social ? '예 1:20' : '자동 입력';
-        }
-    }
-
     function resetAddForm(preserveSection = false) {
         const form = document.getElementById('mediaAddForm');
         if (!form) return;
@@ -3392,12 +3528,8 @@
         const subsection = form.elements.namedItem('subsection');
         const previousTab = tab?.value;
         const previousSubsection = subsection?.value;
-        const provider = form.elements.namedItem('provider');
-        const previousProvider = provider?.value;
         form.reset();
         if (tab && !preserveSection) tab.disabled = false;
-        if (provider && preserveSection) provider.value = previousProvider;
-        setAddPlatform(form);
         clearUrlError();
         if (preserveSection && tab && [...tab.options].some((option) => option.value === previousTab)) {
             tab.value = previousTab;
@@ -3475,13 +3607,14 @@
             if (!root.contains(event.target)) setOpen(false);
         });
         root.closest('.ar-dialog-panel')?.addEventListener('scroll', () => setOpen(false), { passive: true });
+        root.closest('#mediaSocialForm .ar-dialog-body')?.addEventListener('scroll', () => setOpen(false), { passive: true });
         return root;
     }
 
     function syncSubsectionField(form, selected) {
         if (!form) return;
         const field = form.querySelector('[data-subsection-field]');
-        const select = form.querySelector('#mediaAddSub, #mediaEditSub');
+        const select = form.querySelector('#mediaAddSub, #mediaEditSub, #mediaSocialSub');
         const tab = form.querySelector('[name=tab]');
         if (!field || !select || !tab || !field.contains(select)) return;
         const root = bindSubsectionControl(select);
@@ -3547,18 +3680,6 @@
         }
     }
 
-    document.getElementById('mediaAddProvider')?.addEventListener('change', (event) => {
-        addInfoRequest?.abort();
-        const form = event.target.form;
-        const title = document.getElementById('mediaAddTitle');
-        const duration = document.getElementById('mediaAddDuration');
-        if (title) title.value = '';
-        if (duration) duration.value = '';
-        setAddPlatform(form);
-        syncSubsectionField(form, '');
-        clearUrlError();
-        formStatus(form, '');
-    });
     document.getElementById('mediaAddTab')?.addEventListener('change', (event) => {
         syncSubsectionField(event.target.form, '');
     });
@@ -3576,6 +3697,25 @@
         openArDialog(dialog);
     }
 
+    window.MediaSocialUpload?.bind({
+        authorize: authHeaders,
+        resetClassification(form) {
+            syncSubsectionField(form, '');
+        },
+        open(dialog, form) {
+            openArDialog(dialog);
+            form.elements.provider.focus({ preventScroll: true });
+        },
+        close: closeArDialog,
+        status: formStatus,
+        async saved() {
+            const current = form?.elements.namedItem('tab')?.value
+                || new URLSearchParams(location.search).get('tab') || 'all';
+            if (current === 'shorts' || current === 'all') await refreshSavedMedia?.();
+            else location.assign('/media/official?tab=shorts');
+        }
+    });
+
     document.getElementById('mediaAddOpen')?.addEventListener('click', (event) => {
         event.preventDefault();
         openAddModal();
@@ -3587,20 +3727,19 @@
         const form = event.target;
         window.MemberSelectionSummary?.paintArtistMeta(form);
         const url = document.getElementById('mediaAddUrl');
-        const social = isSocialAdd(form);
-        if (!social && url && !url.value.trim()) {
+        if (url && !url.value.trim()) {
             urlError('URL 또는 ID를 입력해주세요.');
             return;
         }
         if (!form.reportValidity()) return;
         const title = document.getElementById('mediaAddTitle');
-        if (!social && missingTitle(title?.value)) {
+        if (missingTitle(title?.value)) {
             const ok = await fetchYoutubeInfo();
             if (!ok || missingTitle(title?.value)) return;
         }
         if (window.SiteFeedback?.confirm && !await window.SiteFeedback.confirm('이 영상을 등록하시겠습니까?')) return;
         const viewsHidden = document.getElementById('mediaAddViewsHidden');
-        if (viewsHidden) viewsHidden.disabled = social || !viewsHidden.value;
+        if (viewsHidden) viewsHidden.disabled = !viewsHidden.value;
         await saveMediaForm(form);
     });
 
@@ -3635,7 +3774,7 @@
                 if (adding && dialog && !dialog.hidden) {
                     resetAddForm(true);
                     formStatus(form, '영상을 등록했습니다.');
-                    document.getElementById(isSocialAdd(form) ? 'mediaAddSocialUrl' : 'mediaAddUrl')
+                    document.getElementById('mediaAddUrl')
                         ?.focus({ preventScroll: true });
                 } else if (!adding) {
                     editKindSaved = true;

@@ -58,6 +58,19 @@ class UploadsControllerTest {
         assertThat(serve(controller, request).getHeaders().getContentType().toString()).isEqualTo(expectedType);
     }
 
+    @Test
+    void servesSocialVideoByteRanges() throws Exception {
+        Path file = temp.resolve("videos/media-social/2026-12-21/" + "a".repeat(32) + ".webm");
+        Files.createDirectories(file.getParent());
+        Files.write(file, new byte[]{0, 1, 2, 3});
+        var mvc = MockMvcBuilders.standaloneSetup(new UploadsController(temp.toString(), "", resize)).build();
+        mvc.perform(get("/uploads/videos/media-social/2026-12-21/" + file.getFileName())
+                        .header(HttpHeaders.RANGE, "bytes=1-2"))
+                .andExpect(status().isPartialContent())
+                .andExpect(header().string(HttpHeaders.CONTENT_RANGE, "bytes 1-2/4"))
+                .andExpect(content().bytes(new byte[]{1, 2}));
+    }
+
     @Test void returnsNotFoundWhenLocalFileIsMissingWithoutFallback() {
         UploadsController controller = new UploadsController(temp.toString(), "", resize);
         var response = serve(controller, new MockHttpServletRequest("GET", "/uploads/board/a.jpg"));

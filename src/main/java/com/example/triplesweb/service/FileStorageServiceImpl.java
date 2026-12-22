@@ -146,18 +146,27 @@ public class FileStorageServiceImpl implements FileStorageService {
         String savedName = ext.isEmpty() ? uuid : uuid + "." + ext;
         Path newPath = dir.resolve(savedName);
 
+        String url = toPublicUrl(newPath);
         try {
             file.transferTo(newPath.toFile());
-        } catch (IOException e) {
-            throw new FileStorageException("파일 저장 실패: " + originalName, e);
+            writeOriginalNameSidecar(newPath, originalName);
+            // 공유 파일: 로컬 저장분을 원격 uploads에도 남긴다.
+            uploadSyncService.pushRelative(normalizeSavedName(url));
+            // 소셜 커버는 원본을 사용하므로 DB 저장 전에 이미지 변형을 예약하지 않는다.
+            if (!SocialMediaUploadFiles.DIRECTORY.equals(subdir)) {
+                warmImageVariants(newPath, isImage);
+            }
+        } catch (IOException | RuntimeException ex) {
+            if (SocialMediaUploadFiles.DIRECTORY.equals(subdir)) {
+                try {
+                    deleteFile(url);
+                } catch (RuntimeException cleanup) {
+                    ex.addSuppressed(cleanup);
+                }
+            }
+            if (ex instanceof RuntimeException runtime) throw runtime;
+            throw new FileStorageException("파일 저장 실패: " + originalName, ex);
         }
-        writeOriginalNameSidecar(newPath, originalName);
-        String url = toPublicUrl(newPath);
-        // 공유 파일: 로컬 저장분을 원격 uploads에도 남긴다.
-        String relative = normalizeSavedName(url);
-        uploadSyncService.pushRelative(relative);
-        // 요청 스레드 밖에서 카드와 상세의 JPEG 변형을 준비한다.
-        warmImageVariants(newPath, isImage);
 
         return SavedMeta.builder()
                 .originalName(originalName)

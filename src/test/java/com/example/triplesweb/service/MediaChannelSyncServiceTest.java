@@ -216,6 +216,134 @@ class MediaChannelSyncServiceTest {
         }
     }
 
+    @Test
+    void keywordFeedUsesUploadFormatsAndSavesOnlyNewNonLiveRows() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        String regular = "naseojiyu01";
+        String shortId = "naseojiyu02";
+        String live = "naseojiyu03";
+        String removed = "naseojiyu04";
+        Media existing = org.mockito.Mockito.spy(Media.builder().youtubeId("9Req_-sWqZU")
+                .tab("external").subsection("tab4").mediaTitle("기존 제목").mediaDur("4:00").build());
+        Media existingToo = org.mockito.Mockito.spy(Media.builder().youtubeId("bMNF7FhxAek")
+                .tab("external").subsection("tab4").mediaTitle("기존 제목 2").mediaDur("3:20").build());
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "", "", "",
+                        List.of(new MediaNavService.SubDef("tab4", "나 서 지 유 브이로그"))),
+                new MediaNavService.TabDef("shorts", "Shorts & 릴스", "", "", "",
+                        List.of(new MediaNavService.SubDef("preview", "미리보기"))))));
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).contains(channel);
+            return Map.of(channel, List.of(regular, shortId, live, removed, "9Req_-sWqZU", "bMNF7FhxAek"));
+        });
+        when(mediaRepository.findByYoutubeIdIn(any())).thenAnswer(call -> {
+            java.util.Collection<String> ids = call.getArgument(0);
+            List<Media> found = new java.util.ArrayList<>();
+            if (ids.contains("9Req_-sWqZU")) found.add(existing);
+            if (ids.contains("bMNF7FhxAek")) found.add(existingToo);
+            return found;
+        });
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of(removed));
+        when(youtube.fetchChannelVideos(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).containsExactlyInAnyOrder(regular, shortId, live);
+            return List.of(clip(regular, "일상 팬캠", "", channel, "나서지유", false, 100),
+                    clip(shortId, "주말 팬캠", "", channel, "나서지유", true, 100),
+                    new YoutubeDataApiClient.ChannelVideo(live, "생방송", "2026-12-01", "0:00", "PT0S",
+                            100L, "live", channel, "나서지유", ""));
+        });
+        when(youtube.listUploadFormatVideoIds(channel, true, 1)).thenReturn(List.of(shortId, live));
+        when(youtube.listUploadFormatVideoIds(channel, false, 1)).thenReturn(List.of(regular));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(pollFeeds().inserted()).isEqualTo(2);
+        verify(youtube).resolveUploadsPlaylist(null, channel);
+        verify(youtube, never()).fetchChannelAudiences(any());
+        verify(fancamChannels, never()).saveAll(any());
+        verify(existing, never()).setTab(any());
+        verify(existing, never()).setSubsection(any());
+        verify(existing, never()).setArtists(any());
+        verify(existing, never()).setMediaTitle(any());
+        verify(existingToo, never()).setTab(any());
+        verify(existingToo, never()).setSubsection(any());
+        verify(existingToo, never()).setArtists(any());
+        verify(existingToo, never()).setMediaTitle(any());
+        assertThat(existing.getMediaTitle()).isEqualTo("기존 제목");
+        assertThat(existingToo.getMediaTitle()).isEqualTo("기존 제목 2");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactlyInAnyOrder(tuple(regular, "external", "tab4"), tuple(shortId, "shorts", "preview"));
+        assertThat(saved.getValue()).noneMatch(row -> "9Req_-sWqZU".equals(row.getYoutubeId())
+                || "bMNF7FhxAek".equals(row.getYoutubeId()));
+    }
+
+    @Test
+    void fullSyncUsesDesignatedUploadsAndFormatsWithLowSubscriberCount() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        String fresh = "naseojiyu01";
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("vlog", "나서지유 브이로그", "", "", "", List.of()))));
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist("triplescosmos", "UCJnL-TBcsYrF2SLs7tmiC8Q")).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 0)).thenReturn(List.of());
+        lenient().when(youtube.resolveUploadsPlaylist(null, channel)).thenReturn("UU-naseojiyu");
+        when(youtube.listUploadedVideoIds("UU-naseojiyu", 0)).thenReturn(List.of(fresh));
+        lenient().when(youtube.listUploadFormatVideoIds(channel, false, 0)).thenReturn(List.of(fresh));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                clip(fresh, "브이로그", "", channel, "나서지유", true, 100)));
+        lenient().when(youtube.fetchChannelAudiences(eq(List.of(channel))))
+                .thenReturn(Map.of(channel, new YoutubeDataApiClient.ChannelAudience(9_820L, "")));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(service.syncFull().inserted()).isEqualTo(1);
+        verify(youtube).resolveUploadsPlaylist(null, channel);
+        verify(youtube).listUploadFormatVideoIds(channel, true, 0);
+        verify(youtube).listUploadFormatVideoIds(channel, false, 0);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactly(tuple(fresh, "vlog", ""));
+    }
+
+    @Test
+    void keywordChannelIsAbsentFromFeedAndPlaylistRequestsWithoutAMatchingTab() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).doesNotContain(channel);
+            return Map.of();
+        });
+
+        assertThat(pollFeeds().inserted()).isZero();
+        verify(youtube, never()).resolveUploadsPlaylist(isNull(), eq(channel));
+        verify(youtube, never()).listUploadFormatVideoIds(eq(channel), anyBoolean(), anyInt());
+        verify(mediaRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void inactiveKeywordChannelFromNamuOrHashtagIsNotSaved() {
+        String channel = MediaSubsection.NASEOJIYU_CHANNEL;
+        String namuId = "namunaseo01";
+        String hashId = "hashnaseo01";
+        when(youtube.hasApiKey()).thenReturn(true);
+        when(youtube.resolveUploadsPlaylist("triplescosmos", "UCJnL-TBcsYrF2SLs7tmiC8Q")).thenReturn("UU1");
+        when(youtube.listUploadedVideoIds("UU1", 0)).thenReturn(List.of());
+        when(namu.videoIds()).thenReturn(List.of(namuId));
+        when(youtube.searchHashtagVideoIds(any(), anyInt())).thenReturn(List.of(hashId));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                clip(namuId, "나무위키에서 온 일상", "", channel, "나서지유", false, 100),
+                clip(hashId, "해시태그 일상 #트리플에스 #tripleS", "#트리플에스 #tripleS", channel, "나서지유", true, 100)));
+        lenient().when(youtube.fetchChannelAudiences(any()))
+                .thenReturn(Map.of(channel, new YoutubeDataApiClient.ChannelAudience(9_820L, "")));
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(service.syncFull().inserted()).isZero();
+        verify(youtube, never()).resolveUploadsPlaylist(isNull(), eq(channel));
+        verify(youtube, never()).listUploadFormatVideoIds(eq(channel), anyBoolean(), anyInt());
+        verify(mediaRepository, never()).saveAll(any());
+    }
+
     private MediaChannelSyncService.Result pollFeeds() {
         return ReflectionTestUtils.invokeMethod(service, "syncFeeds");
     }
@@ -1419,15 +1547,15 @@ class MediaChannelSyncServiceTest {
         assertThat(MediaStoredCast.match(tagged.title(), "", artists)).containsExactly(seoah);
         assertThat(MediaStoredCast.match(shionSolo.title(), "", withShion)).containsExactly(shion);
 
-        int soloSize = MediaChannelSyncService.placementCastSize(solo, artists, unitCast);
-        int groupSize = MediaChannelSyncService.placementCastSize(group, artists, unitCast);
-        int duetSize = MediaChannelSyncService.placementCastSize(duet, artists, Set.of(seoah, jiyeon));
+        int soloSize = MediaChannelSyncService.placementCastSize(solo, artists, unitCast, List.of());
+        int groupSize = MediaChannelSyncService.placementCastSize(group, artists, unitCast, List.of("서아", "지연"));
+        int duetSize = MediaChannelSyncService.placementCastSize(duet, artists, Set.of(seoah, jiyeon), List.of());
         assertThat(soloSize).isEqualTo(1);
-        assertThat(MediaChannelSyncService.placementCastSize(tagged, artists, unitCast)).isEqualTo(1);
-        assertThat(MediaChannelSyncService.placementCastSize(shionSolo, withShion, unitCast)).isEqualTo(1);
-        assertThat(groupSize).isEqualTo(4);
+        assertThat(MediaChannelSyncService.placementCastSize(tagged, artists, unitCast, List.of())).isEqualTo(1);
+        assertThat(MediaChannelSyncService.placementCastSize(shionSolo, withShion, unitCast, List.of())).isEqualTo(1);
+        assertThat(groupSize).isEqualTo(2);
         assertThat(duetSize).isEqualTo(2);
-        assertThat(MediaChannelSyncService.placementCastSize(interview, artists, unitCast)).isEqualTo(4);
+        assertThat(MediaChannelSyncService.placementCastSize(interview, artists, unitCast, List.of())).isEqualTo(4);
         assertThat(unitCast).hasSize(4);
         assertThat(placement.place(new MediaUploadPlacement.Upload(solo.title(), "", "", false, false, false,
                 soloSize)).subsection()).isEqualTo("solo");
@@ -1435,6 +1563,90 @@ class MediaChannelSyncServiceTest {
                 groupSize)).subsection()).isEqualTo("group");
         assertThat(placement.place(new MediaUploadPlacement.Upload(duet.title(), "", "", false, false, false,
                 duetSize)).subsection()).isEqualTo("group");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0} / {1} → {2}")
+    @org.junit.jupiter.params.provider.MethodSource("fancamScenarios")
+    void classifiesNewFancams(String title, String description, String expected) {
+        List<Artist> artists = List.of(artist("서아", "SeoAh"), artist("지연", "JiYeon"),
+                artist("박시온", "ShiOn"), artist("김채원", "ChaeWon"), artist("김유연", "YooYeon"));
+        var groups = List.of(new com.example.triplesweb.media.MediaGroupMentions.Group(
+                "Aura", List.of("서아", "지연", "박시온", "김채원")));
+        var video = new YoutubeDataApiClient.ChannelVideo("new-fancam", title, "2026-12-20",
+                "3:00", "PT3M", 0L, "none", "", "", description);
+        var groupMembers = com.example.triplesweb.media.MediaGroupMentions.membersIn(title, description, groups);
+        var cast = MediaChannelSyncService.resolveCast(video, artists, groupMembers);
+        var placement = new MediaUploadPlacement(
+                List.of(new Tab("fancam", "직캠", List.of(new Sub("solo", "개인"), new Sub("group", "단체")))),
+                List.of(), LocalDate.of(2026, 12, 20));
+        var destination = placement.place(new MediaUploadPlacement.Upload(title, description, "", false, false,
+                false, MediaChannelSyncService.placementCastSize(video, artists, cast, groupMembers)));
+        assertThat(destination.tab()).isEqualTo("fancam");
+        assertThat(destination.subsection()).isEqualTo(expected);
+    }
+
+    private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> fancamScenarios() {
+        return java.util.stream.Stream.of(
+                fancam("PARK SHION 직캠", "", "solo"),
+                fancam("서아 지연 직캠", "", "group"),
+                fancam("무대 직캠", "#tripleS_SeoAh #Aura", "solo"),
+                fancam("무대 직캠", "#SeoAh #JiYeon", "group"),
+                fancam("무대 직캠", "이 영상의 주인공은 서아입니다. (서아)", "solo"),
+                fancam("무대 직캠", "출연: 서아, 박시온", "group"),
+                fancam("Aura 직캠", "", "group"),
+                fancam("트리플에스 직캠", "", "group"),
+                fancam("단체 직캠", "", "group"),
+                fancam("서아 직캠", "#Aura", "solo"),
+                fancam("서아 직캠", "출연: 지연, 박시온, 김채원", "solo"),
+                fancam("서아 SeoAh 직캠", "#SeoAh", "solo"),
+                fancam("무대 직캠", "", null),
+                fancam("공연 시작 지연 안내 | 직캠", "예정 시각보다 지연됐습니다.", null),
+                fancam("무대 직캠", "#tripleS", "group"),
+                fancam("지연 직캠", "", "solo"),
+                fancam("직캠 #SeoAh", "", "solo"),
+                fancam("서아 직캠 | 쇼! 음악중심", "", "solo"),
+                fancam("서아 SeoAh 직캠", "서아 SeoAh", "solo"),
+                fancam("무대 직캠", "유연한 무대였습니다.", null),
+                fancam("유연 직캠", "", "solo"));
+    }
+
+    @Test
+    void leavesNonFancamAndDormantFancamFallbackUnchanged() {
+        List<Artist> artists = List.of(artist("서아", "SeoAh"), artist("지연", "JiYeon"),
+                artist("김유연", "YooYeon"));
+        var interview = new YoutubeDataApiClient.ChannelVideo("interview", "서아 인터뷰", "2026-12-20",
+                "3:00", "PT3M", 0L, "none", "", "", "");
+        var interviewCast = MediaChannelSyncService.resolveCast(interview, artists, List.of());
+        assertThat(MediaChannelSyncService.placementCastSize(interview, artists, interviewCast, List.of()))
+                .isEqualTo(interviewCast.size());
+        var interviewDest = new MediaUploadPlacement(
+                List.of(new Tab("fancam", "직캠", List.of(new Sub("solo", "개인"), new Sub("group", "단체")))),
+                List.of(), LocalDate.of(2026, 12, 20))
+                .place(new MediaUploadPlacement.Upload(interview.title(), "", "", false, false, false,
+                        MediaChannelSyncService.placementCastSize(interview, artists, interviewCast, List.of())));
+        assertThat(interviewDest.tab()).isNotEqualTo("fancam");
+
+        var fancam = new YoutubeDataApiClient.ChannelVideo("dormant", "서아 직캠", "2026-12-20",
+                "3:00", "PT3M", 0L, "none", "", "", "");
+        var fancamCast = MediaChannelSyncService.resolveCast(fancam, artists, List.of());
+        int size = MediaChannelSyncService.placementCastSize(fancam, artists, fancamCast, List.of());
+        var dormant = new MediaUploadPlacement(
+                List.of(new Tab("fancam", "직캠", List.of(new Sub("solo", "개인"), new Sub("group", "단체"))),
+                        new Tab("music", "음방", List.of(new Sub("music-core", "음중")))),
+                List.of(new Object[]{"fancam", null, "2020-01-01"}, new Object[]{"music", null, "2026-12-01"}),
+                LocalDate.of(2026, 12, 20));
+        var dormantDest = dormant.place(new MediaUploadPlacement.Upload(
+                "서아 직캠 | 쇼! 음악중심", "", "", false, false, false, size));
+        assertThat(dormantDest.tab()).isEqualTo("music");
+        var missing = new MediaUploadPlacement(
+                List.of(new Tab("music", "음방", List.of(new Sub("music-core", "음중")))),
+                List.of(), LocalDate.of(2026, 12, 20));
+        assertThat(missing.place(new MediaUploadPlacement.Upload(
+                "서아 직캠 | 쇼! 음악중심", "", "", false, false, false, size)).tab()).isEqualTo("music");
+    }
+
+    private static org.junit.jupiter.params.provider.Arguments fancam(String title, String description, String expected) {
+        return org.junit.jupiter.params.provider.Arguments.of(title, description, expected);
     }
 
     private static YoutubeDataApiClient.ChannelVideo video(String id, String title, String iso, String live) {

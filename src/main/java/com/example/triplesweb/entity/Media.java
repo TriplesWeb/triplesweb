@@ -47,6 +47,12 @@ public class Media {
     @Column(length = 512)
     private String sourceUrl;
 
+    @Column(length = 400)
+    private String videoUrl;
+
+    @Column(length = 400)
+    private String coverUrl;
+
     @Transient
     public boolean isSocial() {
         return providerPostId != null;
