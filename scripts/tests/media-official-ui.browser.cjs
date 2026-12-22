@@ -1419,7 +1419,7 @@ async function verifyPersonalizedRecommendations(browser) {
 async function verifyShortsPreviewLayout(browser, artifactDir) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const preview = html.match(/  <section class="media-shorts is-preview">([\s\S]*?)  <\/section>/);
-  const titles = ['댄스 챌린지', '무대 비하인드', '연습실 브이로그', '릴스 하이라이트'];
+  const titles = ['댄스 챌린지', '무대 비하인드', '연습실 브이로그', '릴스 하이라이트', '틱톡 챌린지'];
   const cards = titles.map(title => preview[1].replaceAll("'ANDLESS' in Chicago", title)).join('');
   const all = html.replace(preview[0], '').replace('  <section class="media-archive"',
     '<section class="media-shorts is-preview">' +
@@ -1450,25 +1450,43 @@ async function verifyShortsPreviewLayout(browser, artifactDir) {
         oneRow: cards.every(card => card.top === cards[0].top),
         beforeArchive: !!(shorts.compareDocumentPosition(document.querySelector('.media-archive')) & Node.DOCUMENT_POSITION_FOLLOWING),
         fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-        scrolls: grid.scrollWidth > grid.clientWidth
+        scrolls: grid.scrollWidth > grid.clientWidth,
+        cardWidth: Math.min(...cards.map(card => card.width)),
+        touchHeight: Math.min(...[...grid.querySelectorAll(".media-short__open")].map(link => link.offsetHeight)),
+        moreHeight: shorts.querySelector(".media-shorts__more a").offsetHeight
       };
-    }).then(state => assert.deepEqual(state, {
-      count: 4, oneRow: true, beforeArchive: true, fits: true, scrolls: width <= 760
-    }));
-    for (const width of [320, 390, 700, 768, 820, 900, 1024, 1280]) {
+    }).then(({ cardWidth, touchHeight, moreHeight, ...state }) => {
+      assert.deepEqual(state, {
+        count: 5, oneRow: true, beforeArchive: true, fits: true, scrolls: width <= 960
+      }, "Shorts preview layout at " + width + "px");
+      assert.ok(cardWidth >= 140, width + "px viewport: " + cardWidth + "px card");
+      assert.ok(touchHeight >= 44 && moreHeight >= 44, width + "px viewport: 44px touch targets");
+      return cardWidth;
+    });
+    for (const width of [320, 360, 390, 414, 600, 700, 768, 820, 900, 960, 961, 1024, 1100, 1280, 1440]) {
       await page.setViewportSize({ width, height: 844 });
-      await verify(width);
-      if (width === 390) {
+      const cardWidth = await verify(width);
+      if ([390, 768, 1024, 1280].includes(width)) {
+        console.log("Shorts preview at " + width + "px: " + cardWidth + "px per card");
         const shorts = page.locator('.media-shorts');
-        await shorts.evaluate(section => section.scrollIntoView({ block: 'start' }));
-        await page.screenshot({ path: path.join(artifactDir, 'media-shorts-preview-mobile.png') });
-        const last = shorts.locator('.media-short').last();
+        await shorts.evaluate(section => {
+          section.querySelector('.media-shorts__grid').scrollLeft = 0;
+          section.scrollIntoView({ block: 'start' });
+        });
+        await page.screenshot({ path: path.join(artifactDir, 'media-shorts-preview-' + width + '.png') });
+      }
+      if (width <= 960) {
+        const last = page.locator('.media-shorts .media-short').last();
         await last.scrollIntoViewIfNeeded();
         assert.equal(await last.evaluate(card => {
           const bounds = card.getBoundingClientRect();
           const grid = card.parentElement.getBoundingClientRect();
           return bounds.left >= grid.left - 1 && bounds.right <= grid.right + 1;
-        }), true);
+        }), true, "Shorts preview last card reachable at " + width + "px");
+        if (width === 390) {
+          await page.screenshot({ path: path.join(artifactDir, 'media-shorts-preview-390-last.png') });
+        }
+        await page.locator('.media-shorts__grid').evaluate(grid => { grid.scrollLeft = 0; });
       }
     }
     await page.getByRole('link', { name: 'MV', exact: true }).first().click();

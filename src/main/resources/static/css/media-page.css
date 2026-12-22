@@ -1440,7 +1440,13 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     font-weight: 700;
 }
 
-.media-shorts.is-preview .media-short:nth-child(n + 5) { display: none; }
+.media-shorts.is-preview .media-shorts__grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.media-shorts.is-preview .media-shorts__more a { min-height: 44px; }
+
+.media-shorts.is-preview .media-short:nth-child(n + 6) { display: none; }
 
 .media-shorts__more {
     display: flex;
@@ -1497,6 +1503,24 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
 .media-page .site-footer__links a[href="/privacy"] { color: #f4f5f7; }
 
 @media (max-width: 960px) {
+    .media-shorts.is-preview .media-shorts__grid {
+        display: flex;
+        gap: 12px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .media-shorts.is-preview .media-shorts__grid::-webkit-scrollbar { display: none; }
+
+    .media-shorts.is-preview .media-short {
+        display: flex;
+        flex: 0 0 max(140px, 30%);
+        height: auto;
+        scroll-snap-align: start;
+    }
+
     .media-shell { padding: 0 20px; }
     .media-intro__row { flex-wrap: wrap; }
     .media-page .media-toolbar .media-pick-mini {
@@ -2638,23 +2662,8 @@ body.site-admin-enabled .is-shorts-tab-player .unit-member-chip.is-symbol[data-i
     .media-shorts__head .media-shorts__more { margin: 0; }
     .media-shorts__head .media-shorts__more a { min-height: 44px; }
 
-    .media-shorts.is-preview .media-shorts__grid {
-        display: flex;
-        gap: 12px;
-        overflow-x: auto;
-        scroll-snap-type: x mandatory;
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-    }
-
-    .media-shorts.is-preview .media-shorts__grid::-webkit-scrollbar { display: none; }
-
     .media-shorts.is-preview .media-short {
-        display: flex;
-        flex: 0 0 46%;
-        width: 46%;
-        height: auto;
-        scroll-snap-align: start;
+        flex-basis: max(140px, 46%);
     }
 
     .media-shorts:not(.is-preview) .media-shorts__grid {

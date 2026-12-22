@@ -86,7 +86,7 @@ public class MediaArchiveController {
     private static final String LONG_TITLE = "제목을 255자 이내로 입력하세요.";
     private static final int PAGE_SIZE = 24;
     private static final int FIVE_COLUMN_PAGE_SIZE = 30;
-    private static final int SHORTS_PREVIEW = 4;
+    private static final int SHORTS_PREVIEW = 5;
 
     private final MediaService media;
     private final MediaViewCountService mediaViewCounts;
@@ -196,9 +196,10 @@ public class MediaArchiveController {
         activeSubs.addAll(shortsKeys);
         activeSubs.addAll(subKeys);
         boolean unfiltered = !memberFiltered && query.isEmpty() && !dateFiltered && activeSubs.isEmpty();
+        boolean useSortedCache = unfiltered && isImmutableList(source);
         List<MediaDto> longForm;
         List<MediaDto> shortForm;
-        if (unfiltered && isImmutableList(source)) {
+        if (useSortedCache) {
             SortedSplit split = cachedSortedSplit(source, tab, all, sortKey);
             longForm = split.longForm();
             shortForm = split.shortForm();
@@ -246,7 +247,16 @@ public class MediaArchiveController {
         if (shortsOnly) {
             shorts = media.detach(pageItems);
         } else if (all) {
-            shorts = media.detach(shortForm.subList(0, Math.min(SHORTS_PREVIEW, shortForm.size())));
+            List<MediaDto> preview = shortForm;
+            if (!"latest".equals(sortKey)) {
+                if (useSortedCache) {
+                    preview = cachedSortedSplit(source, tab, all, "latest").shortForm();
+                } else {
+                    preview = new ArrayList<>(shortForm);
+                    MediaOrdering.sort(preview, "latest");
+                }
+            }
+            shorts = media.detach(preview.subList(0, Math.min(SHORTS_PREVIEW, preview.size())));
         }
         List<MediaDto> shown = new ArrayList<>(videos);
         shown.addAll(shorts);
