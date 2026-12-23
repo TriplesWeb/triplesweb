@@ -35,8 +35,22 @@ class ObjektTransferServiceTest {
         server.start();
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         service = new ObjektTransferService(new ObjektIndexClient(base), org.mockito.Mockito.mock(ArtistSnapshotService.class),
-                org.mockito.Mockito.mock(BaseObjektTransfers.class), base);
+                org.mockito.Mockito.mock(BaseObjektTransfers.class), testUsers(base), true);
     }
+    static CosmoUserCacheService testUsers(String url) {
+        var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:" + java.util.UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ds);
+        jdbc.execute("""
+                CREATE TABLE cosmo_user_cache (
+                    address VARCHAR(42) PRIMARY KEY, nickname VARCHAR(120),
+                    profile_image_url VARCHAR(500), updated_at_ms BIGINT
+                )
+                """);
+        var api = new CosmoPublicApi(new com.fasterxml.jackson.databind.ObjectMapper(), url, true, 0);
+        return new CosmoUserCacheService(jdbc, api, url, false);
+    }
+
     @AfterEach void close() { server.stop(0); }
 
     private String row(String from) {
@@ -110,7 +124,7 @@ class ObjektTransferServiceTest {
         var baseTransfers = org.mockito.Mockito.mock(BaseObjektTransfers.class);
         org.mockito.Mockito.when(baseTransfers.account(address, "")).thenReturn(java.util.Map.of("status", "available", "source", "base"));
         var isolated = new ObjektTransferService(new ObjektIndexClient(baseUrl),
-                org.mockito.Mockito.mock(ArtistSnapshotService.class), baseTransfers, baseUrl, false);
+                org.mockito.Mockito.mock(ArtistSnapshotService.class), baseTransfers, testUsers(baseUrl), false);
 
         assertThat(isolated.account("B", "", "", true)).containsEntry("status", "available").containsEntry("source", "base");
         assertThat(isolated.account("B", "", "", false)).containsEntry("status", "unavailable");

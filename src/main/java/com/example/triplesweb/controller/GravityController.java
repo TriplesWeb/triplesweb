@@ -5,6 +5,8 @@ import com.example.triplesweb.util.GravityDisplay;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -15,35 +17,28 @@ public class GravityController {
     public GravityController(GravityService service) { this.service = service; }
 
     @GetMapping("/cosmo/gravity")
-    public String gravity(Model model) {
+    public String gravity(@RequestParam(defaultValue = "tripleS") String artistId, Model model) {
         try {
-            if (service.hasCosmoToken()) {
-                var cached = service.fetchGravityListForPage("tripleS");
-                if (cached.isEmpty()) {
-                    model.addAttribute("gravityListError", "그래비티 목록을 준비 중입니다. 잠시 후 새로고침해 주세요.");
-                    return "cosmo/gravity";
+            List<Map<String, Object>> list = service.fetchGravityList(artistId).stream().map(GravityDisplay::gravity).toList();
+            model.addAttribute("gravityList", list);
+            model.addAttribute("emptyList", list.isEmpty());
+            model.addAttribute("hasGravityList", !list.isEmpty());
+            model.addAttribute("gravityCount", list.size());
+            model.addAttribute("gravityHighlights", list.stream().limit(4).toList());
+            model.addAttribute("gravityOngoing", countStatus(list, "진행 중"));
+            model.addAttribute("gravityUpcoming", countStatus(list, "예정"));
+            long como = 0;
+            boolean hasComo = false;
+            for (Map<String, Object> gravity : list) {
+                if (Boolean.TRUE.equals(gravity.get("hasComo")) && gravity.get("comoUsed") instanceof Number number) {
+                    como += number.longValue();
+                    hasComo = true;
                 }
-                List<Map<String, Object>> list = cached.get().stream().map(GravityDisplay::gravity).toList();
-                model.addAttribute("gravityList", list);
-                model.addAttribute("emptyList", list.isEmpty());
-                model.addAttribute("hasGravityList", !list.isEmpty());
-                model.addAttribute("gravityCount", list.size());
-                model.addAttribute("gravityHighlights", list.stream().limit(4).toList());
-                model.addAttribute("gravityOngoing", countStatus(list, "진행 중"));
-                model.addAttribute("gravityUpcoming", countStatus(list, "예정"));
-                long como = 0;
-                boolean hasComo = false;
-                for (Map<String, Object> gravity : list) {
-                    if (Boolean.TRUE.equals(gravity.get("hasComo")) && gravity.get("comoUsed") instanceof Number number) {
-                        como += number.longValue();
-                        hasComo = true;
-                    }
-                }
-                model.addAttribute("hasGravityComo", hasComo);
-                model.addAttribute("gravityComoTotal", String.format("%,d", como));
-            } else {
-                model.addAttribute("gravityListError", "그래비티 정보를 준비 중입니다. 계정 연결이 완료되면 목록을 볼 수 있습니다.");
             }
+            model.addAttribute("hasGravityComo", hasComo);
+            model.addAttribute("gravityComoTotal", String.format("%,d", como));
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             model.addAttribute("gravityListError", GravityService.describeApiError(e));
         }

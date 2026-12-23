@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.client.RestClientResponseException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -54,9 +53,6 @@ public class CosmoGravityDetailController {
             }
         } catch (ResponseStatusException e) {
             throw e;
-        } catch (RestClientResponseException e) {
-            if (e.getStatusCode().value() == 404) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-            model.addAttribute("detailError", GravityService.describeApiError(e));
         } catch (Exception e) {
             model.addAttribute("detailError", GravityService.describeApiError(e));
         }

@@ -1,5 +1,6 @@
 package com.example.triplesweb.controller;
 
+import com.example.triplesweb.service.CosmoPublicApi;
 import com.example.triplesweb.service.CosmoProfileService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
@@ -37,6 +38,8 @@ public class CosmoProfileController {
             model.addAllAttributes(profiles.profile(nickname, member, group, tab, ownership));
             model.addAttribute("hasProfile", true);
         } catch (IllegalArgumentException ex) {
+            model.addAttribute("profileError", ex.getMessage());
+        } catch (CosmoPublicApi.Unavailable ex) {
             model.addAttribute("profileError", ex.getMessage());
         } catch (RuntimeException ex) {
             model.addAttribute("profileError", "닉네임 정보를 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.");

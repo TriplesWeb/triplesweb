@@ -21,16 +21,12 @@ class CosmoUserCacheServiceTest {
 
     private HttpServer server;
     private JdbcTemplate jdbc;
-    private CosmoTokenProvider tokens;
+    private CosmoPublicApi api;
     private CosmoUserCacheService service;
     private String baseUrl;
-    private final AtomicInteger searchCalls = new AtomicInteger();
     private final AtomicInteger profileCalls = new AtomicInteger();
-    private final AtomicReference<String> lastQuery = new AtomicReference<>();
-    private final AtomicReference<String> lastAuth = new AtomicReference<>();
     private final AtomicReference<Integer> profileStatus = new AtomicReference<>(200);
     private final AtomicReference<String> profileBody = new AtomicReference<>("");
-    private volatile boolean failFirstWith401;
 
     @BeforeEach
     void setup() throws Exception {
@@ -47,22 +43,6 @@ class CosmoUserCacheServiceTest {
                 """);
 
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/bff/v3/users/search", exchange -> {
-            int call = searchCalls.incrementAndGet();
-            lastQuery.set(exchange.getRequestURI().getQuery());
-            lastAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
-            if (failFirstWith401 && call == 1) {
-                exchange.sendResponseHeaders(401, 0);
-                exchange.close();
-                return;
-            }
-            String body = "{\"results\":[{\"nickname\":\"lunlun\",\"address\":\"0x74696b9117242f587645cdD5bad701A4d340f2Cf\",\"profileImageUrl\":\"https://example.com/p.png\"}]}";
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, bytes.length);
-            exchange.getResponseBody().write(bytes);
-            exchange.close();
-        });
         server.createContext("/profiles/", exchange -> {
             profileCalls.incrementAndGet();
             int status = profileStatus.get();
@@ -74,15 +54,9 @@ class CosmoUserCacheServiceTest {
         });
         server.start();
 
-        tokens = mock(CosmoTokenProvider.class);
-        when(tokens.isConfigured()).thenReturn(true);
-        when(tokens.accessToken()).thenReturn("token-1");
-        when(tokens.afterUnauthorized("token-1")).thenReturn("token-2");
-        var mapper = new ObjectMapper();
-        when(tokens.decodeResponse(anyString(), eq(false))).thenAnswer(inv -> mapper.readTree(inv.getArgument(0, String.class)));
-
+        api = mock(CosmoPublicApi.class);
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-        service = new CosmoUserCacheService(jdbc, tokens, baseUrl);
+        service = new CosmoUserCacheService(jdbc, api, baseUrl, false);
     }
 
     @AfterEach
@@ -91,23 +65,34 @@ class CosmoUserCacheServiceTest {
     }
 
     @Test
-    void searchesCosmoOfficialWithNicknameParamRetries401AndPersistsCache() {
-        failFirstWith401 = true;
-        var users = service.searchCosmoOfficial("lun", 8);
-        assertThat(users).hasSize(1);
-        assertThat(users.get(0).nickname()).isEqualTo("lunlun");
-        assertThat(lastQuery.get()).contains("nickname=lun").contains("skip=0").contains("take=8");
-        assertThat(lastAuth.get()).isEqualTo("Bearer token-2");
-        assertThat(service.findNicknameByAddress("0x74696b9117242f587645CDD5bad701A4d340f2Cf")).contains("lunlun");
-    }
+    void exactLookupUsesUniqueFreshCacheAndVerifiesStaleAndAmbiguousEntries() throws Exception {
+        String address = "0x" + "a".repeat(40);
+        String other = "0x" + "b".repeat(40);
+        service.remember(address, "Known", "");
+        assertThat(service.resolveExactNickname("kNoWn").orElseThrow().address()).isEqualTo(address);
+        verifyNoInteractions(api);
+        jdbc.update("UPDATE cosmo_user_cache SET updated_at_ms = 0");
+        var profile = new ObjectMapper().readTree("""
+                {"nickname":"Known","address":"%s"}
+                """.formatted(address));
+        when(api.userByNickname("known")).thenReturn(profile);
+        assertThat(service.resolveExactNickname("known").orElseThrow().address()).isEqualTo(address);
+        assertThat(service.findFreshNicknameByAddress(address)).contains("Known");
+        verify(api).userByNickname("known");
 
-    @Test
-    void fallsBackToLocalCacheWhenTokensUnconfigured() {
-        service.remember("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "hayeonfan", "");
-        when(tokens.isConfigured()).thenReturn(false);
-        var users = service.searchCosmoOfficial("hay", 8);
-        assertThat(users).extracting(CosmoUserCacheService.CachedUser::nickname).containsExactly("hayeonfan");
-        assertThat(searchCalls.get()).isZero();
+        service.remember(other, "KNOWN", "");
+        assertThat(service.resolveExactNickname("known").orElseThrow().address()).isEqualTo(address);
+        verify(api, times(2)).userByNickname("known");
+
+        when(api.userByNickname("known")).thenThrow(new CosmoPublicApi.Unavailable());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.resolveExactNickname("known"))
+                .isInstanceOf(CosmoPublicApi.Unavailable.class);
+        jdbc.update("DELETE FROM cosmo_user_cache WHERE address = ?", other);
+        jdbc.update("UPDATE cosmo_user_cache SET updated_at_ms = 0");
+        assertThat(service.resolveExactNickname("known").orElseThrow().address()).isEqualTo(address);
+
+        doReturn(null).when(api).userByNickname("known");
+        assertThat(service.resolveExactNickname("known")).isEmpty();
     }
 
     @Test
@@ -146,7 +131,7 @@ class CosmoUserCacheServiceTest {
         service.remember(addr, "OldNick", "");
         profileStatus.set(200);
         profileBody.set("{\"address\":\"0x74696b9117242f587645cdD5bad701A4d340f2Cf\",\"nickname\":\"lunlun\"}");
-        var fallbackService = new CosmoUserCacheService(jdbc, tokens, baseUrl, baseUrl, true);
+        var fallbackService = new CosmoUserCacheService(jdbc, api, baseUrl, true);
 
         var first = fallbackService.resolveNicknamesByAddresses(List.of(addr));
         assertThat(first).containsExactlyInAnyOrderEntriesOf(java.util.Map.of(addr, "lunlun"));
@@ -163,7 +148,7 @@ class CosmoUserCacheServiceTest {
         String addrWithDb = "0x3333333333333333333333333333333333333333";
         String addrNoDb = "0x5555555555555555555555555555555555555555";
         service.remember(addrWithDb, "CachedNick", "");
-        var fallbackService = new CosmoUserCacheService(jdbc, tokens, baseUrl, baseUrl, true);
+        var fallbackService = new CosmoUserCacheService(jdbc, api, baseUrl, true);
 
         profileStatus.set(502);
         profileBody.set("{\"error\":\"bad gateway\"}");

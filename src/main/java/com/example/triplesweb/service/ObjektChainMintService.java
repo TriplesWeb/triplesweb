@@ -4,12 +4,13 @@ import com.example.triplesweb.dto.ObjektCatalogDto;
 import com.example.triplesweb.entity.ObjektCatalog;
 import com.example.triplesweb.infra.GzipRestClients;
 import com.fasterxml.jackson.databind.JsonNode;
-import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,6 +21,8 @@ import org.springframework.web.client.RestClient;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLTransientConnectionException;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,10 +39,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Indexes issuance and retirement events without storing transfers between collectors. */
 @Service
@@ -49,11 +48,9 @@ public class ObjektChainMintService {
     private static final String NULL = "0x" + "0".repeat(40);
     private static final String TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
-    private static final Batch EMPTY_BATCH = new Batch(List.of(), List.of());
-    private static final int PREVIEW_METADATA_LIMIT = 32;
+    private static final Batch EMPTY_BATCH = new Batch(List.of(), List.of(), List.of());
+    private static final int PREVIEW_METADATA_LIMIT = 8;
     private static final int PREVIEW_CACHE_LIMIT = 2_000;
-    private static final int METADATA_ATTEMPTS = 3;
-    private static final int CONFIRMED_METADATA_LIMIT = 5_000;
     private static final int LEGACY_CACHE_LIMIT = 10_000;
     private static final String OWNER_OF_SELECTOR = "0x6352211e";
     private static final String ERC721_NONEXISTENT_TOKEN_ERROR = "0x7e273289";
@@ -76,10 +73,9 @@ public class ObjektChainMintService {
     private final int previewMaxBlocks;
     private final int maxBatchesPerTick;
     private final boolean auditEnabled;
+    private Boolean h2Database;
 
-    private final ExecutorService metadataWorkers = Executors.newFixedThreadPool(8);
     private final Map<AbstractTransferLog, TokenMetadata> previewMetadata = new LinkedHashMap<>();
-    private final Map<String, CachedMetadata> confirmedMetadata = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<AbstractTransferLog, Long> metadataRetryAt = new LinkedHashMap<>();
     private final Map<Long, Boolean> legacyExistedOnAbstract = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
@@ -170,12 +166,13 @@ public class ObjektChainMintService {
             return;
         }
 
+        collectConfirmed(head - confirmations);
+        boolean allowPreviewMetadata = processPending();
         try {
-            collectPreview(head);
+            collectPreview(head, allowPreviewMetadata);
         } catch (RuntimeException error) {
             log.warn("오브젝트 최근 민팅 조회 재시도: {}", error.getMessage());
         }
-        collectConfirmed(head - confirmations);
     }
 
     private void collectConfirmed(long confirmed) {
@@ -186,7 +183,7 @@ public class ObjektChainMintService {
             Batch batch;
             Commit result;
             try {
-                batch = prepare(readEvents(next, end, false), false);
+                batch = prepare(readEvents(next, end, false), false, false);
                 result = transactions.execute(status -> store(next, end, batch));
             } catch (RuntimeException error) {
                 warnConfirmedFailure(next, end, error);
@@ -213,8 +210,7 @@ public class ObjektChainMintService {
             root = cause;
             if (cause instanceof SQLException sql) sqlError = sql;
         }
-        String reason = error instanceof CompletionException
-                ? error.getCause().getMessage() + " (" + root + ")" : root.toString();
+        String reason = root.toString();
         log.warn("오브젝트 민팅 수집 재시도 (블록 {}~{}, 연속 실패 {}회, SQL 오류 코드 {}): {}",
                 start, end, consecutiveFailures, sqlError == null ? "-" : sqlError.getErrorCode(), reason);
     }
@@ -234,7 +230,7 @@ public class ObjektChainMintService {
                 if ("mint".equals(event.kind())) confirmedTokens.add(event.token());
             }
             pending = new Batch(pending.events().stream()
-                    .filter(event -> !confirmedTokens.contains(event.token())).toList(), pending.collections());
+                    .filter(event -> !confirmedTokens.contains(event.token())).toList(), pending.collections(), List.of());
         }
         publishCounts();
         if (result.reloadCatalog()) catalog.reloadStoredCatalog();
@@ -242,7 +238,7 @@ public class ObjektChainMintService {
         loaded = true;
     }
 
-    private void collectPreview(long head) {
+    private void collectPreview(long head, boolean allowMetadata) {
         // Bound the live scan even if the persistent cursor is catching up after downtime.
         long scanWindow = Math.min(previewMaxBlocks, Math.max(blockBatch, confirmations));
         long start = Math.max(nextConfirmedBlock, head - scanWindow + 1);
@@ -252,7 +248,7 @@ public class ObjektChainMintService {
             } else {
                 String tipHash = blockHash(head);
                 var logs = readEvents(start, head, true);
-                Batch preview = prepare(logs, true);
+                Batch preview = prepare(logs, true, allowMetadata);
                 if (!tipHash.equals(blockHash(head))) {
                     throw new IllegalStateException("최근 블록이 조회 중 교체되었습니다.");
                 }
@@ -265,11 +261,6 @@ public class ObjektChainMintService {
             previewMetadata.keySet().removeIf(event -> event.blockNumber() < keepFrom);
             metadataRetryAt.keySet().removeIf(event -> event.blockNumber() < keepFrom);
         }
-    }
-
-    @PreDestroy
-    void stopMetadataWorkers() {
-        metadataWorkers.shutdownNow();
     }
 
     @Scheduled(cron = "${objekt.mints.audit-cron:0 40 4 * * *}", zone = "Asia/Seoul",
@@ -411,7 +402,7 @@ public class ObjektChainMintService {
         return List.copyOf(logs.values());
     }
 
-    private Batch prepare(List<AbstractTransferLog> logs, boolean preview) {
+    private Batch prepare(List<AbstractTransferLog> logs, boolean preview, boolean allowMetadata) {
         List<Event> events = new ArrayList<>();
         Map<String, ObjektCatalog> newCollections = new LinkedHashMap<>();
         Set<String> candidateSlugs = new HashSet<>();
@@ -446,29 +437,39 @@ public class ObjektChainMintService {
             }
             eligibleLogs.add(row);
         }
-        if (preview) prefetchPreviewMetadata(eligibleLogs, seen);
-        Map<String, TokenMetadata> batchMetadata = preview
-                ? Map.of() : prefetchConfirmedMetadata(eligibleLogs, tokenCollections.keySet());
-
+        if (allowMetadata) prefetchPreviewMetadata(eligibleLogs, seen);
+        List<AbstractTransferLog> deferred = new ArrayList<>();
         Map<Long, Instant> blockDates = new HashMap<>();
         for (AbstractTransferLog row : eligibleLogs) {
             String token = Long.toUnsignedString(row.tokenId());
             String kind = eventKind(row.fromAddress(), row.toAddress(), spin);
             if (!seen.add(new TokenEvent(token, kind))) continue;
             CollectionRef ref = tokenCollections.get(token);
-            if (ref == null) {
-                TokenMetadata metadata = preview ? previewMetadata.get(row)
-                        : Objects.requireNonNull(batchMetadata.get(token), "토큰 " + token + "의 확정 메타데이터가 없습니다.");
-                if (metadata == null) continue;
-                if ("mint".equals(kind) && isLegacyRange(row.tokenId()) && !isOfflineAClass(metadata, token)) {
+            if (!"mint".equals(kind)) {
+                if (ref == null) ref = findStoredTokenCollection(token);
+                if (ref == null) continue;
+            } else if (ref == null) {
+                TokenMetadata metadata = previewMetadata.get(row);
+                if (!preview && metadata == null) {
+                    JsonNode cached = market.cachedTokenMetadata(token);
+                    if (cached != null) {
+                        try {
+                            metadata = parseMetadata(cached);
+                        } catch (IllegalArgumentException | IllegalStateException invalid) {
+                            market.discardTokenMetadata(token);
+                        }
+                    }
+                }
+                if (metadata == null) {
+                    if (!preview) deferred.add(row);
                     continue;
                 }
+                if (!canCountMint(metadata, row, token)) continue;
                 ref = resolveCollection(metadata, row, newCollections, candidateSlugs, blockDates);
-                tokenCollections.put(token, ref);
             }
             if (!ref.slug().isEmpty()) events.add(new Event(row, token, kind, ref));
         }
-        return new Batch(events, List.copyOf(newCollections.values()));
+        return new Batch(events, List.copyOf(newCollections.values()), deferred);
     }
 
     private boolean isLegacyRange(long tokenId) {
@@ -580,88 +581,175 @@ public class ObjektChainMintService {
         return existing == null || existing.isEmpty() ? null : existing;
     }
 
-    private Map<String, TokenMetadata> prefetchConfirmedMetadata(
-            List<AbstractTransferLog> logs, Set<String> storedTokens) {
-        Map<String, TokenMetadata> result = new HashMap<>();
-        Map<String, MetadataRequest> requests = new LinkedHashMap<>();
-        for (AbstractTransferLog row : logs) {
-            String token = Long.toUnsignedString(row.tokenId());
-            if (storedTokens.contains(token) || result.containsKey(token) || requests.containsKey(token)) continue;
-            CachedMetadata cached = confirmedMetadata.get(token);
-            if (cached != null && cached.source().equals(row)) {
-                result.put(token, cached.metadata());
-                continue;
-            }
-            TokenMetadata preview = previewMetadata.get(row);
-            if (preview != null) {
-                rememberConfirmedMetadata(token, row, preview);
-                result.put(token, preview);
-                continue;
-            }
-            requests.put(token, new MetadataRequest(row,
-                    CompletableFuture.supplyAsync(() -> fetchConfirmedMetadata(token), metadataWorkers)));
-        }
-
-        // Keep every successful response, including those completed alongside a failed request.
-        CompletionException failure = null;
-        for (var entry : requests.entrySet()) {
-            MetadataRequest request = entry.getValue();
-            try {
-                TokenMetadata metadata = request.response().join();
-                rememberConfirmedMetadata(entry.getKey(), request.source(), metadata);
-                result.put(entry.getKey(), metadata);
-            } catch (CompletionException error) {
-                if (failure == null) failure = error;
-            }
-        }
-        if (failure != null) throw failure;
-        return result;
+    private CollectionRef findStoredTokenCollection(String token) {
+        List<String> slugs = jdbc.queryForList("""
+                SELECT DISTINCT slug FROM objekt_mint_event
+                WHERE token_id = ? AND event_kind = 'mint' LIMIT 2
+                """, String.class, token);
+        if (slugs.size() == 1) return new CollectionRef(slugs.get(0), null);
+        if (slugs.size() > 1) return null;
+        String observed = jdbc.query("""
+                SELECT collection_slug FROM objekt_observed_token
+                WHERE token_id = ? AND LOWER(artist) = 'triples'
+                """, rs -> rs.next() ? rs.getString(1) : null, token);
+        return observed == null || observed.isBlank() ? null : new CollectionRef(observed, null);
     }
 
-    private void rememberConfirmedMetadata(String token, AbstractTransferLog row, TokenMetadata metadata) {
-        confirmedMetadata.put(token, new CachedMetadata(row, metadata));
-        if (confirmedMetadata.size() > CONFIRMED_METADATA_LIMIT) {
-            confirmedMetadata.remove(confirmedMetadata.keySet().iterator().next());
-        }
-    }
-
-    private TokenMetadata fetchConfirmedMetadata(String token) {
-        for (int attempt = 1; ; attempt++) {
-            try {
-                return fetchMetadata(token);
-            } catch (RuntimeException error) {
-                if (attempt == METADATA_ATTEMPTS) {
-                    throw new IllegalStateException("토큰 " + token + "의 메타데이터 조회 실패", error);
-                }
+    private boolean processPending() {
+        boolean catalogChanged = false;
+        boolean countsChanged = false;
+        try {
+            List<PendingMint> due = jdbc.query("""
+                    SELECT * FROM objekt_mint_pending
+                    WHERE chain_id = ? AND contract = ? AND next_attempt_ms <= ?
+                    ORDER BY block_number, log_index LIMIT ?
+                    """, (rs, index) -> new PendingMint(rs.getString("token_id"),
+                    new AbstractTransferLog(rs.getLong("block_number"), rs.getInt("log_index"),
+                            rs.getString("tx_hash"), Long.parseUnsignedLong(rs.getString("token_id")),
+                            NULL, "", rs.getObject("block_timestamp", Long.class)), rs.getInt("attempts")),
+                    chainId, contract, System.currentTimeMillis(), market.alchemyEnabled() ? 100 : 20);
+            Map<String, JsonNode> batch = market.alchemyEnabled() && due.size() > 5
+                    ? market.fetchTokenMetadataBatch(due.stream().map(PendingMint::token).toList()) : null;
+            for (PendingMint mint : due) {
                 try {
-                    Thread.sleep(100L * attempt);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("확정 민팅 메타데이터 조회가 중단되었습니다.", interrupted);
+                    Commit applied = processMint(mint, batch);
+                    if (applied != null) {
+                        catalogChanged |= applied.reloadCatalog();
+                        countsChanged |= applied.newMints();
+                    }
+                } catch (CosmoPublicApi.Unavailable unavailable) {
+                    throw unavailable;
+                } catch (RuntimeException ex) {
+                    if (databaseUnavailable(ex)) {
+                        log.warn("오브젝트 대기열 DB 연결 실패: {}", ex.getMessage());
+                        break;
+                    }
+                    try {
+                        backoff(mint);
+                    } catch (RuntimeException backoffError) {
+                        if (databaseUnavailable(backoffError)) {
+                            log.warn("오브젝트 대기열 DB 연결 실패: {}", backoffError.getMessage());
+                            break;
+                        }
+                        throw backoffError;
+                    }
+                    log.warn("오브젝트 대기열 토큰 {} 처리 실패: {}", mint.token(), ex.getMessage());
+                }
+            }
+        } catch (CosmoPublicApi.Unavailable unavailable) {
+            return false;
+        } catch (RuntimeException ex) {
+            if (databaseUnavailable(ex)) log.warn("오브젝트 대기열 DB 연결 실패: {}", ex.getMessage());
+            else log.warn("오브젝트 대기열 처리 실패: {}", ex.getMessage());
+        } finally {
+            if (catalogChanged || countsChanged) {
+                try {
+                    applyPending(catalogChanged, countsChanged);
+                } catch (RuntimeException error) {
+                    loaded = false;
+                    log.warn("오브젝트 대기열 반영 후 조회 갱신 실패: {}", error.getMessage());
                 }
             }
         }
+        return true;
+    }
+
+    private Commit processMint(PendingMint mint, Map<String, JsonNode> fetched) {
+        TokenMetadata metadata;
+        try {
+            metadata = parseMetadata(fetched == null ? market.fetchCollectedTokenMetadata(mint.token()) : fetched.get(mint.token()));
+        } catch (CosmoPublicApi.Unavailable unavailable) {
+            throw unavailable;
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            market.discardTokenMetadata(mint.token());
+            backoff(mint);
+            return null;
+        }
+        Map<String, ObjektCatalog> collections = new LinkedHashMap<>();
+        List<Event> events = new ArrayList<>();
+        if (!metadata.collectionId().isEmpty() && canCountMint(metadata, mint.log(), mint.token())) {
+            CollectionRef ref = resolveCollection(metadata, mint.log(), collections, new HashSet<>(), new HashMap<>());
+            events.add(new Event(mint.log(), mint.token(), "mint", ref));
+        }
+        Batch batch = new Batch(events, List.copyOf(collections.values()), List.of());
+        return transactions.execute(status -> {
+            cursor(true);
+            int removed = jdbc.update("""
+                    DELETE FROM objekt_mint_pending WHERE chain_id = ? AND contract = ? AND token_id = ?
+                    """, chainId, contract, mint.token());
+            if (removed == 0) return null;
+            boolean alreadyStored = Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM objekt_mint_event WHERE chain_id = ? AND contract = ?
+                    AND token_id = ? AND event_kind = 'mint')
+                    """, Boolean.class, chainId, contract, mint.token()));
+            return alreadyStored ? null : storeEvents(batch);
+        });
+    }
+
+    private void backoff(PendingMint mint) {
+        long delay = Math.min(86_400_000L, 20_000L << Math.min(13, mint.attempts()));
+        jdbc.update("""
+                UPDATE objekt_mint_pending SET attempts = attempts + 1, next_attempt_ms = ?
+                WHERE chain_id = ? AND contract = ? AND token_id = ? AND attempts = ?
+                """, System.currentTimeMillis() + delay, chainId, contract, mint.token(), mint.attempts());
+    }
+
+    private void applyPending(boolean catalogChanged, boolean countsChanged) {
+        if (countsChanged) confirmedCounts = loadConfirmedCounts();
+        publishCounts();
+        if (catalogChanged) catalog.reloadStoredCatalog();
+        publishPendingCollections();
+        loaded = true;
+    }
+
+    private static boolean databaseUnavailable(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof CannotGetJdbcConnectionException
+                    || cause instanceof DataAccessResourceFailureException
+                    || cause instanceof SQLTransientConnectionException
+                    || cause instanceof SQLNonTransientConnectionException) {
+                return true;
+            }
+            if (cause instanceof SQLException sql && sql.getSQLState() != null && sql.getSQLState().startsWith("08")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean canCountMint(TokenMetadata metadata, AbstractTransferLog row, String token) {
+        return !isLegacyRange(row.tokenId()) || isOfflineAClass(metadata, token);
     }
 
     private void prefetchPreviewMetadata(List<AbstractTransferLog> logs, Set<TokenEvent> seen) {
         long now = System.currentTimeMillis();
-        Map<AbstractTransferLog, CompletableFuture<TokenMetadata>> requests = new LinkedHashMap<>();
-        for (AbstractTransferLog row : logs) {
-            if (requests.size() == PREVIEW_METADATA_LIMIT) break;
+        List<AbstractTransferLog> selected = logs.stream().filter(row -> {
             String token = Long.toUnsignedString(row.tokenId());
-            if (seen.contains(new TokenEvent(token, "mint")) || previewMetadata.containsKey(row)
-                    || metadataRetryAt.getOrDefault(row, 0L) > now) continue;
-            requests.put(row, CompletableFuture.supplyAsync(() -> fetchMetadata(token), metadataWorkers));
-        }
-        requests.forEach((row, request) -> {
+            return !seen.contains(new TokenEvent(token, "mint")) && !previewMetadata.containsKey(row)
+                    && metadataRetryAt.getOrDefault(row, 0L) <= now;
+        }).limit(market.alchemyEnabled() ? 32 : PREVIEW_METADATA_LIMIT).toList();
+        Map<String, JsonNode> batch = null;
+        if (market.alchemyEnabled() && selected.size() > 5) {
             try {
-                putPreviewEntry(previewMetadata, row, request.join());
+                batch = market.fetchTokenMetadataBatch(selected.stream()
+                        .map(row -> Long.toUnsignedString(row.tokenId())).toList());
+            } catch (CosmoPublicApi.Unavailable unavailable) {
+                return;
+            }
+        }
+        for (AbstractTransferLog row : selected) {
+            String token = Long.toUnsignedString(row.tokenId());
+            try {
+                JsonNode value = batch == null ? market.fetchCollectedTokenMetadata(token) : batch.get(token);
+                putPreviewEntry(previewMetadata, row, parseMetadata(value));
                 metadataRetryAt.remove(row);
-            } catch (RuntimeException error) {
-                // A token whose metadata is still propagating should not hide the other new cards.
+            } catch (CosmoPublicApi.Unavailable unavailable) {
+                break;
+            } catch (IllegalArgumentException | IllegalStateException invalid) {
+                market.discardTokenMetadata(token);
                 putPreviewEntry(metadataRetryAt, row, System.currentTimeMillis() + 20_000);
             }
-        });
+        }
     }
 
     private static <T> void putPreviewEntry(Map<AbstractTransferLog, T> cache, AbstractTransferLog row, T value) {
@@ -669,8 +757,8 @@ public class ObjektChainMintService {
         if (cache.size() > PREVIEW_CACHE_LIMIT) cache.remove(cache.keySet().iterator().next());
     }
 
-    private TokenMetadata fetchMetadata(String token) {
-        JsonNode metadata = market.fetchTokenMetadata(token);
+    private TokenMetadata parseMetadata(JsonNode metadata) {
+        if (metadata == null) throw new IllegalArgumentException("메타데이터가 없습니다.");
         Map<String, String> traits = new HashMap<>();
         for (JsonNode attribute : metadata.path("attributes")) {
             traits.put(attribute.path("trait_type").asText(), attribute.path("value").asText());
@@ -744,6 +832,26 @@ public class ObjektChainMintService {
 
     private Commit store(long expected, long end, Batch batch) {
         if (cursor(true) != expected) return null;
+        jdbc.batchUpdate("""
+                INSERT IGNORE INTO objekt_mint_pending
+                    (chain_id, contract, token_id, block_number, log_index, tx_hash, block_timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, batch.deferred(), 250, (statement, row) -> {
+            statement.setString(1, chainId);
+            statement.setString(2, contract);
+            statement.setString(3, Long.toUnsignedString(row.tokenId()));
+            statement.setLong(4, row.blockNumber());
+            statement.setInt(5, row.logIndex());
+            statement.setString(6, row.txHash());
+            statement.setObject(7, row.blockTimestamp(), java.sql.Types.BIGINT);
+        });
+        Commit result = storeEvents(batch);
+        jdbc.update("UPDATE objekt_mint_cursor SET next_block = ? WHERE chain_id = ? AND contract = ?",
+                end + 1, chainId, contract);
+        return result;
+    }
+
+    private Commit storeEvents(Batch batch) {
         Map<String, String> storedSlugs = new HashMap<>();
         for (ObjektCatalog collection : batch.collections()) {
             storedSlugs.put(collection.getCollectionId(), storeCollection(collection));
@@ -773,13 +881,13 @@ public class ObjektChainMintService {
             statement.setString(1, row.getKey());
             statement.setLong(2, row.getValue());
         });
-        jdbc.update("UPDATE objekt_mint_cursor SET next_block = ? WHERE chain_id = ? AND contract = ?",
-                end + 1, chainId, contract);
         return new Commit(!storedSlugs.isEmpty(), !increments.isEmpty());
     }
 
     private String storeCollection(ObjektCatalog row) {
         String name = row.getCollectionId();
+        StoredCollection existing = findCatalogForUpdate(name);
+        if (existing != null) return validateStoredCollection(name, existing);
         String slug = row.getSlug();
         if (slugOccupied(slug, name)) {
             slug = disambiguatedSlug(name);
@@ -807,10 +915,37 @@ public class ObjektChainMintService {
                 row.getFrontImage(), row.getBackImage(), row.getBackgroundColor(), row.getTextColor(), row.getOnOffline(),
                 row.getHasAudio(), row.getOriginalFrontImage(), row.getOriginalBackImage(), row.getFrontMedia(),
                 row.getBandImageUrl(), searchText, row.getSeasonKey(), row.getClassKey(), row.getNumberValue());
-        StoredCollection stored = jdbc.queryForObject(
-                "SELECT collection_id, slug FROM objekt_catalog WHERE collection_id = ? FOR UPDATE",
-                (result, index) -> new StoredCollection(result.getString("collection_id"), result.getString("slug")),
-                name);
+        StoredCollection stored = findCatalogForUpdate(name);
+        if (stored == null) throw new IllegalStateException("저장한 컬렉션을 다시 읽지 못했습니다: " + name);
+        return validateStoredCollection(name, stored);
+    }
+
+    private StoredCollection findCatalogForUpdate(String name) {
+        StoredCollection exact = jdbc.query("""
+                SELECT collection_id, slug FROM objekt_catalog WHERE collection_id = ? FOR UPDATE
+                """, rs -> rs.next() ? new StoredCollection(rs.getString(1), rs.getString(2)) : null, name);
+        if (exact != null || !h2Database()) return exact;
+        return jdbc.query("""
+                SELECT collection_id, slug FROM objekt_catalog WHERE LOWER(collection_id) = LOWER(?) FOR UPDATE
+                """, rs -> rs.next() ? new StoredCollection(rs.getString(1), rs.getString(2)) : null, name);
+    }
+
+    private boolean h2Database() {
+        if (h2Database != null) return h2Database;
+        var dataSource = jdbc.getDataSource();
+        if (dataSource == null) {
+            h2Database = false;
+            return false;
+        }
+        try (var connection = dataSource.getConnection()) {
+            h2Database = connection.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT).contains("h2");
+        } catch (SQLException ex) {
+            throw new IllegalStateException("DB 종류를 확인하지 못했습니다.", ex);
+        }
+        return h2Database;
+    }
+
+    private static String validateStoredCollection(String name, StoredCollection stored) {
         if (!ObjektService.collectionNameKey(name).equals(ObjektService.collectionNameKey(stored.name()))) {
             throw new IllegalStateException("DB 컬렉션 이름 불일치: 요청 '" + name + "', 저장 '" + stored.name() + "'");
         }
@@ -873,7 +1008,6 @@ public class ObjektChainMintService {
 
     private void updateConfirmedCursor(long next) {
         nextConfirmedBlock = next;
-        confirmedMetadata.values().removeIf(entry -> entry.source().blockNumber() < next);
     }
 
     private List<AbstractTransferLog> queryLogs(long start, long end, List<?> topics) {
@@ -928,8 +1062,6 @@ public class ObjektChainMintService {
 
     private record TokenMetadata(JsonNode data, Map<String, String> traits, String collectionId) {}
     private record StoredCollection(String name, String slug) {}
-    private record CachedMetadata(AbstractTransferLog source, TokenMetadata metadata) {}
-    private record MetadataRequest(AbstractTransferLog source, CompletableFuture<TokenMetadata> response) {}
     private record CollectionRef(String slug, String candidateId) {}
     private record Event(AbstractTransferLog log, String token, String kind, CollectionRef collection) {
         String slug() {
@@ -941,6 +1073,7 @@ public class ObjektChainMintService {
         }
     }
     private record TokenEvent(String token, String kind) {}
-    private record Batch(List<Event> events, List<ObjektCatalog> collections) {}
+    private record Batch(List<Event> events, List<ObjektCatalog> collections, List<AbstractTransferLog> deferred) {}
+    private record PendingMint(String token, AbstractTransferLog log, int attempts) {}
     private record Commit(boolean reloadCatalog, boolean newMints) {}
 }

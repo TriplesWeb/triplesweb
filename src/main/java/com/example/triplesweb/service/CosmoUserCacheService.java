@@ -7,18 +7,11 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 
-/**
- * Persistent address <-> nickname cache ({@code cosmo_user_cache}) backed by
- * COSMO official {@code /bff/v3/users/search?nickname=...} (authenticated via {@link CosmoTokenProvider})
- * with safe fallback to local cache prefix search.
- */
 @Service
 public class CosmoUserCacheService {
 
@@ -31,8 +24,7 @@ public class CosmoUserCacheService {
     private static final int MAX_COOLDOWN_CACHE_SIZE = 2_000;
 
     private final JdbcTemplate jdbc;
-    private final CosmoTokenProvider tokens;
-    private final RestClient cosmo;
+    private final CosmoPublicApi cosmo;
     private final RestClient objekt;
     private final boolean nicknameFallbackEnabled;
     private final Map<String, Long> freshCache = Collections.synchronizedMap(
@@ -53,30 +45,13 @@ public class CosmoUserCacheService {
     @Autowired
     public CosmoUserCacheService(
             JdbcTemplate jdbc,
-            CosmoTokenProvider tokens,
-            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl,
+            CosmoPublicApi cosmo,
             @Value("${objekt.api.base-url:https://objekt.top/api/v1}") String objektUrl,
             @Value("${objekt.nickname-fallback.enabled:true}") boolean nicknameFallbackEnabled) {
         this.jdbc = jdbc;
-        this.tokens = tokens;
-        var cosmoFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(2)).build());
-        cosmoFactory.setReadTimeout(Duration.ofSeconds(3));
-        this.cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(cosmoFactory).build();
+        this.cosmo = cosmo;
         this.objekt = buildObjektClient(objektUrl);
         this.nicknameFallbackEnabled = nicknameFallbackEnabled;
-    }
-
-    CosmoUserCacheService(JdbcTemplate jdbc, CosmoTokenProvider tokens, String cosmoUrl) {
-        this(jdbc, tokens, cosmoUrl, "", false);
-    }
-
-    CosmoUserCacheService(JdbcTemplate jdbc, CosmoTokenProvider tokens, RestClient cosmo) {
-        this.jdbc = jdbc;
-        this.tokens = tokens;
-        this.cosmo = cosmo;
-        this.objekt = null;
-        this.nicknameFallbackEnabled = false;
     }
 
     private static RestClient buildObjektClient(String objektUrl) {
@@ -224,82 +199,89 @@ public class CosmoUserCacheService {
                 rs.getString("profile_image_url")), pattern, cap);
     }
 
-    public List<CachedUser> searchCosmoOfficial(String prefix, int limit) {
-        String term = prefix == null ? "" : prefix.trim();
-        if (term.isBlank() || term.contains("/") || term.contains(" ")) {
-            return List.of();
-        }
-        int cap = Math.max(1, Math.min(limit, 20));
-        if (tokens != null && tokens.isConfigured()) {
-            try {
-                JsonNode response = fetchOfficialSearch(term, cap);
-                List<CachedUser> parsed = parseUsers(response, cap);
-                for (CachedUser user : parsed) {
-                    remember(user.address(), user.nickname(), user.profileImageUrl());
-                }
-                if (!parsed.isEmpty()) {
-                    return parsed;
-                }
-            } catch (RuntimeException ignored) {
-                // Fall back to local cache so autocomplete stays available on upstream/auth hiccups.
-            }
-        }
-        return searchPrefixFromCache(term, cap);
+    static boolean walletQuery(String query) {
+        return query != null && query.regionMatches(true, 0, "0x", 0, 2);
     }
 
-    private JsonNode fetchOfficialSearch(String term, int cap) {
-        String token = tokens.accessToken();
+    static boolean walletAddress(String query) {
+        return query != null && query.matches("(?i)0x[0-9a-f]{40}");
+    }
+
+    static boolean validAccountQuery(String query) {
+        if (walletQuery(query)) return walletAddress(query);
+        return query != null && !query.isBlank() && query.length() <= 40
+                && !query.contains("/") && query.chars().noneMatch(Character::isWhitespace);
+    }
+
+    Optional<CachedUser> resolveAccount(String query) {
+        if (!walletAddress(query)) return resolveExactNickname(query);
+        String address = query.toLowerCase(Locale.ROOT);
+        return Optional.of(new CachedUser(address, walletDisplayName(address), ""));
+    }
+
+    String walletDisplayName(String address) {
+        String normalized = address.toLowerCase(Locale.ROOT);
+        return findNicknameByAddress(normalized).orElseGet(
+                () -> normalized.substring(0, 6) + "…" + normalized.substring(normalized.length() - 4));
+    }
+
+    public Optional<CachedUser> resolveExactNickname(String nickname) {
+        var cached = jdbc == null ? List.<TimedUser>of() : lookupNickname(nickname);
+        TimedUser unique = cached.size() == 1 ? cached.get(0) : null;
+        if (unique != null && unique.updatedAt() >= freshSince()) return Optional.of(unique.user());
+        JsonNode profile;
         try {
-            return executeSearch(term, cap, token);
-        } catch (RestClientResponseException ex) {
-            if (ex.getStatusCode().value() != 401) throw ex;
-            String refreshed = tokens.afterUnauthorized(token);
-            return executeSearch(term, cap, refreshed);
+            profile = cosmo.userByNickname(nickname);
+        } catch (CosmoPublicApi.Unavailable ex) {
+            if (unique != null) return Optional.of(unique.user());
+            throw ex;
+        }
+        if (profile == null) return Optional.empty();
+        String address = normalizeAddress(profile.path("address").asText());
+        if (address == null) throw new CosmoPublicApi.Unavailable();
+        String name = profile.path("nickname").asText(nickname);
+        String image = profile.path("profileImageUrl").asText("");
+        remember(address, name, image);
+        return Optional.of(new CachedUser(address, name, image));
+    }
+
+    public Optional<String> findFreshNicknameByAddress(String address) {
+        if (jdbc == null) return Optional.empty();
+        String found = jdbc.query("""
+                SELECT nickname FROM cosmo_user_cache WHERE address = ? AND updated_at_ms >= ?
+                """, rs -> rs.next() ? rs.getString(1) : null, normalizeAddress(address), freshSince());
+        return Optional.ofNullable(found).filter(name -> !name.isBlank());
+    }
+
+    private List<TimedUser> lookupNickname(String nickname) {
+        var exact = jdbc.query("""
+                SELECT address, nickname, profile_image_url, updated_at_ms FROM cosmo_user_cache
+                WHERE nickname = ? ORDER BY updated_at_ms DESC LIMIT 2
+                """, (rs, row) -> new TimedUser(
+                new CachedUser(rs.getString(1), rs.getString(2), rs.getString(3)), rs.getLong(4)), nickname);
+        if (!exact.isEmpty() || !h2Database()) return exact;
+        return jdbc.query("""
+                SELECT address, nickname, profile_image_url, updated_at_ms FROM cosmo_user_cache
+                WHERE LOWER(nickname) = LOWER(?) ORDER BY updated_at_ms DESC LIMIT 2
+                """, (rs, row) -> new TimedUser(
+                new CachedUser(rs.getString(1), rs.getString(2), rs.getString(3)), rs.getLong(4)), nickname);
+    }
+
+    private boolean h2Database() {
+        var dataSource = jdbc.getDataSource();
+        if (dataSource == null) return false;
+        try (var connection = dataSource.getConnection()) {
+            return connection.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT).contains("h2");
+        } catch (java.sql.SQLException ex) {
+            throw new IllegalStateException("DB 종류를 확인하지 못했습니다.", ex);
         }
     }
 
-    private JsonNode executeSearch(String term, int cap, String token) {
-        return cosmo.get().uri(builder -> builder
-                        .path("/bff/v3/users/search")
-                        .queryParam("nickname", term)
-                        .queryParam("skip", 0)
-                        .queryParam("take", cap)
-                        .build())
-                .header("Authorization", "Bearer " + token)
-                .header("User-Agent", "triplesweb/1.0")
-                .exchange((request, reply) -> {
-                    if (!reply.getStatusCode().is2xxSuccessful()) {
-                        throw new RestClientResponseException("COSMO user search failed",
-                                reply.getStatusCode().value(), "", null, new byte[0], StandardCharsets.UTF_8);
-                    }
-                    String body = new String(reply.getBody().readAllBytes(), StandardCharsets.UTF_8);
-                    return tokens.decodeResponse(body, "1".equals(reply.getHeaders().getFirst("x-cosmo-encrypted")));
-                });
+    private static long freshSince() {
+        return System.currentTimeMillis() - Duration.ofHours(24).toMillis();
     }
 
-    private static List<CachedUser> parseUsers(JsonNode root, int cap) {
-        if (root == null) return List.of();
-        JsonNode array = root.path("results").isArray() ? root.path("results")
-                : (root.path("users").isArray() ? root.path("users") : null);
-        if (array == null) return List.of();
-        List<CachedUser> users = new ArrayList<>();
-        for (JsonNode node : array) {
-            String nickname = node.path("nickname").asText("").trim();
-            String address = normalizeAddress(node.path("address").asText(""));
-            if (nickname.isBlank() || nickname.length() > 40 || nickname.contains("/") || nickname.contains(" ")) {
-                continue;
-            }
-            String image = node.path("profileImageUrl").asText("");
-            if (image.isBlank() && node.path("userProfiles").isArray() && !node.path("userProfiles").isEmpty()) {
-                JsonNode firstProfile = node.path("userProfiles").get(0);
-                image = firstProfile.path("image").path("thumbnail").asText(
-                        firstProfile.path("image").path("original").asText(""));
-            }
-            users.add(new CachedUser(address == null ? "" : address, nickname, image));
-            if (users.size() >= cap) break;
-        }
-        return users;
-    }
+    private record TimedUser(CachedUser user, long updatedAt) {}
 
     private static String normalizeAddress(String address) {
         if (address == null) return null;

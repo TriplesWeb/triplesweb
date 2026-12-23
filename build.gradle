@@ -71,15 +71,6 @@ tasks.named('javadoc', Javadoc) {
 	options.charSet = 'UTF-8'
 }
 
-// Uses the same server-only credentials as Gravity; no tokens in command arguments.
-tasks.register('importCosmoObjekts', JavaExec) {
-    group = 'application'
-    description = 'Import the connected COSMO account into its own DB snapshot tables.'
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.example.triplesweb.service.CosmoObjektImportCommand'
-    jvmArgs '-Dspring.devtools.restart.enabled=false'
-}
-
 // .env는 Spring 시작 단계에서 읽으므로 IntelliJ의 메인 클래스 실행에도 적용된다.
 tasks.named('bootRun') {
     systemProperty 'spring.profiles.default', 'local'

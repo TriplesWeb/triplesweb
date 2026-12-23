@@ -28,6 +28,7 @@ class ObjektTokenHistoryServiceTest {
     private ObjektMarketDataService marketData;
     private String serverUrl;
     private final AtomicInteger legacyIndexCalls = new AtomicInteger();
+    private final AtomicInteger cosmoCalls = new AtomicInteger();
     private final AtomicInteger profileCalls = new AtomicInteger();
     private final AtomicInteger gapGetLogsCalls = new AtomicInteger();
     private final AtomicReference<Integer> profileStatus = new AtomicReference<>(200);
@@ -66,8 +67,10 @@ class ObjektTokenHistoryServiceTest {
                 legacyIndexCalls.incrementAndGet();
                 body = "{}";
             } else if (path.contains("nft-metadata")) {
+                cosmoCalls.incrementAndGet();
                 body = "{\"attributes\":[{\"trait_type\":\"Member\",\"value\":\"HaYeon\"},{\"trait_type\":\"Season\",\"value\":\"Cream02\"},{\"trait_type\":\"Collection\",\"value\":\"367Z\"}]}";
             } else if (path.contains("by-nickname")) {
+                cosmoCalls.incrementAndGet();
                 body = "{\"address\":\"" + OWNER + "\",\"nickname\":\"FlexS5\"}";
             } else {
                 String req = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -90,7 +93,7 @@ class ObjektTokenHistoryServiceTest {
         serverUrl = "http://127.0.0.1:" + server.getAddress().getPort();
         String url = serverUrl;
         var resolver = new ObjektSerialResolver(jdbc);
-        var userCache = new CosmoUserCacheService(jdbc, null, url);
+        var userCache = new CosmoUserCacheService(jdbc, null, url, false);
         // Use a single 50k gap chunk (67670000..67677475) in tests
         var tokenHistory = new ObjektTokenHistoryService(jdbc, resolver, userCache, url, "0xfff", 67670000L, 67677476L);
         marketData = new ObjektMarketDataService(url, url, url, "0xfff");
@@ -112,8 +115,11 @@ class ObjektTokenHistoryServiceTest {
         assertThat((Map<String, Object>) lookup.get("owner")).containsEntry("status", "indexed").containsEntry("nickname", "FlexS5");
         assertThat((List<Map<String, Object>>) lookup.get("transfers")).hasSize(2);
 
+        jdbc.update("UPDATE cosmo_user_cache SET updated_at_ms = ? WHERE address = ?",
+                System.currentTimeMillis(), OWNER);
         var owner = marketData.owner(collection, 1);
         assertThat(owner).containsEntry("status", "found").containsEntry("nickname", "FlexS5").containsEntry("tokenId", "30570441");
+        assertThat(cosmoCalls).hasValue(0);
 
         var transfers = marketData.transfers(collection, 1, 0);
         assertThat(transfers).containsEntry("total", 2);
@@ -217,7 +223,7 @@ class ObjektTokenHistoryServiceTest {
 
         profileStatus.set(200);
         profileBody.set("{\"address\":\"" + addr + "\",\"nickname\":\"YeonJiFan\"}");
-        var fallbackUserCache = new CosmoUserCacheService(jdbc, null, serverUrl, serverUrl, true);
+        var fallbackUserCache = new CosmoUserCacheService(jdbc, null, serverUrl, true);
         var fallbackHistory = new ObjektTokenHistoryService(jdbc, new ObjektSerialResolver(jdbc), fallbackUserCache, serverUrl, "0xfff", 67670000L, 67677476L);
 
         var first = fallbackHistory.lookupSerialHistory("fallback-slug", 12, 0, 60_000L);
@@ -255,7 +261,7 @@ class ObjektTokenHistoryServiceTest {
         jdbc.execute("INSERT INTO objekt_observed_token VALUES ('40000008', 'fail-404-slug', 'Divine02', 'triples', 14, NULL)");
         jdbc.execute("INSERT INTO base_objekt_transfer VALUES (67700401, 1, '0xtx404', 40000008, '0x0000000000000000000000000000000000000000', '" + addr404NoDb + "', 1732000500)");
 
-        var fallbackUserCache = new CosmoUserCacheService(jdbc, null, serverUrl, serverUrl, true);
+        var fallbackUserCache = new CosmoUserCacheService(jdbc, null, serverUrl, true);
         var fallbackHistory = new ObjektTokenHistoryService(jdbc, new ObjektSerialResolver(jdbc), fallbackUserCache, serverUrl, "0xfff", 67670000L, 67677476L);
 
         profileStatus.set(502);

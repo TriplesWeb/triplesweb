@@ -38,7 +38,8 @@ public class CosmoProfileService {
         Map<String, Object> view = new LinkedHashMap<>(collections.search(nickname, 0));
         List<Map<String, Object>> all = (List<Map<String, Object>>) view.remove("allCards");
         String base = String.valueOf(view.get("profileUrl"));
-        view.put("nicknameEncoded", URLEncoder.encode(String.valueOf(view.get("nickname")), StandardCharsets.UTF_8));
+        String profileKey = CosmoUserCacheService.walletAddress(nickname) ? nickname : String.valueOf(view.get("nickname"));
+        view.put("nicknameEncoded", URLEncoder.encode(profileKey, StandardCharsets.UTF_8));
         view.put("uniqueCount", all.stream().map(card -> text(card, "slug")).filter(s -> !s.isBlank()).distinct().count());
         List<Map<String, Object>> catalogSnapshot = catalog.findCollections("triples");
         ProgressBuckets buckets = buckets(all, catalogSnapshot);

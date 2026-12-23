@@ -13,10 +13,7 @@
 <main class="gravity-page">
     <section class="gv-kicker">
         <div><strong>COSMO GRAVITY</strong> · 역대 그래비티</div>
-        {{>cosmo/partials/gravity-admin-controls}}
     </section>
-    <p id="gravityAdminHint" class="about-admin-hint" hidden>관리자 모드: COSMO 계정 연결을 관리할 수 있습니다.</p>
-    <p id="gravityAdminMessage" role="status" class="gv-muted" hidden></p>
     {{#gravityListError}}<p role="status" class="gv-notice">{{gravityListError}}</p>{{/gravityListError}}
 
     <section class="gv-hero">
@@ -117,7 +114,6 @@
     {{/hasGravityList}}
     {{#emptyList}}<p class="gv-panel gv-empty">등록된 그래비티가 없습니다.</p>{{/emptyList}}
 </main>
-<script src="{{#asset}}/js/gravity-connect.js{{/asset}}" defer></script>
 <script src="{{#asset}}/js/objekt-dropdown.js{{/asset}}" defer></script>
 <script>
 (function () {

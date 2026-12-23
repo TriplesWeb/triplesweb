@@ -41,7 +41,7 @@ public class BaseWalletHoldingsService {
     private final TransactionTemplate transactions;
     private final ObjektSerialResolver serialResolver;
     private final RestClient rpc;
-    private final RestClient cosmo;
+    private final ObjektMetadataService metadata;
     private final boolean enabled;
     private final String contract;
     private final long snapshotFromBlock;
@@ -73,7 +73,7 @@ public class BaseWalletHoldingsService {
             @Value("${objekt.collection.base-snapshot-from-block:67100000}") long snapshotFromBlock,
             @Value("${objekt.collection.base-snapshot-through-block:67677475}") long snapshotThroughBlock,
             @Value("${objekt.collection.base-tail-max-blocks:100000}") long tailMaxBlocks,
-            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl) {
+            ObjektMetadataService metadata) {
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.serialResolver = serialResolver;
@@ -86,7 +86,7 @@ public class BaseWalletHoldingsService {
                 .connectTimeout(Duration.ofSeconds(3)).build());
         factory.setReadTimeout(Duration.ofSeconds(8));
         this.rpc = RestClient.builder().baseUrl(rpcUrl).requestFactory(factory).build();
-        this.cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(factory).build();
+        this.metadata = metadata;
     }
 
     public boolean enabled() {
@@ -477,36 +477,39 @@ public class BaseWalletHoldingsService {
     }
 
     private Map<Long, CatalogMeta> fetchNftMetadataFallback(List<Long> tokenIds) {
-        List<CompletableFuture<Map.Entry<Long, CatalogMeta>>> futures = tokenIds.stream()
-                .limit(40)
-                .map(id -> CompletableFuture.supplyAsync(() -> {
-                    try {
-                        JsonNode meta = cosmo.get().uri("/bff/v3/objekts/nft-metadata/{id}", id)
-                                .retrieve().body(JsonNode.class);
-                        if (meta == null) return null;
-                        Map<String, String> traits = new LinkedHashMap<>();
-                        for (JsonNode attr : meta.path("attributes")) {
-                            traits.put(attr.path("trait_type").asText(), attr.path("value").asText());
-                        }
-                        String name = meta.path("name").asText("").replaceFirst("\\s*#\\d+\\s*$", "").trim();
-                        return Map.entry(id, new CatalogMeta(
-                                "",
-                                name,
-                                traits.getOrDefault("Member", ""),
-                                traits.getOrDefault("Season", ""),
-                                traits.getOrDefault("Class", ""),
-                                traits.getOrDefault("Collection", ""),
-                                traits.getOrDefault("Artist", ""),
-                                meta.path("image").asText("")));
-                    } catch (RuntimeException ignored) {
-                        return null;
-                    }
-                }, rpcPool))
-                .toList();
         Map<Long, CatalogMeta> result = new LinkedHashMap<>();
-        for (CompletableFuture<Map.Entry<Long, CatalogMeta>> future : futures) {
-            Map.Entry<Long, CatalogMeta> entry = future.join();
-            if (entry != null) result.put(entry.getKey(), entry.getValue());
+        List<Long> selected = tokenIds.stream().limit(metadata.alchemyEnabled() ? 100 : 5).toList();
+        Map<String, JsonNode> batch = null;
+        if (metadata.alchemyEnabled() && selected.size() > 5) {
+            try {
+                batch = metadata.fetchBatch(selected.stream().map(String::valueOf).toList());
+            } catch (CosmoPublicApi.Unavailable | IllegalArgumentException ex) {
+                return result;
+            }
+        }
+        for (Long id : selected) {
+            try {
+                JsonNode meta = batch == null ? metadata.fetch(Long.toString(id)) : batch.get(Long.toString(id));
+                if (meta == null) continue;
+                Map<String, String> traits = new LinkedHashMap<>();
+                for (JsonNode attr : meta.path("attributes")) {
+                    traits.put(attr.path("trait_type").asText(), attr.path("value").asText());
+                }
+                String name = meta.path("name").asText("").replaceFirst("\\s*#\\d+\\s*$", "").trim();
+                result.put(id, new CatalogMeta(
+                        "",
+                        name,
+                        traits.getOrDefault("Member", ""),
+                        traits.getOrDefault("Season", ""),
+                        traits.getOrDefault("Class", ""),
+                        traits.getOrDefault("Collection", ""),
+                        traits.getOrDefault("Artist", ""),
+                        meta.path("image").asText("")));
+            } catch (CosmoPublicApi.Unavailable ex) {
+                break;
+            } catch (IllegalArgumentException ignored) {
+                // Keep the other holdings when one token has invalid metadata.
+            }
         }
         return result;
     }

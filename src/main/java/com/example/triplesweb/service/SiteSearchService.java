@@ -336,7 +336,6 @@ public class SiteSearchService {
     }
 
     private List<Hit> gravityHits(String query) {
-        if (!gravity.hasCosmoToken()) return List.of();
         try {
             List<Hit> hits = new ArrayList<>();
             for (Map<String, Object> item : gravity.fetchGravityList("tripleS")) {

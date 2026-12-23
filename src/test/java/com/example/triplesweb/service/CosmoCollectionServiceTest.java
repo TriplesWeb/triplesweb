@@ -50,7 +50,9 @@ class CosmoCollectionServiceTest {
         try {
             String url = "http://127.0.0.1:" + server.getAddress().getPort();
             var userCache = mock(CosmoUserCacheService.class);
-            when(userCache.searchCosmoOfficial("lun", 8)).thenReturn(List.of(
+            when(userCache.searchPrefixFromCache("lun", 8)).thenReturn(List.of(
+                    new CosmoUserCacheService.CachedUser("0x74696b9117242f587645cdd5bad701a4d340f2cf", "lunlun", "")));
+            when(userCache.resolveAccount("lunlun")).thenReturn(java.util.Optional.of(
                     new CosmoUserCacheService.CachedUser("0x74696b9117242f587645cdd5bad701a4d340f2cf", "lunlun", "")));
             var baseHoldings = mock(BaseWalletHoldingsService.class);
             when(baseHoldings.enabled()).thenReturn(true);
@@ -72,7 +74,7 @@ class CosmoCollectionServiceTest {
                     Map.entry("hasDetail", true)
             )));
 
-            var service = new CosmoCollectionService(mock(ArtistSnapshotService.class), userCache, baseHoldings, url, url);
+            var service = new CosmoCollectionService(mock(ArtistSnapshotService.class), userCache, baseHoldings, url);
             try {
                 assertThat(service.suggestNicknames("lun", 8)).containsExactly("lunlun");
                 await().atMost(Duration.ofSeconds(5)).until(() -> {

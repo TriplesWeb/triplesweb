@@ -70,16 +70,4 @@ class ObjektIngestStoreTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM objekt_observed_transfer", Integer.class)).isZero();
     }
 
-    @Test void backfillCannotReplaceCurrentOwnerAndConfirmationSurvivesEstimate() {
-        var live = store.state("live");
-        assertThat(store.commit(live, new ObjektActivityClient.Page(List.of(event("z", 20, B, 9L)), null), 100, 100, 0, true)).isTrue();
-        var backfill = store.state("backfill");
-        assertThat(store.commit(backfill, new ObjektActivityClient.Page(List.of(event("a", 10, A, 8L)), null), 110, 110, 0, true)).isTrue();
-        assertThat(jdbc.queryForObject("SELECT indexed_owner FROM objekt_observed_token WHERE token_id='123'", String.class)).isEqualTo(B);
-        store.confirm(List.of(new CosmoObjektSnapshotStore.Card("123", "C1", 7L, "", "owned", "{}")));
-        assertThat(jdbc.queryForObject("SELECT confirmed_serial FROM objekt_observed_token WHERE token_id='123'", Long.class)).isEqualTo(7L);
-        assertThat(jdbc.queryForObject("SELECT reported_serial FROM objekt_observed_token WHERE token_id='123'", Long.class)).isEqualTo(8L);
-        assertThatThrownBy(() -> store.confirm(List.of(new CosmoObjektSnapshotStore.Card("123", "C1", 6L, "", "owned", "{}"))))
-                .isInstanceOf(IllegalStateException.class);
-    }
 }

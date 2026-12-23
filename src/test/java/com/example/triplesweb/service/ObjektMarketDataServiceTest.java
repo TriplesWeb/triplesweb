@@ -160,7 +160,8 @@ class ObjektMarketDataServiceTest {
             }
         };
         var serialSupplyMock = org.mockito.Mockito.mock(ObjektSerialSupplyService.class);
-        var isolated = new ObjektMarketDataService(base, base, base, "0xcontract",
+        var isolated = new ObjektMarketDataService(base, new CosmoPublicApi(new com.fasterxml.jackson.databind.ObjectMapper(),
+                base, true, 0), base, "0xcontract",
                 mockIndex, serialSupplyMock, null, false);
 
         isolated.refreshMintCounts();
