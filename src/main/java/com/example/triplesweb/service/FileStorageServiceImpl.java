@@ -152,12 +152,12 @@ public class FileStorageServiceImpl implements FileStorageService {
             writeOriginalNameSidecar(newPath, originalName);
             // 공유 파일: 로컬 저장분을 원격 uploads에도 남긴다.
             uploadSyncService.pushRelative(normalizeSavedName(url));
-            // 소셜 커버는 원본을 사용하므로 DB 저장 전에 이미지 변형을 예약하지 않는다.
-            if (!SocialMediaUploadFiles.DIRECTORY.equals(subdir)) {
+            // 소셜 커버와 오브젝트 뒷면은 원본을 사용한다.
+            if (!SocialMediaUploadFiles.DIRECTORY.equals(subdir) && !ObjektBackImageFiles.DIRECTORY.equals(subdir)) {
                 warmImageVariants(newPath, isImage);
             }
         } catch (IOException | RuntimeException ex) {
-            if (SocialMediaUploadFiles.DIRECTORY.equals(subdir)) {
+            if (SocialMediaUploadFiles.DIRECTORY.equals(subdir) || ObjektBackImageFiles.DIRECTORY.equals(subdir)) {
                 try {
                     deleteFile(url);
                 } catch (RuntimeException cleanup) {
