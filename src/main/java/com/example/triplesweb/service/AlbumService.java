@@ -44,6 +44,23 @@ public class AlbumService {
     private final AlbumRepository albumRepository;
     private final AlbumSectionRepository albumSectionRepository;
 
+    private record SearchTracks(List<AlbumRepository.SearchTrack> rows, long expiresAt) {}
+    private volatile SearchTracks searchTracks;
+
+    public List<AlbumRepository.SearchTrack> searchTracks() {
+        SearchTracks cached = searchTracks;
+        if (cached != null && cached.expiresAt() > System.currentTimeMillis()) return cached.rows();
+        synchronized (this) {
+            cached = searchTracks;
+            if (cached == null || cached.expiresAt() <= System.currentTimeMillis()) {
+                cached = new SearchTracks(List.copyOf(albumRepository.findSearchTracks()),
+                        System.currentTimeMillis() + 60_000);
+                searchTracks = cached;
+            }
+            return cached.rows();
+        }
+    }
+
     private volatile List<Album> allAlbumsCache;
     private volatile long allAlbumsCacheExpiresAt;
     private volatile List<AlbumSectionGroupDto> listCache;
@@ -83,6 +100,7 @@ public class AlbumService {
 
     /** 관리자 저장·삭제 후 목록 캐시를 바로 비운다. */
     public void invalidateListCache() {
+        searchTracks = null;
         allAlbumsCache = null;
         allAlbumsCacheExpiresAt = 0L;
         listCache = null;

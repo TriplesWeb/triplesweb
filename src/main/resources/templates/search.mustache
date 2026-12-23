@@ -15,7 +15,7 @@
                     <span class="material-symbols-outlined text-primary-container text-3xl mt-0.5" data-icon="search">search</span>
                     <div>
                         <p class="font-mono text-[10px] uppercase tracking-[0.22em] text-primary-container">SITE SEARCH</p>
-                        <h1 class="font-headline-lg text-headline-md font-bold text-on-surface tracking-tight mt-1">
+                        <h1 class="search-results-title font-headline-lg text-headline-md font-bold text-on-surface tracking-tight mt-1">
                             {{#keyword}}‘{{keyword}}’ 검색 결과{{/keyword}}{{^keyword}}사이트 전체 검색{{/keyword}}
                         </h1>
                         <p class="mt-1.5 text-sm text-on-surface-variant">사이트 전체의 검색 결과를 모았습니다.</p>
@@ -39,6 +39,15 @@
             {{/errorMessage}}
 
             {{#keyword}}
+            {{#hasShortcuts}}
+            <nav class="search-chips" aria-label="바로가기" data-search-shortcuts>
+                <span class="search-chips__label">바로가기</span>
+                {{#shortcuts}}<a href="{{href}}">{{label}}</a>{{/shortcuts}}
+            </nav>
+            {{/hasShortcuts}}
+            <nav class="search-chips" aria-label="검색 결과 구역">
+                {{#tabs}}<a href="#search-{{id}}" data-search-chip="{{id}}" class="{{^hasHits}}{{^deferred}}search-chip--empty{{/deferred}}{{/hasHits}}">{{label}} <span>{{#deferred}}…{{/deferred}}{{^deferred}}{{countLabel}}{{/deferred}}</span></a>{{/tabs}}
+            </nav>
             {{#hasMembers}}
             <section class="search-members" aria-label="멤버 검색 결과">
                 <div class="search-members__head">
@@ -47,7 +56,7 @@
                 </div>
                 <div class="search-members__grid">
                     {{#memberResults}}
-                    <a href="{{{profileUrl}}}" class="search-member">
+                    <div class="search-member-card"><a href="{{{profileUrl}}}" class="search-member">
                         <img {{#-first}}src="{{{profileImage}}}" decoding="async"{{/-first}}{{^-first}}data-lazy-src="{{{profileImage}}}" data-lazy-priority="low"{{/-first}} alt="{{name}}" referrerpolicy="no-referrer">
                         <span class="search-member__text">
                             <strong class="search-member__name">{{name}}</strong>
@@ -55,6 +64,7 @@
                             <span class="search-member__go">프로필 보기 <span class="material-symbols-outlined" data-icon="arrow_forward">arrow_forward</span></span>
                         </span>
                     </a>
+                    <div class="search-chips">{{#links}}<a href="{{href}}">{{label}}</a>{{/links}}</div></div>
                     {{/memberResults}}
                 </div>
             </section>
@@ -68,7 +78,8 @@
             <div {{#hasPending}}hidden data-search-empty {{/hasPending}}class="mt-8 rounded-2xl border border-dashed border-outline-variant/50 bg-surface-container-lowest/20 p-8 text-center">
                 <span class="material-symbols-outlined text-outline text-4xl mb-2" data-icon="search_off">search_off</span>
                 <p class="text-sm text-on-surface-variant font-medium">사이트 전체에서 검색 결과가 없습니다.</p>
-                <p class="mt-1 text-xs text-outline">다른 검색어를 입력해 보세요.</p>
+                <p class="mt-1 text-xs text-outline">멤버의 활동명, 별칭 또는 띄어쓰기를 바꿔 보세요.</p>
+                <nav class="search-chips" aria-label="주요 메뉴"><a href="/about">About 트리플에스</a><a href="/schedule">일정</a><a href="/media/official">공식 미디어</a></nav>
             </div>
             {{/hasAnyResults}}
             {{/keyword}}

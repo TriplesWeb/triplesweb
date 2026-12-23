@@ -7,12 +7,14 @@
   function showEmptyIfNothingFound() {
     var empty = document.querySelector('[data-search-empty]');
     if (!empty) return;
-    var anyHit = document.querySelector('.search-members, .search-section .search-hits');
-    if (!anyHit) empty.hidden = false;
+    var anyHit = document.querySelector('.search-members, .search-section .search-hits, [data-search-shortcuts]');
+    empty.hidden = Boolean(anyHit || document.querySelector('[data-search-load]'));
   }
 
   function fail(section) {
     section.removeAttribute('aria-busy');
+    var chip = document.querySelector('[data-search-chip="' + section.dataset.searchSection + '"] span');
+    if (chip) chip.textContent = '오류';
     var note = section.querySelector('.search-section__empty');
     if (!note) return;
     note.textContent = '결과를 불러오지 못했습니다. ';
@@ -22,6 +24,7 @@
     retry.addEventListener('click', function (event) {
       event.preventDefault();
       note.textContent = '불러오는 중…';
+      section.setAttribute('aria-busy', 'true');
       load(section);
     });
     note.appendChild(retry);
@@ -39,6 +42,12 @@
         var next = holder.content.firstElementChild;
         if (!next) throw new Error('empty search section');
         section.replaceWith(next);
+        var chipLink = document.querySelector('[data-search-chip="' + next.dataset.searchSection + '"]');
+        var chip = chipLink?.querySelector('span');
+        var count = next.querySelector('em[data-search-count]')?.textContent || '0';
+        if (chip) chip.textContent = count;
+        if (chipLink) chipLink.classList.toggle('search-chip--empty', count === '0');
+        showEmptyIfNothingFound();
       })
       .catch(function () { fail(section); });
   }

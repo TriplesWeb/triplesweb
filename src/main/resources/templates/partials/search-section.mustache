@@ -1,7 +1,7 @@
-<section class="search-section" data-search-section="{{id}}" aria-label="{{label}} 검색 결과"{{#deferred}} data-search-load="{{{loadHref}}}" aria-busy="true"{{/deferred}}>
+<section id="search-{{id}}" class="search-section{{^hasHits}}{{^deferred}} search-section--compact{{/deferred}}{{/hasHits}}" data-search-section="{{id}}" aria-label="{{label}} 검색 결과"{{#deferred}} data-search-load="{{{loadHref}}}" aria-busy="true"{{/deferred}}>
     <div class="search-section__head">
         <h2>{{label}}</h2>
-        {{#hasHits}}<em>{{count}}</em>{{/hasHits}}
+        {{#hasHits}}<em data-search-count>{{countLabel}}</em>{{/hasHits}}
     </div>
     {{#deferred}}
     <p class="search-section__empty" role="status">불러오는 중…</p>
@@ -39,7 +39,8 @@
     {{/hasMore}}
     {{/hasHits}}
     {{^hasHits}}
-    <p class="search-section__empty">이 분류에 없음</p>
+    {{#failed}}<p class="search-section__empty" role="status">결과를 불러오지 못했습니다. <a href="{{href}}">다시 시도</a></p>{{/failed}}
+    {{^failed}}<span class="search-section__empty" data-search-count aria-label="0건">이 분류에 없음</span>{{/failed}}
     {{/hasHits}}
     {{/deferred}}
 </section>

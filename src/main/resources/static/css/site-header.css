@@ -292,3 +292,9 @@ form.site-header-search button.site-header-search__toggle{display:none}
   form.site-header-search button.site-header-search__toggle{display:none !important}
   #top-header>div:first-child{padding-left:max(.65rem,env(safe-area-inset-left));padding-right:max(.65rem,env(safe-area-inset-right));gap:.35rem}
 }
+
+[data-site-search-suggest] { position: relative; }
+.header-site-search-suggestions { position: absolute; top: 100%; z-index: 5; inset-inline: 0; width: 100%; min-width: 0; max-height: 18rem; overflow: auto; }
+.header-site-search-suggestions a { display: flex; align-items: center; min-height: 44px; padding: 0 .65rem; font-size: .8rem; overflow-wrap: anywhere; }
+.header-site-search-suggestions a[aria-selected="true"], .header-site-search-suggestions a:hover { background: #ffffff18; }
+.mobile-menu-search .header-site-search-suggestions { position: relative; inset: auto; }

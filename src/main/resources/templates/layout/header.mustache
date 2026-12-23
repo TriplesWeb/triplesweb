@@ -97,7 +97,7 @@
     <!-- 3. 유저 메뉴 + 검색(우측 끝) -->
 <div class="header-trailing flex items-center gap-3 ml-auto min-w-0">
     <div class="site-header-tools">
-    <form action="/search" method="get" role="search" class="site-header-search relative flex items-center" data-header-search>
+    <form action="/search" method="get" role="search" data-site-search-suggest class="site-header-search relative flex items-center" data-header-search>
         {{<partials/ui/search-control}}
             {{$controlClass}} search-control--compact{{/controlClass}}
             {{$leading}}{{<partials/ui/search-submit}}{{$buttonClass}} site-header-search__submit{{/buttonClass}}{{/partials/ui/search-submit}}{{/leading}}
@@ -202,7 +202,7 @@
             </div>
             {{/member}}
 
-            <form action="/search" method="get" role="search" class="w-full mobile-menu-search">
+            <form action="/search" method="get" role="search" data-site-search-suggest class="w-full mobile-menu-search">
                 {{<partials/ui/search-control}}
                     {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
                     {{$inputAttributes}}name="keyword" required minlength="1" aria-label="사이트 전체 검색" placeholder="사이트 전체 검색"{{/inputAttributes}}

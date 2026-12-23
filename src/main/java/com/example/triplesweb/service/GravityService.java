@@ -94,6 +94,14 @@ public class GravityService {
         refreshExecutor.shutdown();
     }
 
+    public List<Map<String, Object>> cachedList(String artistId) {
+        CachedList entry = listCache.get(artistId);
+        if (entry == null) return List.of();
+        synchronized (entry) {
+            return entry.value == null ? List.of() : copyList(entry.value);
+        }
+    }
+
     public List<Map<String, Object>> fetchGravityList(String artistId) {
         requireCosmoToken();
         try {

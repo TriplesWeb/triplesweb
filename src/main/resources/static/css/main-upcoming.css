@@ -27,7 +27,7 @@
 .main-upcoming-list {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.35rem;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -41,11 +41,11 @@
 }
 .main-upcoming-item {
     display: grid;
-    grid-template-columns: 5.6rem minmax(0, 1fr) auto;
+    grid-template-columns: 4.6rem minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.45rem;
     min-height: 3rem;
-    padding: 0.65rem 0.85rem;
+    padding: 0.35rem 0.65rem;
     border-radius: 0.9rem;
     border: 1px solid color-mix(in srgb, var(--schedule-color, #00f5d4) 22%, rgba(58, 74, 70, 0.35));
     background: color-mix(in srgb, var(--schedule-color, #00f5d4) 7%, rgba(13, 14, 18, 0.55));
@@ -68,7 +68,7 @@
 .main-upcoming-body {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: 0.1rem;
     min-width: 0;
 }
 .main-upcoming-title {
@@ -147,8 +147,39 @@
     .main-upcoming-panel { min-height: 0; }
     .main-upcoming-empty { min-height: 11rem; }
     .main-upcoming-item {
-        grid-template-columns: 4.8rem minmax(0, 1fr) auto;
-        gap: 0.55rem;
-        padding: 0.6rem 0.7rem;
+        grid-template-columns: 4.4rem minmax(0, 1fr) auto;
+        gap: 0.4rem;
+        padding: 0.3rem 0.55rem;
+        min-height: 44px;
     }
+}
+
+.main-upcoming-heading { margin: 0; font-size: .75rem; font-weight: 600; }
+.main-upcoming-basis { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; color: rgba(185, 202, 196, .55); }
+.main-upcoming-head { display: flex; justify-content: space-between; align-items: center; }
+.main-upcoming-item { min-height: 44px; }
+.main-upcoming-more {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    margin-top: 0.65rem;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #00f5d4;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+.main-upcoming-more:hover { text-decoration: underline; }
+@media (min-width: 768px) {
+    .main-upcoming-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.35rem;
+        align-content: start;
+    }
+    .main-upcoming-list:has(> li:only-child) { grid-template-columns: 1fr; }
+    .main-upcoming-item { min-height: 3rem; }
 }

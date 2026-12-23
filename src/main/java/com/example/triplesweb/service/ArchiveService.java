@@ -8,6 +8,7 @@ import com.example.triplesweb.util.ArchiveFolderClassifier;
 import com.example.triplesweb.util.ArchiveImages;
 import com.example.triplesweb.util.ArchiveSort;
 import com.example.triplesweb.util.MemberPortraitOptions;
+import com.example.triplesweb.util.SearchQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -189,7 +190,36 @@ public class ArchiveService {
     @Transactional(readOnly = true)
     public List<Archive> searchLatestByType(MediaType type, String keyword, int limit) {
         if (type == null || keyword == null || keyword.isBlank() || limit <= 0) return List.of();
-        return archiveRepository.searchLatestByType(type, keyword.trim(), PageRequest.of(0, Math.min(limit, 100)));
+        var search = SearchQuery.of(keyword);
+        if (search.raw().isEmpty()) return List.of();
+        String fields = "lower(concat(coalesce(a.description, ''), ' ', coalesce(a.artistNames, '')))";
+        var clauses = new ArrayList<String>();
+        if (search.usableTokens()) {
+            for (int i = 0; i < search.tokens().size(); i++) {
+                clauses.add(fields + " like :token" + i + " escape :escape");
+            }
+        }
+        String rawClause = (search.tokens().isEmpty() || search.reduced())
+                ? "locate(lower(:raw), " + fields + ") > 0" : "";
+        String tokenClause = clauses.isEmpty() ? "" : "(" + String.join(" and ", clauses) + ")";
+        var parts = new ArrayList<String>();
+        parts.add("locate(lower(:phrase), lower(coalesce(a.description, ''))) > 0");
+        if (!tokenClause.isEmpty()) parts.add(tokenClause);
+        if (!rawClause.isEmpty()) parts.add(rawClause);
+        String match = String.join(" or ", parts);
+        var query = entityManager.createQuery("""
+                select a from Archive a where a.file.mediaType = :type and (
+                """ + match + """
+                ) order by case when locate(lower(:phrase), lower(coalesce(a.description, ''))) > 0
+                then 0 else 1 end, a.registeredOn desc, a.id desc
+                """, Archive.class);
+        query.setParameter("type", type).setParameter("phrase", keyword.strip());
+        if (!clauses.isEmpty()) query.setParameter("escape", '\\');
+        if (!rawClause.isEmpty()) query.setParameter("raw", search.raw());
+        for (int i = 0; i < search.tokens().size() && search.usableTokens(); i++) {
+            query.setParameter("token" + i, SearchQuery.likePattern(search.tokens().get(i)));
+        }
+        return query.setMaxResults(Math.min(limit, 100)).getResultList();
     }
 
     @Transactional(readOnly = true)

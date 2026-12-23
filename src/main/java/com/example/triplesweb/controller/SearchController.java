@@ -7,12 +7,21 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
+
+import java.util.List;
 
 @Controller
 @RequiredArgsConstructor
 public class SearchController {
 
     private final SiteSearchService search;
+
+    @GetMapping("/api/search/suggest")
+    @ResponseBody
+    public List<SiteSearchService.Suggestion> suggest(@RequestParam(defaultValue = "") String q) {
+        return search.suggest(q);
+    }
 
     @GetMapping("/search")
     public String search(
@@ -22,7 +31,7 @@ public class SearchController {
             Model model,
             HttpServletResponse response
     ) {
-        String query = keyword == null ? "" : keyword.trim();
+        String query = keyword == null ? "" : keyword.substring(0, Math.min(keyword.length(), 160)).strip();
         if ("1".equals(partial)) {
             // 첫 응답에서 미룬 분류 한 개만 HTML 조각으로 돌려준다.
             SiteSearchService.Tab section = search.searchTab(query, tab);
@@ -30,6 +39,7 @@ public class SearchController {
                 response.setStatus(HttpServletResponse.SC_NOT_FOUND);
                 return "search-section-fragment";
             }
+            if (section.isFailed()) response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
             response.setHeader("Cache-Control", "no-store");
             model.addAttribute("section", section);
             return "search-section-fragment";
@@ -46,6 +56,9 @@ public class SearchController {
             return "search";
         }
         SiteSearchService.Page page = search.searchInitial(query, tab);
+        var shortcuts = SiteSearchService.shortcuts(query);
+        model.addAttribute("shortcuts", shortcuts);
+        model.addAttribute("hasShortcuts", !shortcuts.isEmpty());
         model.addAttribute("tabs", page.getTabs());
         model.addAttribute("memberResults", page.getMembers());
         model.addAttribute("hasMembers", page.isHasMembers());

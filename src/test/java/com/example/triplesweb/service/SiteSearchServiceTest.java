@@ -25,6 +25,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -41,7 +42,8 @@ class SiteSearchServiceTest {
     private MediaService media;
     private EventService events;
     private ShopService shop;
-    private ScheduleService schedules;
+    private SiteCalendarService calendar;
+    private CalendarDecorationService decorations;
     private SiteSearchService search;
 
     @BeforeEach
@@ -57,9 +59,13 @@ class SiteSearchServiceTest {
         media = mock(MediaService.class);
         events = mock(EventService.class);
         shop = mock(ShopService.class);
-        schedules = mock(ScheduleService.class);
+        calendar = mock(SiteCalendarService.class);
+        when(calendar.today()).thenReturn(LocalDate.of(2026, 12, 23));
+        when(calendar.readFeed(any(), any())).thenReturn(new SiteCalendarService.FeedResult(List.of(), 0));
+        when(calendar.registeredSchedules()).thenReturn(List.of());
+        decorations = mock(CalendarDecorationService.class);
         search = new SiteSearchService(artists, albums, units, chemistry, objekts, gravity,
-                articles, archives, media, events, shop, schedules);
+                articles, archives, media, events, shop, calendar, decorations);
         when(artists.findAll()).thenReturn(List.of());
         when(albums.listAll()).thenReturn(List.of());
         when(units.listVisible()).thenReturn(List.of());
@@ -70,8 +76,8 @@ class SiteSearchServiceTest {
         when(archives.searchLatestByType(eq(MediaType.VIDEO), anyString(), eq(8))).thenReturn(List.of());
         when(events.listGroupedBySection()).thenReturn(List.of());
         when(shop.listCards()).thenReturn(List.of());
-        when(schedules.findAll()).thenReturn(List.of());
-        when(articles.searchByCategory(anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of());
+
+        when(articles.searchTitlesByTokens(anyString(), anyString(), anyInt())).thenReturn(List.of());
     }
 
     @Test
@@ -102,7 +108,10 @@ class SiteSearchServiceTest {
         unit.setUnitId(3L);
         unit.setUnitName("Acid Angel from Asia");
         unit.setSmallName("AAA");
-        when(albums.listAll()).thenReturn(List.of(album));
+        var track = mock(com.example.triplesweb.repository.AlbumRepository.SearchTrack.class);
+        when(track.getAlbumId()).thenReturn(album.getAlbumId());
+        when(track.getAlbumName()).thenReturn(album.getAlbumName());
+        when(albums.searchTracks()).thenReturn(List.of(track));
         when(units.listVisible()).thenReturn(List.of(unit));
         when(chemistry.findAll()).thenReturn(List.of(ChemistryDto.builder().id(42L).label("시선강탈")
                 .labelEn("Eye Catchers").memberA("서연").memberB("카에데").build()));
@@ -181,7 +190,7 @@ class SiteSearchServiceTest {
         goods.setSalesPeriod("");
         when(shop.listCards()).thenReturn(List.of(new ShopListCard(goods)));
         Schedule schedule = new Schedule("서연 생일", LocalDate.of(2026, 8, 6), LocalDate.of(2026, 8, 6));
-        when(schedules.findAll()).thenReturn(List.of(schedule));
+        stubSchedules(List.of(schedule));
 
         SiteSearchService.Page mediaPage = search.search("서연", "media");
         assertThat(tab(mediaPage, "media").getHits()).extracting(SiteSearchService.Hit::getHref)
@@ -194,7 +203,7 @@ class SiteSearchServiceTest {
                 .containsExactly("/info/goods/5");
         SiteSearchService.Page schedulePage = search.search("서연", "schedule");
         assertThat(tab(schedulePage, "schedule").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .contains("/schedule");
+                .contains("/schedule/1");
         assertThat(tab(mediaPage, "media").isHasMore()).isFalse();
         assertThat(tab(mediaPage, "info").isHasMore()).isFalse();
         assertThat(tab(mediaPage, "schedule").isHasMore()).isFalse();
@@ -237,7 +246,7 @@ class SiteSearchServiceTest {
         when(shop.listCards()).thenReturn(List.of(new ShopListCard(goods)));
         Article article = new Article(); article.setId(3L); article.setTitle("지연 공지");
         article.setFormattedCreatedAt(LocalDateTime.of(2026, 4, 2, 10, 0));
-        when(schedules.findAll()).thenReturn(List.of(
+        stubSchedules(List.of(
                 new Schedule("지연 1", LocalDate.of(2020, 1, 1), null),
                 new Schedule("지연 2", LocalDate.of(2022, 1, 1), null),
                 new Schedule("지연 3", LocalDate.of(2023, 1, 1), null),
@@ -304,7 +313,7 @@ class SiteSearchServiceTest {
         Article trade = new Article();
         trade.setId(7L);
         trade.setTitle("지연 교환");
-        when(articles.searchByCategory("trade", "title", "지연", 8)).thenReturn(List.of(trade));
+        when(articles.searchTitlesByTokens("trade", "지연", 8)).thenReturn(List.of(trade));
 
         var cosmo = tab(search.search("지연", "cosmo"), "cosmo");
         assertThat(cosmo.getHits()).filteredOn(hit -> hit.getKind().equals("오브젝트"))
@@ -321,7 +330,7 @@ class SiteSearchServiceTest {
         when(objekts.findCollections("triples")).thenReturn(List.of(
                 objekt("1", "2026-01-01"), objekt("2", "2026-02-01"),
                 objekt("3", "2026-03-01"), objekt("4", "2026-04-01"), objekt("5", "2026-05-01")));
-        assertThat(tab(search.search("지연", "cosmo"), "cosmo").isHasMore()).isTrue();
+        assertThat(tab(search.search("지연", "cosmo"), "cosmo").isHasMore()).isFalse();
     }
 
     @Test
@@ -367,7 +376,7 @@ class SiteSearchServiceTest {
         goods.setTitle("서연 키링");
         goods.setSalesPeriod("");
         when(shop.listCards()).thenReturn(List.of(new ShopListCard(goods)));
-        when(schedules.findAll()).thenReturn(List.of(
+        stubSchedules(List.of(
                 new Schedule("서연 생일", LocalDate.of(2026, 8, 6), LocalDate.of(2026, 8, 6))));
         when(objekts.findCollections("triples")).thenReturn(List.of(
                 Map.of("member", "서연", "collectionNo", "101", "season", "Atom01", "createdAt", "2026-01-01")));
@@ -407,7 +416,10 @@ class SiteSearchServiceTest {
         Album album = new Album();
         album.setAlbumId(14L);
         album.setAlbumName("ASSEMBLE");
-        when(albums.listAll()).thenReturn(List.of(album));
+        var track = mock(com.example.triplesweb.repository.AlbumRepository.SearchTrack.class);
+        when(track.getAlbumId()).thenReturn(album.getAlbumId());
+        when(track.getAlbumName()).thenReturn(album.getAlbumName());
+        when(albums.searchTracks()).thenReturn(List.of(track));
 
         SiteSearchService.Page page = search.searchInitial("assemble", "about");
         assertThat(tab(page, "about").getHits()).extracting(SiteSearchService.Hit::getHref)
@@ -457,6 +469,226 @@ class SiteSearchServiceTest {
     private static Map<String, Object> objekt(String number, String createdAt) {
         return Map.of("member", "지연", "collectionNo", number,
                 "collectionId", "id-" + number, "slug", "slug-" + number, "createdAt", createdAt);
+    }
+
+    @Test
+    void combinedObjectAndCastQueriesMatchAllTokens() {
+        when(objekts.findCollections("triples")).thenReturn(List.of(
+                Map.of("member", "Kaede", "collectionNo", "101"),
+                Map.of("member", "Kaede", "collectionNo", "201"),
+                Map.of("member", "SeoYeon", "collectionNo", "101")));
+        assertThat(search.searchTab("카에데 101", "cosmo").getHits()).extracting(SiteSearchService.Hit::getLabel)
+                .containsExactly("카에데 101");
+        when(media.allByTab("mv")).thenReturn(List.of(
+                MediaDto.builder().title("두 멤버").youtubeId("yes").artistNames("신위, 김유연").build(),
+                MediaDto.builder().title("한 멤버").youtubeId("no").artistNames("신위").build(),
+                MediaDto.builder().title("서연 직캠").youtubeId("title").publishedOn("2020-01-01").build(),
+                MediaDto.builder().title("새 직캠").youtubeId("cast").artistNames("윤서연").publishedOn("2026-01-01").build()));
+        assertThat(search.searchTab("신위 김유연", "media").getHits()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactly("/media/official/yes");
+        assertThat(search.searchTab("서연", "media").getHits()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactly("/media/official/title", "/media/official/cast");
+    }
+
+    @Test
+    void albumTracksAndCalendarUnitNamesAreSearchable() {
+        var unit = new com.example.triplesweb.entity.Unit();
+        unit.setUnitId(5L);
+        unit.setUnitName("+(KR)ystal Eyes");
+        when(units.listVisible()).thenReturn(List.of(unit));
+        when(decorations.findAll()).thenReturn(List.of(new com.example.triplesweb.dto.CalendarDecorationDto(
+                5L, "크리스탈 아이즈 기념일", "UNIT", LocalDate.of(2023, 5, 4), "+(KR)ystal Eyes", "", "", "", true)));
+        var tracks = List.of(albumTrack(1L, "ACCESS", "Generation"),
+                albumTrack(2L, "ASSEMBLE24", "Girls Never Die"),
+                albumTrack(3L, "일본 앨범 Girls Never Die", "Girls Never Die"));
+        when(albums.searchTracks()).thenReturn(tracks);
+        assertThat(tab(search.search("크리스탈아이즈", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/units?tab=unit-5");
+        assertThat(tab(search.search("Generation", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getSnippet).containsExactly("수록곡 Generation");
+        assertThat(tab(search.search("Girls Never Die", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).containsExactly("일본 앨범 Girls Never Die", "ASSEMBLE24");
+    }
+
+    @Test
+    void scheduleResultsReturnSpecificLinksAndOneFutureOccurrence() {
+        LocalDate today = calendar.today();
+        var birthday = new SiteCalendarService.Item("birthday-16-2027", SiteCalendarService.Kind.BIRTHDAY,
+                today.plusDays(2), today.plusDays(2), "카에데 생일", "카에데", "#123", "생일",
+                "/schedule?date=" + today.plusDays(2), "", "카에데", "", true);
+        var unit = new SiteCalendarService.Item("decoration-5-2026", SiteCalendarService.Kind.UNIT,
+                today, today, "NXT 기념일", "NXT", "#123", "유닛", "/schedule?date=" + today, "", "", "NXT", true);
+        var secondUnit = new SiteCalendarService.Item("decoration-5-2027", SiteCalendarService.Kind.UNIT,
+                today.plusYears(1), today.plusYears(1), "NXT 기념일", "NXT", "#123", "유닛",
+                "/schedule?date=" + today.plusYears(1), "", "", "NXT", true);
+        var tour = new SiteCalendarService.Item("9", SiteCalendarService.Kind.SCHEDULE, today, today,
+                "Tour", "Tour", "#123", "공연", "/schedule/9", "시카고", "", "", false);
+        when(calendar.readFeed(today, today.plusYears(1).plusDays(1)))
+                .thenReturn(new SiteCalendarService.FeedResult(List.of(unit, birthday, secondUnit, tour), 0));
+        for (String keyword : List.of("카에데 생일", "생일")) {
+            assertThat(search.searchTab(keyword, "schedule").getHits())
+                    .extracting(SiteSearchService.Hit::getLabel).containsExactly("카에데 생일");
+        }
+        assertThat(search.searchTab("NXT 기념일", "schedule").getHits())
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/schedule?date=" + today);
+        assertThat(search.searchTab("시카고", "schedule").getHits())
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/schedule/9");
+        Event event = new Event();
+        event.setEventId(18L);
+        event.setEventName("북미 투어");
+        EventStop stop = new EventStop();
+        stop.setRegion("시카고");
+        stop.setVenue("Chicago Theatre");
+        stop.setSetlist("Generation");
+        event.setStops(List.of(stop));
+        when(events.listGroupedBySection()).thenReturn(List.of(EventSectionGroupDto.builder()
+                .name("공연").events(List.of(new EventListCard(event))).build()));
+        for (String keyword : List.of("시카고", "Chicago Theatre", "Generation")) {
+            assertThat(search.searchTab(keyword, "info").getHits())
+                    .extracting(SiteSearchService.Hit::getSnippet).containsExactly(keyword);
+        }
+    }
+
+    @Test
+    void menuAndCatalogSuggestionsAreBoundedAndDoNotFetchData() {
+        var tracks = java.util.stream.IntStream.rangeClosed(1, 12)
+                .mapToObj(i -> albumTrack(i, "테스트 " + i, null)).toList();
+        when(albums.searchTracks()).thenReturn(tracks);
+        search.refreshSuggestions();
+        org.mockito.Mockito.clearInvocations(albums, artists, units, decorations, calendar);
+        assertThat(search.suggest("테스트")).hasSize(8);
+        assertThat(search.suggest("총공")).extracting(SiteSearchService.Suggestion::href).containsExactly("/info/voting");
+        assertThat(search.suggest("그래비티")).extracting(SiteSearchService.Suggestion::href).containsExactly("/cosmo/gravity");
+        org.mockito.Mockito.verify(calendar, org.mockito.Mockito.atLeastOnce()).today();
+        org.mockito.Mockito.verifyNoMoreInteractions(calendar);
+        org.mockito.Mockito.verifyNoInteractions(albums, artists, units, decorations);
+    }
+
+    @Test
+    void searchSeparatesFailureFromAnEmptySection() {
+        assertThat(search.searchTab("없는 검색어", "info").isFailed()).isFalse();
+        when(events.listGroupedBySection()).thenThrow(IllegalStateException.class);
+        assertThat(search.searchTab("없는 검색어", "info").isFailed()).isTrue();
+    }
+
+    private static com.example.triplesweb.repository.AlbumRepository.SearchTrack albumTrack(long id, String album, String title) {
+        var row = mock(com.example.triplesweb.repository.AlbumRepository.SearchTrack.class);
+        when(row.getAlbumId()).thenReturn(id);
+        when(row.getAlbumName()).thenReturn(album);
+        when(row.getTrackTitle()).thenReturn(title);
+        return row;
+    }
+
+    private void stubSchedules(List<Schedule> schedules) {
+        LocalDate today = calendar.today();
+        List<SiteCalendarService.Item> feed = new java.util.ArrayList<>();
+        for (int i = 0; i < schedules.size(); i++) {
+            var schedule = schedules.get(i);
+            String id = String.valueOf(i + 1);
+            feed.add(new SiteCalendarService.Item(id, SiteCalendarService.Kind.SCHEDULE, schedule.getStart(),
+                    schedule.getEnd() == null ? schedule.getStart() : schedule.getEnd(), schedule.getTitle(),
+                    schedule.getTitle(), "#00f5d4", "일정", "/schedule/" + id, "", "", "", false));
+        }
+        when(calendar.readFeed(today.minusYears(1), today)).thenReturn(new SiteCalendarService.FeedResult(feed, 0));
+        when(calendar.registeredSchedules()).thenReturn(feed);
+    }
+
+    @Test
+    void punctuationAlbumUnitAndEventNamesStaySearchable() {
+        var tracks = List.of(
+                albumTrack(1L, "###", null),
+                albumTrack(2L, "LOVE & POP", null),
+                albumTrack(3L, "Girls' Capitalism", null));
+        when(albums.searchTracks()).thenReturn(tracks);
+        var unit = new Unit();
+        unit.setUnitId(8L);
+        unit.setUnitName("∞!");
+        when(units.listVisible()).thenReturn(List.of(unit));
+        Event event = new Event();
+        event.setEventId(3L);
+        event.setEventName("@%");
+        when(events.listGroupedBySection()).thenReturn(List.of(EventSectionGroupDto.builder()
+                .name("공연").events(List.of(new EventListCard(event))).build()));
+        assertThat(tab(search.search("###", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).containsExactly("###");
+        assertThat(tab(search.search("LOVE&POP", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).contains("LOVE & POP");
+        assertThat(tab(search.search("girls capitalism", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).contains("Girls' Capitalism");
+        assertThat(tab(search.search("∞!", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/units?tab=unit-8");
+        assertThat(search.searchTab("@%", "info").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).containsExactly("@%");
+        var crystal = new Unit();
+        crystal.setUnitId(5L);
+        crystal.setUnitName("+(KR)ystal Eyes");
+        when(units.listVisible()).thenReturn(List.of(crystal));
+        assertThat(tab(search.search("+(KR)ystal Eyes", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).containsExactly("+(KR)ystal Eyes");
+        assertThat(tab(search.search("krystal", null), "about").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).containsExactly("+(KR)ystal Eyes");
+    }
+
+    @Test
+    void registeredSchedulesOlderThanAYearRemainSearchable() {
+        LocalDate old = calendar.today().minusYears(2);
+        var item = new SiteCalendarService.Item("44", SiteCalendarService.Kind.SCHEDULE, old, old,
+                "오래된 팬싸", "오래된 팬싸", "#123", "팬싸", "/schedule/44", "", "", "", false);
+        when(calendar.registeredSchedules()).thenReturn(List.of(item));
+        assertThat(search.searchTab("오래된 팬싸", "schedule").getHits())
+                .extracting(SiteSearchService.Hit::getHref).containsExactly("/schedule/44");
+    }
+
+    @Test
+    void partialSourceFailureKeepsHitsAndEmptyFailureIsMarked() {
+        when(shop.listCards()).thenThrow(IllegalStateException.class);
+        Event event = new Event();
+        event.setEventId(18L);
+        event.setEventName("북미 투어");
+        when(events.listGroupedBySection()).thenReturn(List.of(EventSectionGroupDto.builder()
+                .name("공연").events(List.of(new EventListCard(event))).build()));
+        assertThat(search.searchTab("북미", "info").isFailed()).isFalse();
+        assertThat(search.searchTab("북미", "info").getHits()).isNotEmpty();
+        when(events.listGroupedBySection()).thenThrow(IllegalStateException.class);
+        assertThat(search.searchTab("북미", "info").isFailed()).isTrue();
+    }
+
+    @Test
+    void suggestionRanksExactAliasAheadOfPartialLabels() {
+        var unit = new Unit();
+        unit.setUnitId(5L);
+        unit.setUnitName("+(KR)ystal Eyes");
+        when(units.listVisible()).thenReturn(List.of(unit));
+        when(decorations.findAll()).thenReturn(List.of(new com.example.triplesweb.dto.CalendarDecorationDto(
+                5L, "크리스탈 아이즈 기념일", "UNIT", LocalDate.of(2023, 5, 4), "+(KR)ystal Eyes", "", "", "", true)));
+        var tracks = List.of(albumTrack(1L, "크리스탈 이야기", null));
+        when(albums.searchTracks()).thenReturn(tracks);
+        search.refreshSuggestions();
+        assertThat(search.suggest("크리스탈아이즈")).extracting(SiteSearchService.Suggestion::type)
+                .startsWith("유닛");
+        assertThat(search.suggest("스")).isEmpty();
+    }
+
+    @Test
+    void failedSuggestionSourceKeepsThePreviousGroup() {
+        var unit = new Unit();
+        unit.setUnitId(5L);
+        unit.setUnitName("NXT");
+        when(units.listVisible()).thenReturn(List.of(unit));
+        search.refreshSuggestions();
+        when(units.listVisible()).thenThrow(IllegalStateException.class);
+        search.refreshSuggestions();
+        assertThat(search.suggest("NXT")).extracting(SiteSearchService.Suggestion::type).contains("유닛");
+    }
+
+    @Test
+    void tradeSearchUsesTokenAndMatching() {
+        Article trade = new Article();
+        trade.setId(7L);
+        trade.setTitle("카에데 포카 교환");
+        when(articles.searchTitlesByTokens("trade", "카에데 포카", 8)).thenReturn(List.of(trade));
+        assertThat(search.searchTab("카에데 포카", "cosmo").getHits())
+                .extracting(SiteSearchService.Hit::getLabel).contains("카에데 포카 교환");
     }
 
     private static SiteSearchService.Tab tab(SiteSearchService.Page page, String id) {

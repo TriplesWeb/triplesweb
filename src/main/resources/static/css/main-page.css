@@ -40,3 +40,31 @@
 @media (prefers-reduced-motion: reduce) {
     .main-fade-up.is-pending { opacity: 1; transform: none; }
 }
+
+.main-mini-calendar { container-type: inline-size; min-height: 12rem; width: 100%; }
+.main-calendar-toolbar { margin-bottom: .5rem; }
+.main-calendar-nav { align-items: center; }
+.main-calendar-nav button, .main-calendar-action {
+    background: #1a1b22; border: 1px solid #2d313e; color: #b9cac4; border-radius: .4rem;
+    padding: .15rem .65rem; cursor: pointer; text-decoration: none;
+}
+.main-calendar-nav button:hover, .main-calendar-action:hover { color: #00f5d4; }
+.main-calendar-today { min-width: 2.75rem; }
+.main-calendar-nav { margin-left: auto; }
+.main-calendar-grid td { height: 2rem; }
+.main-calendar-day { min-height: 2rem; height: auto; }
+.main-calendar-day[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #00f5d4; }
+.main-calendar-labels { display: none; text-align: left; line-height: 1.15; }
+.main-calendar-label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-left: 2px solid var(--schedule-color); padding-left: 2px; font: 11px/1.15 system-ui, sans-serif; }
+.main-calendar-more { display: block; font-size: 11px; }
+.main-calendar-action { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .5rem; font-size: .75rem; }
+@container (min-width: 345px) {
+    .main-calendar-labels { display: block; }
+    .main-calendar-dots { display: none; }
+    .main-calendar-grid td.has-events, .main-calendar-grid td.has-events .main-calendar-day { height: auto; min-height: 2rem; }
+}
+@media (pointer: coarse), (max-width: 767px) {
+    .main-calendar-grid td, .main-calendar-day { min-height: 44px; }
+    .main-calendar-grid td { height: 44px; }
+    .main-calendar-grid td.has-events { height: auto; }
+}

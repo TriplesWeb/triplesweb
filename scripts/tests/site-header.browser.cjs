@@ -19,6 +19,9 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
   const page=await browser.newPage(); const errors=[]; const suggestionQueries=[]; page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url()); if(url.origin!=='https://header.test')return route.abort();
+   if(url.pathname==='/api/search/suggest'){
+    return route.fulfill({json:[{label:'카에데',type:'멤버',href:'/about/members?tab=member-9'}]});
+   }
    if(url.pathname==='/cosmo/profiles/suggest'){
     const q=url.searchParams.get('q'); suggestionQueries.push(q);
     if(q==='old') await new Promise(resolve=>setTimeout(resolve,300));
@@ -36,7 +39,7 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
     html=html.replace('</head>','<style>main{min-height:1400px}</style></head>');
     // header.mustache already embeds site-header.js; strip then inject once so the menu toggle is not double-bound.
-    html=html.replace('</body>','<script src="/js/about-admin-auth.js"></script><script src="/js/site-admin-controls.js"></script><script src="/js/site-header.js"></script><script src="/js/header-nickname-suggest.js"></script><script src="/js/site-mobile.js"></script></body>');
+    html=html.replace('</body>','<script src="/js/about-admin-auth.js"></script><script src="/js/site-admin-controls.js"></script><script src="/js/site-header.js"></script><script src="/js/header-nickname-suggest.js"></script><script src="/js/header-site-search-suggest.js"></script><script src="/js/site-mobile.js"></script></body>');
     return route.fulfill({contentType:'text/html',body:html});
    }
    const file=path.resolve(root,'src/main/resources/static','.'+url.pathname);
@@ -103,7 +106,15 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
     await page.locator('#mobile-menu-btn').click();
     await page.waitForFunction(()=>!document.getElementById('mobile-menu').classList.contains('hidden'));
     assert.equal(await page.locator('#mobile-menu').evaluate(n=>getComputedStyle(n).display!=='none'),true);
-    assert.equal(await page.locator('#mobile-menu form[action="/search"] input').isVisible(),true,`전체 메뉴 검색 ${width}`);
+    const mobileSearch = page.locator('#mobile-menu form[action="/search"]');
+    const mobileSearchInput = mobileSearch.getByRole('combobox');
+    assert.equal(await mobileSearchInput.isVisible(),true,`전체 메뉴 검색 ${width}`);
+    await mobileSearchInput.fill('카에');
+    await mobileSearch.getByRole('option', {name:'카에데 · 멤버'}).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await mobileSearchInput.press('Escape');
+    await mobileSearch.getByRole('listbox').waitFor({state:'hidden'});
+    await mobileSearchInput.fill('');
     assert.equal(await page.locator('#mobile-menu .mobile-menu-brand').count(),0,`전체 메뉴에 로고 없음 ${width}`);
     assert.equal(await page.locator('#mobile-menu img[alt="tripleS"]').count(),0,`전체 메뉴에 워드마크 없음 ${width}`);
     assert.equal(await page.locator('#siteAdminMobileBtn').count(),0,`전체 메뉴에 관리자 버튼 없음 ${width}`);
@@ -141,6 +152,14 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
     const searchForm=page.locator('[data-header-search]');
     assert.equal(await searchForm.locator('[data-header-search-input]').getAttribute('placeholder'),'검색',`검색 placeholder ${width}`);
     const searchBoxForHit=await searchForm.boundingBox();
+    const desktopSearchInput=searchForm.getByRole('combobox');
+    await desktopSearchInput.fill('카에');
+    await searchForm.getByRole('option', {name:'카에데 · 멤버'}).waitFor();
+    assert.equal((await searchForm.boundingBox()).height,searchBoxForHit.height);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await desktopSearchInput.press('Escape');
+    await searchForm.getByRole('listbox').waitFor({state:'hidden'});
+    await desktopSearchInput.fill('');
     const submitBox=await searchForm.locator('.site-header-search__submit').boundingBox();
     assert.ok(searchBoxForHit&&submitBox&&Math.abs(submitBox.height-searchBoxForHit.height)<=1,`돋보기 클릭 높이가 알약과 같다 ${width}`);
     const headerInput=searchForm.locator('[data-header-search-input]');

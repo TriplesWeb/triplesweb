@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.*;
 
 @WebMvcTest(ScheduleController.class)
 @AutoConfigureMockMvc(addFilters=false)
-@Import(MustacheConfig.class)
+@Import({MustacheConfig.class, com.example.triplesweb.config.ClockConfig.class})
 class ScheduleCategoryControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean ScheduleService service;
@@ -108,6 +108,17 @@ class ScheduleCategoryControllerTest {
         verify(service).findOverlapping(start, end, "윤서연");
         mvc.perform(get("/api/schedule/events").param("start",start.toString()).param("end","2027-05-01"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test void defaultSchedulePageLeavesInitialDateEmptyAndHonorsExplicitDate() throws Exception {
+        String html = mvc.perform(get("/schedule")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(html).contains("data-initial-date=\"\"");
+        mvc.perform(get("/schedule").param("date", "2026-12-23"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-initial-date=\"2026-12-23\"")));
+        mvc.perform(get("/schedule").param("date", "2026-12-23"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-initial-date=\"2026-12-23\"")));
     }
 
     @Test void openingOlderScheduleStartsWithItsMonth() throws Exception {
