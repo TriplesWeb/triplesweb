@@ -32,6 +32,7 @@ services:
     environment:
       ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
       COSMO_PUBLIC_API_ENABLED: ${COSMO_PUBLIC_API_ENABLED:-false}
+      OBJEKT_NICKNAME_FALLBACK_ENABLED: ${OBJEKT_NICKNAME_FALLBACK_ENABLED:-true}
       SERVER_PORT: "8080"
       LOGGING_FILE_NAME: /app/logs/triplesweb.log
       LOGGING_LOGBACK_ROLLINGPOLICY_FILENAMEPATTERN: '/app/logs/triplesweb.log.%d{yyyy-MM-dd}.%i.gz'

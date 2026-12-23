@@ -48,7 +48,7 @@ class ObjektTransferServiceTest {
                 )
                 """);
         var api = new CosmoPublicApi(new com.fasterxml.jackson.databind.ObjectMapper(), url, true, 0);
-        return new CosmoUserCacheService(jdbc, api, url, false);
+        return new CosmoUserCacheService(jdbc, api, CosmoUserCacheServiceTest.nicknames(url, false));
     }
 
     @AfterEach void close() { server.stop(0); }

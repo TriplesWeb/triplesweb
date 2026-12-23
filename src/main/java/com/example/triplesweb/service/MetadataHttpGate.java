@@ -30,6 +30,7 @@ final class MetadataHttpGate {
     private final long intervalNanos;
     private final Clock clock;
     private final boolean enabled;
+    private final boolean pauseOnClientErrors;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final ReentrantLock requestLock = new ReentrantLock(true);
     private volatile boolean paused;
@@ -40,9 +41,15 @@ final class MetadataHttpGate {
     private long retryPause;
 
     MetadataHttpGate(String service, ObjectMapper mapper, boolean enabled, long intervalMs, Clock clock) {
+        this(service, mapper, enabled, intervalMs, clock, true);
+    }
+
+    MetadataHttpGate(String service, ObjectMapper mapper, boolean enabled, long intervalMs, Clock clock,
+                     boolean pauseOnClientErrors) {
         this.service = service;
         this.mapper = mapper;
         this.enabled = enabled;
+        this.pauseOnClientErrors = pauseOnClientErrors;
         this.intervalNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(0, intervalMs));
         this.clock = clock;
     }
@@ -77,7 +84,7 @@ final class MetadataHttpGate {
             if (paced) {
                 long delay = nextRequest - System.nanoTime();
                 if (delay > 0) {
-                    if (delay >= deadline - System.nanoTime()) throw new CosmoPublicApi.Unavailable();
+                    if (deadline - System.nanoTime() - delay < minSendNanos) throw new CosmoPublicApi.Unavailable();
                     TimeUnit.NANOSECONDS.sleep(delay);
                 }
             }
@@ -110,7 +117,9 @@ final class MetadataHttpGate {
             case 429 -> pause(retryAfter(response.headers().firstValue("Retry-After").orElse("")));
             default -> {
                 if (status >= 500 || (status >= 400 && status != 404)) {
-                    serverFailure();
+                    if (pauseOnClientErrors || status >= 500 || (status != 400 && status != 414 && status != 422)) {
+                        serverFailure();
+                    }
                     throw new CosmoPublicApi.Unavailable();
                 }
                 JsonNode parsed = null;

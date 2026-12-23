@@ -42,7 +42,7 @@ class CosmoOfflineLookupTest {
                         profile_image_url VARCHAR(500), updated_at_ms BIGINT
                     )
                     """);
-            var users = new CosmoUserCacheService(jdbc, cosmo, url, false);
+            var users = new CosmoUserCacheService(jdbc, cosmo, CosmoUserCacheServiceTest.nicknames(url, false));
             var holdings = mock(BaseWalletHoldingsService.class);
             var artists = mock(ArtistSnapshotService.class);
             String address = "0x1234" + "0".repeat(32) + "abcd";

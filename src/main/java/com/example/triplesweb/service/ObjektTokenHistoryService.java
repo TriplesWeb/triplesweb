@@ -98,10 +98,6 @@ public class ObjektTokenHistoryService {
         return userCache.findFreshNicknameByAddress(address);
     }
 
-    Optional<String> findStoredNickname(String address) {
-        return userCache.findNicknameByAddress(address);
-    }
-
     public void rememberUser(String address, String nickname) {
         userCache.remember(address, nickname, "");
     }

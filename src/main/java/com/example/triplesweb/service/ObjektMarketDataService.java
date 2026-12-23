@@ -385,9 +385,15 @@ public class ObjektMarketDataService {
         NicknameCache cached = nicknames.get(address);
         if (cached != null) return cached.nickname;
         if (tokenHistory != null) {
-            var fresh = tokenHistory.findFreshNickname(address);
-            if (fresh.isPresent()) return fresh.get();
-            tokenHistory.findStoredNickname(address).ifPresent(candidates::add);
+            try {
+                var known = tokenHistory.findCachedNickname(address);
+                if (known.isPresent() && (cosmo == null || !cosmo.enabled() || tokenHistory.findFreshNickname(address).isPresent())) {
+                    return known.get();
+                }
+                known.ifPresent(candidates::add);
+            } catch (RuntimeException ignored) {
+                // DB 오류나 닉네임 조회 실패가 Base에서 확인한 소유자 조회를 실패시키지 않는다.
+            }
         } else if (legacyIndexEnabled) {
             // 운영 검증 후 삭제 예정: 레거시 objekt.top 프로필 조회 격리
             try {

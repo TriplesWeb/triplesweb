@@ -23,6 +23,10 @@ public class CosmoPublicApi {
     public static class Unavailable extends IllegalStateException {
         public Unavailable() { this("지금 COSMO 정보를 확인할 수 없습니다."); }
         public Unavailable(String message) { super(message); }
+
+        static Unavailable nickname() {
+            return new Unavailable("지금은 새 닉네임을 확인할 수 없습니다. 지갑 주소로 검색해 주세요.");
+        }
     }
 
     private final MetadataHttpGate gate;
@@ -99,7 +103,7 @@ public class CosmoPublicApi {
 
     public JsonNode userByNickname(String nickname) {
         if (!enabled) {
-            throw new Unavailable("지금은 새 닉네임을 확인할 수 없습니다. 지갑 주소로 검색해 주세요.");
+            throw Unavailable.nickname();
         }
         return get("/bff/v3/users/by-nickname/{nickname}", nickname);
     }
