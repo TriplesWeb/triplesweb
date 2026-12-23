@@ -63,6 +63,8 @@ tasks.named('bootWar') {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 소스를 정규식으로 읽는 보호 테스트가 긴 SQL 문자열에서 기본 스택(1MB)을 넘길 수 있다.
+	jvmArgs '-Xss4m'
 }
 
 tasks.named('javadoc', Javadoc) {
