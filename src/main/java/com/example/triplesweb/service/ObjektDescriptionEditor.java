@@ -11,6 +11,8 @@ import com.example.triplesweb.util.TripleSMembers;
 import org.springframework.stereotype.Service;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -23,6 +25,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 관리자 설명 저장.
@@ -36,6 +39,7 @@ public class ObjektDescriptionEditor {
     private final ObjektDescriptionScopeRepository scopes;
     private final ObjektDescriptionSharePrefRepository sharePrefs;
     private final ApplicationEventPublisher events;
+    private final ReentrantLock writesLock = new ReentrantLock();
 
     public record DescriptionsChanged() {}
 
@@ -102,6 +106,13 @@ public class ObjektDescriptionEditor {
     @Transactional
     public String save(Map<String, Object> item, String description, String requestedScope,
                        Collection<String> members, Collection<String> numbers) {
+        try (var ignored = lockWrites()) {
+            return saveSelection(item, description, requestedScope, members, numbers);
+        }
+    }
+
+    private String saveSelection(Map<String, Object> item, String description, String requestedScope,
+                                 Collection<String> members, Collection<String> numbers) {
         String text = description == null ? "" : description.trim();
         if (!ObjektDescriptionKeys.canGroup(item)) {
             flushWrites(Map.of(ObjektDescriptionKeys.storageKey(item), text), Map.of());
@@ -134,7 +145,7 @@ public class ObjektDescriptionEditor {
         LinkedHashSet<ObjektDescriptionScope.Key> forget = new LinkedHashSet<>();
         for (String number : targetNumbers) {
             planNumber(season, number, targetMembers, text, cardsByNumber.getOrDefault(number, List.of()),
-                    existing, writes, remember, forget);
+                    existing, writes, remember, forget, false);
         }
         flushWrites(writes, existing);
         flushScopes(remember, forget);
@@ -142,11 +153,96 @@ public class ObjektDescriptionEditor {
         return text;
     }
 
+    record FillResult(int saved, int skipped) {}
+
+    @Transactional
+    public FillResult fillMissing(List<Map<String, Object>> cards, Set<Long> requested, String text) {
+        try (var ignored = lockWrites()) {
+            LinkedHashSet<String> keys = new LinkedHashSet<>();
+            cards.forEach(card -> {
+                keys.addAll(ObjektDescriptionKeys.readKeys(card, ""));
+                keys.add(ObjektDescriptionKeys.groupKey(ObjektDescriptionKeys.season(card),
+                        ObjektDescriptionKeys.collectionNo(card)));
+                keys.add(ObjektDescriptionKeys.memberKey(ObjektDescriptionKeys.season(card),
+                        ObjektDescriptionKeys.collectionNo(card), ObjektDescriptionKeys.memberOf(card)));
+            });
+            Map<String, ObjektDescription> existing = loadEntities(keys);
+            Map<String, String> texts = textMap(existing);
+            List<Map<String, Object>> targets = cards.stream()
+                    .filter(card -> requested.contains(card.get("catalogId")) && firstText(card, texts).isBlank())
+                    .toList();
+            if (targets.isEmpty()) return new FillResult(0, requested.size());
+            Map<String, Object> item = targets.get(0);
+            if (!ObjektDescriptionKeys.canGroup(item)) {
+                flushWrites(Map.of(ObjektDescriptionKeys.storageKey(item), text), existing);
+                return new FillResult(1, requested.size() - 1);
+            }
+            String season = ObjektDescriptionKeys.season(item);
+            String number = ObjektDescriptionKeys.collectionNo(item);
+            Set<String> protectedMembers = new LinkedHashSet<>();
+            cards.stream().filter(card -> !targets.contains(card))
+                    .forEach(card -> protectedMembers.add(ObjektDescriptionKeys.memberOf(card)));
+            Set<String> members = new LinkedHashSet<>();
+            targets.forEach(card -> members.add(ObjektDescriptionKeys.memberOf(card)));
+            members.removeAll(protectedMembers);
+            boolean fillUnknown = members.remove("");
+            Map<String, String> writes = new LinkedHashMap<>();
+            Set<ObjektDescriptionScope.Key> remember = new LinkedHashSet<>();
+            if (fillUnknown) members.add("");
+            planNumber(season, number, members, text, cards, existing, writes,
+                    remember, new LinkedHashSet<>(), true);
+            members.remove("");
+            if (!remember.isEmpty()) {
+                ObjektDescriptionKeys.markMemberSpecific(season, number);
+                afterCommit(() -> ObjektDescriptionKeys.markMemberSpecific(season, number));
+            }
+            flushWrites(writes, existing);
+            flushScopes(remember, Set.of());
+            String groupKey = ObjektDescriptionKeys.groupKey(season, number);
+            boolean split = ObjektDescriptionKeys.memberSpecific(season, number);
+            int saved = (int) targets.stream().filter(card -> filledTarget(card, writes, groupKey, season, number, split, text))
+                    .count();
+            return new FillResult(saved, requested.size() - saved);
+        }
+    }
+
+    private interface WriteLock extends AutoCloseable {
+        @Override void close();
+    }
+
+    private WriteLock lockWrites() {
+        writesLock.lock();
+        boolean releaseNow = true;
+        try {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCompletion(int status) { writesLock.unlock(); }
+                });
+                releaseNow = false;
+                return () -> {};
+            }
+            return writesLock::unlock;
+        } catch (RuntimeException | Error ex) {
+            if (releaseNow) writesLock.unlock();
+            throw ex;
+        }
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { action.run(); }
+        });
+    }
+
     private void planNumber(String season, String number, Set<String> selectedMembers, String text,
                             List<Map<String, Object>> cards, Map<String, ObjektDescription> existing,
                             Map<String, String> writes,
                             Set<ObjektDescriptionScope.Key> remember,
-                            Set<ObjektDescriptionScope.Key> forget) {
+                            Set<ObjektDescriptionScope.Key> forget, boolean fillOnly) {
         LinkedHashSet<String> present = new LinkedHashSet<>();
         for (Map<String, Object> card : cards) {
             String token = ObjektDescriptionKeys.memberOf(card);
@@ -154,6 +250,43 @@ public class ObjektDescriptionEditor {
         }
         String groupKey = ObjektDescriptionKeys.groupKey(season, number);
         ObjektDescriptionScope.Key scopeKey = scopeKey(season, number);
+
+        if (fillOnly) {
+            boolean split = ObjektDescriptionKeys.memberSpecific(season, number);
+            Map<String, String> texts = textMap(existing);
+            boolean fillUnknown = selectedMembers.contains("");
+            LinkedHashSet<String> knownMembers = new LinkedHashSet<>(selectedMembers);
+            knownMembers.remove("");
+            boolean unrequestedUnknown = cards.stream().anyMatch(card ->
+                    ObjektDescriptionKeys.memberOf(card).isEmpty() && firstText(card, texts).isBlank() && !fillUnknown);
+            if (!split && present.equals(knownMembers)
+                    && cards.stream().allMatch(card -> firstText(card, texts).isBlank())
+                    && !unrequestedUnknown) {
+                writes.put(groupKey, text);
+            } else if (!knownMembers.isEmpty() || fillUnknown) {
+                boolean writeUnknown = fillUnknown && cards.stream().noneMatch(card ->
+                        ObjektDescriptionKeys.memberOf(card).isEmpty() && !firstText(card, texts).isBlank());
+                if (knownMembers.isEmpty() && !writeUnknown) return;
+                if (!split && (!present.isEmpty() || !knownMembers.isEmpty())) {
+                    remember.add(scopeKey);
+                    ObjektDescriptionKeys.markMemberSpecific(season, number);
+                    for (Map<String, Object> card : cards) {
+                        String member = ObjektDescriptionKeys.memberOf(card);
+                        if (member.isEmpty() || knownMembers.contains(member)) continue;
+                        String key = ObjektDescriptionKeys.memberKey(season, number, member);
+                        String prior = firstText(card, texts);
+                        if (!prior.equals(textOf(key, existing))) {
+                            writes.put(key, prior);
+                        }
+                    }
+                }
+                for (String member : knownMembers) {
+                    writes.put(ObjektDescriptionKeys.memberKey(season, number, member), text);
+                }
+                if (writeUnknown) writes.put(groupKey, text);
+            }
+            return;
+        }
 
         if (selectedMembers.isEmpty() && present.isEmpty()) {
             writes.put(groupKey, text);
@@ -482,6 +615,14 @@ public class ObjektDescriptionEditor {
 
     private String read(Map<String, Object> item) {
         return firstText(item, textsByKey(ObjektDescriptionKeys.readKeys(item, "")));
+    }
+
+    private static boolean filledTarget(Map<String, Object> card, Map<String, String> writes, String groupKey,
+                                        String season, String number, boolean split, String text) {
+        String member = ObjektDescriptionKeys.memberOf(card);
+        if (member.isEmpty()) return text.equals(writes.get(groupKey));
+        if (text.equals(writes.get(ObjektDescriptionKeys.memberKey(season, number, member)))) return true;
+        return !split && text.equals(writes.get(groupKey));
     }
 
     private String firstText(Map<String, Object> item, Map<String, String> texts) {

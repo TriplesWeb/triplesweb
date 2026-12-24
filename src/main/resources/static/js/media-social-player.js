@@ -1,4 +1,10 @@
 (function () {
+    const INITIAL_VOLUME = 0.2;
+
+    function initializeVolume(player) {
+        if (player) player.volume = INITIAL_VOLUME;
+    }
+
     function clear(container) {
         if (!container) return;
         const player = container.querySelector('video');
@@ -19,6 +25,7 @@
             player.playsInline = true;
             player.preload = 'metadata';
             if (video.coverUrl) player.poster = video.coverUrl;
+            initializeVolume(player);
             player.src = video.videoUrl;
             container.append(player);
         }
@@ -33,5 +40,6 @@
         }
     }
 
+    initializeVolume(document.querySelector('[data-social-detail] video'));
     window.MediaSocialPlayer = { clear, mount };
 })();

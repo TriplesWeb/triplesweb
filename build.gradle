@@ -63,21 +63,16 @@ tasks.named('bootWar') {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 소스를 정규식으로 읽는 보호 테스트가 긴 SQL 문자열에서 기본 스택(1MB)을 넘길 수 있다.
+	jvmArgs '-Xss4m'
+	// 스프링 테스트 환경이 한 프로세스에 쌓여 기본 힙(512MB)이 모자라면 남은 테스트를 돌리지 못하고 끝난다.
+	maxHeapSize = '1g'
 }
 
 tasks.named('javadoc', Javadoc) {
 	options.encoding = 'UTF-8'
 	options.docEncoding = 'UTF-8'
 	options.charSet = 'UTF-8'
-}
-
-// Uses the same server-only credentials as Gravity; no tokens in command arguments.
-tasks.register('importCosmoObjekts', JavaExec) {
-    group = 'application'
-    description = 'Import the connected COSMO account into its own DB snapshot tables.'
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.example.triplesweb.service.CosmoObjektImportCommand'
-    jvmArgs '-Dspring.devtools.restart.enabled=false'
 }
 
 // .env는 Spring 시작 단계에서 읽으므로 IntelliJ의 메인 클래스 실행에도 적용된다.

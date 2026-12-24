@@ -8,11 +8,8 @@ import com.example.triplesweb.util.ObjektSeasonCodes;
 import com.example.triplesweb.util.ObjektSeasonColors;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
-import java.net.http.HttpClient;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -36,17 +33,13 @@ public class CosmoCollectionService {
     }
     private static final long CACHE_TTL_SEC = 600;
     private static final long MISSING_TTL_SEC = 60;
-    private static final long USER_HINT_TTL_SEC = 120;
     private static final int MAX_CACHE_ENTRIES = 100;
 
-    private final RestClient cosmo;
     private final RestClient index;
     private final ArtistSnapshotService artistSnapshot;
     private final CosmoUserCacheService userCache;
     private final BaseWalletHoldingsService baseHoldings;
     private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, CachedNames> nicknameSearchCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, CachedUser> userHints = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CompletableFuture<Cached>> inflight = new ConcurrentHashMap<>();
     private final ExecutorService loadExecutor = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "cosmo-collection-load");
@@ -58,20 +51,11 @@ public class CosmoCollectionService {
     public CosmoCollectionService(ArtistSnapshotService artistSnapshot,
             CosmoUserCacheService userCache,
             BaseWalletHoldingsService baseHoldings,
-            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl,
             @Value("${objekt.api.base-url:https://objekt.top/api/v1}") String indexUrl) {
         this.artistSnapshot = artistSnapshot;
         this.userCache = userCache;
         this.baseHoldings = baseHoldings;
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(2)).build());
-        factory.setReadTimeout(Duration.ofSeconds(3));
-        cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(factory).build();
         index = GzipRestClients.create(indexUrl, Duration.ofSeconds(2), Duration.ofSeconds(5));
-    }
-
-    CosmoCollectionService(ArtistSnapshotService artistSnapshot, String cosmoUrl, String indexUrl) {
-        this(artistSnapshot, null, null, cosmoUrl, indexUrl);
     }
 
     public Map<String, Object> search(String rawNickname, int page) {
@@ -99,18 +83,10 @@ public class CosmoCollectionService {
 
     public List<String> suggestNicknames(String query, int limit) {
         String prefix = query == null ? "" : query.trim();
-        if (prefix.length() < 3 || prefix.length() > 40) return List.of();
+        if (prefix.length() < 3 || prefix.length() > 40 || CosmoUserCacheService.walletQuery(prefix)) return List.of();
         int cap = Math.max(1, Math.min(limit, 12));
-        LinkedHashSet<String> names = new LinkedHashSet<>(searchCosmoNicknames(prefix, cap));
-        long now = Instant.now().getEpochSecond();
-        cache.entrySet().removeIf(entry -> entry.getValue().lastAccessAt + CACHE_TTL_SEC <= now);
-        String needle = prefix.toLowerCase(Locale.ROOT);
-        cache.values().stream()
-                .filter(cached -> cached.expiresAt > now && !cached.address.isBlank())
-                .map(cached -> cached.nickname)
-                .filter(name -> name != null && !name.isBlank() && name.toLowerCase(Locale.ROOT).startsWith(needle))
-                .forEach(names::add);
-        return names.stream().limit(cap).toList();
+        return userCache.searchPrefixFromCache(prefix, cap).stream()
+                .map(CosmoUserCacheService.CachedUser::nickname).distinct().toList();
     }
 
     public Map<String, Object> search(String rawNickname, int page,
@@ -125,7 +101,7 @@ public class CosmoCollectionService {
                                       boolean includeFacets) {
         String nickname = rawNickname == null ? "" : rawNickname.trim();
         if (nickname.isBlank()) throw new NicknameNotFoundException();
-        if (nickname.length() > 40 || nickname.contains("/") || nickname.contains(" "))
+        if (!CosmoUserCacheService.validAccountQuery(nickname))
             throw new IllegalArgumentException("닉네임을 올바르게 입력해 주세요.");
         Cached found = resolve(nickname);
         if (found.address.isBlank()) throw new NicknameNotFoundException();
@@ -163,7 +139,8 @@ public class CosmoCollectionService {
         int safePage = loading ? 0 : Math.max(0, page);
         int from = (int) Math.min(filtered.size(), (long) safePage * PAGE_SIZE);
         List<Map<String, Object>> cards = filtered.subList(from, Math.min(filtered.size(), from + PAGE_SIZE));
-        String nickEnc = URLEncoder.encode(found.nickname, StandardCharsets.UTF_8);
+        String profileKey = CosmoUserCacheService.walletAddress(nickname) ? nickname : found.nickname;
+        String nickEnc = URLEncoder.encode(profileKey, StandardCharsets.UTF_8);
         String filterQuery = filterQuery(memberKey, seasonKeys, classKeys, query == null ? "" : query.trim(), selectedGroup, kindKey, sortKey);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("nickname", found.nickname);
@@ -333,36 +310,14 @@ public class CosmoCollectionService {
     }
 
     /**
-     * 닉네임→주소만 동기 확인(힌트가 있으면 COSMO 생략). 보유 목록은 백그라운드에서 채운다.
+     * 계정 주소만 동기로 확인한다. 보유 목록은 백그라운드에서 채운다.
      */
     private Cached startLoad(String nickname) {
-        CachedUser hint = knownUser(nickname);
-        String resolvedNick;
-        String address;
-        String image;
-        if (hint != null && isAddress(hint.address())) {
-            resolvedNick = hint.nickname();
-            address = hint.address();
-            image = hint.image();
-        } else {
-            JsonNode profile;
-            try {
-                profile = cosmo.get().uri("/bff/v3/users/by-nickname/{nickname}", nickname)
-                        .retrieve().body(JsonNode.class);
-            } catch (RestClientResponseException ex) {
-                if (ex.getStatusCode().value() != 404) throw ex;
-                return missing(nickname);
-            }
-            address = profile == null ? "" : profile.path("address").asText("");
-            if (address.isBlank()) return missing(nickname);
-            if (!isAddress(address)) throw new IllegalStateException("잘못된 계정 응답입니다.");
-            resolvedNick = profile.path("nickname").asText(nickname);
-            image = profile.path("profileImageUrl").asText("");
-            rememberUser(resolvedNick, address, image);
-            if (userCache != null) {
-                userCache.remember(address, resolvedNick, image);
-            }
-        }
+        var user = userCache.resolveAccount(nickname).orElse(null);
+        if (user == null) return missing(nickname);
+        String resolvedNick = user.nickname();
+        String address = user.address();
+        String image = user.profileImageUrl();
         Cached shell = new Cached(resolvedNick, address, image, new CardBuffer(),
                 Instant.now().getEpochSecond() + CACHE_TTL_SEC, false);
         String addrLower = address.toLowerCase(Locale.ROOT);
@@ -409,35 +364,12 @@ public class CosmoCollectionService {
      */
     private Cached loadProgressive(String nickname) {
         boolean useBase = baseHoldings != null && baseHoldings.enabled();
-        CachedUser hint = knownUser(nickname);
-        CompletableFuture<JsonNode> hintedHoldings = null;
-        if (!useBase && hint != null && isAddress(hint.address())) {
-            hintedHoldings = CompletableFuture.supplyAsync(
-                    () -> fetchOwnedPage(hint.address().toLowerCase(Locale.ROOT), null));
-        }
-        JsonNode profile;
-        try {
-            profile = cosmo.get().uri("/bff/v3/users/by-nickname/{nickname}", nickname)
-                    .retrieve().body(JsonNode.class);
-        } catch (RestClientResponseException ex) {
-            if (hintedHoldings != null) hintedHoldings.cancel(true);
-            if (ex.getStatusCode().value() != 404) throw ex;
-            return missing(nickname);
-        }
-        String address = profile == null ? "" : profile.path("address").asText("");
-        if (address.isBlank()) {
-            if (hintedHoldings != null) hintedHoldings.cancel(true);
-            return missing(nickname);
-        }
-        if (!isAddress(address)) throw new IllegalStateException("잘못된 계정 응답입니다.");
-
-        String resolvedNick = profile.path("nickname").asText(nickname);
-        String image = profile.path("profileImageUrl").asText("");
+        var user = userCache.resolveAccount(nickname).orElse(null);
+        if (user == null) return missing(nickname);
+        String resolvedNick = user.nickname();
+        String address = user.address();
+        String image = user.profileImageUrl();
         String addrLower = address.toLowerCase(Locale.ROOT);
-        rememberUser(resolvedNick, address, image);
-        if (userCache != null) {
-            userCache.remember(address, resolvedNick, image);
-        }
         if (useBase) {
             CardBuffer cards = new CardBuffer();
             cards.appendAll(baseHoldings.loadHoldings(addrLower));
@@ -448,7 +380,7 @@ public class CosmoCollectionService {
         Set<String> seenCursors = ConcurrentHashMap.newKeySet();
         CardBuffer cards = new CardBuffer();
 
-        JsonNode first = firstOwnedPage(addrLower, hint, hintedHoldings);
+        JsonNode first = fetchOwnedPage(addrLower, null);
         appendObjekts(first, cards, seenTokens);
         JsonNode nextCursor = first.get("nextCursor");
         boolean hasMore = nextCursor != null && !nextCursor.isNull()
@@ -494,24 +426,6 @@ public class CosmoCollectionService {
         }
     }
 
-    private JsonNode firstOwnedPage(String address, CachedUser hint, CompletableFuture<JsonNode> hintedHoldings) {
-        if (hintedHoldings != null && hint != null && hint.address().equalsIgnoreCase(address)) {
-            try {
-                return hintedHoldings.join();
-            } catch (CompletionException ex) {
-                RuntimeException cause = unwrap(ex);
-                if (cause instanceof RestClientResponseException rest && rest.getStatusCode().value() == 404) {
-                    throw cause;
-                }
-            } catch (RuntimeException ignored) {
-                // 힌트 주소로 받은 응답이 실패하면 COSMO 주소로 다시 조회한다.
-            }
-        } else if (hintedHoldings != null) {
-            hintedHoldings.cancel(true);
-        }
-        return fetchOwnedPage(address, null);
-    }
-
     private JsonNode fetchOwnedPage(String address, JsonNode cursor) {
         JsonNode response = index.get().uri(builder -> {
             builder.path("/objekts/owned-by/{address}");
@@ -536,113 +450,10 @@ public class CosmoCollectionService {
         }
     }
 
-    /**
-     * COSMO {@code /bff/v3/users/search} requires a logged-in token, so related Cosmo IDs
-     * are read from the public objekt.top user index instead.
-     */
-    private List<String> searchCosmoNicknames(String prefix, int cap) {
-        if (prefix.contains("/") || prefix.contains(" ")) return List.of();
-        long now = Instant.now().getEpochSecond();
-        nicknameSearchCache.entrySet().removeIf(entry -> entry.getValue().expiresAt <= now);
-        String key = prefix.toLowerCase(Locale.ROOT);
-        CachedNames cached = nicknameSearchCache.get(key);
-        if (cached != null && cached.expiresAt > now) return cached.names;
-        if (userCache != null) {
-            try {
-                List<CosmoUserCacheService.CachedUser> found = userCache.searchCosmoOfficial(prefix, cap);
-                List<String> names = new ArrayList<>(found.size());
-                boolean exactPrefetch = false;
-                for (CosmoUserCacheService.CachedUser user : found) {
-                    names.add(user.nickname());
-                    rememberUser(user.nickname(), user.address(), user.profileImageUrl());
-                    if (!exactPrefetch && user.nickname().equalsIgnoreCase(prefix) && isAddress(user.address())) {
-                        exactPrefetch = true;
-                        prefetch(user.nickname());
-                    }
-                }
-                nicknameSearchCache.put(key, new CachedNames(List.copyOf(names), now + 20));
-                return names;
-            } catch (RuntimeException ignored) {
-                return List.of();
-            }
-        }
-        try {
-            JsonNode node = index.get()
-                    .uri(builder -> builder.path("/users/search")
-                            .queryParam("query", prefix)
-                            .queryParam("skip", 0)
-                            .queryParam("take", cap)
-                            .build())
-                    .retrieve()
-                    .body(JsonNode.class);
-            List<IndexedUser> found = usersFromSearch(node, cap);
-            List<String> names = new ArrayList<>(found.size());
-            boolean exactPrefetch = false;
-            for (IndexedUser user : found) {
-                names.add(user.nickname());
-                rememberUser(user.nickname(), user.address(), user.image());
-                if (!exactPrefetch && user.nickname().equalsIgnoreCase(prefix) && isAddress(user.address())) {
-                    exactPrefetch = true;
-                    prefetch(user.nickname());
-                }
-            }
-            nicknameSearchCache.put(key, new CachedNames(List.copyOf(names), now + 20));
-            return names;
-        } catch (RuntimeException ignored) {
-            return List.of();
-        }
-    }
-
-    private void prefetch(String nickname) {
-        loadExecutor.execute(() -> {
-            try {
-                resolve(nickname);
-            } catch (RuntimeException ignored) {
-                // 검색 제출 전에 데우기만 한다. 실패는 실제 검색에서 다시 처리한다.
-            }
-        });
-    }
-
-    private void rememberUser(String nickname, String address, String image) {
-        String name = nickname == null ? "" : nickname.trim();
-        if (name.isBlank() || name.length() > 40 || name.contains("/") || name.contains(" ")) return;
-        userHints.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= Instant.now().getEpochSecond());
-        userHints.put(name.toLowerCase(Locale.ROOT), new CachedUser(
-                name,
-                address == null ? "" : address.trim(),
-                image == null ? "" : image.trim(),
-                Instant.now().getEpochSecond() + USER_HINT_TTL_SEC));
-    }
-
-    private CachedUser knownUser(String nickname) {
-        if (nickname == null || nickname.isBlank()) return null;
-        long now = Instant.now().getEpochSecond();
-        userHints.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= now);
-        CachedUser hint = userHints.get(nickname.trim().toLowerCase(Locale.ROOT));
-        return hint == null || hint.expiresAt() <= now ? null : hint;
-    }
-
-    private static boolean isAddress(String address) {
-        return address != null && address.matches("0x[0-9a-fA-F]{40}");
-    }
-
     private static RuntimeException unwrap(CompletionException ex) {
         Throwable cause = ex.getCause();
         if (cause instanceof RuntimeException runtime) return runtime;
         return ex;
-    }
-
-    private static List<IndexedUser> usersFromSearch(JsonNode root, int cap) {
-        JsonNode results = root == null ? null : root.path("results");
-        if (results == null || !results.isArray()) return List.of();
-        List<IndexedUser> users = new ArrayList<>();
-        for (JsonNode user : results) {
-            String name = user.path("nickname").asText("").trim();
-            if (name.isBlank() || name.length() > 40 || name.contains("/") || name.contains(" ")) continue;
-            users.add(new IndexedUser(name, user.path("address").asText(""), user.path("profileImageUrl").asText("")));
-            if (users.size() >= cap) break;
-        }
-        return users;
     }
 
     private static Cached missing(String nickname) {
@@ -785,7 +596,4 @@ public class CosmoCollectionService {
         }
     }
 
-    private record CachedNames(List<String> names, long expiresAt) {}
-    private record CachedUser(String nickname, String address, String image, long expiresAt) {}
-    private record IndexedUser(String nickname, String address, String image) {}
 }

@@ -87,6 +87,7 @@
   }
 
   async function suggest(query, step = 0) {
+    if (/^0x/i.test(query)) return;
     suggestions?.abort();
     const request = new AbortController();
     suggestions = request;
@@ -155,10 +156,10 @@
     dismiss();
     dismissed = false;
     const query = input.value.trim();
-    if (query && query.length < MIN_QUERY) return;
+    if (/^0x/i.test(query) || (query && query.length < MIN_QUERY)) return;
     timer = setTimeout(() => {
       if (query && !dismissed && dropdown.hidden) suggest(query);
-      searchCollection(query);
+      if (!query) searchCollection(query);
     }, DEBOUNCE_MS);
   }
 
@@ -197,7 +198,7 @@
       const step = event.key === 'ArrowDown' ? 1 : -1;
       if (dropdown.hidden) {
         const query = input.value.trim();
-        if (query.length < MIN_QUERY) return;
+        if (query.length < MIN_QUERY || /^0x/i.test(query)) return;
         event.preventDefault();
         dismissed = false;
         suggest(query, step);

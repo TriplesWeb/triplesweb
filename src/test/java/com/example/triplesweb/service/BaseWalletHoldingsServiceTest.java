@@ -77,7 +77,8 @@ class BaseWalletHoldingsServiceTest {
         var resolver = new ObjektSerialResolver(jdbc);
         var tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
         service = new BaseWalletHoldingsService(jdbc, tx, resolver, true, url, "0xfff1b07ea8439d571c35dd36e942c66e3f63f56c",
-                100L, 600L, 10000L, url);
+                100L, 600L, 10000L, new ObjektMetadataService(new CosmoPublicApi(new com.fasterxml.jackson.databind.ObjectMapper(), url, true, 0),
+                new com.fasterxml.jackson.databind.ObjectMapper(), "", "", ""));
     }
 
     @AfterEach

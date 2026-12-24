@@ -65,13 +65,21 @@ class SiteSearchServiceTest {
         when(units.listVisible()).thenReturn(List.of());
         when(chemistry.findAll()).thenReturn(List.of());
         when(objekts.findCollections("triples")).thenReturn(List.of());
-        when(gravity.hasCosmoToken()).thenReturn(false);
         when(archives.searchLatestByType(eq(MediaType.IMAGE), anyString(), eq(8))).thenReturn(List.of());
         when(archives.searchLatestByType(eq(MediaType.VIDEO), anyString(), eq(8))).thenReturn(List.of());
         when(events.listGroupedBySection()).thenReturn(List.of());
         when(shop.listCards()).thenReturn(List.of());
         when(schedules.findAll()).thenReturn(List.of());
         when(articles.searchByCategory(anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of());
+    }
+
+    @Test
+    void findsGravityInBundledArchive() throws Exception {
+        var archive = new GravityService(new com.fasterxml.jackson.databind.ObjectMapper());
+        var realSearch = new SiteSearchService(artists, albums, units, chemistry, objekts, archive,
+                articles, archives, media, events, shop, schedules);
+        assertThat(tab(realSearch.search("Vancouver Encore Gravity", "cosmo"), "cosmo").getHits())
+                .extracting(SiteSearchService.Hit::getHref).contains("/cosmo/gravity/257");
     }
 
     @Test
@@ -131,7 +139,6 @@ class SiteSearchServiceTest {
                 "collectionId", "Cream02 HaYeon 323",
                 "slug", "hayeon-cc323"
         )));
-        when(gravity.hasCosmoToken()).thenReturn(true);
         when(gravity.fetchGravityList("tripleS")).thenThrow(new IllegalStateException("no token"));
 
         SiteSearchService.Page page = search.search("cc323", "cosmo");

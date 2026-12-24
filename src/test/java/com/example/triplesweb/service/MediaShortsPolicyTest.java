@@ -157,16 +157,61 @@ class MediaShortsPolicyTest {
     void onlyGroupMarksAreOptionalForOfficialUploads() {
         var policy = policy(mock(YoutubeDataApiClient.class));
         Set<String> members = Set.of("서아");
-        for (String title : List.of("서아 직캠", "서아 팬캠", "서아 비공식", "서아 루머", "서아 @IVEofficial", "챌린지")) {
+        for (String title : List.of("서아 직캠", "서아 팬캠", "서아 비공식", "서아 루머", "서아 @IVEofficial")) {
             assertThat(policy.admit(video("id", "official", title, ""), true, Set.of("id"), members, Set.of(), Set.of()))
                     .as(title).isNotEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         }
+        assertThat(policy.admit(video("id", "official", "챌린지", ""), true, Set.of("id"), members, Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         assertThat(policy.admit(video("joint", "channel", "tripleS와 IVE 합동 무대", "#트리플에스"),
                 false, Set.of(), members, Set.of(), Set.of())).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         assertThat(policy.admit(video("fan", "official", "Fan Meeting", ""),
                 false, Set.of(), members, Set.of(), Set.of())).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
         assertThat(MediaShortsPolicy.hasBothGroupMarks("#트리플에스", "#triples")).isFalse();
         assertThat(MediaShortsPolicy.hasBothGroupMarks("트리플에스", "#tripleS")).isTrue();
+    }
+
+    @Test
+    void appliesChannelSpecificExceptionsToNewUploads() {
+        var policy = policy(mock(YoutubeDataApiClient.class));
+        String hayeon = MediaSubsection.HAYEON_CHANNEL;
+        String chaeyeon = MediaSubsection.CHAEYEON_CHANNEL;
+        String mbc = MediaSubsection.MUSIC_CORE_CHANNEL;
+        String m2 = "configured-m2";
+        String reviewed = "UCKNZsAeQXpvI-Mpoc0ZKhsA";
+        String marks = "#트리플에스 #tripleS";
+        var audience = new ChannelAudience(20_000, "");
+        var cases = List.of(
+                video("CoXlsuSL2O4", "official", "Christmas with 카코마린🎅", ""),
+                video("zl6s32aKSuU", "official", "once bitten, twice shy ฅ^•ﻌ•^ฅ", ""),
+                video("hayeon", hayeon, "난 여기서 이런 선택을 해버려",
+                        "🪄여러분의 반짝임을 수거할게요 🪄 #트리플에스 #tripleS #정하연 #아이돌 #idol #마법소녀 #마법소녀정하연"),
+                video("hayeon-no-member", hayeon, "난 여기서 이런 선택을 해버려", marks),
+                video("-oBKb1OcG70", m2, "'Baby Flower' Carol Remix - tripleS(트리플에스) | 릴레이댄스", ""),
+                video("3R_KICqYctw", mbc, "[쇼! 음악중심] 트리플에스는 아련발라드도 잘합니다 #tripleS_Aura #트리플에스 #tripleS #shorts", ""));
+        for (var candidate : cases) {
+            assertThat(policy.autoDecision(candidate, audience, true, true, false, Set.of(), Set.of(m2), Set.of()))
+                    .as(candidate.id()).isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        }
+
+        assertThat(policy.admit(video("brian", hayeon, "회사원 브라이언", ""), true, Set.of(), Set.of(), Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED);
+        assertThat(policy.admit(video("reviewed", reviewed, "챌린지", marks), true, Set.of(), Set.of(), Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.MEMBER_REQUIRED);
+        assertThat(policy.admit(video("mbc-single", mbc, "트리플에스 챌린지", ""), true, Set.of(), Set.of(), Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.GROUP_TAG_REQUIRED);
+        assertThat(policy.admit(video("official-fancam", "official", "서아 직캠", ""), true, Set.of(), Set.of(), Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.FANCAM_CHANNEL);
+
+        assertThat(policy.autoDecision(video("_7stSons8gQ", chaeyeon,
+                "[ENG] 나랑 크리스마스에 데이트 할래요?", "크리스마스 기념 김채연의 첫 소개팅🎄"),
+                null, false, false, false, Set.of(), Set.of(), Set.of()))
+                .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        for (boolean shorts : List.of(true, false)) {
+            assertThat(policy.autoDecision(video("chaeContent", chaeyeon, "김채연 브이로그", "팬캠 논란"),
+                    null, shorts, shorts, false, Set.of(), Set.of(), Set.of()))
+                    .isEqualTo(MediaShortsPolicy.Decision.ACCEPTED);
+        }
     }
 
     private static MediaShortsPolicy policy(YoutubeDataApiClient youtube) {

@@ -5,45 +5,28 @@ import com.example.triplesweb.util.MemberPortraitOptions;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
-import java.net.http.HttpClient;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
 /** Page-scoped public account history. Resolves identity without loading the account's holdings. */
 @Service
 public class ObjektTransferService {
-    private static final long IDENTITY_TTL_NANOS = Duration.ofSeconds(30).toNanos();
-    private static final int IDENTITY_CACHE_SIZE = 256;
-
-    private final Map<String, Identity> identities = new LinkedHashMap<>(16, 0.75f, true);
     private final ObjektIndexClient index;
-    private final RestClient cosmo;
+    private final CosmoUserCacheService userCache;
     private final ArtistSnapshotService artistSnapshot;
     private final BaseObjektTransfers base;
     private final boolean legacyIndexEnabled;
 
-    public ObjektTransferService(ObjektIndexClient index, ArtistSnapshotService artistSnapshot, BaseObjektTransfers base,
-            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl) {
-        this(index, artistSnapshot, base, cosmoUrl, true);
-    }
-
     @Autowired
     public ObjektTransferService(ObjektIndexClient index, ArtistSnapshotService artistSnapshot, BaseObjektTransfers base,
-            @Value("${gravity.cosmo-api-base-url:https://api.cosmo.fans}") String cosmoUrl,
+            CosmoUserCacheService userCache,
             @Value("${objekt.legacy-index.enabled:false}") boolean legacyIndexEnabled) {
         this.index = index;
         this.base = base;
         this.artistSnapshot = artistSnapshot;
         this.legacyIndexEnabled = legacyIndexEnabled;
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(3)).build());
-        factory.setReadTimeout(Duration.ofSeconds(6));
-        cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(factory).build();
+        this.userCache = userCache;
     }
 
     public boolean baseEnabled() {
@@ -55,8 +38,7 @@ public class ObjektTransferService {
     }
 
     public Map<String, Object> account(String nickname, String timestamp, String id, boolean useBase) {
-        if (nickname == null || nickname.isBlank() || nickname.length() > 40
-                || nickname.chars().anyMatch(Character::isWhitespace) || nickname.contains("/"))
+        if (!CosmoUserCacheService.validAccountQuery(nickname))
             throw new IllegalArgumentException("닉네임을 올바르게 입력해 주세요.");
         if (timestamp.isBlank() != id.isBlank() || id.length() > 200)
             throw new IllegalArgumentException("다음 페이지 정보가 올바르지 않습니다.");
@@ -72,7 +54,11 @@ public class ObjektTransferService {
             if (legacyIndexEnabled && index.accountHistory(address, "", "").path("hide").asBoolean()) {
                 return Map.of("status", "hidden");
             }
-            return base.account(address.toLowerCase(Locale.ROOT), id);
+            Map<String, Object> result = base.account(address.toLowerCase(Locale.ROOT), id);
+            if (!CosmoUserCacheService.walletAddress(nickname)) return result;
+            var walletResult = new LinkedHashMap<>(result);
+            walletResult.put("displayName", userCache.walletDisplayName(address));
+            return walletResult;
         }
         if (!legacyIndexEnabled) {
             // 운영 검증 후 삭제 예정: 레거시 objekt.top 계정 전송 내역 조회 격리
@@ -122,34 +108,14 @@ public class ObjektTransferService {
             result.put("cursorTimestamp", nextTime); result.put("cursorId", nextId);
         }
         result.put("hasNext", more);
+        if (CosmoUserCacheService.walletAddress(nickname)) result.put("displayName", userCache.walletDisplayName(address));
         return result;
     }
 
     private String addressFor(String nickname) {
-        synchronized (identities) {
-            Identity cached = identities.get(nickname);
-            if (cached != null && System.nanoTime() - cached.loadedAt() < IDENTITY_TTL_NANOS) {
-                return cached.address();
-            }
-        }
-
-        JsonNode profile;
-        try {
-            profile = cosmo.get().uri("/bff/v3/users/by-nickname/{nickname}", nickname).retrieve().body(JsonNode.class);
-        } catch (RestClientResponseException e) {
-            if (e.getStatusCode().value() == 404) return null;
-            throw e;
-        }
-        String address = profile == null ? "" : profile.path("address").asText("");
-        if (!address.matches("0x[0-9a-fA-F]{40}")) throw new IllegalStateException("계정을 확인하지 못했습니다.");
-        synchronized (identities) {
-            identities.put(nickname, new Identity(address, System.nanoTime()));
-            if (identities.size() > IDENTITY_CACHE_SIZE) identities.remove(identities.keySet().iterator().next());
-        }
-        return address;
+        return userCache.resolveAccount(nickname)
+                .map(CosmoUserCacheService.CachedUser::address).orElse(null);
     }
-
-    private record Identity(String address, long loadedAt) {}
 
     private static String safeImage(JsonNode node) {
         String value = node.asText("");

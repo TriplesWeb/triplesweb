@@ -26,7 +26,7 @@
         item.addEventListener('click',()=>{select.value=option.value; select.dispatchEvent(new Event('change',{bubbles:true})); close(); button.focus();});
         menu.append(item);
       });
-      label.textContent=select.selectedOptions[0]?.textContent || '전체'; root.classList.toggle('is-filtered',Boolean(select.value));
+      label.textContent=select.selectedOptions[0]?.textContent || '전체'; root.classList.toggle('is-filtered', select.value !== (select.dataset.dropdownDefault ?? ''));
     }
     function open(focus) {
       widgets.forEach(other=>other.close()); sync(); menu.hidden=false; button.setAttribute('aria-expanded','true');

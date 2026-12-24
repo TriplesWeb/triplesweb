@@ -183,6 +183,25 @@ class ObjektDescriptionEditorTest {
         assertTrue(members.stream().anyMatch(row -> "yubin".equals(row.get("token")) && Boolean.TRUE.equals(row.get("selected"))));
     }
 
+    @Test
+    void saveKeepsExistingBehaviorAndReleasesTheWriteLockAfterFailure() {
+        Map<String, Object> seo = card("SeoYeon", "323");
+        Map<String, Object> yu = card("YuBin", "323");
+        ObjektDescriptionEditor editor = editor(List.of(seo, yu));
+        editor.save(seo, "공통", "group");
+        assertEquals("공통", stored.get(ObjektDescriptionKeys.groupKey("Cream02", "323")).getDescription());
+        try {
+            editor.save(null, "실패", "group");
+        } catch (RuntimeException ignored) {
+        }
+        var lock = (java.util.concurrent.locks.ReentrantLock) org.springframework.test.util.ReflectionTestUtils
+                .getField(editor, "writesLock");
+        assertFalse(lock.isLocked());
+        editor.save(seo, "다시 공통", "group");
+        assertEquals("다시 공통", stored.get(ObjektDescriptionKeys.groupKey("Cream02", "323")).getDescription());
+        assertFalse(ObjektDescriptionKeys.memberSpecific("Cream02", "323"));
+    }
+
     private ObjektDescriptionEditor editor(List<Map<String, Object>> catalog) {
         return editor(catalog, mock(ObjektService.class));
     }

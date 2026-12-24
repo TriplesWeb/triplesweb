@@ -142,10 +142,15 @@
     empty.hidden = true; status.textContent = append ? '이전 전송 내역을 불러오는 중…' : '전송 내역을 불러오는 중…';
     try {
       const query = new URLSearchParams({nickname});
-      if (isBase) query.set('chain', 'base');
+      if (root.dataset.chain) query.set('chain', root.dataset.chain);
       if (append && next) { query.set('cursorTimestamp', next.timestamp); query.set('cursorId', next.id); }
       const response = await fetch(`${root.dataset.url}?${query}`, {headers: {Accept: 'application/json'}, credentials: 'same-origin', cache: 'no-store'});
-      const data = await response.json(); if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.message === 'string' ? data.message : '');
+      if (typeof data.displayName === 'string' && data.displayName) {
+        $('[data-account-title]').textContent = data.displayName;
+        $('[data-account-initial]').textContent = Array.from(data.displayName)[0].toUpperCase();
+      }
       if (['hidden', 'not_found'].includes(data.status)) {
         state = data.status; rows = []; next = null; render();
         status.textContent = data.status === 'hidden' ? '이 계정의 전송 내역은 현재 제공되지 않습니다.' : '계정 또는 전송 내역을 찾지 못했습니다.';
@@ -179,9 +184,9 @@
         coverage.textContent = `수집 시작 블록 ${data.startBlock.toLocaleString('ko-KR')}.`;
       }
       next = following; state = 'available';
-    } catch {
+    } catch (error) {
       state = 'error'; retry.hidden = false;
-      status.textContent = append ? '이전 내역을 불러오지 못했습니다. 표시된 내역은 유지됩니다. 다시 시도해 주세요.' : '전송 내역을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+      status.textContent = append ? '이전 내역을 불러오지 못했습니다. 표시된 내역은 유지됩니다. 다시 시도해 주세요.' : (error.message || '전송 내역을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       loading = false; more.disabled = false; more.hidden = !next || state === 'hidden' || state === 'not_found';
       $('[data-loading]').hidden = true; root.removeAttribute('aria-busy');
@@ -197,8 +202,9 @@
   ['[data-season]', '[data-class]', '[data-action]'].forEach(selector => $(selector).addEventListener('change', render));
   more.addEventListener('click', () => load(true)); retry.addEventListener('click', () => load(failedAppend));
   if (nickname) {
-    $('[data-account-title]').textContent = nickname;
-    $('[data-account-initial]').textContent = Array.from(nickname)[0].toUpperCase();
+    const displayName = /^0x[0-9a-f]{40}$/i.test(nickname) ? nickname.slice(0, 6) + '…' + nickname.slice(-4) : nickname;
+    $('[data-account-title]').textContent = displayName;
+    $('[data-account-initial]').textContent = Array.from(displayName)[0].toUpperCase();
     const profileUrl = `/cosmo/profiles/${encodeURIComponent(nickname)}`;
     for (const [selector, tab] of [['[data-profile-overview]', 'overview'], ['[data-profile-members]', 'members']]) {
       const link = $(selector); link.href = `${profileUrl}?tab=${tab}`; link.hidden = false;

@@ -1602,6 +1602,22 @@ async function verifySocialMedia(browser, artifactDir) {
       if (url.pathname === videoUrl && clip) return route.fulfill({ contentType: 'video/webm', body: clip });
       if (url.pathname === coverUrl) return route.fulfill({ contentType: 'image/png',
         body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2foAAAAASUVORK5CYII=', 'base64') });
+      if (url.pathname === '/js/media-social-player.js') {
+        return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: read('js/media-social-player.js') });
+      }
+      if (url.pathname.startsWith('/media/official/tt:')) {
+        const detail = fs.readFileSync(path.join(staticRoot, '../templates/archive/media_detail.mustache'), 'utf8');
+        const socialMarkup = detail.match(/<div class="media-detail-short media-social-player" data-social-detail>[\s\S]*?<\/div>/)[0]
+          .replace(/\{\{#videoUrl\}\}([\s\S]*?)\{\{\/videoUrl\}\}/, '$1')
+          .replace(/\{\{#sourceUrl\}\}[\s\S]*?\{\{\/sourceUrl\}\}/, '')
+          .replaceAll('{{coverUrl}}', coverUrl)
+          .replaceAll('{{videoUrl}}', videoUrl);
+        return route.fulfill({
+          contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><html lang="ko"><head><meta charset="utf-8"></head><body>' +
+            socialMarkup + '<script src="/js/media-social-player.js" defer></script></body></html>'
+        });
+      }
       if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
       if (url.pathname.endsWith('/pick-catalog')) return route.fulfill({ json: [...videos, ...rows] });
       if (request.method() === 'POST') {
@@ -1665,6 +1681,19 @@ async function verifySocialMedia(browser, artifactDir) {
     assert.equal(await localVideo.getAttribute('src'), videoUrl);
     assert.equal(await localVideo.getAttribute('poster'), coverUrl);
     assert.equal(await localVideo.evaluate(video => video.paused), true);
+    assert.deepEqual(
+      await localVideo.evaluate(video => ({ volume: video.volume, muted: video.muted })),
+      { volume: 0.2, muted: false }
+    );
+    await localVideo.evaluate(async video => {
+      video.volume = 0.65;
+      await video.play();
+      video.pause();
+    });
+    assert.deepEqual(
+      await localVideo.evaluate(video => ({ volume: video.volume, muted: video.muted })),
+      { volume: 0.65, muted: false }
+    );
     assert.equal(await player.locator('#ytPlayer').isVisible(), false);
     assert.equal(await player.getByRole('link', { name: 'TikTok에서 원본 보기' }).getAttribute('href'), tiktok.sourceUrl);
     await player.screenshot({ path: path.join(artifactDir, 'social-player-mobile.png') });
@@ -1680,6 +1709,11 @@ async function verifySocialMedia(browser, artifactDir) {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await card.click();
+    await localVideo.waitFor();
+    assert.deepEqual(
+      await localVideo.evaluate(video => ({ volume: video.volume, muted: video.muted })),
+      { volume: 0.2, muted: false }
+    );
     await player.locator('#ytModalEdit').click();
     const edit = page.locator('#mediaEditForm');
     assert.equal(await edit.locator('#mediaEditTab').isEnabled(), true);
@@ -1816,6 +1850,24 @@ async function verifySocialMedia(browser, artifactDir) {
     await page.locator('#mediaSocialOpen').click();
     assert.equal(await subField.isVisible(), false);
     assert.equal(await social.evaluate(form => new FormData(form).has('subsection')), false);
+    for (const detailId of ['tt:a123456', 'tt:next']) {
+      await page.goto('https://social-media.test/media/official/' + detailId);
+      const detailVideo = page.locator('[data-social-detail] video');
+      await detailVideo.waitFor();
+      assert.deepEqual(
+        await detailVideo.evaluate(video => ({ volume: video.volume, muted: video.muted })),
+        { volume: 0.2, muted: false }
+      );
+      await detailVideo.evaluate(async video => {
+        video.volume = 0.65;
+        await video.play();
+        video.pause();
+      });
+      assert.deepEqual(
+        await detailVideo.evaluate(video => ({ volume: video.volume, muted: video.muted })),
+        { volume: 0.65, muted: false }
+      );
+    }
     assert.deepEqual(youtubeRequests, []);
   } finally {
     await page.close();
