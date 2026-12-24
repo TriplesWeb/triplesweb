@@ -2,6 +2,10 @@
 
 그래비티 화면·상세·사이트 검색은 앱에 포함된 `src/main/resources/data/gravity-archive.json`을 읽는다. 보관 자료에는 tripleS 그래비티 132건과 투표 138건이 있다. 목록 상태는 각 행의 시작·종료 시각으로 계산한다.
 
-`/cosmo/gravity`에서 목록을 열고 `/cosmo/gravity/{id}?pollId={pollId}`에서 투표를 선택한다. 읽기 API는 `/api/cosmo/gravity` 및 기존 별칭 `/api/gravity`의 목록, `/{id}`, `/polls/{id}`를 제공한다. 자료에 없는 ID는 404, `artms`와 `idntt`는 410, 알 수 없는 아티스트는 400이다.
+`/cosmo/gravity`는 유형(`type`), 한국 시간 기준 시작 연도(`year`), 진행 상태(`status`), 정렬(`sort`), 검색어(`q`)를 주소에 저장한다. 검색은 제목·설명·후보와 단어 단위로 일치하는 한글 멤버 이름(커플 후보 포함) 등을 대상으로 하며, 순서와 관계없이 검색어의 모든 단어를 포함한 항목을 찾는다.
+
+`/cosmo/gravity?view=stats`에서 전체 통계를 보고 `year=2025`처럼 시작 연도를 지정할 수 있다. COMO 합계는 그래비티별 공식 총합을 더한다. 평균은 사용량이 양수인 그래비티의 평균이다. 멤버 통계는 단독 후보 이름을 기준으로 집계하며, 조합 투표의 COMO는 자리별로 더하고 후보 횟수는 투표당 한 번 셈한다. 접전 순위는 단일 투표의 공개 후보 COMO 합으로 득표율을 계산한다.
+
+`/cosmo/gravity/{id}?pollId={pollId}`에서 투표를 선택한다. 상세에서는 공개 후보에게 사용된 COMO의 합을 득표율의 분모로 쓰며, 조합 투표는 자리(slot)별로 계산해 공식 총합과 다른 자리에만 기준 안내를 표시한다. 읽기 API는 `/api/cosmo/gravity` 및 기존 별칭 `/api/gravity`의 목록, `/{id}`, `/polls/{id}`를 제공한다. 자료에 없는 ID는 404, `artms`와 `idntt`는 410, 알 수 없는 아티스트는 400이다.
 
 기존 계정 연결 주소 `/cosmo/gravity/connect`는 목록으로 이동한다. 사이트 관리자는 공용 관리자 로그인과 세션을 사용한다.

@@ -28,12 +28,12 @@ class GravityServiceTest {
         assertThat(service.toMap(service.fetchPollDetails(275)))
                 .containsEntry("gravityId", 234L).containsEntry("artistId", "tripleS");
         var listModel = new ExtendedModelMap();
-        assertThat(new GravityController(service).gravity("tripleS", listModel)).isEqualTo("cosmo/gravity");
-        assertThat(listModel.get("gravityCount")).isEqualTo(132);
+        assertThat(new GravityController(service).gravity("tripleS", "", "", listModel)).isEqualTo("cosmo/gravity");
+        assertThat(listModel.get("gravityCount")).isEqualTo("132");
         var detailModel = new ExtendedModelMap();
         assertThat(new CosmoGravityDetailController(service).detail(234, 275L, detailModel))
                 .isEqualTo("cosmo/gravity-detail");
-        assertThat(detailModel.get("hasOfficialResults")).isEqualTo(false);
+        assertThat(detailModel.get("hasResults")).isEqualTo(false);
 
         var mvc = MockMvcBuilders.standaloneSetup(new GravityApiController(service)).build();
         for (String path : new String[]{"/api/gravity", "/api/cosmo/gravity"}) {

@@ -1,0 +1,8 @@
+<li data-como="{{como}}" data-wins="{{wins}}" data-appearances="{{appearances}}">
+    <div class="ga-rank-line">
+        <span><strong class="ga-rank-name">{{name}}</strong> {{#koreanName}}<small>{{koreanName}}</small>{{/koreanName}}</span>
+        <strong class="ga-rank-value">{{value}} COMO</strong>
+    </div>
+    <p class="ga-muted">{{#member}}후보 {{appearances}}회{{/member}}{{^member}}{{appearances}}회 후보{{/member}} · 1위 {{wins}}회</p>
+    <div class="ga-bar" aria-hidden="true" data-tip="{{name}} · {{value}} COMO · 후보 {{appearances}}회 · 1위 {{wins}}회"><span style="width:{{width}}%"></span></div>
+</li>

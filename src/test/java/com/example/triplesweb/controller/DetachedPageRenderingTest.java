@@ -165,7 +165,8 @@ class DetachedPageRenderingTest {
         renders("/media/archive/" + videoId + "/related", "렌더링 아카이브", "영상 1", "data-archive-open");
         mvc.perform(get("/media/archive/" + videoId + "/edit-card")).andExpect(status().isForbidden());
         renders("/schedule?date=" + scheduleDate, "렌더링 일정", "렌더링 멤버");
-        renders("/cosmo/gravity", "역대 그래비티");
+        renders("/cosmo/gravity", "<h1>그래비티</h1>");
+        renders("/cosmo/gravity?view=stats", "멤버별 순위");
         renders("/cosmo/objekts", "오브젝트");
         renders("/info/events", "렌더링 공연");
     }
