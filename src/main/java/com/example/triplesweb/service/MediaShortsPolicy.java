@@ -86,6 +86,15 @@ public class MediaShortsPolicy {
         return officialChannelId != null && !officialChannelId.isBlank() && officialChannelId.equals(channelId);
     }
 
+    static boolean contentChecksExemptChannel(String channelId) {
+        return MediaSubsection.CHAEYEON_CHANNEL.equals(channelId);
+    }
+
+    boolean passesGroupRequirement(ChannelVideo video) {
+        return officialChannel(video.channelId()) || contentChecksExemptChannel(video.channelId())
+                || hasBothGroupMarks(video.title(), video.description());
+    }
+
     static Decision audienceDecision(ChannelAudience audience) {
         if (audience == null || !audience.subscriberCountKnown()) return Decision.AUDIENCE_UNAVAILABLE;
         return audience.subscribers() > LOW_SUBSCRIBER_LIMIT ? Decision.ACCEPTED : Decision.LOW_SUBSCRIBERS;
@@ -104,7 +113,7 @@ public class MediaShortsPolicy {
         for (ChannelVideo video : videos) {
             if (video == null || video.id() == null) continue;
             Decision decision = admit(video, true, officialUploads, memberNames, allowedChannels, fancamChannels);
-            if (decision == Decision.ACCEPTED) channelsToCheck.put(video.id(), video.channelId());
+            if (decision == Decision.ACCEPTED && !contentChecksExemptChannel(video.channelId())) channelsToCheck.put(video.id(), video.channelId());
             else decisions.put(video.id(), decision);
         }
         if (channelsToCheck.isEmpty()) return decisions;
@@ -115,18 +124,20 @@ public class MediaShortsPolicy {
     }
 
     /**
-     * 상위 조건은 제목·설명에 트리플에스와 tripleS가 모두 있는 것이다.
-     * 해시태그(#트리플에스, #tripleS)와 본문 표기를 같이 본다.
-     * 공식 채널은 그 조건 없이 두고, 구독자 수 등 기존 조건은 호출하는 쪽에서 이어서 본다.
+     * 기본 조건은 제목·설명에 트리플에스와 tripleS가 모두 있고(해시태그·본문 표기 포함) 내용 차단에 걸리지 않는 것이다.
+     * 채널별 예외: 김채연 채널은 그룹 표기·내용·멤버명 검사를 면제해 라이브·예정과 제목 누락만 거절한다.
+     * 공식 채널은 두 그룹 표기와 쇼츠 멤버명을 면제하며, 정하연·방송·허용 채널은 쇼츠 지정 채널로 인정하고 쇼츠 멤버명을 면제한다.
+     * 그 밖의 검토된 발행 채널은 쇼츠에서 멤버명을 계속 요구한다. 구독자 수와 출처 조건은 호출하는 쪽에서 이어서 본다.
      */
     Decision admit(ChannelVideo video, boolean shorts, Set<String> officialUploads, Set<String> memberNames,
                    Set<String> allowedChannels, Set<String> fancamChannels) {
+        if (video != null && contentChecksExemptChannel(video.channelId())) return designatedDecision(video);
         if (video == null || video.liveOrUpcoming() || video.channelId() == null || video.channelId().isBlank()
                 || video.title() == null || video.title().isBlank() || video.description() == null) {
             return Decision.VIDEO_UNAVAILABLE;
         }
         boolean official = officialChannel(video.channelId());
-        if (!official && !hasBothGroupMarks(video.title(), video.description())) return Decision.GROUP_TAG_REQUIRED;
+        if (!passesGroupRequirement(video)) return Decision.GROUP_TAG_REQUIRED;
         String title = normalized(video.title());
         String description = normalized(video.description());
         String channel = normalized(video.channelTitle());
@@ -152,6 +163,8 @@ public class MediaShortsPolicy {
             return Decision.ACCEPTED;
         }
         if (!designated) return Decision.UNDESIGNATED_SHORT;
+        if (official || MediaSubsection.HAYEON_CHANNEL.equals(video.channelId())
+                || broadcastOrAllowedChannel(video.channelId(), allowedChannels)) return Decision.ACCEPTED;
         Set<String> names = memberNames == null ? Set.of() : memberNames;
         if (!hasMemberInTitle(title, names) && !hasMemberInTitle(description, names)) return Decision.MEMBER_REQUIRED;
         return Decision.ACCEPTED;
@@ -170,6 +183,7 @@ public class MediaShortsPolicy {
         if (video == null || video.liveOrUpcoming() || video.channelId() == null || video.channelId().isBlank()) {
             return Decision.VIDEO_UNAVAILABLE;
         }
+        if (contentChecksExemptChannel(video.channelId())) return designatedDecision(video);
         Decision counts = audienceDecision(audience);
         if (counts != Decision.ACCEPTED) return counts;
         Decision decision = admit(video, checkShort, Set.of(), members, allowed, fancam);
@@ -184,9 +198,12 @@ public class MediaShortsPolicy {
 
     boolean designatedShortChannel(String channelId, Set<String> allowedChannels) {
         if (channelId == null || channelId.isBlank()) return false;
-        if (officialChannel(channelId) || MediaHashtags.reviewedOriginalChannel(channelId)
-                || BROADCAST_CHANNELS.contains(channelId)) return true;
-        return allowedChannels != null && allowedChannels.contains(channelId);
+        return officialChannel(channelId) || MediaSubsection.HAYEON_CHANNEL.equals(channelId)
+                || broadcastOrAllowedChannel(channelId, allowedChannels) || MediaHashtags.reviewedOriginalChannel(channelId);
+    }
+
+    private static boolean broadcastOrAllowedChannel(String channelId, Set<String> allowedChannels) {
+        return BROADCAST_CHANNELS.contains(channelId) || (allowedChannels != null && allowedChannels.contains(channelId));
     }
 
     public static boolean hasBothGroupMarks(String title, String description) {

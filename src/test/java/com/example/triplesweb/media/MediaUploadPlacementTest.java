@@ -254,6 +254,19 @@ class MediaUploadPlacementTest {
                 .isEqualTo(Destination.of("e", "key-챌린지 품앗이"));
         assertThat(rules.place(new Upload("with aespa", "", "x", true, true, false, 1)))
                 .isEqualTo(Destination.of("e", "key-챌린지 품앗이"));
+        assertThat(rules.place(new Upload("once bitten, twice shy ฅ^•ﻌ•^ฅ", "", "x", true, true, false, 0)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        assertThat(rules.place(new Upload("my favorite vibe, see u soon", "peace and nature", "x", true, true, false, 0)))
+                .isEqualTo(Destination.of("e", "key-챌린지"));
+        for (var collab : List.of(
+                new Upload("with TWICE", "", "x", true, true, false, 1),
+                new Upload("once bitten, twice shy #twice", "", "x", true, true, false, 1),
+                new Upload("once bitten, twice shy", "#twice", "x", true, true, false, 1),
+                new Upload("with @twice", "", "x", true, true, false, 1),
+                new Upload("트와이스 챌린지", "", "x", true, true, false, 1))) {
+            assertThat(rules.place(collab)).as(collab.title() + " / " + collab.description())
+                    .isEqualTo(Destination.of("e", "key-챌린지 품앗이"));
+        }
         var shortClip = new Upload("음악중심 윤서연 #IVE", "", MediaSubsection.MUSIC_CORE_CHANNEL, false, true, false, 1);
         assertThat(rules.place(shortClip)).isEqualTo(Destination.of("e", "key-미리보기"));
         var restricted = new MediaUploadPlacement(List.of(tab("z", "쇼츠", "도우인 기타", "인스타 미리보기",

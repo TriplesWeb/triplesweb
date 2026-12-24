@@ -43,6 +43,12 @@ public final class MediaUploadPlacement {
     private static final Pattern MV_EXCLUSION = Pattern.compile(
             "(?i)teaser|티저|reaction|리액션|behind|비하인드|making|메이킹|dance\\s+practice|lyric|performance|퍼포먼스");
     private static final Pattern STAGE_NAME_BEHIND = Pattern.compile("예명\\s*비하인드");
+    /** 공식 쇼츠 품앗이 판정에서만 일반 소문자 영어 단어 오인식을 막는다. 대문자·해시태그·핸들·한글은 그대로 둔다. */
+    private static final Pattern LOWERCASE_COMMON_WORD = Pattern.compile(
+            "(?<![#@A-Za-z0-9_])(?:april|challenger|chaser|comma|cookie|crave|dignity|drop|episode|"
+                    + "fanatics|favorite|glam|god|ham|highway|in a minute|limelight|nature|noir|peace|"
+                    + "previous|puzzle|rendezvous|save|see u|speed|tan|target|tempest|treasure|twice|"
+                    + "unlock|vibe|violet|winner|wow|yours|zenith|zest)(?![A-Za-z0-9_가-힣])");
     private static final Pattern SPACE = Pattern.compile("\\s+");
     private static final Pattern NON_LABEL = Pattern.compile("[^a-z0-9가-힣]");
     private static final Pattern LABEL_TOKEN = Pattern.compile("[가-힣]{2,}|[a-z0-9]{2,}");
@@ -403,9 +409,14 @@ public final class MediaUploadPlacement {
     }
 
     private static boolean collaborationShort(String title, String description) {
-        if (OtherIdolNames.inTitle(title) || OtherIdolNames.inTitle(description)) return true;
+        if (OtherIdolNames.inTitle(stripLowercaseCommonWords(title))
+                || OtherIdolNames.inTitle(stripLowercaseCommonWords(description))) return true;
         String folded = fold(title) + fold(description);
         return folded.contains("님과함께");
+    }
+
+    private static String stripLowercaseCommonWords(String text) {
+        return text == null || text.isBlank() ? "" : LOWERCASE_COMMON_WORD.matcher(text).replaceAll(" ");
     }
 
     static String compact(String raw) {
