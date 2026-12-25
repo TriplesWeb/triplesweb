@@ -9,12 +9,14 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.*;
@@ -22,6 +24,43 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(OutputCaptureExtension.class)
 class ObjektMetadataServiceTest {
+    @Test
+    void keepsBatchSpacingSeparateFromScreenSingleRequests() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var mapper = new ObjectMapper();
+        var batches = new AtomicInteger();
+        var now = new AtomicLong();
+        server.createContext("/", exchange -> {
+            Object response;
+            if (exchange.getRequestMethod().equals("POST")) {
+                batches.incrementAndGet();
+                response = Map.of("nfts", List.of());
+            } else {
+                response = Map.of("raw", Map.of("metadata", card(7)));
+            }
+            byte[] body = mapper.writeValueAsBytes(response);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var service = new ObjektMetadataService(mock(CosmoPublicApi.class), mapper, "test-only-key",
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "0x" + "a".repeat(40), 0, now::get);
+            List<String> ids = List.of("1", "2", "3", "4", "5", "6");
+            assertThat(service.fetchCollectedBatch(ids)).isEmpty();
+            assertThatThrownBy(() -> service.fetchCollectedBatch(ids, Duration.ofMillis(500)))
+                    .isInstanceOf(CosmoPublicApi.Unavailable.class);
+            assertThat(service.fetch("7").path("name").asText()).isEqualTo("Card 7");
+            assertThat(batches).hasValue(1);
+            now.set(Duration.ofSeconds(1).toNanos());
+            assertThat(service.fetchBatch(ids)).isEmpty();
+            assertThat(batches).hasValue(2);
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     void batchesByTokenIdKeepsOriginalImageAndNeverFallsBackWithConfiguredKey(CapturedOutput output) throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -162,6 +201,110 @@ class ObjektMetadataServiceTest {
             release.countDown();
             server.stop(0);
             executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void pacedBatchHonorsDeadlineWhenSlowRequestTakesLoadLockAndAvoidsDuplicateRequests() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var mapper = new ObjectMapper();
+        var batchCalls = new AtomicInteger();
+        var slowStarted = new CountDownLatch(1);
+        var slowRelease = new CountDownLatch(1);
+        var now = new AtomicLong();
+        server.createContext("/", exchange -> {
+            Object response;
+            if (exchange.getRequestMethod().equals("POST")) {
+                int count = batchCalls.incrementAndGet();
+                var nfts = new java.util.ArrayList<Map<String, Object>>();
+                for (int id = 11; id <= 16; id++) {
+                    nfts.add(Map.of("tokenId", Integer.toString(id),
+                            "raw", Map.of("metadata", card(id))));
+                }
+                response = count == 1 ? Map.of("nfts", List.of()) : Map.of("nfts", nfts);
+            } else {
+                slowStarted.countDown();
+                try {
+                    slowRelease.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                response = Map.of("raw", Map.of("metadata", card(99)));
+            }
+            byte[] body = mapper.writeValueAsBytes(response);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        var executor = java.util.concurrent.Executors.newCachedThreadPool();
+        server.setExecutor(executor);
+        server.start();
+        try {
+            var service = new ObjektMetadataService(mock(CosmoPublicApi.class), mapper, "test-only-key",
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "0x" + "a".repeat(40), 0, now::get);
+            List<String> firstIds = List.of("1", "2", "3", "4", "5", "6");
+            List<String> secondIds = List.of("11", "12", "13", "14", "15", "16");
+            assertThat(service.fetchCollectedBatch(firstIds)).isEmpty();
+            // Leave 120ms of batch pacing remaining.
+            now.set(Duration.ofMillis(880).toNanos());
+
+            long startedAt = System.nanoTime();
+            var screenBatch = CompletableFuture.supplyAsync(
+                    () -> service.fetchBatch(secondIds, Duration.ofMillis(450), Duration.ofMillis(450)));
+            // Let screenBatch enter pacing (releasing loadLock), then let slow background grab loadLock.
+            Thread.sleep(30);
+            var slowBackground = CompletableFuture.supplyAsync(() -> service.fetchCollected("99"));
+            assertThat(slowStarted.await(2, TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> screenBatch.get(2, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(CosmoPublicApi.Unavailable.class);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+            assertThat(elapsedMs).isLessThan(1200);
+            assertThat(slowBackground.isDone()).isFalse();
+
+            slowRelease.countDown();
+            assertThat(slowBackground.get(2, TimeUnit.SECONDS).path("name").asText()).isEqualTo("Card 99");
+
+            // Two concurrent paced batch callers for the same tokens result in only one HTTP batch request.
+            now.set(Duration.ofMillis(920).toNanos());
+            var c1 = CompletableFuture.supplyAsync(() -> service.fetchBatch(secondIds));
+            var c2 = CompletableFuture.supplyAsync(() -> service.fetchBatch(secondIds));
+            Thread.sleep(30);
+            now.set(Duration.ofSeconds(1).toNanos());
+            assertThat(c1.get(2, TimeUnit.SECONDS)).hasSize(6);
+            assertThat(c2.get(2, TimeUnit.SECONDS)).hasSize(6);
+            assertThat(batchCalls).hasValue(2);
+        } finally {
+            slowRelease.countDown();
+            server.stop(0);
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shortenedBackgroundBudgetThrowsBudgetExceededWithoutSendingOrPausing() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var mapper = new ObjectMapper();
+        var calls = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            calls.incrementAndGet();
+            byte[] body = mapper.writeValueAsBytes(Map.of("nfts", List.of()));
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var service = new ObjektMetadataService(mock(CosmoPublicApi.class), mapper, "test-only-key",
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "0x" + "a".repeat(40), 0);
+            List<String> ids = List.of("1", "2", "3", "4", "5", "6");
+            assertThatThrownBy(() -> service.fetchCollectedBatch(ids, Duration.ofMillis(500)))
+                    .isInstanceOf(MetadataHttpGate.BudgetExceeded.class);
+            assertThat(calls).hasValue(0);
+            assertThat(service.fetchCollectedBatch(ids)).isEmpty();
+            assertThat(calls).hasValue(1);
+        } finally {
+            server.stop(0);
         }
     }
 

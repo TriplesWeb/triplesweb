@@ -15,6 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -221,6 +222,14 @@ public class ObjektService {
     }
 
     List<ObjektCatalog> fetchExternalCatalog() {
+        return fetchExternalCatalog(false);
+    }
+
+    List<ObjektCatalog> fetchExternalCatalogForAudit() {
+        return fetchExternalCatalog(true);
+    }
+
+    private List<ObjektCatalog> fetchExternalCatalog(boolean forAudit) {
         JsonNode response = restClient.get()
                 .uri(builder -> builder.path("/collections").queryParam("artist", "triples").build())
                 .header("Accept", "application/json")
@@ -229,12 +238,20 @@ public class ObjektService {
             throw new IllegalStateException("Objekt 카탈로그 응답 형식이 올바르지 않습니다.");
         }
         Map<String, ObjektCatalog> rows = new LinkedHashMap<>();
+        Set<String> duplicates = new LinkedHashSet<>();
         for (JsonNode node : response.path("collections")) {
             ObjektCatalogDto dto = ObjektCatalogDto.from(node);
-            if (dto.collectionId().isBlank() || rows.putIfAbsent(dto.collectionId(), dto.toEntity()) != null) {
+            String key = forAudit ? collectionNameKey(dto.collectionId()) : dto.collectionId();
+            if (key.isBlank()) {
+                if (forAudit) continue;
                 throw new IllegalStateException("Objekt 카탈로그에 누락 또는 중복 식별자가 있습니다.");
             }
+            if (rows.putIfAbsent(key, dto.toEntity()) != null) {
+                if (!forAudit) throw new IllegalStateException("Objekt 카탈로그에 누락 또는 중복 식별자가 있습니다.");
+                duplicates.add(key);
+            }
         }
+        duplicates.forEach(rows::remove);
         if (rows.isEmpty() && !cachedCollections.isEmpty()) {
             throw new IllegalStateException("Objekt 카탈로그 응답이 비어 있습니다.");
         }
@@ -246,7 +263,7 @@ public class ObjektService {
         List<ObjektCatalog> missing = new ArrayList<>();
         for (ObjektCatalog row : externalCatalog) {
             String image = row.getBackImage();
-            if (image == null || image.isBlank()) continue;
+            if (!isUsableCatalogBackImage(image)) continue;
             Map<String, Object> existing = findStoredByKey(row.getCollectionId());
             // Newly discovered chain rows use the generated slug as their temporary external ID.
             if (existing != null && row.getCollectionId().equals(existing.get("collectionId"))
@@ -258,6 +275,18 @@ public class ObjektService {
         if (!missing.isEmpty()) {
             catalogStore.fillMissingChainBackImages(missing);
             reloadStoredCatalog();
+        }
+    }
+
+    private static boolean isUsableCatalogBackImage(String image) {
+        if (image == null || image.isBlank() || image.length() > ObjektCatalog.BACK_IMAGE_MAX_LENGTH) return false;
+        try {
+            URI uri = URI.create(image);
+            if (uri.getScheme() == null) return image.startsWith("/") && !image.startsWith("//");
+            return uri.getHost() != null && ("https".equalsIgnoreCase(uri.getScheme())
+                    || "http".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException invalidUrl) {
+            return false;
         }
     }
 

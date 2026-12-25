@@ -24,6 +24,7 @@ import java.sql.SQLException;
 import java.sql.SQLNonTransientConnectionException;
 import java.sql.SQLTransientConnectionException;
 import java.text.Normalizer;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -52,6 +53,9 @@ public class ObjektChainMintService {
     private static final int PREVIEW_METADATA_LIMIT = 8;
     private static final int PREVIEW_CACHE_LIMIT = 2_000;
     private static final int LEGACY_CACHE_LIMIT = 10_000;
+    private static final int PENDING_BATCH_LIMIT = 10;
+    private static final long PENDING_TIME_LIMIT_MS = Duration.ofSeconds(20).toMillis();
+    private static final long PENDING_STALL_WARN_INTERVAL_MS = Duration.ofHours(1).toMillis();
     private static final String OWNER_OF_SELECTOR = "0x6352211e";
     private static final String ERC721_NONEXISTENT_TOKEN_ERROR = "0x7e273289";
 
@@ -92,6 +96,8 @@ public class ObjektChainMintService {
     private long failedStart = -1;
     private long failedEnd = -1;
     private long consecutiveFailures;
+    private Clock clock = Clock.systemUTC();
+    private long lastPendingStallWarnMs = Long.MIN_VALUE;
 
     @Autowired
     public ObjektChainMintService(JdbcTemplate jdbc, TransactionTemplate transactions, ObjektService catalog,
@@ -268,7 +274,7 @@ public class ObjektChainMintService {
     void audit() {
         if (!auditEnabled || !loaded) return;
         try {
-            List<ObjektCatalog> externalCatalog = catalog.fetchExternalCatalog();
+            List<ObjektCatalog> externalCatalog = catalog.fetchExternalCatalogForAudit();
             catalog.enrichChainBackImages(externalCatalog);
             Map<String, Long> external = market.fetchExternalMintCounts();
             Set<String> ambiguousSlugs = ambiguousExternalSlugs(externalCatalog);
@@ -599,44 +605,42 @@ public class ObjektChainMintService {
         boolean catalogChanged = false;
         boolean countsChanged = false;
         try {
-            List<PendingMint> due = jdbc.query("""
-                    SELECT * FROM objekt_mint_pending
-                    WHERE chain_id = ? AND contract = ? AND next_attempt_ms <= ?
-                    ORDER BY block_number, log_index LIMIT ?
-                    """, (rs, index) -> new PendingMint(rs.getString("token_id"),
-                    new AbstractTransferLog(rs.getLong("block_number"), rs.getInt("log_index"),
-                            rs.getString("tx_hash"), Long.parseUnsignedLong(rs.getString("token_id")),
-                            NULL, "", rs.getObject("block_timestamp", Long.class)), rs.getInt("attempts")),
-                    chainId, contract, System.currentTimeMillis(), market.alchemyEnabled() ? 100 : 20);
-            Map<String, JsonNode> batch = market.alchemyEnabled() && due.size() > 5
-                    ? market.fetchTokenMetadataBatch(due.stream().map(PendingMint::token).toList()) : null;
-            for (PendingMint mint : due) {
-                try {
-                    Commit applied = processMint(mint, batch);
-                    if (applied != null) {
-                        catalogChanged |= applied.reloadCatalog();
-                        countsChanged |= applied.newMints();
-                    }
-                } catch (CosmoPublicApi.Unavailable unavailable) {
-                    throw unavailable;
-                } catch (RuntimeException ex) {
-                    if (databaseUnavailable(ex)) {
-                        log.warn("오브젝트 대기열 DB 연결 실패: {}", ex.getMessage());
-                        break;
-                    }
+            boolean alchemy = market.alchemyEnabled();
+            int batchSize = alchemy ? 100 : 20;
+            int batchLimit = alchemy ? PENDING_BATCH_LIMIT : 1;
+            long startedAt = clock.millis();
+            for (int i = 0; i < batchLimit && clock.millis() - startedAt < PENDING_TIME_LIMIT_MS; i++) {
+                // Keep the same due cutoff so a deferred token cannot reappear during this tick.
+                List<PendingMint> due = findDueMints(startedAt, batchSize);
+                boolean batchSucceeded = true;
+                long remainingMs = PENDING_TIME_LIMIT_MS - (clock.millis() - startedAt);
+                if (due.isEmpty() || (alchemy && remainingMs <= 0)) break;
+                Map<String, JsonNode> batch = alchemy
+                        ? market.fetchTokenMetadataBatch(due.stream().map(PendingMint::token).toList(),
+                                Duration.ofMillis(remainingMs)) : null;
+                for (PendingMint mint : due) {
+                    if (alchemy && clock.millis() - startedAt >= PENDING_TIME_LIMIT_MS) return true;
                     try {
-                        backoff(mint);
-                    } catch (RuntimeException backoffError) {
-                        if (databaseUnavailable(backoffError)) {
-                            log.warn("오브젝트 대기열 DB 연결 실패: {}", backoffError.getMessage());
-                            break;
+                        Commit applied = processMint(mint, batch, startedAt);
+                        if (applied != null) {
+                            catalogChanged |= applied.reloadCatalog();
+                            countsChanged |= applied.newMints();
                         }
-                        throw backoffError;
+                    } catch (CosmoPublicApi.Unavailable unavailable) {
+                        throw unavailable;
+                    } catch (RuntimeException ex) {
+                        if (databaseUnavailable(ex)) throw ex;
+                        backoff(mint, startedAt);
+                        batchSucceeded = false;
+                        log.warn("오브젝트 대기열 토큰 {} 처리 실패: {}", mint.token(), ex.getMessage());
                     }
-                    log.warn("오브젝트 대기열 토큰 {} 처리 실패: {}", mint.token(), ex.getMessage());
                 }
+                if (due.size() < batchSize || !batchSucceeded) break;
             }
+        } catch (MetadataHttpGate.BudgetExceeded budgetExceeded) {
+            return true;
         } catch (CosmoPublicApi.Unavailable unavailable) {
+            warnPendingUnavailable();
             return false;
         } catch (RuntimeException ex) {
             if (databaseUnavailable(ex)) log.warn("오브젝트 대기열 DB 연결 실패: {}", ex.getMessage());
@@ -654,7 +658,38 @@ public class ObjektChainMintService {
         return true;
     }
 
-    private Commit processMint(PendingMint mint, Map<String, JsonNode> fetched) {
+    private List<PendingMint> findDueMints(long dueBefore, int batchSize) {
+        return jdbc.query("""
+                SELECT * FROM objekt_mint_pending
+                WHERE chain_id = ? AND contract = ? AND next_attempt_ms <= ?
+                ORDER BY block_number, log_index LIMIT ?
+                """, (rs, index) -> new PendingMint(rs.getString("token_id"),
+                new AbstractTransferLog(rs.getLong("block_number"), rs.getInt("log_index"),
+                        rs.getString("tx_hash"), Long.parseUnsignedLong(rs.getString("token_id")),
+                        NULL, "", rs.getObject("block_timestamp", Long.class)), rs.getInt("attempts")),
+                chainId, contract, dueBefore, batchSize);
+    }
+
+    private void warnPendingUnavailable() {
+        long now = clock.millis();
+        if (lastPendingStallWarnMs != Long.MIN_VALUE
+                && now - lastPendingStallWarnMs < PENDING_STALL_WARN_INTERVAL_MS) {
+            return;
+        }
+        lastPendingStallWarnMs = now;
+        try {
+            Long pendingCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM objekt_mint_pending WHERE chain_id = ? AND contract = ?",
+                    Long.class, chainId, contract);
+            log.warn("오브젝트 대기열 처리가 메타데이터 조회 실패로 지연 중입니다 (대기 {}건)",
+                    pendingCount == null ? 0L : pendingCount);
+        } catch (RuntimeException ex) {
+            log.warn("오브젝트 대기열 처리가 메타데이터 조회 실패로 지연 중입니다 (대기 건수 조회 실패: {})",
+                    ex.getMessage());
+        }
+    }
+
+    private Commit processMint(PendingMint mint, Map<String, JsonNode> fetched, long dueBefore) {
         TokenMetadata metadata;
         try {
             metadata = parseMetadata(fetched == null ? market.fetchCollectedTokenMetadata(mint.token()) : fetched.get(mint.token()));
@@ -662,7 +697,7 @@ public class ObjektChainMintService {
             throw unavailable;
         } catch (IllegalArgumentException | IllegalStateException invalid) {
             market.discardTokenMetadata(mint.token());
-            backoff(mint);
+            backoff(mint, dueBefore);
             return null;
         }
         Map<String, ObjektCatalog> collections = new LinkedHashMap<>();
@@ -678,6 +713,7 @@ public class ObjektChainMintService {
                     DELETE FROM objekt_mint_pending WHERE chain_id = ? AND contract = ? AND token_id = ?
                     """, chainId, contract, mint.token());
             if (removed == 0) return null;
+            // storeEvents resolves candidate names and slug collisions against the locked DB rows.
             boolean alreadyStored = Boolean.TRUE.equals(jdbc.queryForObject("""
                     SELECT EXISTS (SELECT 1 FROM objekt_mint_event WHERE chain_id = ? AND contract = ?
                     AND token_id = ? AND event_kind = 'mint')
@@ -686,12 +722,12 @@ public class ObjektChainMintService {
         });
     }
 
-    private void backoff(PendingMint mint) {
+    private void backoff(PendingMint mint, long dueBefore) {
         long delay = Math.min(86_400_000L, 20_000L << Math.min(13, mint.attempts()));
         jdbc.update("""
                 UPDATE objekt_mint_pending SET attempts = attempts + 1, next_attempt_ms = ?
                 WHERE chain_id = ? AND contract = ? AND token_id = ? AND attempts = ?
-                """, System.currentTimeMillis() + delay, chainId, contract, mint.token(), mint.attempts());
+                """, Math.max(dueBefore, clock.millis()) + delay, chainId, contract, mint.token(), mint.attempts());
     }
 
     private void applyPending(boolean catalogChanged, boolean countsChanged) {

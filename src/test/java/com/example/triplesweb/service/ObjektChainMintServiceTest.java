@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -22,6 +24,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.InetSocketAddress;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -32,7 +37,10 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -154,6 +162,7 @@ class ObjektChainMintServiceTest {
                             || counts.getOrDefault("atom01-member-102z", 0L) > 1));
 
             when(market.fetchExternalMintCounts()).thenReturn(Map.of("atom01-member-101z", 4L));
+            when(catalog.fetchExternalCatalogForAudit()).thenReturn(List.of(external));
             collector.audit();
             verify(catalog).enrichChainBackImages(List.of(external));
             assertThat(jdbc.queryForObject("SELECT baseline_count FROM objekt_mint_total WHERE slug = 'atom01-member-101z'",
@@ -328,6 +337,7 @@ class ObjektChainMintServiceTest {
             var externalPlain = externalCollection("atom01-member-101z", "atom01 member 101z");
             var externalCollision = externalCollection("external-collision", collision);
             when(catalog.fetchExternalCatalog()).thenReturn(List.of(externalPlain, externalCollision));
+            when(catalog.fetchExternalCatalogForAudit()).thenReturn(List.of(externalPlain, externalCollision));
             when(catalog.findStoredByCollectionName(externalPlain.getCollectionId()))
                     .thenReturn(Map.of("collectionId", plain, "slug", localPlain));
             when(catalog.findStoredByCollectionName(collision))
@@ -389,6 +399,7 @@ class ObjektChainMintServiceTest {
             when(catalog.findStoredByCollectionName(sameName.getCollectionId()))
                     .thenReturn(Map.of("collectionId", other.getCollectionId(), "slug", other.getSlug()));
             when(catalog.fetchExternalCatalog()).thenReturn(List.of(first, second, other, sameName));
+            when(catalog.fetchExternalCatalogForAudit()).thenReturn(List.of(first, second, other, sameName));
             when(market.fetchExternalMintCounts()).thenReturn(Map.of("shared-slug", 29L, "clear-slug", 11L));
             var collector = new ObjektChainMintService(jdbc,
                     new TransactionTemplate(new DataSourceTransactionManager(source)), catalog, market,
@@ -528,6 +539,7 @@ class ObjektChainMintServiceTest {
             collector.audit();
 
             verify(catalog, never()).fetchExternalCatalog();
+            verify(catalog, never()).fetchExternalCatalogForAudit();
             verify(market, never()).fetchExternalMintCounts();
             verify(market).installMintCounts(Map.of("atom01-member-101z", 11L));
             assertThat(jdbc.queryForObject(
@@ -814,6 +826,223 @@ class ObjektChainMintServiceTest {
             verify(market, never()).fetchCollectedTokenMetadata("4");
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void pendingUnavailableWarnsAtMostOncePerHourWithoutPollingCountEveryTick() throws Exception {
+        var mapper = new ObjectMapper();
+        var server = rpcServer(mapper, request -> switch (request.path("method").asText()) {
+            case "eth_chainId" -> "0xab5";
+            case "eth_blockNumber" -> hex(1202);
+            case "eth_getBlockByNumber" -> Map.of("timestamp", "0x654a2abd", "hash", blockHash(0));
+            case "eth_getLogs" -> List.of();
+            default -> throw new AssertionError(request);
+        });
+        var logger = (Logger) LoggerFactory.getLogger(ObjektChainMintService.class);
+        var previousLevel = logger.getLevel();
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.setLevel(Level.WARN);
+        logger.addAppender(logs);
+        try {
+            var source = database(false);
+            var countQueries = new AtomicInteger();
+            var jdbc = new JdbcTemplate(source) {
+                @Override
+                public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
+                    if (sql.contains("COUNT(*)") && sql.contains("objekt_mint_pending")) {
+                        countQueries.incrementAndGet();
+                    }
+                    return super.queryForObject(sql, requiredType, args);
+                }
+            };
+            jdbc.update("INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES ('2741', ?, 1143)", CONTRACT);
+            jdbc.update("""
+                    INSERT INTO objekt_mint_pending
+                    (chain_id, contract, token_id, block_number, log_index, tx_hash, block_timestamp)
+                    VALUES ('2741', ?, '3', 1001, 0, ?, 1), ('2741', ?, '4', 1001, 1, ?, 1)
+                    """, CONTRACT, "0x" + "e".repeat(64), CONTRACT, "0x" + "e".repeat(64));
+
+            var market = mock(ObjektMarketDataService.class);
+            when(market.fetchCollectedTokenMetadata("3")).thenThrow(new CosmoPublicApi.Unavailable());
+            var now = new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.parse("2026-12-25T00:00:00Z"));
+            java.time.Clock clock = new java.time.Clock() {
+                @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+                @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+                @Override public java.time.Instant instant() { return now.get(); }
+            };
+            var collector = new ObjektChainMintService(jdbc,
+                    new TransactionTemplate(new DataSourceTransactionManager(source)), mock(ObjektService.class),
+                    market, "http://127.0.0.1:" + server.getAddress().getPort(), "2741", CONTRACT, "0x" + SPIN, 60, 200);
+            ReflectionTestUtils.setField(collector, "clock", clock);
+
+            collector.collect();
+            now.updateAndGet(t -> t.plusSeconds(5));
+            collector.collect();
+            now.updateAndGet(t -> t.plus(java.time.Duration.ofMinutes(59)));
+            collector.collect();
+
+            var warns = logs.list.stream()
+                    .filter(e -> e.getLevel() == Level.WARN && e.getFormattedMessage().contains("오브젝트 대기열"))
+                    .toList();
+            assertThat(warns).hasSize(1);
+            assertThat(warns.get(0).getFormattedMessage()).contains("2건");
+            assertThat(countQueries).hasValue(1);
+
+            now.updateAndGet(t -> t.plusSeconds(55));
+            collector.collect();
+            warns = logs.list.stream()
+                    .filter(e -> e.getLevel() == Level.WARN && e.getFormattedMessage().contains("오브젝트 대기열"))
+                    .toList();
+            assertThat(warns).hasSize(2);
+            assertThat(countQueries).hasValue(2);
+        } finally {
+            logger.detachAppender(logs);
+            logger.setLevel(previousLevel);
+            logs.stop();
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "true, 1101, 0, 0, 10, 0, 1000",
+            "true, 301, 2, 0, 2, 2, 200",
+            "true, 301, 0, 2, 2, 1, 100",
+            "true, 104, 0, 0, 2, 3, 104",
+            "false, 21, 0, 0, 20, 1, 20"
+    })
+    void drainsPendingBatchesWithinLimitsAndPublishesCommittedChanges(
+            boolean alchemy, int size, int stopTimeAfterBatch, int unavailableBatch,
+            int expectedRequests, int expectedMints, int expectedInspectedRows) throws Exception {
+        var source = database(false);
+        var jdbc = new JdbcTemplate(source);
+        jdbc.update("INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES ('2741', ?, 1143)", CONTRACT);
+        var tokens = IntStream.rangeClosed(1, size).boxed().toList();
+        jdbc.batchUpdate("""
+                INSERT INTO objekt_mint_pending
+                (chain_id, contract, token_id, block_number, log_index, tx_hash, block_timestamp)
+                VALUES ('2741', ?, ?, 1001, ?, ?, 1)
+                """, tokens, 250, (statement, token) -> {
+            statement.setString(1, CONTRACT);
+            statement.setString(2, token.toString());
+            statement.setInt(3, token);
+            statement.setString(4, "0x" + "e".repeat(64));
+        });
+        var catalog = mock(ObjektService.class);
+        var market = mock(ObjektMarketDataService.class);
+        var mapper = new ObjectMapper();
+        var firstCollection = mapper.readTree(metadata("103Z", "1"));
+        var collidingCollection = mapper.readTree(metadata("103Z", "102").replace("Member", "Mem+ber")
+                .replace("\"trait_type\":\"Mem+ber\"", "\"trait_type\":\"Member\""));
+        var now = new AtomicLong(1_800_000_000_000L);
+        Clock clock = mock(Clock.class);
+        when(clock.millis()).thenAnswer(call -> now.get());
+        when(market.alchemyEnabled()).thenReturn(alchemy);
+        var calls = new AtomicInteger();
+        var lookedUp = new HashSet<String>();
+        when(market.fetchCollectedTokenMetadata(any(String.class))).thenAnswer(call -> {
+            calls.incrementAndGet();
+            return "1".equals(call.getArgument(0)) ? firstCollection : null;
+        });
+        when(market.fetchTokenMetadataBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
+            List<String> ids = call.getArgument(0);
+            assertThat(lookedUp).doesNotContainAnyElementsOf(ids);
+            lookedUp.addAll(ids);
+            int number = calls.incrementAndGet();
+            if (number == unavailableBatch) throw new CosmoPublicApi.Unavailable();
+            if (number == stopTimeAfterBatch) now.addAndGet(19_999);
+            if (size > 1000) return Map.of();
+            if (number == 1) return size == 104
+                    ? Map.of("1", firstCollection, "2", firstCollection) : Map.of("1", firstCollection);
+            if (stopTimeAfterBatch > 0) return Map.of("101", firstCollection);
+            return Map.of("101", firstCollection, "102", collidingCollection);
+        });
+        if (size == 104) {
+            jdbc.update("""
+                    INSERT INTO objekt_mint_event
+                    (chain_id, contract, token_id, event_kind, slug, block_number, log_index, tx_hash)
+                    VALUES ('2741', ?, '2', 'mint', 'previous', 1001, 2, ?)
+                    """, CONTRACT, "0x" + "e".repeat(64));
+        }
+        var collector = new ObjektChainMintService(jdbc,
+                new TransactionTemplate(new DataSourceTransactionManager(source)), catalog, market,
+                "http://127.0.0.1:1", "2741", CONTRACT, "0x" + SPIN, 60, 200);
+        ReflectionTestUtils.setField(collector, "clock", clock);
+        if (stopTimeAfterBatch > 0) {
+            doAnswer(call -> {
+                now.incrementAndGet();
+                return null;
+            }).when(market).discardTokenMetadata("200");
+        }
+
+        assertThat(ReflectionTestUtils.<Boolean>invokeMethod(collector, "processPending"))
+                .isEqualTo(unavailableBatch == 0);
+
+        assertThat(calls).hasValue(expectedRequests);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM objekt_mint_pending WHERE attempts > 0", Integer.class))
+                .isEqualTo(expectedInspectedRows - expectedMints - (size == 104 ? 1 : 0));
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(new_mints), 0) FROM objekt_mint_total", Integer.class))
+                .isEqualTo(expectedMints);
+        verify(catalog, times(expectedMints == 0 ? 0 : 1)).reloadStoredCatalog();
+        if (expectedMints > 0) {
+            var displayed = (Map<?, ?>) ReflectionTestUtils.getField(collector, "confirmedCounts");
+            assertThat(displayed.values().stream().mapToLong(value -> (Long) value).sum()).isEqualTo(expectedMints);
+        }
+        if (size == 104) {
+            assertThat(slugForCollection(jdbc, "Atom01 Member 103Z")).isEqualTo("atom01-member-103z");
+            assertThat(slugForCollection(jdbc, "Atom01 Mem+ber 103Z")).startsWith("atom01-member-103z-");
+        }
+    }
+
+    @Test
+    void budgetExceededStopsDrainingQuietlyWithoutDisablingPreviewMetadata() throws Exception {
+        var source = database(false);
+        var jdbc = new JdbcTemplate(source);
+        jdbc.update("INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES ('2741', ?, 1143)", CONTRACT);
+        var tokens = IntStream.rangeClosed(1, 200).boxed().toList();
+        jdbc.batchUpdate("""
+                INSERT INTO objekt_mint_pending
+                (chain_id, contract, token_id, block_number, log_index, tx_hash, block_timestamp)
+                VALUES ('2741', ?, ?, 1001, ?, ?, 1)
+                """, tokens, 250, (statement, token) -> {
+            statement.setString(1, CONTRACT);
+            statement.setString(2, token.toString());
+            statement.setInt(3, token);
+            statement.setString(4, "0x" + "e".repeat(64));
+        });
+        var catalog = mock(ObjektService.class);
+        var market = mock(ObjektMarketDataService.class);
+        var mapper = new ObjectMapper();
+        var firstCollection = mapper.readTree(metadata("103Z", "1"));
+        when(market.alchemyEnabled()).thenReturn(true);
+        var calls = new AtomicInteger();
+        when(market.fetchTokenMetadataBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
+            if (calls.incrementAndGet() == 1) return Map.of("1", firstCollection);
+            throw new MetadataHttpGate.BudgetExceeded();
+        });
+        var collector = new ObjektChainMintService(jdbc,
+                new TransactionTemplate(new DataSourceTransactionManager(source)), catalog, market,
+                "http://127.0.0.1:1", "2741", CONTRACT, "0x" + SPIN, 60, 200);
+        var logger = (Logger) LoggerFactory.getLogger(ObjektChainMintService.class);
+        var previousLevel = logger.getLevel();
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.setLevel(Level.WARN);
+        logger.addAppender(logs);
+        try {
+            assertThat(ReflectionTestUtils.<Boolean>invokeMethod(collector, "processPending")).isTrue();
+            assertThat(calls).hasValue(2);
+            assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(new_mints), 0) FROM objekt_mint_total", Integer.class))
+                    .isEqualTo(1);
+            verify(catalog, times(1)).reloadStoredCatalog();
+            assertThat(logs.list).noneMatch(e -> e.getFormattedMessage().contains("오브젝트 대기열 처리가 메타데이터 조회 실패로 지연 중"));
+        } finally {
+            logger.detachAppender(logs);
+            logger.setLevel(previousLevel);
+            logs.stop();
         }
     }
 
