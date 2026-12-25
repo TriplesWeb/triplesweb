@@ -46,6 +46,7 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "objekt.mints.chain-enabled", havingValue = "true")
 public class ObjektChainMintService {
     private static final Logger log = LoggerFactory.getLogger(ObjektChainMintService.class);
+    private static final String ABSTRACT_CHAIN_ID = "2741";
     private static final String NULL = "0x" + "0".repeat(40);
     private static final String TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -492,15 +493,15 @@ public class ObjektChainMintService {
                 ? jdbc.queryForObject("""
                         SELECT EXISTS (
                             SELECT 1 FROM objekt_mint_event
-                            WHERE chain_id = '2741' AND token_id = ? AND event_kind = 'mint'
+                            WHERE chain_id = ? AND token_id = ? AND event_kind = 'mint'
                         )
-                        """, Boolean.class, token)
+                        """, Boolean.class, ABSTRACT_CHAIN_ID, token)
                 : jdbc.queryForObject("""
                         SELECT EXISTS (
                             SELECT 1 FROM objekt_mint_event
-                            WHERE chain_id = '2741' AND contract = ? AND token_id = ? AND event_kind = 'mint'
+                            WHERE chain_id = ? AND contract = ? AND token_id = ? AND event_kind = 'mint'
                         )
-                        """, Boolean.class, legacyContract, token);
+                        """, Boolean.class, ABSTRACT_CHAIN_ID, legacyContract, token);
         if (Boolean.TRUE.equals(inLegacyDb)) {
             cacheLegacyExistence(tokenId, true);
             return true;
@@ -588,10 +589,15 @@ public class ObjektChainMintService {
     }
 
     private CollectionRef findStoredTokenCollection(String token) {
-        List<String> slugs = jdbc.queryForList("""
-                SELECT DISTINCT slug FROM objekt_mint_event
-                WHERE token_id = ? AND event_kind = 'mint' LIMIT 2
-                """, String.class, token);
+        String legacyContractFilter = legacyContract.isBlank() ? "" : " AND contract = :legacyContract";
+        List<String> slugs = namedJdbc.queryForList("""
+                SELECT slug FROM objekt_mint_event
+                WHERE chain_id = :chain AND contract = :contract AND token_id = :token AND event_kind = 'mint'
+                UNION
+                SELECT slug FROM objekt_mint_event
+                WHERE chain_id = :legacyChain AND token_id = :token AND event_kind = 'mint'
+                """ + legacyContractFilter + " LIMIT 2", Map.of("chain", chainId, "contract", contract,
+                "token", token, "legacyChain", ABSTRACT_CHAIN_ID, "legacyContract", legacyContract), String.class);
         if (slugs.size() == 1) return new CollectionRef(slugs.get(0), null);
         if (slugs.size() > 1) return null;
         String observed = jdbc.query("""

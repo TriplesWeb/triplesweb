@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -140,7 +141,7 @@ class ObjektChainMintServiceTest {
             jdbc.update("""
                     INSERT INTO objekt_mint_event
                       (chain_id, contract, token_id, event_kind, slug, block_number, log_index, tx_hash)
-                    VALUES ('8453', ?, '20', 'mint', 'atom01-member-101z', 1000, 0, ?)
+                    VALUES ('2741', ?, '20', 'mint', 'atom01-member-101z', 1000, 0, ?)
                     """, CONTRACT, "0x" + "a".repeat(64));
             jdbc.update("""
                     INSERT INTO objekt_observed_token (token_id, collection_slug, artist)
@@ -153,7 +154,7 @@ class ObjektChainMintServiceTest {
             verify(market, never()).fetchCollectedTokenMetadata("21");
             verify(market, never()).fetchCollectedTokenMetadata("22");
             assertThat(jdbc.queryForList("SELECT event_kind FROM objekt_mint_event WHERE chain_id = '2741'", String.class))
-                    .containsExactlyInAnyOrder("mint", "mint", "spin", "burn");
+                    .containsExactlyInAnyOrder("mint", "mint", "mint", "spin", "burn");
             assertThat(jdbc.queryForList("SELECT slug FROM objekt_catalog", String.class))
                     .containsExactlyInAnyOrder("atom01-member-101z", "atom01-member-102z");
             verify(market, org.mockito.Mockito.atLeastOnce()).installMintCounts(Map.of("atom01-member-101z", 8L, "atom01-member-102z", 1L));
@@ -590,6 +591,66 @@ class ObjektChainMintServiceTest {
             assertThat(jdbc.queryForObject(
                     "SELECT next_block FROM objekt_mint_cursor WHERE chain_id = '8453'", Long.class))
                     .isEqualTo(67366501L);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void resolvesConfirmedSpinsFromCurrentAndLegacyMints(boolean configureLegacyContract) throws Exception {
+        String abstractContract = "0x" + "d".repeat(40);
+        String otherContract = "0x" + "f".repeat(40);
+        var server = rpcServer(new ObjectMapper(), request -> switch (request.path("method").asText()) {
+            case "eth_chainId" -> "0x2105";
+            case "eth_blockNumber" -> hex(1061);
+            case "eth_getBlockByNumber" -> Map.of("timestamp", "0x654a2abd", "hash", blockHash(1));
+            case "eth_getLogs" -> {
+                var filter = request.path("params").path(0);
+                boolean confirmedSpins = filter.path("fromBlock").asText().equals(hex(1001))
+                        && filter.path("topics").path(2).isArray();
+                yield confirmedSpins ? IntStream.rangeClosed(20, 24)
+                        .mapToObj(token -> log(1001, token, token, OWNER, SPIN, 1)).toList() : List.of();
+            }
+            default -> throw new AssertionError(request);
+        });
+        try {
+            var source = database(false);
+            var jdbc = new JdbcTemplate(source);
+            jdbc.update("INSERT INTO objekt_mint_cursor (chain_id, contract, next_block) VALUES ('8453', ?, 1001)",
+                    CONTRACT);
+            jdbc.update("""
+                    INSERT INTO objekt_mint_event
+                      (chain_id, contract, token_id, event_kind, slug, block_number, log_index, tx_hash)
+                    VALUES ('2741', ?, '20', 'mint', 'legacy-only', 1000, 0, ?),
+                           ('8453', ?, '21', 'mint', 'current', 1000, 1, ?),
+                           ('2741', ?, '21', 'mint', 'conflicting', 1000, 2, ?),
+                           ('137', ?, '22', 'mint', 'unrelated', 1000, 3, ?),
+                           ('8453', ?, '22', 'mint', 'unrelated', 1000, 4, ?),
+                           ('2741', ?, '23', 'mint', 'other-abstract-contract', 1000, 5, ?),
+                           ('2741', ?, '24', 'mint', 'legacy-a', 1000, 6, ?),
+                           ('2741', ?, '24', 'mint', 'legacy-b', 1000, 7, ?)
+                    """, abstractContract, blockHash(2), CONTRACT, blockHash(2), abstractContract, blockHash(2),
+                    CONTRACT, blockHash(2), otherContract, blockHash(2), otherContract, blockHash(2),
+                    abstractContract, blockHash(2), otherContract, blockHash(2));
+            jdbc.update("""
+                    INSERT INTO objekt_observed_token (token_id, collection_slug, artist)
+                    VALUES ('24', 'conflict-fallback', 'tripleS')
+                    """);
+            var collector = new ObjektChainMintService(jdbc,
+                    new TransactionTemplate(new DataSourceTransactionManager(source)), mock(ObjektService.class),
+                    mock(ObjektMarketDataService.class), "http://127.0.0.1:" + server.getAddress().getPort(),
+                    "8453", CONTRACT, "0x" + SPIN, 60, 200, 1001, 0, "",
+                    configureLegacyContract ? abstractContract : "", 250, 5, false);
+
+            collector.collect();
+
+            List<String> expectedSlugs = configureLegacyContract
+                    ? List.of("legacy-only", "current", "legacy-a")
+                    : List.of("legacy-only", "current", "other-abstract-contract");
+            assertThat(jdbc.queryForList("""
+                    SELECT slug FROM objekt_mint_event WHERE event_kind = 'spin' ORDER BY token_id
+                    """, String.class)).containsExactlyElementsOf(expectedSlugs);
         } finally {
             server.stop(0);
         }
