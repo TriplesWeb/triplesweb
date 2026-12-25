@@ -54,6 +54,9 @@ grep -Fq 'bash ./deploy-pi-app.sh' .github/workflows/deploy-main.yml
 grep -Fq 'OBJEKT_MINT_CHAIN_ENABLED=true' .github/workflows/deploy-main.yml
 grep -Fq 'OBJEKT_MINT_CHAIN_ENABLED: ${OBJEKT_MINT_CHAIN_ENABLED:-false}' docker-compose.yml
 grep -Fxq 'objekt.mints.chain-enabled=${OBJEKT_MINT_CHAIN_ENABLED:false}' src/main/resources/application.properties
+grep -Fq 'OBJEKT_MINT_AUDIT_ENABLED=true \' .github/workflows/deploy-main.yml
+grep -Fq 'OBJEKT_MINT_AUDIT_ENABLED: ${OBJEKT_MINT_AUDIT_ENABLED:-false}' docker-compose.yml
+grep -Fxq 'objekt.mints.audit-enabled=${OBJEKT_MINT_AUDIT_ENABLED:false}' src/main/resources/application.properties
 grep -Fq 'FLYWAY_ENABLED=true' .github/workflows/deploy-main.yml
 grep -Fq 'FLYWAY_ENABLED: ${FLYWAY_ENABLED:-false}' docker-compose.yml
 grep -Fxq 'spring.flyway.enabled=${FLYWAY_ENABLED:false}' src/main/resources/application.properties

@@ -212,6 +212,7 @@ jobs:
             OBJEKT_MINT_RPC_URL=https://base-rpc.publicnode.com \
             OBJEKT_MINT_CONTRACT=0xfff1b07ea8439d571c35dd36e942c66e3f63f56c \
             OBJEKT_MINT_START_BLOCK=67366200 \
+            OBJEKT_MINT_AUDIT_ENABLED=true \
             OBJEKT_TRANSFERS_BASE_ENABLED=true \
             OBJEKT_TRANSFERS_BASE_RPC_URL=https://base-rpc.publicnode.com \
             OBJEKT_TRANSFERS_BASE_START_BLOCK=67677476 \

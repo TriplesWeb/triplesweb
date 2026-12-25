@@ -19,6 +19,10 @@ Flyway 마이그레이션이 바뀐 배포도 같은 순서로 실행합니다. 
 
 운영 Actions의 앱 기동 경로는 `OBJEKT_MINT_CHAIN_ENABLED=true`와 `FLYWAY_ENABLED=true`를 전달합니다. 공용 Compose의 기본값은 둘 다 `false`입니다. 같은 이미지의 배포 생략, 신규 기동, 이전 이미지 복구는 컨테이너의 두 플래그와 `/cosmo/objekts/pulse`의 불리언 `chainMints: true`를 모두 확인합니다. 이전 이미지로 되돌릴 때는 정식 pulse 주소가 없으면 그 이미지의 종전 주소를 사용합니다. pulse 검증에는 Pi의 Python 3을 사용합니다.
 
+운영 앱 교체 단계는 `OBJEKT_MINT_AUDIT_ENABLED=true`도 전달합니다. 새 앱이 검증을 통과하면 배포 환경에서 받은 체인 민팅·일일 대조·Base 전송·Flyway 설정을 이미지와 함께 서버 `.env`에 저장합니다. 이후 같은 디렉터리에서 Compose가 앱을 다시 만들 때도 이 값을 읽습니다. 교체 실패나 롤백 시에는 기존 `.env`를 유지합니다.
+
+서버 `.env`를 수정한 뒤에는 Actions의 **Deploy to Raspberry Pi (prod)**를 수동 실행합니다. 현재 SHA가 이미 정상이라면 기존 사전 검사 조건에 따라 재시작을 생략할 수 있습니다. 작업 흐름에서 전달한 운영 설정은 다음 앱 교체가 성공할 때 서버 `.env`에도 반영됩니다.
+
 토큰 메타데이터를 Alchemy NFT API에서 조회하려면 배포 환경에 `ALCHEMY_API_KEY`를 설정한다. 서버의 COSMO 공개 API는 기본으로 꺼져 있다. 키도 비워 두면 새 종류를 확인할 때까지 확정 민팅이 대기열에 쌓인다. COSMO 공개 조회가 필요한 경우 `COSMO_PUBLIC_API_ENABLED=true`로 켠다. 닉네임은 objekt.top에서 확인하며 `OBJEKT_NICKNAME_FALLBACK_ENABLED=false`로 끈다.
 
 운영 앱 로그는 Pi의 `$PI_DEPLOY_PATH/logs/triplesweb.log`에 저장되어 컨테이너를 교체해도 남습니다. 날짜가 바뀌거나 파일이 10MB에 도달하면 gzip으로 회전하며, 30일 이내라도 압축 이력이 1GB를 넘으면 오래된 파일부터 삭제합니다. 배포 디렉터리에서 현재 로그는 `tail -F logs/triplesweb.log`, 압축 이력은 `zcat logs/triplesweb.log.YYYY-MM-DD.0.gz`로 확인합니다.

@@ -216,6 +216,10 @@ public class ObjektMarketDataService {
         return metadata.fetchCollectedBatch(tokens);
     }
 
+    Map<String, JsonNode> fetchTokenMetadataBatch(List<String> tokens, Duration budget) {
+        return metadata.fetchCollectedBatch(tokens, budget);
+    }
+
     JsonNode cachedTokenMetadata(String token) {
         return metadata.cached(token);
     }

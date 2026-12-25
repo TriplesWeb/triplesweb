@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 @Service
 public class ObjektMetadataService {
@@ -53,12 +54,18 @@ public class ObjektMetadataService {
 
     ObjektMetadataService(CosmoPublicApi cosmo, ObjectMapper mapper, String key,
                           String baseUrl, String contract, long intervalMs) {
+        this(cosmo, mapper, key, baseUrl, contract, intervalMs, System::nanoTime);
+    }
+
+    ObjektMetadataService(CosmoPublicApi cosmo, ObjectMapper mapper, String key,
+                          String baseUrl, String contract, long intervalMs, LongSupplier batchNanoTime) {
         this.cosmo = cosmo;
         this.mapper = mapper;
         this.key = key.strip();
         this.baseUrl = baseUrl;
         this.contract = contract;
-        this.gate = new MetadataHttpGate("Alchemy", mapper, alchemyEnabled(), intervalMs, Clock.systemUTC());
+        this.gate = new MetadataHttpGate("Alchemy", mapper, alchemyEnabled(), intervalMs, Clock.systemUTC(),
+                true, batchNanoTime);
     }
 
     @PostConstruct
@@ -107,64 +114,87 @@ public class ObjektMetadataService {
         JsonNode found = cached(id);
         if (found != null) return found;
         long deadline = MetadataHttpGate.deadline(timeout);
-        acquireLoadLock(deadline);
+        acquireLoadLock(deadline, false);
         try {
             found = cached(id);
-            return found == null ? fetchSingle(id, timeout, deadline) : found;
+            return found == null ? fetchSingle(id, timeout, deadline, false) : found;
         } finally {
             loadLock.unlock();
         }
     }
 
-    private JsonNode fetchSingle(String id, Duration timeout, long deadline) {
+    private JsonNode fetchSingle(String id, Duration timeout, long deadline, boolean shortenedBudget) {
         URI uri = UriComponentsBuilder.fromUriString(baseUrl).path("/getNFTMetadata")
                 .queryParam("contractAddress", contract).queryParam("tokenId", id)
                 .queryParam("refreshCache", false).build().encode().toUri();
-        JsonNode result = gate.execute(request(uri).GET().build(), timeout, deadline);
+        JsonNode result = gate.execute(request(uri).GET().build(), timeout, deadline, shortenedBudget);
         return remember(id, result);
     }
 
     Map<String, JsonNode> fetchBatch(List<String> ids) {
-        return fetchBatch(ids, SCREEN_BATCH_WAIT);
+        return fetchBatch(ids, SCREEN_BATCH_WAIT, SCREEN_BATCH_WAIT);
     }
 
     Map<String, JsonNode> fetchCollectedBatch(List<String> ids) {
-        return fetchBatch(ids, BACKGROUND_WAIT);
+        return fetchBatch(ids, BACKGROUND_WAIT, BACKGROUND_WAIT);
     }
 
-    private Map<String, JsonNode> fetchBatch(List<String> ids, Duration timeout) {
+    Map<String, JsonNode> fetchCollectedBatch(List<String> ids, Duration budget) {
+        Duration wait = budget.compareTo(BACKGROUND_WAIT) < 0 ? budget : BACKGROUND_WAIT;
+        return fetchBatch(ids, BACKGROUND_WAIT, wait);
+    }
+
+    Map<String, JsonNode> fetchBatch(List<String> ids, Duration timeout, Duration wait) {
         if (!alchemyEnabled() || ids.size() > 100) throw new IllegalArgumentException("Invalid Alchemy batch");
-        long deadline = MetadataHttpGate.deadline(timeout);
-        acquireLoadLock(deadline);
-        try {
-            return loadBatch(ids, timeout, deadline);
-        } finally {
-            loadLock.unlock();
+        boolean shortened = wait.compareTo(timeout) < 0;
+        long deadline = MetadataHttpGate.deadline(wait);
+        for (;;) {
+            long delay;
+            acquireLoadLock(deadline, shortened);
+            try {
+                Map<String, JsonNode> result = new LinkedHashMap<>();
+                List<String> missing = ids.stream().distinct().filter(id -> {
+                    JsonNode value = cached(id);
+                    if (value == null) return true;
+                    result.put(id, value);
+                    return false;
+                }).toList();
+                if (missing.size() <= 5) {
+                    for (String id : missing) result.put(id, fetchSingle(id, timeout, deadline, shortened));
+                    return result;
+                }
+                delay = gate.batchDelayNanos();
+                if (delay == 0) return loadBatch(missing, result, timeout, deadline, shortened);
+                if (deadline - System.nanoTime() - delay < MetadataHttpGate.minSendNanos(timeout)) {
+                    throw shortened ? new MetadataHttpGate.BudgetExceeded() : new CosmoPublicApi.Unavailable();
+                }
+            } finally {
+                loadLock.unlock();
+            }
+            // Release the load lock while pacing so a screen lookup can run, and re-acquire with tryLock(deadline).
+            try {
+                TimeUnit.NANOSECONDS.sleep(delay);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new CosmoPublicApi.Unavailable();
+            }
         }
     }
 
-    private void acquireLoadLock(long deadline) {
+    private void acquireLoadLock(long deadline, boolean shortened) {
         try {
             long wait = deadline - System.nanoTime();
-            if (wait <= 0 || !loadLock.tryLock(wait, TimeUnit.NANOSECONDS)) throw new CosmoPublicApi.Unavailable();
+            if (wait <= 0 || !loadLock.tryLock(wait, TimeUnit.NANOSECONDS)) {
+                throw shortened ? new MetadataHttpGate.BudgetExceeded() : new CosmoPublicApi.Unavailable();
+            }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new CosmoPublicApi.Unavailable();
         }
     }
 
-    private Map<String, JsonNode> loadBatch(List<String> ids, Duration timeout, long deadline) {
-        Map<String, JsonNode> result = new LinkedHashMap<>();
-        List<String> missing = ids.stream().distinct().filter(id -> {
-            JsonNode value = cached(id);
-            if (value == null) return true;
-            result.put(id, value);
-            return false;
-        }).toList();
-        if (missing.size() <= 5) {
-            for (String id : missing) result.put(id, fetchSingle(id, timeout, deadline));
-            return result;
-        }
+    private Map<String, JsonNode> loadBatch(List<String> missing, Map<String, JsonNode> result,
+                                           Duration timeout, long deadline, boolean shortenedBudget) {
         var tokens = missing.stream().map(id -> Map.of("contractAddress", contract, "tokenId", id)).toList();
         String body;
         try {
@@ -173,8 +203,8 @@ public class ObjektMetadataService {
             throw new IllegalStateException("Alchemy NFT 요청을 만들 수 없습니다.");
         }
         URI uri = UriComponentsBuilder.fromUriString(baseUrl).path("/getNFTMetadataBatch").build().toUri();
-        JsonNode response = gate.execute(request(uri).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), timeout, deadline);
+        JsonNode response = gate.executeBatch(request(uri).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), timeout, deadline, shortenedBudget);
         if (response == null) return result;
         Set<String> requested = Set.copyOf(missing);
         for (JsonNode nft : response.path("nfts")) {

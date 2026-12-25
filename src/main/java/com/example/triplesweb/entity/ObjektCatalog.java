@@ -20,6 +20,8 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 public class ObjektCatalog {
+    public static final int BACK_IMAGE_MAX_LENGTH = 500;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -57,7 +59,7 @@ public class ObjektCatalog {
     @Column(name = "front_image", length = 500)
     private String frontImage;
 
-    @Column(name = "back_image", length = 500)
+    @Column(name = "back_image", length = BACK_IMAGE_MAX_LENGTH)
     private String backImage;
 
     @Column(name = "background_color", length = 40)
