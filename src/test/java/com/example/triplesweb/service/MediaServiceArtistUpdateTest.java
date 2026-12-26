@@ -3,7 +3,9 @@ package com.example.triplesweb.service;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
+import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.repository.MediaRepository;
@@ -124,6 +126,34 @@ class MediaServiceArtistUpdateTest {
         verify(mediaRepository).save(argThat(row -> row.getYoutubeId().equals(youtubeId)
                 && row.getTab().equals("shorts") && row.isAdminClassified()
                 && row.getMediaTitle().equals("직접 등록한 영상") && row.getDescription().endsWith("직접 입력한 설명")));
+    }
+
+    @Test
+    void findOneExposesOnlyAdminDescriptionAndBlocksHiddenOrRemovedVideos() {
+        LocalMediaCatalog catalog = mock(LocalMediaCatalog.class);
+        MediaRemovalRepository removals = mock(MediaRemovalRepository.class);
+        MediaService service = new MediaService(mediaRepository, artistRepository, null, null, catalog, new MediaCatalogCache());
+        ReflectionTestUtils.setField(service, "removals", removals);
+
+        Media rawYoutube = Media.builder().youtubeId("rawdesc0001").tab("mv").mediaTitle("원본 설명 영상")
+                .description("비공개 유튜브 원본 설명").build();
+        when(mediaRepository.findByTabAndYoutubeIdIgnoreCase("mv", "rawdesc0001")).thenReturn(Optional.of(rawYoutube));
+        assertThat(service.findOne(MediaTab.MV, "rawdesc0001")).get()
+                .extracting(MediaDto::getDescription).isEqualTo("");
+
+        Media adminNote = Media.builder().youtubeId("admdesc0001").tab("mv").mediaTitle("공개 설명 영상")
+                .description("\u200b관리자가 적은 공개 설명").build();
+        when(mediaRepository.findByTabAndYoutubeIdIgnoreCase("mv", "admdesc0001")).thenReturn(Optional.of(adminNote));
+        assertThat(service.findOne(MediaTab.MV, "admdesc0001")).get()
+                .extracting(MediaDto::getDescription).isEqualTo("관리자가 적은 공개 설명");
+
+        when(catalog.isHidden("hidden00001")).thenReturn(true);
+        assertThat(service.findOne(MediaTab.MV, "hidden00001")).isEmpty();
+
+        Media removedRow = Media.builder().youtubeId("removed0001").tab("mv").mediaTitle("삭제 이력 영상").build();
+        when(removals.existsById("removed0001")).thenReturn(true);
+        when(mediaRepository.findByTabAndYoutubeIdIgnoreCase("mv", "removed0001")).thenReturn(Optional.of(removedRow));
+        assertThat(service.findOne(MediaTab.MV, "removed0001")).isEmpty();
     }
 
     private static Artist artist(long id, String name) {

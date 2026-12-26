@@ -78,11 +78,11 @@ public class MediaService {
 
     private Optional<MediaDto> findOne(MediaTab tab, String youtubeId,
                                        java.util.function.Function<Media, MediaDto> map) {
-        if (localCatalog.isHidden(youtubeId)) return Optional.empty();
+        if (localCatalog.isHidden(youtubeId)
+                || (removals != null && removals.existsById(removalKey(youtubeId)))) return Optional.empty();
         return mediaRepository.findByTabAndYoutubeIdIgnoreCase(tab.getKey(), youtubeId).map(map)
                 .or(() -> mediaRepository.findByYoutubeIdIgnoreCase(youtubeId).map(map))
-                .or(() -> localCatalog.findOne(youtubeId)
-                        .filter(video -> !removals.existsById(removalKey(youtubeId))));
+                .or(() -> localCatalog.findOne(youtubeId));
     }
 
     @Transactional(readOnly = true)

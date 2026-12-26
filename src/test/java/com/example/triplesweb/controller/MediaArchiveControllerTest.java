@@ -49,6 +49,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -122,7 +123,58 @@ class MediaArchiveControllerTest {
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(Jsoup.parse(html).select("#mediaPlaylist, #mediaSuggest, [data-playlist-add]")).isEmpty();
+            assertThat(Jsoup.parse(html).select("#ytModalPlaylist[aria-pressed=false]")).hasSize(1);
         }
+    }
+
+    @Test
+    void playlistVideoReturnsPublicDetailsAndStoredViewsWithoutWritesOrYoutubeReads() throws Exception {
+        String id = "vdo00000001";
+        MediaDto video = video(102, "contents", "윤서연 무대", "3:25", "2026-12-20");
+        video.setYoutubeId(id);
+        video.setSubsection("teaser");
+        video.setDescription("윤서연 출연");
+        video.setArtistNames("윤서연");
+        video.setViews(1234L);
+        video.setViewCountFmt("1,234");
+        Artist artist = new Artist();
+        artist.setArtistId(1L);
+        artist.setName("윤서연");
+        when(artistRepository.findAll()).thenReturn(List.of(artist));
+        when(media.findOne(MediaTab.MV, id)).thenReturn(Optional.of(video));
+
+        mvc.perform(get("/api/media/official/videos/" + id))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.youtubeId").value(id))
+                .andExpect(jsonPath("$.title").value("윤서연 무대"))
+                .andExpect(jsonPath("$.description").value("윤서연 출연"))
+                .andExpect(jsonPath("$.publishedOn").value("2026-12-20"))
+                .andExpect(jsonPath("$.subsection").value("teaser"))
+                .andExpect(jsonPath("$.viewCountFmt").value("1,234"))
+                .andExpect(jsonPath("$.artistNames").value("윤서연"))
+                .andExpect(jsonPath("$.memberBadges[0].name").value("윤서연"))
+                .andExpect(jsonPath("$.linkedDescription", containsString("/about/members/1")));
+        verify(media).findOne(MediaTab.MV, id);
+        verifyNoMoreInteractions(media);
+        verifyNoInteractions(aboutAdminAuth, mediaViewCounts, youtubeSync, youtubeCast, socialStorage);
+    }
+
+    @Test
+    void playlistVideoRejectsMalformedIdsAndReturnsNotFoundForMissingMedia() throws Exception {
+        mvc.perform(get("/api/media/official/videos/bad-id"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        verifyNoInteractions(media);
+        for (String id : List.of("vdo00000002", "ig:reel_1", "tt:post_2")) {
+            when(media.findOne(MediaTab.MV, id)).thenReturn(Optional.empty());
+            mvc.perform(get("/api/media/official/videos/" + id))
+                    .andExpect(status().isNotFound())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            verify(media).findOne(MediaTab.MV, id);
+        }
+        verifyNoMoreInteractions(media);
+        verifyNoInteractions(mediaViewCounts, youtubeSync, youtubeCast, socialStorage);
     }
 
     @Test
@@ -270,7 +322,7 @@ class MediaArchiveControllerTest {
                 .andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document document = Jsoup.parse(first);
         assertThat(document.select("article.media-card")).hasSize(24);
-        assertThat(document.select(".media-playlist__head .media-playlist-add")).hasSize(1);
+        assertThat(document.select(".media-playlist__head [data-playlist-add]")).hasSize(1);
         assertThat(document.select("article.media-card [data-admin-only] .media-card__edit.site-btn--primary")).hasSize(24);
         assertThat(document.select("article.media-card .media-card__actions[data-admin-only] form[data-media-delete]"))
                 .hasSize(24);
@@ -279,7 +331,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select(".media-shorts.is-preview .media-short__actions [data-media-edit]")).hasSize(5);
         assertThat(document.select(".media-short__actions [data-media-edit]").eachAttr("data-tab"))
                 .containsOnly("shorts");
-        assertThat(document.select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
+        assertThat(document.select(".media-shorts.is-preview form[data-media-delete]")).hasSize(5);
         assertThat(document.select("#mediaAddModal")).hasSize(1);
         for (String mode : List.of("Add", "Edit")) {
             var form = document.selectFirst("#media" + mode + "Form");
@@ -321,7 +373,7 @@ class MediaArchiveControllerTest {
         assertThat(document.select("#mediaPickMemberModal")).hasSize(1);
         assertThat(document.select("[data-media-cols-select] option").eachText()).containsExactly("3줄", "4줄", "5줄");
         assertThat(document.select("[data-media-cols-select] option[selected]").attr("value")).isEqualTo("3");
-        assertThat(document.select(".media-feature__head h2").text()).isEqualTo("재생목록");
+        assertThat(document.select(".media-playlist__head h2").text()).isEqualTo("내 재생목록");
         assertThat(document.select(".media-channel").attr("aria-label")).isEqualTo("YouTube 채널");
         assertThat(document.select(".media-channel").text().trim()).isEmpty();
         assertThat(document.select(".media-short__kind").eachText()).containsOnly("Shorts & 릴스 · 챌린지");
@@ -935,9 +987,9 @@ class MediaArchiveControllerTest {
         String preview = mvc.perform(get("/media/official"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var previewPage = Jsoup.parse(preview);
-        assertThat(previewPage.select(".media-shorts.is-preview form[data-media-delete]")).isEmpty();
-        assertThat(previewPage.select(".media-shell .ar-section-title h2").eachText())
-                .containsExactly("재생목록", "Shorts & 릴스", "유튜브 아카이브");
+        assertThat(previewPage.select(".media-shorts.is-preview form[data-media-delete]")).hasSize(1);
+        assertThat(previewPage.select(".media-shell #mediaPlaylistTitle, .media-shell .ar-section-title h2").eachText())
+                .containsExactly("내 재생목록", "Shorts & 릴스", "유튜브 아카이브");
         assertThat(previewPage.select("#mediaFilterForm .media-filter-search .search-control input[name=q]")).hasSize(1);
         assertThat(previewPage.select("#mediaFilterForm .objekt-filter-bar > .objekt-filter > .objekt-filter-label").eachText())
                 .containsExactly("정렬", "날짜", "멤버");
@@ -1378,11 +1430,12 @@ class MediaArchiveControllerTest {
                 .andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document document = Jsoup.parse(html);
         assertThat(document.select("section.media-archive")).isEmpty();
+        assertThat(document.select("[data-media-shorts-tools]")).hasSize(1);
         assertThat(document.select(".media-short")).hasSize(5);
     }
 
     @Test
-    void initialStageStaysCollapsedWithoutSeededVideo() throws Exception {
+    void initialPlaylistShowsAnEmptyHintWithoutSeededVideo() throws Exception {
         when(media.listAll()).thenReturn(List.of(
                 video(1, "mv", "ANDLESS Official MV", "3:40", "2026-11-01"),
                 video(2, "mv", "Other Official MV", "3:20", "2026-11-02"),
@@ -1395,15 +1448,14 @@ class MediaArchiveControllerTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         org.jsoup.nodes.Document document = Jsoup.parse(html);
-        assertThat(document.select("section.media-feature")).isNotEmpty();
-        assertThat(document.select("section.media-feature[hidden]")).isEmpty();
-        assertThat(document.select(".media-feature.is-collapsed")).isNotEmpty();
-        assertThat(document.select(".media-feature__hero.is-empty")).isNotEmpty();
-        assertThat(document.select(".media-feature__still[data-no-placeholder]")).isNotEmpty();
-        assertThat(document.select("#mediaPlaylist")).isNotEmpty();
-        assertThat(document.select(".media-suggest.is-collapsed")).isNotEmpty();
+        assertThat(document.select("section#mediaPlaylist")).hasSize(1);
+        assertThat(document.select("#mediaPlaylistEmpty").text()).contains("이 브라우저에만 저장돼요.");
+        assertThat(document.select("#mediaPlaylistCount[hidden], [data-media-playlist-toggle][hidden]")).hasSize(2);
+        assertThat(document.select("#mediaSuggest[hidden]")).hasSize(1);
         assertThat(document.select(".media-playlist__item")).isEmpty();
-        assertThat(document.select(".media-feature__hero").attr("data-ytid")).isEmpty();
+        assertThat(document.select("[data-media-shorts-tools]")).isEmpty();
+        assertThat(document.select(".media-short form[data-media-delete]").attr("data-confirm"))
+                .isEqualTo("이 쇼츠를 삭제하시겠습니까?");
         assertThat(document.select(".media-suggest__card")).isEmpty();
         assertThat(document.select(".media-card__views")).isNotEmpty();
         assertThat(document.select(".media-archive .media-card__title").eachText())

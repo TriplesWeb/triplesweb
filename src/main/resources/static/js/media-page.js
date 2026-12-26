@@ -24,38 +24,12 @@
 
     const adminToolIds = ['mediaNavOpen', 'mediaTabMove', 'mediaCastOpen', 'mediaAddOpen', 'mediaSocialOpen'];
 
-    function syncAdminMirrors() {
-        document.querySelectorAll('[data-media-admin-mirror]').forEach((copy) => {
-            const source = document.getElementById(copy.dataset.mediaAdminMirror);
-            if (!source) return;
-            const pressed = source.getAttribute('aria-pressed');
-            if (pressed == null) copy.removeAttribute('aria-pressed');
-            else copy.setAttribute('aria-pressed', pressed);
-        });
-    }
-
-    function mirrorArchiveAdmin(archive) {
-        document.querySelectorAll('[data-media-admin-mirror]').forEach((node) => node.remove());
-        if (!archive) return;
-        const density = archive.querySelector(':scope > .media-cols');
-        adminToolIds.forEach((id) => {
-            const button = document.getElementById(id);
-            if (!button) return;
-            const copy = button.cloneNode(true);
-            copy.removeAttribute('id');
-            copy.dataset.mediaAdminMirror = id;
-            copy.addEventListener('click', () => button.click());
-            if (density) density.before(copy);
-            else archive.append(copy);
-        });
-    }
-
     function placeSearchAdmin() {
         const desktop = !compactMediaQuery.matches;
         if (searchDisclosure && desktop && !searchDisclosure.open) searchDisclosure.open = true;
         const shorts = document.querySelector('[data-media-shorts-tools]');
         const archive = document.querySelector('[data-media-archive-tools]');
-        const slot = shorts || archive;
+        const slot = archive || shorts;
         const home = document.querySelector('.media-intro__actions');
         const target = desktop && slot ? slot : home;
         if (!target) return;
@@ -66,7 +40,6 @@
             if (density) density.before(button);
             else target.append(button);
         });
-        mirrorArchiveAdmin(desktop && shorts && archive ? archive : null);
     }
 
     function parkArchiveTools() {
@@ -76,7 +49,6 @@
             const button = document.getElementById(id);
             if (button && button.parentElement !== home) home.append(button);
         });
-        document.querySelectorAll('[data-media-admin-mirror]').forEach((node) => node.remove());
     }
 
     searchDisclosure?.addEventListener('toggle', () => {
@@ -609,11 +581,11 @@
             if (!next) return;
             const imported = document.importNode(next, true);
             const filters = currentShell.querySelector('section.media-filters');
-            const feature = currentShell.querySelector('section.media-feature');
+            const playlist = currentShell.querySelector('section.media-playlist');
             const shorts = currentShell.querySelector('section.media-shorts');
-            if (className === 'media-feature' && filters) filters.after(imported);
-            else if (className === 'media-shorts') (feature || filters)?.after(imported);
-            else if (className === 'media-archive') (shorts || feature || filters)?.after(imported);
+            if (className === 'media-playlist' && filters) filters.after(imported);
+            else if (className === 'media-shorts') (playlist || filters)?.after(imported);
+            else if (className === 'media-archive') (shorts || playlist || filters)?.after(imported);
         }
 
         const listingParams = ['tab', 'sub', 'era', 'shortsCategory', 'kind', 'cols'];
@@ -720,10 +692,11 @@
                     if (nextShell.dataset.currentPage === '1') nextUrl.searchParams.delete('page');
                     else nextUrl.searchParams.set('page', nextShell.dataset.currentPage);
                 }
-                const hasFeature = !!shell.querySelector('.media-feature');
-                const needsFeature = !!nextShell.querySelector('.media-feature');
-                if (hasFeature !== needsFeature) {
-                    swapSection(shell, nextShell, 'media-feature');
+                const restoreY = background ? window.scrollY : y;
+                const hasPlaylist = !!shell.querySelector('.media-playlist');
+                const needsPlaylist = !!nextShell.querySelector('.media-playlist');
+                if (hasPlaylist !== needsPlaylist) {
+                    swapSection(shell, nextShell, 'media-playlist');
                     capturePlaylist();
                 }
                 parkArchiveTools();
@@ -759,7 +732,7 @@
                     catalog.textContent = nextCatalog.textContent;
                     reloadCatalog();
                 }
-                if (hasFeature !== needsFeature || readPlaylist().some((item) => isSocialKey(item.youtubeId))) renderPlaylist();
+                renderPlaylist();
                 const nextRevision = nextShell.dataset.catalogRevision;
                 if (nextRevision && nextRevision !== revision) {
                     revision = nextRevision;
@@ -790,8 +763,21 @@
                     const section = shell.querySelector('.media-archive') || shell.querySelector('.media-shorts');
                     section?.scrollIntoView({ block: 'start' });
                 }
-                else window.scrollTo(0, y);
-                if (preserve && !background) placeScroll = null;
+                else if (preserve && !background) {
+                    // Let scroll anchoring settle after the replaced sections lay out.
+                    if (!document.hidden) {
+                        await new Promise((resolve) => {
+                            const timeout = setTimeout(resolve, 100);
+                            requestAnimationFrame(() => requestAnimationFrame(() => {
+                                clearTimeout(timeout);
+                                resolve();
+                            }));
+                        });
+                    }
+                    if (request.signal.aborted) return;
+                    window.scrollTo({ top: restoreY, behavior: 'instant' });
+                    placeScroll = null;
+                } else window.scrollTo(0, restoreY);
             } catch (error) {
                 if (request.signal.aborted || background) return;
                 if (preserve) throw error;
@@ -906,7 +892,6 @@
             tabMoveActive = true;
             tabMoveSelected.clear();
             tabMoveBtn?.setAttribute('aria-pressed', 'true');
-            syncAdminMirrors();
             if (tabMoveBar) tabMoveBar.hidden = false;
             fillTabMoveOptions();
             paintTabMove();
@@ -917,7 +902,6 @@
             tabMoveApplying = false;
             tabMoveSelected.clear();
             tabMoveBtn?.setAttribute('aria-pressed', 'false');
-            syncAdminMirrors();
             if (tabMoveBar) tabMoveBar.hidden = true;
             if (tabMoveSelect) tabMoveSelect.value = '';
             paintMoveSubs();
@@ -1216,51 +1200,61 @@
     const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
     let watchTimer;
     let playlistList = null;
-    let playlistTitle = null;
-    let playlistCount = null;
-    let originalTitle = '추천 재생목록';
-    let originalCount = '00';
-    let featuredVideo = null;
+    let playlistScroll = 0;
     let recommendations = new Map();
     let recommendationKey = null;
     let recommendationRequest = null;
 
+    const playlistSizeObserver = new ResizeObserver(updatePlaylistPaging);
+
     function capturePlaylist() {
+        playlistSizeObserver.disconnect();
         playlistList = document.getElementById('mediaPlaylistList');
-        playlistTitle = document.getElementById('mediaPlaylistTitle');
-        playlistCount = document.getElementById('mediaPlaylistCount');
-        originalTitle = playlistTitle ? playlistTitle.textContent : '추천 재생목록';
-        originalCount = playlistCount ? playlistCount.textContent : '00';
-        paintPlaylistCollapse(readLocal(PLAYLIST_COLLAPSED_KEY) === '1');
+        if (!playlistList) return;
+        playlistSizeObserver.observe(playlistList);
+        playlistList.addEventListener('scroll', () => {
+            if (playlistList.clientWidth) playlistScroll = playlistList.scrollLeft;
+            updatePlaylistPaging();
+        }, { passive: true });
     }
 
-    function paintPlaylistCollapse(collapsed) {
-        const playlist = document.getElementById('mediaPlaylist');
-        const toggle = playlist?.querySelector('[data-media-playlist-toggle]');
-        if (!toggle || !playlistList) return;
-        playlist.classList.toggle('is-collapsed', collapsed);
-        playlistList.hidden = collapsed;
+    function updatePlaylistPaging() {
+        if (!playlistList) return;
+        const paging = document.querySelector('.media-playlist__paging');
+        if (!paging) return;
+        const end = playlistList.scrollWidth - playlistList.clientWidth;
+        paging.hidden = end <= 1 || !playlistList.clientWidth;
+        paging.querySelector('[data-playlist-scroll="-1"]').disabled = playlistList.scrollLeft <= 1;
+        paging.querySelector('[data-playlist-scroll="1"]').disabled = playlistList.scrollLeft >= end - 1;
+    }
+
+    function paintPlaylistCollapse(collapsed, rebuilt = false) {
+        const toggle = document.querySelector('[data-media-playlist-toggle]');
+        const body = document.getElementById('mediaPlaylistBody');
+        if (!toggle || !body) return;
+        const wasHidden = body.hidden;
         toggle.setAttribute('aria-expanded', String(!collapsed));
-        toggle.setAttribute('aria-label', collapsed ? '재생목록 펼치기' : '재생목록 접기');
-        toggle.textContent = collapsed ? '+' : '−';
+        toggle.querySelector('[data-playlist-toggle-label]').textContent = collapsed ? '펼치기' : '접기';
+        body.hidden = collapsed;
+        if ((wasHidden || rebuilt) && !collapsed && !playlistList.hidden) playlistList.scrollLeft = playlistScroll;
+        updatePlaylistPaging();
     }
 
     document.addEventListener('click', (event) => {
-        const featureToggle = event.target.closest('.media-feature__toggle');
-        if (featureToggle) {
-            const feature = featureToggle.closest('.media-feature');
-            const collapsed = featureToggle.getAttribute('aria-expanded') === 'true';
-            feature?.classList.toggle('is-collapsed', collapsed);
-            featureToggle.setAttribute('aria-expanded', String(!collapsed));
-            featureToggle.setAttribute('aria-label', collapsed ? '재생목록 펼치기' : '재생목록 접기');
-            featureToggle.textContent = collapsed ? '+' : '−';
-            return;
-        }
         const toggle = event.target.closest('[data-media-playlist-toggle]');
-        if (!toggle) return;
-        const collapsed = toggle.getAttribute('aria-expanded') === 'true';
-        writeLocal(PLAYLIST_COLLAPSED_KEY, collapsed ? '1' : '0');
-        paintPlaylistCollapse(collapsed);
+        if (toggle) {
+            const collapsed = toggle.getAttribute('aria-expanded') === 'true';
+            writeLocal(PLAYLIST_COLLAPSED_KEY, collapsed ? '1' : '0');
+            paintPlaylistCollapse(collapsed);
+        }
+        const arrow = event.target.closest('[data-playlist-scroll]');
+        if (arrow && playlistList) {
+            const gap = parseFloat(getComputedStyle(playlistList).columnGap) || 0;
+            playlistList.scrollBy({
+                left: Number(arrow.dataset.playlistScroll) * (playlistList.clientWidth + gap),
+                behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+            });
+        }
     });
 
     function readLocal(key) {
@@ -1306,7 +1300,7 @@
     }
 
     function writePlaylist(items) {
-        writeLocal(PLAYLIST_KEY, JSON.stringify(items.slice(0, 50)));
+        return writeLocal(PLAYLIST_KEY, JSON.stringify(items.slice(0, 50)));
     }
 
     function readWatchHistory() {
@@ -1353,123 +1347,81 @@
     }
     window.addEventListener('pagehide', cancelWatchTimer);
 
-    function paintAddButtons(items) {
-        const ids = new Set(items.map((item) => item.youtubeId));
-        document.querySelectorAll('[data-playlist-add]').forEach((button) => {
-            const added = ids.has(button.dataset.ytid || '');
-            button.classList.toggle('is-added', added);
-            button.setAttribute('aria-pressed', added ? 'true' : 'false');
-            if (!button.classList.contains('media-playlist-add--head')) {
-                button.setAttribute('aria-label', added ? '재생목록에서 빼기' : '재생목록 추가');
-            }
-        });
+    function savePlaylistAdditions(incoming, existing = readPlaylist()) {
+        const items = incoming.map(({
+            youtubeId, tab, tabLabel, signalEra, title, duration,
+            provider, providerLabel, videoUrl, coverUrl, sourceUrl
+        }) => ({ youtubeId, tab, tabLabel, signalEra, title, duration, provider, providerLabel, videoUrl, coverUrl, sourceUrl }));
+        const addedIds = new Set(items.map((item) => item.youtubeId));
+        if (!writePlaylist([...items, ...existing.filter((item) => !addedIds.has(item.youtubeId))])) {
+            window.SiteFeedback?.alert('이 브라우저에 재생목록을 저장하지 못했습니다.');
+            return false;
+        }
+        if (items.length) writeLocal(PLAYLIST_COLLAPSED_KEY, '0');
+        renderPlaylist(items.length ? false : undefined);
+        return true;
     }
 
-    function playlistRow(item) {
+    function paintPlayerPlaylist(saved = readPlaylist()) {
+        const button = document.getElementById('ytModalPlaylist');
+        if (!button) return;
+        const added = saved.some((item) => item.youtubeId === currentVideo?.youtubeId);
+        button.setAttribute('aria-pressed', String(added));
+        button.querySelector('[data-playlist-check]').hidden = !added;
+        button.querySelector('[data-playlist-player-label]').textContent = added ? '재생목록에 담김' : '재생목록에 담기';
+    }
+
+    function playlistRow(item, index) {
         const row = document.createElement('div');
         row.className = 'media-playlist__row';
-        const link = document.createElement('a');
-        link.className = 'media-playlist__item';
-        link.href = '/media/official/' + encodeURIComponent(item.youtubeId);
-        link.dataset.ytid = item.youtubeId;
-        link.dataset.tab = item.tab || 'mv';
-        link.dataset.kind = item.tabLabel || '';
-        link.dataset.title = item.title || '';
-        link.dataset.duration = item.duration || '';
-        link.dataset.views = item.viewCountFmt || '';
-        link.dataset.published = item.publishedLabel || '';
-        const thumb = document.createElement('span');
-        thumb.className = 'media-playlist__thumb';
-        thumb.append(sourcePreview(item));
-        if (item.duration) {
-            const time = document.createElement('em');
-            time.textContent = item.duration;
-            thumb.appendChild(time);
-        }
-        const copy = document.createElement('span');
-        copy.className = 'media-playlist__copy';
-        const kind = document.createElement('small');
-        kind.textContent = item.tabLabel || '';
-        const title = document.createElement('strong');
-        title.textContent = item.title || '';
-        const meta = document.createElement('em');
-        const views = document.createElement('span');
-        if (isSocialKey(item.youtubeId)) {
-            views.textContent = item.providerLabel || '';
-        } else {
-            views.dataset.viewFor = item.youtubeId;
-            views.textContent = '조회수 ' + (item.viewCountFmt || '0');
-        }
-        meta.append(views);
-        if (item.publishedLabel) meta.append(' · ' + item.publishedLabel);
-        copy.append(kind, title, meta);
-        link.append(thumb, copy);
+        const link = suggestCard(item);
+        link.classList.add('media-playlist__item');
+        const thumb = link.querySelector('.media-suggest__thumb');
+        const order = document.createElement('span');
+        order.className = 'media-playlist__order';
+        order.textContent = String(index + 1);
+        const play = document.createElement('img');
+        play.className = 'media-playlist__play';
+        play.src = '/images/media/play-card.svg';
+        play.alt = '';
+        thumb.append(order, play);
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.className = 'site-btn site-btn--icon site-btn--ghost media-playlist-remove';
+        remove.className = 'site-btn site-btn--icon media-playlist-remove';
         remove.dataset.playlistRemove = item.youtubeId;
-        remove.setAttribute('aria-label', '재생목록에서 빼기');
+        remove.setAttribute('aria-label', (item.title || '영상') + '을 재생목록에서 빼기');
         remove.textContent = '×';
         row.append(link, remove);
         return row;
     }
 
-    function setCollapsed(node, collapsed) {
-        if (!node) return;
-        node.classList.toggle('is-collapsed', collapsed);
-        node.hidden = collapsed;
-    }
-
-    function renderPlaylist() {
+    function renderPlaylist(collapsed = readLocal(PLAYLIST_COLLAPSED_KEY) === '1') {
         const saved = readPlaylist();
-        paintAddButtons(saved);
-        const tab = form?.elements.namedItem('tab')?.value || 'all';
-        const era = form?.elements.namedItem('era')?.value;
-        const items = saved.map((item) => byId.get(item.youtubeId) || item).filter((item) =>
-            (tab === 'all' || item.tab === tab) && (!era || item.signalEra === era));
-        const playlist = document.getElementById('mediaPlaylist');
-        playlist?.classList.toggle('is-managing', items.length > 0);
+        paintPlayerPlaylist(saved);
         if (!playlistList) {
             paintSuggestions(null);
             return;
         }
-        if (!items.length) {
-            playlistList.replaceChildren();
-            if (playlistTitle) playlistTitle.textContent = originalTitle;
-            if (playlistCount) playlistCount.textContent = originalCount;
-            clearHero();
-            paintSuggestions(null);
-            return;
+        const tab = form?.elements.namedItem('tab')?.value || 'all';
+        const era = form?.elements.namedItem('era')?.value;
+        const items = saved.map((item) => byId.get(item.youtubeId) || item).filter((item) =>
+            (tab === 'all' || item.tab === tab) && (!era || item.signalEra === era));
+        const count = document.getElementById('mediaPlaylistCount');
+        const label = items.length + '개';
+        count.hidden = !items.length;
+        if (count.textContent !== label) count.textContent = label;
+        document.getElementById('mediaPlaylistEmpty').hidden = Boolean(items.length);
+        document.querySelector('[data-media-playlist-toggle]').hidden = !items.length;
+        const signature = JSON.stringify(items.map(({ youtubeId, title, tab, tabLabel, duration, coverUrl }) =>
+            [youtubeId, title, tab, tabLabel, duration, coverUrl]));
+        const rebuilt = playlistList.dataset.items !== signature;
+        if (rebuilt) {
+            playlistList.replaceChildren(...items.map(playlistRow));
+            playlistList.dataset.items = signature;
         }
-        if (playlistTitle) playlistTitle.textContent = '재생목록';
-        if (playlistCount) playlistCount.textContent = String(items.length).padStart(2, '0');
-        playlistList.replaceChildren(...items.map(playlistRow));
-        focusPlaylist();
+        playlistList.hidden = !items.length;
+        paintPlaylistCollapse(Boolean(items.length && collapsed), rebuilt);
         paintSuggestions(items[0], saved);
-    }
-
-    function clearHero() {
-        featuredVideo = null;
-        const hero = document.querySelector('.media-feature__hero');
-        if (!hero) return;
-        hero.classList.add('is-empty');
-        hero.removeAttribute('data-ytid');
-        hero.removeAttribute('data-site-toggle');
-        hero.removeAttribute('data-site-target');
-        hero.href = '/media/official';
-        const still = hero.querySelector('.media-feature__still');
-        if (still) {
-            still.dataset.ytStill = '';
-            still.dataset.noPlaceholder = '1';
-            still.removeAttribute('src');
-            still.removeAttribute('srcset');
-        }
-        const title = document.getElementById('mediaFeatureTitle');
-        if (title) title.textContent = '';
-        const meta = document.getElementById('mediaFeatureMeta');
-        if (meta) meta.textContent = '';
-        const duration = document.getElementById('mediaFeatureDuration');
-        if (duration) duration.textContent = '';
     }
 
     function suggestCard(item) {
@@ -1525,7 +1477,10 @@
         const playlistIds = [...new Set(saved.map((row) => row.youtubeId).filter((id) => VIDEO_ID.test(id) || isSocialKey(id)))];
         const youtubeId = list ? anchor?.youtubeId || null : null;
         const key = box ? youtubeId + ':' + profileSignature(historyIds, playlistIds, anchor?.tab || '') : null;
-        if (clear) clear.hidden = !watchHistory?.length;
+        if (box) {
+            clear.hidden = !watchHistory?.length;
+            box.querySelector('[data-suggest-empty]').hidden = Boolean(youtubeId || clear.hidden);
+        }
         if (key === recommendationKey) return;
         recommendationKey = key;
         recommendationRequest?.abort();
@@ -1533,7 +1488,9 @@
         recommendations = new Map();
         if (!box || !list) return;
         list.replaceChildren();
-        setCollapsed(box, !clear || clear.hidden);
+        const title = box.querySelector('.media-suggest__title');
+        title.hidden = list.hidden = true;
+        box.hidden = clear.hidden;
         if (!youtubeId) return;
 
         const request = new AbortController();
@@ -1555,7 +1512,8 @@
             const items = rows.filter((item) => !savedIds.has(item.youtubeId));
             recommendations = new Map(items.map((item) => [item.youtubeId, item]));
             list.replaceChildren(...items.map(suggestCard));
-            setCollapsed(box, items.length === 0 && (!clear || clear.hidden));
+            title.hidden = list.hidden = !items.length;
+            box.hidden = !items.length && clear.hidden;
         } catch (error) {
             if (request === recommendationRequest) recommendationKey = null;
         } finally {
@@ -1579,8 +1537,15 @@
     });
 
     function removePlaylist(id) {
-        writePlaylist(readPlaylist().filter((item) => item.youtubeId !== id));
+        const saved = readPlaylist();
+        const items = saved.filter((item) => item.youtubeId !== id);
+        if (items.length === saved.length) return false;
+        if (!writePlaylist(items)) {
+            window.SiteFeedback?.alert('이 브라우저의 재생목록을 변경하지 못했습니다.');
+            return false;
+        }
         renderPlaylist();
+        return true;
     }
 
     let byId = new Map();
@@ -1589,7 +1554,7 @@
         if (!video?.youtubeId) return video;
         const fresh = byId.get(video.youtubeId);
         if (!fresh || fresh === video) return video;
-        return { ...video, ...fresh, description: fresh.description ?? video.description ?? '' };
+        return fresh;
     }
     function rememberCast(form) {
         const id = form?.elements?.namedItem('youtubeId')?.value;
@@ -1597,7 +1562,7 @@
         const picker = form.querySelector('.member-portrait-picker');
         if (!picker || !window.MemberPortraitPicker) return;
         const names = MemberPortraitPicker.selectedValues(picker);
-        const rows = [byId.get(id), recommendations.get(id), currentVideo, featuredVideo];
+        const rows = [byId.get(id), recommendations.get(id), currentVideo];
         for (const row of new Set(rows)) {
             if (row?.youtubeId !== id) continue;
             const badges = new Map((row.memberBadges || []).map(badge => [badge.name, badge]));
@@ -1614,8 +1579,7 @@
             catalog = [];
         }
         byId = new Map(catalog.map((row) => [row.youtubeId, row]));
-        if (currentVideo?.youtubeId) currentVideo = latestVideo(currentVideo);
-        if (featuredVideo?.youtubeId) featuredVideo = latestVideo(featuredVideo);
+        if (currentVideo?.youtubeId && !currentVideo.incomplete) currentVideo = latestVideo(currentVideo);
     }
     reloadCatalog();
     const ytModal = document.getElementById('ytModal');
@@ -1627,6 +1591,7 @@
     let youtubeApiUnavailable = false;
     let youtubePlayerReady = null;
     let requestedVideoId = null;
+    let playerDetailsRequest = null;
     let playerOpener = null;
 
     function playMediaVideo(id) {
@@ -1722,8 +1687,27 @@
             rememberPlace();
             playerOpener = trigger.isConnected ? trigger : null;
         }
+        playerDetailsRequest?.abort();
+        playerDetailsRequest = null;
         const row = videoFrom(trigger);
         currentVideo = row;
+        paintPlayerPlaylist();
+        paintVideoDetails(row);
+        if (social) {
+            stopYouTube();
+            window.MediaSocialPlayer?.mount(socialPlayer, row);
+        } else {
+            window.MediaSocialPlayer?.clear(socialPlayer);
+            playMediaVideo(id);
+        }
+        ytPlayer.hidden = social;
+        if (socialPlayer) socialPlayer.hidden = !social;
+        showModal(ytModal);
+        if (row.incomplete) loadVideoDetails(row);
+    }
+
+    function paintVideoDetails(row, unavailable = false) {
+        const social = isSocialKey(row.youtubeId);
         const shortClip = row.tab === 'shorts';
         const shortsSummary = shortClip && form?.elements.namedItem('tab')?.value === 'shorts';
         ytModal.classList.toggle('is-short-player', shortClip);
@@ -1731,16 +1715,7 @@
         const actions = ytModal.querySelector('.media-player-actions');
         const actionAnchor = ytModal.querySelector(shortClip ? '.media-player-summary' : '.media-player-body');
         if (actions && actionAnchor && actions.previousElementSibling !== actionAnchor) actionAnchor.after(actions);
-        if (social) {
-            stopYouTube();
-            window.MediaSocialPlayer?.mount(socialPlayer, row);
-        } else {
-            window.MediaSocialPlayer?.clear(socialPlayer);
-            ytPlayer.title = row.title || 'YouTube 영상 재생';
-            playMediaVideo(id);
-        }
-        ytPlayer.hidden = social;
-        if (socialPlayer) socialPlayer.hidden = !social;
+        if (!social) ytPlayer.title = row.title || 'YouTube 영상 재생';
         text('ytModalTitle', shortClip ? 'Shorts & 릴스' : (row.title || '영상 재생'));
         const kindRow = shortClip ? { ...row, tabLabel: row.tabLabel || 'Shorts & 릴스' } : row;
         const kind = document.getElementById('ytModalKind');
@@ -1753,22 +1728,49 @@
         }
         paintRich('ytModalHeading', row.linkedHeading, row.title || '');
         paintPlayerMeta(row);
-        paintModalMembers(row);
-        const description = String(row.description || '').trim();
+        paintModalMembers(row.incomplete ? {} : row);
+        const complete = !row.incomplete;
+        const description = complete ? String(row.description || '').trim() : '';
         const descriptionNode = document.getElementById('ytModalDesc');
-        if (descriptionNode) descriptionNode.hidden = shortClip && !description;
+        const message = unavailable ? '더 이상 볼 수 없는 영상이에요.'
+            : complete && !shortClip ? '등록된 상세 설명이 없습니다.' : '';
+        if (descriptionNode) descriptionNode.hidden = !description && !message;
         if (description && row.linkedDescription) paintRich('ytModalDesc', row.linkedDescription, description);
-        else text('ytModalDesc', description || (shortClip ? '' : '등록된 상세 설명이 없습니다.'));
+        else text('ytModalDesc', description || message);
+        ytModal.querySelectorAll('#ytModalEdit, #ytModalCastEdit, #ytModalDelete button[type=submit]')
+            .forEach((button) => { button.disabled = !complete; });
         const deleteTab = document.getElementById('ytDeleteTab');
         const deleteId = document.getElementById('ytDeleteId');
         if (deleteTab) deleteTab.value = row.tab || '';
         if (deleteId) {
-            deleteId.value = id;
-            deleteId.form.action = '/media/official/' + encodeURIComponent(id) + '/delete';
+            deleteId.value = row.youtubeId;
+            deleteId.form.action = '/media/official/' + encodeURIComponent(row.youtubeId) + '/delete';
             const returnTo = deleteId.form.elements.namedItem('returnTo');
             if (returnTo) returnTo.value = location.pathname + location.search;
         }
-        showModal(ytModal);
+    }
+
+    async function loadVideoDetails(row) {
+        const request = new AbortController();
+        playerDetailsRequest = request;
+        const stillOpen = () => playerDetailsRequest === request && currentVideo?.youtubeId === row.youtubeId
+            && ytModal.classList.contains('is-open');
+        try {
+            const response = await fetch('/api/media/official/videos/' + encodeURIComponent(row.youtubeId), {
+                cache: 'no-store', signal: request.signal, siteFeedbackSilent: true
+            });
+            if (response.status === 404 && stillOpen()) paintVideoDetails(row, true);
+            if (!response.ok) return;
+            const video = await response.json();
+            if (stillOpen() && video.youtubeId === row.youtubeId && typeof video.description === 'string') {
+                currentVideo = video;
+                paintVideoDetails(video);
+            }
+        } catch (_) {
+            // The video can keep playing while its details are unavailable.
+        } finally {
+            if (playerDetailsRequest === request) playerDetailsRequest = null;
+        }
     }
 
     function paintModalMembers(video) {
@@ -1976,12 +1978,7 @@
             document.getElementById('mediaCastModal').inert = false;
         }
         dialog.dispatchEvent(new Event('media-dialog-close'));
-        const trigger = dialogTriggers.get(dialog);
-        const replacement = trigger?.dataset.mediaAdminMirror;
-        const target = replacement && !trigger.isConnected
-            ? document.querySelector('[data-media-admin-mirror="' + replacement + '"]') || document.getElementById(replacement)
-            : trigger;
-        target?.focus({ preventScroll: true });
+        dialogTriggers.get(dialog)?.focus({ preventScroll: true });
         dialogTriggers.delete(dialog);
         if (!document.querySelector('.ar-dialog:not([hidden])')) document.body.style.overflow = '';
         if ((dialog === editModal || dialog.id === 'mediaAddModal') && placeScroll != null) {
@@ -2756,24 +2753,30 @@
 
     function videoFrom(trigger) {
         const id = trigger?.getAttribute('data-ytid') || '';
-        return byId.get(id) || recommendations.get(id) || (featuredVideo?.youtubeId === id ? featuredVideo : null) || {
+        const known = byId.get(id) || recommendations.get(id);
+        if (known) return known;
+        const saved = trigger?.matches('.media-playlist__item')
+            ? readPlaylist().find((item) => item.youtubeId === id) : null;
+        return {
             youtubeId: id,
             tab: trigger?.dataset.tab || '',
             tabLabel: trigger?.dataset.kind || '',
-            subsection: trigger?.dataset.subsection || '',
             title: trigger?.dataset.title || trigger?.querySelector('strong')?.textContent || '',
-            description: '',
-            publishedOn: '',
             publishedLabel: trigger?.dataset.published || '',
             duration: trigger?.dataset.duration || '',
             viewCountFmt: trigger?.dataset.views || '',
-            artistNames: ''
+            provider: saved?.provider,
+            providerLabel: saved?.providerLabel,
+            videoUrl: saved?.videoUrl,
+            coverUrl: saved?.coverUrl,
+            sourceUrl: saved?.sourceUrl,
+            incomplete: true
         };
     }
 
     function openEdit(video, fresh = false, focusMembers = false) {
+        if (!editModal || !video?.youtubeId || video.incomplete) return;
         if (!fresh) video = latestVideo(video);
-        if (!editModal || !video || !video.youtubeId) return;
         formSuggestions.get(mediaEditForm)?.reset();
         rememberPlace();
         if (!fresh) currentVideo = video;
@@ -2835,49 +2838,6 @@
             (editPicker.querySelector('.mpp-item.is-active') || editPicker.querySelector('.mpp-item'))
                 ?.focus({ preventScroll: true });
         }
-    }
-
-    function applyHero(item) {
-        const hero = document.querySelector('.media-feature__hero');
-        if (!hero || !item || !item.youtubeId) return;
-        featuredVideo = item;
-        hero.classList.remove('is-empty');
-        const tab = item.tab || 'mv';
-        hero.href = '/media/official/' + encodeURIComponent(item.youtubeId);
-        hero.dataset.ytid = item.youtubeId;
-        hero.dataset.siteTarget = '#ytModal';
-        const still = hero.querySelector('.media-feature__still');
-        const social = isSocialKey(item.youtubeId);
-        if (still) {
-            still.hidden = social && !item.coverUrl;
-            still.dataset.noPlaceholder = '1';
-            if (social) {
-                delete still.dataset.ytStill;
-                still.removeAttribute('src');
-                still.removeAttribute('srcset');
-                if (item.coverUrl) still.src = item.coverUrl;
-            } else {
-                still.dataset.ytStill = item.youtubeId;
-                still.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.youtubeId) + '/maxresdefault.jpg';
-            }
-        }
-        const title = document.getElementById('mediaFeatureTitle');
-        if (title) title.textContent = item.title || '';
-        const meta = document.getElementById('mediaFeatureMeta');
-        if (meta) {
-            const bits = [];
-            if (social) bits.push(item.providerLabel || '');
-            else if (item.viewCountFmt) bits.push('조회수 ' + item.viewCountFmt);
-            if (item.publishedLabel) bits.push(item.publishedLabel);
-            meta.textContent = bits.join(' · ');
-        }
-        const duration = document.getElementById('mediaFeatureDuration');
-        if (duration) duration.textContent = item.duration || '';
-    }
-
-    function focusPlaylist() {
-        const current = playlistList?.querySelector('.media-playlist__item');
-        if (current) focusPlaylistItem(current);
     }
 
     function durationSeconds(raw) {
@@ -3281,10 +3241,9 @@
             seen.add(item.youtubeId);
             incoming.push(item);
         });
-        writePlaylist([...incoming, ...existing]);
+        if (incoming.length && !savePlaylistAdditions(incoming, existing)) return;
         const modal = document.getElementById('mediaPickModal');
         if (modal && window.SiteUi) window.SiteUi.modal(modal).hide();
-        renderPlaylist();
     }
 
     let pickAsking = false;
@@ -3335,14 +3294,14 @@
     }, true);
 
     document.getElementById('ytModalEdit')?.addEventListener('click', () => {
-        if (!currentVideo || !editModal) return;
+        if (!currentVideo || currentVideo.incomplete || !editModal) return;
         const video = latestVideo(currentVideo);
         window.SiteUi?.modal(ytModal).hide();
         openEdit(video, false, false);
     });
 
     document.getElementById('ytModalCastEdit')?.addEventListener('click', () => {
-        if (!currentVideo || !editModal) return;
+        if (!currentVideo || currentVideo.incomplete || !editModal) return;
         const video = latestVideo(currentVideo);
         window.SiteUi?.modal(ytModal).hide();
         openEdit(video, false, true);
@@ -3358,7 +3317,14 @@
         if (remove) {
             event.preventDefault();
             event.stopPropagation();
-            removePlaylist(remove.dataset.playlistRemove || '');
+            const buttons = [...playlistList.querySelectorAll('[data-playlist-remove]')];
+            const index = buttons.indexOf(remove);
+            if (removePlaylist(remove.dataset.playlistRemove)) {
+                const remaining = playlistList.querySelectorAll('[data-playlist-remove]');
+                const next = remaining[Math.min(index, remaining.length - 1)];
+                (next || document.querySelector('[data-playlist-add]'))?.focus({ preventScroll: true });
+                next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+            }
             return;
         }
         const edit = event.target.closest('[data-media-edit]');
@@ -3375,10 +3341,10 @@
             openPickModal();
             return;
         }
-        const playlistItem = event.target.closest('#mediaPlaylistList .media-playlist__item');
-        if (playlistItem) {
-            event.preventDefault();
-            focusPlaylistItem(playlistItem);
+        const playerPlaylist = event.target.closest('#ytModalPlaylist');
+        if (playerPlaylist && currentVideo?.youtubeId) {
+            if (playerPlaylist.getAttribute('aria-pressed') === 'true') removePlaylist(currentVideo.youtubeId);
+            else savePlaylistAdditions([currentVideo]);
             return;
         }
         const card = event.target.closest('[data-site-target="#ytModal"][data-ytid]');
@@ -3387,16 +3353,6 @@
         event.preventDefault();
         openVideo(card);
     });
-
-    function focusPlaylistItem(link) {
-        document.querySelectorAll('#mediaPlaylistList .media-playlist__item').forEach((item) => {
-            item.classList.toggle('is-current', item === link);
-            if (item === link) item.setAttribute('aria-current', 'true');
-            else item.removeAttribute('aria-current');
-        });
-        const saved = readPlaylist().find((item) => item.youtubeId === link.dataset.ytid);
-        applyHero(byId.get(link.dataset.ytid) || saved || videoFrom(link));
-    }
 
     function stopYouTube() {
         requestedVideoId = null;
@@ -3413,6 +3369,8 @@
     }
 
     ytModal?.addEventListener('site-modal:hidden', () => {
+        playerDetailsRequest?.abort();
+        playerDetailsRequest = null;
         cancelWatchTimer();
         refreshSuggestions();
         stopYouTube();
@@ -3825,7 +3783,9 @@
                 body.delete('title');
             }
             const desc = form.elements.namedItem('description');
-            if (form.closest('.is-stacked') && desc && desc.value === desc.defaultValue) body.delete('description');
+            if (desc && desc.value === desc.defaultValue && (form.closest('.is-stacked') || !desc.value)) {
+                body.delete('description');
+            }
             const response = await fetch(form.action, {
                 method: 'POST',
                 body,
@@ -3844,10 +3804,13 @@
                     document.getElementById('mediaAddUrl')
                         ?.focus({ preventScroll: true });
                 } else if (!adding) {
+                    const savedId = body.get('youtubeId');
+                    if (savedId) recommendations.delete(savedId);
+                    recommendationKey = null;
                     editKindSaved = true;
                     closeArDialog(dialog);
                     document.dispatchEvent(new CustomEvent('triples:media-saved', {
-                        detail: { youtubeId: body.get('youtubeId'), names: body.getAll('artistNames') }
+                        detail: { youtubeId: savedId, names: body.getAll('artistNames') }
                     }));
                 }
                 try {
@@ -3926,16 +3889,6 @@
                 paintPlayerMeta(currentVideo);
             }
         }
-        const hero = document.querySelector('.media-feature__hero');
-        const featured = rows.find((item) => item.youtubeId === hero?.dataset.ytid);
-        if (featured) {
-            const source = byId.get(featured.youtubeId) || featuredVideo;
-            const bits = [];
-            if (featured.viewCountFmt) bits.push('조회수 ' + featured.viewCountFmt);
-            if (source?.publishedLabel) bits.push(source.publishedLabel);
-            const meta = document.getElementById('mediaFeatureMeta');
-            if (meta) meta.textContent = bits.join(' · ');
-        }
     });
 
     let deletionPending = false;
@@ -3944,10 +3897,11 @@
         const form = event.target;
         if (event.defaultPrevented || !form.matches?.('form[data-media-delete]')) return;
         event.preventDefault();
-        if (deletionPending) return;
-        deletionPending = true;
         const fromPlayer = form.id === 'ytModalDelete';
+        if (deletionPending || (fromPlayer && (!currentVideo || currentVideo.incomplete))) return;
+        deletionPending = true;
         const card = form.closest('article.media-card, article.media-short');
+        const key = form.elements.namedItem('youtubeId')?.value || card?.querySelector('a[data-ytid]')?.dataset.ytid;
         const section = card?.matches('.media-card') ? '.media-archive' : '.media-shorts';
         const cardIndex = card ? Array.from(card.parentElement.children).indexOf(card) : -1;
         const view = location.pathname + location.search;
@@ -3977,14 +3931,17 @@
                 credentials: 'same-origin',
                 headers: authHeaders({ 'X-Requested-With': 'XMLHttpRequest' })
             });
-            if (!response.ok) {
+            if (response.status !== 204) {
                 window.SiteFeedback?.alert('영상을 삭제하지 못했습니다.');
                 return;
             }
             try {
                 if (view !== location.pathname + location.search) placeScroll = window.scrollY;
-                const key = form.elements.namedItem('youtubeId')?.value;
-                if (isSocialKey(key)) removePlaylist(key);
+                if (key) {
+                    recommendations.delete(key);
+                    removePlaylist(key);
+                }
+                recommendationKey = null;
                 await refreshSavedMedia?.();
             } catch {
                 card?.remove();

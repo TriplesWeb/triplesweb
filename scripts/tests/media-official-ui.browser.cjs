@@ -6,6 +6,9 @@ const { chromium } = require('playwright');
 
 const staticRoot = path.resolve(__dirname, '../../src/main/resources/static');
 const read = (rel) => fs.readFileSync(path.join(staticRoot, rel), 'utf8');
+const mediaTemplate = read('../templates/archive/media.mustache');
+const playlistSection = mediaTemplate.match(/<section class="ar-panel media-playlist"[\s\S]+?<\/section>/)[0];
+const playerPlaylist = mediaTemplate.match(/<button[^>]+id="ytModalPlaylist"[\s\S]+?<\/button>/)[0];
 const videos = Array.from({ length: 13 }, (_, index) => ({
   id: 20 - index,
   youtubeId: 'vid' + String(index).padStart(3, '0'),
@@ -86,37 +89,7 @@ ${read('css/media-page.css')}
       </div>
     </form>
   </section>
-  <section class="media-feature" aria-label="재생목록">
-    <div class="media-feature__head">
-      <h2>재생목록</h2>
-      <span>FEATURED</span>
-    </div>
-    <div class="media-feature__layout">
-      <a class="media-feature__hero is-empty" href="/media/official">
-        <img class="media-feature__still" alt="" data-yt-still="" data-no-placeholder="1">
-        <span class="media-feature__shade"></span>
-        <img class="media-feature__play" src="/images/media/play-featured.svg" width="60" height="60" alt="">
-        <span class="media-feature__caption"><strong id="mediaFeatureTitle"></strong></span>
-      </a>
-      <aside class="media-playlist" id="mediaPlaylist">
-        <div class="media-playlist__head">
-          <h3 id="mediaPlaylistTitle">재생목록</h3>
-          <button type="button" class="media-playlist-add media-playlist-add--head" data-playlist-add>재생목록 추가</button>
-          <span id="mediaPlaylistCount">00</span>
-          <button type="button" class="media-playlist__toggle" data-media-playlist-toggle aria-expanded="true"
-                  aria-controls="mediaPlaylistList" aria-label="재생목록 접기">−</button>
-        </div>
-        <div class="media-playlist__list" id="mediaPlaylistList"></div>
-      </aside>
-    </div>
-    <div class="media-suggest is-collapsed" id="mediaSuggest" hidden>
-      <div class="media-suggest__heading">
-        <h2 class="media-suggest__title">추천 동영상</h2>
-        <button type="button" class="site-btn site-btn--ghost site-btn--sm media-suggest__clear" id="mediaClearWatchHistory" hidden>시청 기록 지우기</button>
-      </div>
-      <div class="media-suggest__list" id="mediaSuggestList"></div>
-    </div>
-  </section>
+  ${playlistSection}
   <section class="media-archive">
     <div class="media-archive__head">
       <h2>유튜브 아카이브</h2>
@@ -249,6 +222,10 @@ ${read('css/media-page.css')}
 <div class="site-modal" id="ytModal" tabindex="-1" aria-hidden="true">
   <div class="site-modal-dialog media-player-dialog">
     <div class="site-modal-panel">
+      <div class="site-modal-header">
+        <h5 class="site-modal-title" id="ytModalTitle">영상 재생</h5>
+        <button type="button" class="site-modal-close" data-site-dismiss="modal" aria-label="닫기">×</button>
+      </div>
       <div class="site-modal-body media-player-body">
         <div class="media-player-stage"><div class="media-player-frame"><iframe id="ytPlayer" src="" title="player"></iframe></div></div>
         <aside class="media-player-detail">
@@ -256,6 +233,7 @@ ${read('css/media-page.css')}
             <p class="media-player-kicker" id="ytModalKind"></p>
             <h6 id="ytModalHeading"></h6>
             <p class="media-player-meta" id="ytModalMeta"></p>
+            ${playerPlaylist}
             <div class="media-player-summary__foot">
               <section class="ar-detail-cast" id="ytModalCast" hidden>
                 <p class="ar-detail-kicker">출연 멤버</p>
@@ -810,7 +788,7 @@ async function verifyLongFormDelete(browser, artifactDir) {
     assert.equal(page.url(), origin + listPath);
     assert.equal(await page.locator('nav.media-tabs').getAttribute('data-retained'), 'true');
     assert.equal(await page.evaluate(() => window.scrollY), scroll);
-    assert.equal(await page.evaluate(() => document.activeElement.textContent), '다음 영상');
+    await page.waitForFunction(() => document.activeElement.textContent === '다음 영상');
   } finally {
     await page.close();
   }
@@ -1147,7 +1125,9 @@ ${read('css/media-page.css')}
   <header class="media-intro"><div class="media-intro__actions">
     <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-manage" id="mediaNavOpen">탭 관리</button>
     <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm ar-source-bulk" id="mediaTabMove" aria-pressed="false">탭 바꾸기</button>
+    <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaCastOpen">멤버 다중 수정</button>
     <button type="button" class="ar-submit site-btn site-btn--primary site-btn--sm" id="mediaAddOpen">미디어 추가</button>
+    <button type="button" class="ar-submit site-btn site-btn--ghost site-btn--sm" id="mediaSocialOpen">릴스·틱톡 업로드</button>
   </div></header>
   <section class="media-filters">
     <div class="media-tab-bar"><nav class="site-section-tabs media-tabs">
@@ -1186,35 +1166,33 @@ ${read('css/media-page.css')}
 </body></html>`;
   await page.route('https://media-admin.test/**', (route) => route.fulfill({
     contentType: 'text/html',
-    body
+    body: new URL(route.request().url()).searchParams.get('tab') === 'shorts'
+      ? body.replace(/<section class="media-archive">[\s\S]+?<\/section>/, '')
+      : body.replace('<div class="ar-source-tools tab-manager-toolbar" data-media-shorts-tools></div>', '')
   }));
   await page.goto('https://media-admin.test/media/official', { waitUntil: 'load' });
-  const tools = page.locator('[data-media-shorts-tools]');
-  await tools.locator('#mediaTabMove').waitFor();
-  assert.equal(await page.locator('[data-media-shorts-tools] #mediaAddOpen').count(), 1);
-  assert.equal(await page.locator('[data-media-archive-tools] #mediaAddOpen').count(), 0);
-  for (const id of ['mediaNavOpen', 'mediaTabMove', 'mediaAddOpen']) {
-    assert.equal(await page.locator('[data-media-archive-tools] [data-media-admin-mirror="' + id + '"]').count(), 1);
-  }
   const archiveTools = page.locator('[data-media-archive-tools]');
+  await archiveTools.locator('#mediaTabMove').waitFor();
+  for (const id of ['mediaNavOpen', 'mediaTabMove', 'mediaCastOpen', 'mediaAddOpen', 'mediaSocialOpen']) {
+    assert.equal(await archiveTools.locator('#' + id).count(), 1);
+    assert.equal(await page.locator('.media-shorts #' + id).count(), 0);
+  }
   const archiveBox = await archiveTools.boundingBox();
-  const colsBox = await page.locator('[data-media-archive-tools] [data-media-cols-filter]').boundingBox();
-  const addMirror = await page.locator('[data-media-admin-mirror="mediaAddOpen"]').boundingBox();
-  assert.ok(addMirror.x + addMirror.width <= colsBox.x + 1);
+  const colsBox = await archiveTools.locator('[data-media-cols-filter]').boundingBox();
+  const addBox = await archiveTools.locator('#mediaAddOpen').boundingBox();
+  assert.ok(addBox.x + addBox.width <= colsBox.x + 1);
   assert.ok(colsBox.x + colsBox.width <= archiveBox.x + archiveBox.width + 1);
   await page.locator('.media-archive__head').screenshot({ path: path.join(artifactDir, 'archive-admin-tools-desktop.png') });
-  await tools.screenshot({ path: path.join(artifactDir, 'shorts-admin-tools-desktop.png') });
-  await page.locator('[data-media-admin-mirror="mediaTabMove"]').click();
+  await page.locator('#mediaTabMove').click();
   assert.equal(await page.locator('#mediaTabMove').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('[data-media-admin-mirror="mediaTabMove"]').getAttribute('aria-pressed'), 'true');
   await page.locator('#mediaTabMoveBar').waitFor();
-  await page.locator('[data-media-admin-mirror="mediaTabMove"]').click();
+  await page.locator('#mediaTabMove').click();
   await page.locator('#mediaTabMoveBar').waitFor({ state: 'hidden' });
   await page.locator('#mediaTabMove').click();
   await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons.png') });
   const moveViewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForFunction(() => document.querySelectorAll('[data-media-admin-mirror]').length === 0);
+  await page.locator('.media-intro__actions #mediaAddOpen').waitFor();
   assert.equal(await page.locator('.media-intro__actions #mediaAddOpen').count(), 1);
   await page.locator('.media-intro').screenshot({ path: path.join(artifactDir, 'archive-admin-tools-mobile.png') });
   await page.locator('#mediaTabMoveBar').screenshot({ path: path.join(artifactDir, 'media-tab-move-buttons-mobile.png') });
@@ -1235,6 +1213,10 @@ ${read('css/media-page.css')}
   await page.locator('#mediaSubtabMenu').waitFor();
   await signalTab.click();
   await page.locator('#mediaSubtabMenu').waitFor({ state: 'hidden' });
+  await page.goto('https://media-admin.test/media/official?tab=shorts');
+  for (const id of ['mediaNavOpen', 'mediaTabMove', 'mediaCastOpen', 'mediaAddOpen', 'mediaSocialOpen']) {
+    assert.equal(await page.locator('[data-media-shorts-tools] #' + id).count(), 1);
+  }
   await page.close();
 }
 
@@ -1286,7 +1268,7 @@ async function verifyPersonalizedRecommendations(browser) {
       continue;
     }
 
-    await page.locator('[data-playlist-add].media-playlist-add--head').click();
+    await page.locator('[data-playlist-add]').click();
     await page.locator(`#mediaPickGrid input[value="${added.youtubeId}"]`).check();
     const adding = waitRecommendation();
     await page.locator('#mediaPickConfirm').click();
@@ -1414,7 +1396,549 @@ async function verifyShortsPreviewLayout(browser, artifactDir) {
   }
 }
 
-async function verifyPlaylistKeepsFocusOnFilter(browser) {
+async function verifyPlaylistLayout(browser, artifactDir) {
+  const origin = 'https://playlist-media.test';
+  const short = { ...videos[2], youtubeId: 'qdQ6RN_aOO4', tab: 'shorts', tabLabel: 'Shorts & 릴스',
+    title: '테스트 쇼츠', duration: '0:57' };
+  const long = { ...videos[1], youtubeId: '8gP3R5LYbYs', title: '테스트 가로 영상' };
+  const saved = [long, short, ...videos.slice(3, 9)];
+  const tabLinks = '<div class="media-tab-bar"><nav class="media-tabs">' +
+    '<a href="/media/official?tab=all">전체</a><a href="/media/official?tab=shorts">쇼츠 탭</a></nav></div>';
+  const screenshotDir = process.env.MEDIA_PLAYLIST_ARTIFACT_DIR || artifactDir;
+  fs.mkdirSync(screenshotDir, { recursive: true });
+  await Promise.all([1440, 768, 390].map(async (width) => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    let posts = 0;
+    let deleted = false;
+    let enforceDeleteSuccess = false;
+    const base = html.replace('<section class="media-filters">', '<section class="media-filters">' + tabLinks)
+      .replace('<section class="media-shorts is-preview">', '<section class="media-shorts is-preview">' +
+        '<div class="media-shorts__head"><h2>Shorts &amp; 릴스</h2></div><div class="media-shorts__grid">')
+      .replace('class="media-short__open"', 'class="media-short__open" data-site-target="#ytModal" data-ytid="' + short.youtubeId + '"')
+      .replace('</article>\n  </section>\n</main>', '<div class="media-short__actions" data-admin-only>' +
+        '<button class="site-btn site-btn--primary site-btn--sm" type="button">수정</button>' +
+        cardDeleteForm(short.youtubeId, 'shorts', short.title, '/media/official', '이 쇼츠를 삭제하시겠습니까?') +
+        '</div></article></div>\n  </section>\n</main>')
+      .replaceAll(JSON.stringify(videos), JSON.stringify([...videos, long, short]))
+      .replace('</style>', 'body { min-height: 2400px; }</style>');
+    try {
+      await page.route('**/*', (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.pathname === '/images/media/play-card.svg') {
+          return route.fulfill({ contentType: 'image/svg+xml', body: read('images/media/play-card.svg') });
+        }
+        if (url.hostname === 'img.youtube.com' || url.hostname === 'i.ytimg.com') {
+          return route.fulfill({ contentType: 'image/svg+xml', body:
+            '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#254651"/>' +
+            '<circle cx="320" cy="180" r="115" fill="#417481"/></svg>' });
+        }
+        if (url.origin !== origin) return route.fulfill({ status: 204 });
+        if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
+        if (url.pathname.endsWith('/recommendations')) return route.fulfill({ json: videos.slice(0, 3) });
+        if (url.pathname.endsWith('/delete')) {
+          posts++;
+          if (!enforceDeleteSuccess) return route.fulfill({ status: 500 });
+          deleted = true;
+          return route.fulfill({ status: 204 });
+        }
+        if (url.pathname !== '/media/official') return route.fulfill({ status: 204 });
+        const onShorts = url.searchParams.get('tab') === 'shorts';
+        let body = onShorts ? base.replace(playlistSection, '').replace(
+          '<input type="hidden" name="tab" value="all">', '<input type="hidden" name="tab" value="shorts">') : base;
+        if (deleted) body = body.replace(/<article class="media-short">[\s\S]*?<\/article>/,
+          '<article class="media-short"><a data-ytid="nextshort01" href="/media/official/nextshort01">다음 쇼츠</a></article>');
+        return route.fulfill({ contentType: 'text/html', body });
+      });
+      const go = () => page.goto(origin + '/media/official');
+      await go();
+      const panel = page.locator('#mediaPlaylist');
+      const items = panel.locator('.media-playlist__item');
+      const paging = panel.locator('.media-playlist__paging');
+      const forward = paging.getByRole('button', { name: '다음 영상' });
+      const capture = async (target, name) => {
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await target.screenshot({ path: path.join(screenshotDir, 'playlist-' + width + '-' + name + '.png') });
+      };
+      await capture(panel, 'empty');
+      assert.equal(await paging.isHidden(), true);
+      const hint = panel.locator('#mediaPlaylistEmpty');
+      assert.equal(await hint.isVisible(), true);
+      if (width === 1440) {
+        assert.equal((await hint.boundingBox()).x, (await panel.locator('#mediaPlaylistTitle').boundingBox()).x);
+        await page.evaluate(id => localStorage.setItem('triples-media-history', JSON.stringify([{ id, at: Date.now() }])),
+          long.youtubeId);
+        await page.reload();
+        await panel.getByText('영상을 담으면 시청 기록에 맞춰 영상을 추천해 드려요.').waitFor();
+        assert.equal(await panel.getByRole('heading', { name: '추천 동영상' }).isHidden(), true);
+        await panel.getByRole('button', { name: '시청 기록 지우기' }).click();
+        await page.locator('.site-feedback-dialog[open]').getByRole('button', { name: '확인' }).click();
+        await panel.locator('#mediaSuggest').waitFor({ state: 'hidden' });
+      }
+      for (const count of [3, 8]) {
+        await page.evaluate(rows => localStorage.setItem('triples-media-playlist', JSON.stringify(rows)), saved.slice(0, count));
+        await page.reload();
+        await items.nth(count - 1).waitFor({ state: 'attached' });
+        await panel.locator('.media-suggest__card').first().waitFor();
+        assert.equal(await panel.locator('#mediaPlaylistCount').textContent(), count + '개');
+        assert.deepEqual(await panel.locator('.media-playlist__order').allTextContents(),
+          Array.from({ length: count }, (_, index) => String(index + 1)));
+        await capture(panel, String(count));
+        if (count === 3 || width === 390) assert.equal(await paging.isHidden(), true);
+      }
+      if (width === 390) {
+        assert.equal(await panel.locator('.media-playlist-remove').first().evaluate(button => {
+          const style = getComputedStyle(button);
+          const visible = getComputedStyle(button, '::before');
+          return button.offsetWidth === 44 && button.offsetHeight === 44
+            && style.top === '0px' && style.right === '0px' && visible.width === '30px';
+        }), true);
+      }
+      if (width === 1440) {
+        const previous = paging.getByRole('button', { name: '이전 영상' });
+        assert.equal(await previous.isDisabled(), true);
+        assert.equal(await forward.isEnabled(), true);
+        const startOpacity = await previous.evaluate(button => getComputedStyle(button).opacity);
+        await forward.click();
+        await page.waitForFunction(() => document.querySelector('[data-playlist-scroll="1"]').disabled);
+        assert.deepEqual([startOpacity, await forward.evaluate(button => getComputedStyle(button).opacity)], ['0.4', '0.4']);
+        await previous.click();
+        await page.waitForFunction(() => document.querySelector('[data-playlist-scroll="-1"]').disabled);
+        await panel.locator('[data-playlist-remove]').first().click();
+        assert.equal(await page.evaluate(() => document.activeElement.dataset.playlistRemove), short.youtubeId);
+        await page.evaluate(rows => localStorage.setItem('triples-media-playlist', JSON.stringify(rows)), saved);
+        await page.reload();
+      }
+      const player = page.locator('#ytModal');
+      const toggle = player.locator('#ytModalPlaylist');
+      for (const [index, name] of ['long-player', 'short-player'].entries()) {
+        await items.nth(index).click();
+        await player.waitFor();
+        assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+        const meta = await player.locator('#ytModalMeta').boundingBox();
+        const button = await toggle.boundingBox();
+        assert.ok(button.y >= meta.y + meta.height);
+        await capture(player.locator('.site-modal-panel'), name);
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+        await player.locator('.site-modal-close').click();
+      }
+      await panel.locator('[data-media-playlist-toggle]').click();
+      await page.getByRole('link', { name: '쇼츠 탭' }).click();
+      await panel.waitFor({ state: 'detached' });
+      await page.locator('.media-short__open').click();
+      assert.equal(await player.evaluate(node => node.classList.contains('is-shorts-tab-player')), true);
+      const meta = await player.locator('#ytModalMeta').boundingBox();
+      assert.ok((await toggle.boundingBox()).y >= meta.y + meta.height);
+      await capture(player.locator('.site-modal-panel'), 'shorts-tab-player');
+      await toggle.click();
+      assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+      await page.evaluate(() => {
+        const original = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key === 'triples-media-playlist') throw new DOMException('blocked', 'QuotaExceededError');
+          return original.call(this, key, value);
+        };
+      });
+      await toggle.click();
+      assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+      await page.locator('.site-feedback-dialog[open]').getByRole('button').last().click();
+      await player.locator('.site-modal-close').click();
+      await page.getByRole('link', { name: '전체', exact: true }).click();
+      await panel.waitFor();
+      assert.equal(await panel.locator('#mediaPlaylistBody').isHidden(), true);
+      await page.reload();
+      await page.locator('.media-short__open').click();
+      await toggle.click();
+      await player.locator('.site-modal-close').click();
+      assert.equal(await panel.locator('#mediaPlaylistBody').isVisible(), true);
+      const card = page.locator('article.media-short');
+      await capture(card, 'admin-short');
+      const remove = card.getByRole('button', { name: '테스트 쇼츠 삭제' });
+      for (const shortWidth of width === 390 ? [360, 390] : [width]) {
+        await page.setViewportSize({ width: shortWidth, height: 900 });
+        const cardBox = await card.boundingBox();
+        const editBox = await card.getByRole('button', { name: '수정' }).boundingBox();
+        const deleteBox = await remove.boundingBox();
+        assert.equal(editBox.y, deleteBox.y, 'show both actions on one line at ' + shortWidth + 'px');
+        assert.ok(editBox.x >= cardBox.x && deleteBox.x + deleteBox.width <= cardBox.x + cardBox.width,
+          'keep both actions inside the card at ' + shortWidth + 'px');
+      }
+      await remove.click();
+      await page.getByRole('button', { name: '취소', exact: true }).click();
+      assert.equal(posts, 0);
+      if (width !== 390) return;
+      await remove.click();
+      await page.locator('.site-feedback-dialog[open]').getByRole('button', { name: '삭제', exact: true }).click();
+      await page.getByText('영상을 삭제하지 못했습니다.').waitFor();
+      assert.equal(await panel.locator('[data-ytid="' + short.youtubeId + '"]').count(), 1);
+      await page.locator('.site-feedback-dialog[open]').getByRole('button').last().click();
+      enforceDeleteSuccess = true;
+      await remove.scrollIntoViewIfNeeded();
+      const scroll = await page.evaluate(() => window.scrollY);
+      await remove.click();
+      await page.locator('.site-feedback-dialog[open]').getByRole('button', { name: '삭제', exact: true }).click();
+      await card.getByText('다음 쇼츠').waitFor();
+      await page.waitForFunction(() => !document.querySelector('.media-shell').hasAttribute('aria-busy'));
+      assert.equal(await panel.locator('[data-ytid="' + short.youtubeId + '"]').count(), 0);
+      assert.equal(await page.evaluate(() => window.scrollY), scroll);
+      assert.equal(posts, 2);
+    } finally {
+      await page.close();
+    }
+  }));
+}
+
+async function verifyPlaylistDetails(browser) {
+  const page = await browser.newPage();
+  const origin = 'https://playlist-details.test';
+  const ids = ['playlist-01', 'playlist-02', 'playlist-03', 'playlist-04', 'playlist-05'];
+  const [newId, oldId, failedId, missingId, lateId] = ids;
+  const details = (id) => ({
+    youtubeId: id, tab: 'mv', tabLabel: 'MV', subsection: 'teaser', subsectionLabel: '티저',
+    title: '현재 제목 ' + id, description: '현재 등록된 상세 설명', publishedOn: '2026-12-20',
+    publishedLabel: '2026.12.20', duration: '2:20', viewCountFmt: '1,234',
+    artistNames: '김유연', memberBadges: [{ name: '김유연', artistId: 5 }]
+  });
+  const stored = ids.map(id => ({ youtubeId: id, tab: 'mv', tabLabel: 'MV', title: '저장 제목 ' + id }));
+  Object.assign(stored[1], { artistNames: '김나경', subsection: 'music', publishedOn: '2021-05-14' });
+  const gates = new Map(ids.map((id) => {
+    const gate = {};
+    gate.result = new Promise(resolve => { gate.release = resolve; });
+    return [id, gate];
+  }));
+  const editFields = '<select id="mediaEditTab" name="tab"><option value="mv">MV</option></select>' +
+    '<div data-subsection-field hidden><select id="mediaEditSub" name="subsection"></select></div>' +
+    '<input id="mediaEditDate" type="date" name="publishedOn">' +
+    '<textarea id="mediaEditDesc" name="description"></textarea>' +
+    '<div class="member-portrait-picker" id="media-edit-picker">' +
+    '<button type="button" class="mpp-item" data-value="김유연">김유연</button>' +
+    '<button type="button" class="mpp-item" data-value="김나경">김나경</button></div>' +
+    '<div data-artist-inputs></div>';
+  const fixture = html.replace('<input type="hidden" id="mediaEditId"', editFields + '<input type="hidden" id="mediaEditId"')
+    .replace('<div class="ar-detail-members" id="ytModalMembers"></div>',
+      '<button type="button" id="ytModalCastEdit" data-admin-only>멤버 수정</button>' +
+      '<div class="ar-detail-members" id="ytModalMembers"></div>')
+    .replace('<script>' + read('js/media-page.js'), () =>
+      '<script type="application/json" id="mediaNavChoices">{"mv":[{"key":"teaser","label":"티저"}]}</script>' +
+      '<script>' + read('js/member-portrait-picker.js') + '</script><script>' + read('js/media-page.js'));
+  const posts = [];
+  try {
+    await page.addInitScript(({ rows, late }) => {
+      localStorage.setItem('triples-media-playlist', JSON.stringify(rows));
+      const fetch = window.fetch;
+      window.fetch = (url, options) => String(url).endsWith('/videos/' + late)
+        ? fetch(url, { ...options, signal: undefined }) : fetch(url, options);
+    }, { rows: stored, late: lateId });
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.href === 'https://www.youtube.com/iframe_api') {
+        return route.fulfill({ contentType: 'application/javascript', body:
+          'window.started = []; window.YT = {Player: class { constructor(el, opts) { ' +
+          'this.id = new URL(el.src).pathname.split("/").at(-1); opts.events.onReady({target:this}); } ' +
+          'setVolume() {} playVideo() { started.push(this.id); } stopVideo() {} loadVideoById(id) { started.push(id); } }};' +
+          'window.onYouTubeIframeAPIReady();' });
+      }
+      if (url.origin !== origin) return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
+      if (url.pathname.includes('/videos/')) {
+        const id = url.pathname.split('/').at(-1);
+        const result = await gates.get(id).result;
+        return route.fulfill(result);
+      }
+      if (request.method() === 'POST') {
+        posts.push({ path: url.pathname, body: request.postDataBuffer().toString('utf8') });
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname === '/media/official') return route.fulfill({ contentType: 'text/html', body: fixture });
+      return route.fulfill({ json: [] });
+    });
+    await page.goto(origin + '/media/official');
+    const player = page.locator('#ytModal');
+    const edit = page.locator('#mediaEditModal');
+    const editButton = player.locator('#ytModalEdit');
+    const castButton = player.locator('#ytModalCastEdit');
+    const deleteButton = player.locator('#ytModalDelete button');
+    const description = player.locator('#ytModalDesc');
+    const heading = player.locator('#ytModalHeading');
+    const closePlayer = () => player.locator('.site-modal-close').click();
+    const openSaved = async (id) => {
+      const requested = page.waitForRequest(request => request.url() === origin + '/api/media/official/videos/' + id);
+      await page.locator('#mediaPlaylistList a[data-ytid="' + id + '"]').click();
+      await requested;
+      assert.equal(await heading.textContent(), '저장 제목 ' + id);
+    };
+    const assertBlocked = async () => {
+      assert.equal(await editButton.isDisabled(), true);
+      assert.equal(await castButton.isDisabled(), true);
+      assert.equal(await deleteButton.isDisabled(), true);
+      await page.evaluate(() => {
+        document.getElementById('ytModalEdit').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.getElementById('ytModalCastEdit').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.getElementById('ytModalDelete').requestSubmit();
+      });
+      assert.equal(await edit.isHidden(), true);
+      assert.equal(posts.filter(row => row.path.endsWith('/delete')).length, 0);
+    };
+    for (const id of [newId, oldId]) {
+      await openSaved(id);
+      await assertBlocked();
+      assert.equal(await description.isHidden(), true);
+      await page.waitForFunction(id => window.started?.includes(id), id);
+      const before = await page.evaluate(() => window.started.length);
+      gates.get(id).release({ json: details(id) });
+      await heading.getByText('현재 제목 ' + id, { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.started.length), before);
+      assert.match(await player.locator('#ytModalMeta').textContent(), /조회수 1,234 · 2026.12.20/);
+      assert.equal(await description.textContent(), '현재 등록된 상세 설명');
+      assert.equal(await player.locator('#ytModalMembers .unit-member-chip').textContent(), '김유연');
+      assert.equal(await deleteButton.isEnabled(), true);
+      await (id === newId ? editButton : castButton).click();
+      await edit.waitFor();
+      assert.equal(await edit.locator('#mediaEditDate').inputValue(), '2026-12-20');
+      assert.equal(await edit.locator('input[name=subsection]').inputValue(), 'teaser');
+      assert.equal(await edit.locator('#mediaEditDesc').inputValue(), '현재 등록된 상세 설명');
+      assert.deepEqual(await edit.locator('[name=artistNames]').evaluateAll(inputs => inputs.map(input => input.value)), ['김유연']);
+      const saved = page.waitForResponse(response => response.url() === origin + '/media/official/' + id + '/edit');
+      await edit.getByRole('button', { name: '저장' }).click();
+      await saved;
+      await edit.waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => !document.querySelector('#mediaEditForm button[type=submit]').disabled);
+      for (const [field, value] of Object.entries({
+        subsection: 'teaser', publishedOn: '2026-12-20', description: '현재 등록된 상세 설명', artistNames: '김유연'
+      })) {
+        assert.ok(posts.at(-1).body.includes('name="' + field + '"\r\n\r\n' + value + '\r\n'), field);
+      }
+    }
+    for (const [id, code] of [[failedId, 500], [missingId, 404]]) {
+      await openSaved(id);
+      const response = page.waitForResponse(res => res.url() === origin + '/api/media/official/videos/' + id);
+      gates.get(id).release({ status: code });
+      await (await response).finished();
+      if (code === 404) {
+        await description.getByText('더 이상 볼 수 없는 영상이에요.').waitFor();
+        assert.equal(await page.locator('#mediaPlaylistList [data-ytid="' + id + '"]').count(), 1);
+      } else {
+        assert.equal(await description.isHidden(), true);
+      }
+      await assertBlocked();
+      await closePlayer();
+    }
+    await openSaved(lateId);
+    await closePlayer();
+    await page.evaluate(() => {
+      const button = document.createElement('button');
+      button.dataset.mediaEdit = '';
+      button.dataset.ytid = 'playlist-05';
+      document.body.append(button);
+      button.click();
+      button.remove();
+    });
+    assert.equal(await edit.isHidden(), true);
+    await page.evaluate(() => {
+      const opener = document.querySelector('.media-card__link');
+      opener.dataset.siteTarget = '#ytModal';
+      opener.dataset.ytid = 'vid000';
+      opener.click();
+    });
+    const lateResponse = page.waitForResponse(res => res.url() === origin + '/api/media/official/videos/' + lateId);
+    gates.get(lateId).release({ json: details(lateId) });
+    await (await lateResponse).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await heading.textContent(), '김유연');
+    assert.equal(posts.length, 2);
+  } finally {
+    for (const gate of gates.values()) gate.release({ status: 500 });
+    await page.close();
+  }
+}
+
+async function verifyPlaylistReviewRegressions(browser) {
+  const origin = 'https://playlist-regressions.test';
+  const recId = 'recVideo001';
+  const fiftyOne = Array.from({ length: 50 }, (_, index) => ({
+    youtubeId: 'cap' + String(index).padStart(8, '0'),
+    tab: 'mv', tabLabel: 'MV', title: '기존 ' + (index + 1), duration: '3:00'
+  }));
+  const editFields = '<select id="mediaEditTab" name="tab"><option value="mv">MV</option></select>' +
+    '<div data-subsection-field hidden><select id="mediaEditSub" name="subsection"></select></div>' +
+    '<input id="mediaEditDate" type="date" name="publishedOn">' +
+    '<textarea id="mediaEditDesc" name="description"></textarea>' +
+    '<div class="member-portrait-picker" id="media-edit-picker">' +
+    '<button type="button" class="mpp-item" data-value="김유연">김유연</button></div>' +
+    '<div data-artist-inputs></div>';
+  const shortCard = '<article class="ar-panel media-short">' +
+    '<a class="media-short__open" data-site-target="#ytModal" data-ytid="shortDel001" href="/media/official/shortDel001">쇼츠</a>' +
+    '<div class="media-short__actions" data-admin-only>' +
+    '<button class="site-btn site-btn--primary site-btn--sm" type="button">수정</button>' +
+    cardDeleteForm('shortDel001', 'shorts', '쇼츠', '/media/official', '이 쇼츠를 삭제하시겠습니까?') +
+    '</div></article>';
+  const fixture = html
+    .replace('<main class="media-shell">', '<main class="media-shell" data-catalog-revision="1" data-current-page="1">')
+    .replace('class="media-card__link" href="/media/official/vid000"',
+      'class="media-card__link" href="/media/official/vid000" data-site-target="#ytModal" data-ytid="vid000"')
+    .replace('<section class="media-shorts is-preview">', '<section class="media-shorts is-preview"><div class="media-shorts__grid">' + shortCard + '</div>')
+    .replace('<input type="hidden" id="mediaEditId"', editFields + '<input type="hidden" id="mediaEditId"')
+    .replace('<script>' + read('js/media-page.js'), () =>
+      '<script type="application/json" id="mediaNavChoices">{"mv":[{"key":"teaser","label":"티저"},{"key":"music","label":"뮤비"}]}</script>' +
+      '<script>' + read('js/member-portrait-picker.js') + '</script><script>' + read('js/media-page.js'));
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  let recRow = {
+    youtubeId: recId, tab: 'mv', tabLabel: 'MV', subsection: 'teaser', subsectionLabel: '티저',
+    title: '추천 영상 원본', description: '', publishedOn: '2026-12-01', publishedLabel: '2026.12.01',
+    duration: '3:10', viewCountFmt: '500', artistNames: '김유연', memberBadges: [{ name: '김유연', artistId: 5 }]
+  };
+  let recRequests = 0;
+  let revision = '1';
+  let deletePosts = 0;
+  let deleteMode = 'login-redirect';
+  let admin = true;
+  const posts = [];
+  try {
+    await page.addInitScript((rows) => {
+      if (window.top !== window) return;
+      if (!localStorage.getItem('triples-media-playlist')) {
+        localStorage.setItem('triples-media-playlist', JSON.stringify(rows));
+      }
+    }, fiftyOne);
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin } });
+      if (url.pathname.endsWith('/catalog-revision')) return route.fulfill({ json: { revision } });
+      if (url.pathname.endsWith('/recommendations')) {
+        recRequests++;
+        return route.fulfill({ json: [recRow] });
+      }
+      if (url.pathname === '/api/media/official/videos/' + recId) {
+        return route.fulfill({ json: recRow });
+      }
+      if (url.pathname === '/media/official/' + recId + '/edit' && request.method() === 'POST') {
+        const body = request.postDataBuffer().toString('utf8');
+        posts.push(body);
+        const match = (name) => body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([\\s\\S]*?)\\r\\n--'))?.[1];
+        if (match('publishedOn') != null) recRow = { ...recRow, publishedOn: match('publishedOn') };
+        if (match('subsection') != null) recRow = { ...recRow, subsection: match('subsection') };
+        if (match('description') != null) recRow = { ...recRow, description: match('description') };
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname.endsWith('/delete') && request.method() === 'POST') {
+        deletePosts++;
+        if (deleteMode === 'login-redirect') {
+          return route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>login</body></html>' });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname === '/media/official') {
+        const body = fixture.replace('data-catalog-revision="1"', 'data-catalog-revision="' + revision + '"');
+        return route.fulfill({ contentType: 'text/html', body });
+      }
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto(origin + '/media/official');
+    await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').waitFor();
+    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '50개');
+
+    // 1. Editing a recommendation card not in byId must invalidate stale cache and preserve empty/cleared descriptions.
+    await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').click();
+    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaEditModal').waitFor();
+    await page.locator('#mediaEditDate').fill('2026-12-25');
+    await page.locator('#mediaEditModal').getByRole('button', { name: '저장' }).click();
+    await page.locator('#mediaEditModal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !document.querySelector('#mediaEditForm button[type=submit]').disabled);
+    assert.equal(posts.at(-1).includes('name="description"'), false, 'untouched empty description must be omitted');
+    assert.equal(posts.at(-1).includes('name="publishedOn"\r\n\r\n2026-12-25\r\n'), true);
+    await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').click();
+    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaEditModal').waitFor();
+    assert.equal(await page.locator('#mediaEditDate').inputValue(), '2026-12-25');
+    await page.locator('#mediaEditDesc').fill('관리자 설명');
+    await page.locator('#mediaEditModal').getByRole('button', { name: '저장' }).click();
+    await page.locator('#mediaEditModal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !document.querySelector('#mediaEditForm button[type=submit]').disabled);
+    assert.equal(posts.at(-1).includes('name="description"\r\n\r\n관리자 설명\r\n'), true);
+    await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').click();
+    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaEditModal').waitFor();
+    assert.equal(await page.locator('#mediaEditDesc').inputValue(), '관리자 설명');
+    await page.locator('#mediaEditDesc').fill('');
+    await page.locator('#mediaEditModal').getByRole('button', { name: '저장' }).click();
+    await page.locator('#mediaEditModal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !document.querySelector('#mediaEditForm button[type=submit]').disabled);
+    assert.equal(posts.at(-1).includes('name="description"\r\n\r\n\r\n'), true, 'explicitly cleared description must be sent');
+
+    // 2. 51st playlist item keeps cap at 50 (newest first, oldest dropped) and avoids duplicates.
+    await page.locator('.media-card__link[data-ytid="' + videos[0].youtubeId + '"]').first().click();
+    await page.locator('#ytModal.is-open').waitFor();
+    await page.locator('#ytModalPlaylist').click();
+    assert.equal(await page.locator('#ytModalPlaylist').getAttribute('aria-pressed'), 'true');
+    const storedAfter51 = await page.evaluate(() => JSON.parse(localStorage.getItem('triples-media-playlist') || '[]'));
+    assert.equal(storedAfter51.length, 50);
+    assert.equal(storedAfter51[0].youtubeId, videos[0].youtubeId);
+    assert.equal(storedAfter51.some((row) => row.youtubeId === 'cap00000049'), false);
+    await page.evaluate(() => document.getElementById('ytModalPlaylist').setAttribute('aria-pressed', 'false'));
+    await page.locator('#ytModalPlaylist').click();
+    const afterDuplicateAttempt = await page.evaluate(() => JSON.parse(localStorage.getItem('triples-media-playlist') || '[]'));
+    assert.equal(afterDuplicateAttempt.filter((row) => row.youtubeId === videos[0].youtubeId).length, 1);
+    await page.locator('#ytModal .site-modal-close').click();
+
+    // 3. Background revision refresh preserves horizontal playlist scroll and does not refetch recommendations.
+    await page.evaluate(() => {
+      const list = document.getElementById('mediaPlaylistList');
+      list.scrollLeft = 400;
+      list.dispatchEvent(new Event('scroll'));
+    });
+    const scrollBefore = await page.evaluate(() => document.getElementById('mediaPlaylistList').scrollLeft);
+    assert.ok(scrollBefore > 100);
+    const recsBefore = recRequests;
+    revision = '2';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(() => document.querySelector('main.media-shell')?.dataset.catalogRevision === '2');
+    assert.equal(await page.evaluate(() => document.getElementById('mediaPlaylistList').scrollLeft), scrollBefore);
+    assert.equal(recRequests, recsBefore);
+
+    // 4. Delete edge cases: expired login (200 HTML) keeps card & playlist, double submit posts once, non-admin hides button.
+    await page.evaluate(() => {
+      const rows = JSON.parse(localStorage.getItem('triples-media-playlist') || '[]');
+      localStorage.setItem('triples-media-playlist', JSON.stringify([{ youtubeId: 'shortDel001', tab: 'shorts', tabLabel: 'Shorts & 릴스', title: '쇼츠' }, ...rows.slice(0, 49)]));
+    });
+    await page.reload();
+    await page.locator('article.media-short form[data-media-delete] button[type=submit]').click();
+    await page.locator('.site-feedback-dialog[open]').getByRole('button', { name: '삭제', exact: true }).click();
+    await page.getByText('영상을 삭제하지 못했습니다.').waitFor();
+    await page.locator('.site-feedback-dialog[open]').getByRole('button').last().click();
+    assert.equal(await page.locator('#mediaPlaylistList [data-ytid="shortDel001"]').count(), 1);
+    assert.equal(await page.locator('article.media-short [data-ytid="shortDel001"]').count(), 1);
+    deleteMode = 'ok';
+    const beforeDouble = deletePosts;
+    await page.evaluate(() => {
+      const form = document.querySelector('article.media-short form[data-media-delete]');
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await page.locator('.site-feedback-dialog[open]').getByRole('button', { name: '삭제', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList [data-ytid="shortDel001"]').length === 0);
+    assert.equal(deletePosts, beforeDouble + 1);
+
+    admin = false;
+    await page.reload();
+    await page.locator('article.media-short form[data-media-delete]').waitFor({ state: 'hidden' });
+
+    // 5. 360px narrow mobile viewport has no horizontal overflow.
+    await page.setViewportSize({ width: 360, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyPlaylistSurvivesFilter(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const first = videos[0];
   const second = videos[1];
@@ -1438,17 +1962,21 @@ async function verifyPlaylistKeepsFocusOnFilter(browser) {
       return route.fulfill({ contentType: 'text/html', body });
     });
     await page.goto('https://live-media.test/media/official');
-    await page.locator('#mediaPlaylistList .media-playlist__item').nth(1).click();
-    assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item.is-current').getAttribute('data-ytid'),
-      second.youtubeId);
-    assert.equal(await page.locator('.media-feature__hero').getAttribute('data-ytid'), second.youtubeId);
+    const items = page.locator('#mediaPlaylistList .media-playlist__item');
+    assert.deepEqual(await items.evaluateAll(rows => rows.map(row => row.dataset.ytid)), [first.youtubeId, second.youtubeId]);
+    await items.nth(1).click();
+    await page.locator('#ytModal.is-open').waitFor();
+    assert.equal(await page.locator('#ytModalHeading').textContent(), second.title);
+    await page.locator('#ytModal .site-modal-close').click();
+    await page.locator('[data-media-playlist-toggle]').click();
     await page.locator('#mediaFilterForm [name=q]').fill('영상');
     await page.waitForURL(/q=/);
     await page.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
-    await page.waitForFunction((id) => document.querySelector('.media-feature__hero')?.dataset.ytid === id, second.youtubeId);
-    assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item.is-current').getAttribute('data-ytid'),
-      second.youtubeId);
-    assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item').count(), 2);
+    assert.equal(await page.locator('#mediaPlaylistBody').isHidden(), true);
+    assert.equal(await items.count(), 2);
+    await page.reload();
+    assert.equal(await page.locator('#mediaPlaylistBody').isHidden(), true);
+    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '2개');
   } finally {
     await page.close();
   }
@@ -1584,10 +2112,10 @@ async function verifySocialMedia(browser, artifactDir) {
     assert.equal(clip.subarray(0, 4).toString('hex'), '1a45dfa3');
     const card = page.locator('.media-short__open[data-ytid="tt:a123456"]');
     assert.equal(await card.locator('img').getAttribute('src'), coverUrl);
-    await page.locator('[data-playlist-add].media-playlist-add--head').click();
+    await page.locator('[data-playlist-add]').click();
     await page.locator('#mediaPickGrid input[value="tt:a123456"]').check();
     await page.locator('#mediaPickConfirm').click();
-    assert.equal(await page.locator('#mediaPlaylistList [data-ytid="tt:a123456"] img').getAttribute('src'), coverUrl);
+    assert.equal(await page.locator('#mediaPlaylistList [data-ytid="tt:a123456"] img:not(.media-playlist__play)').getAttribute('src'), coverUrl);
     await card.click();
     const player = page.locator('#ytModal');
     const localVideo = player.locator('#socialPlayer video');
@@ -1797,6 +2325,9 @@ async function verifySocialMedia(browser, artifactDir) {
       (process.platform !== 'win32' && fs.existsSync('/opt/cursor/artifacts')
         ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui'));
     fs.mkdirSync(artifactDir, { recursive: true });
+    await verifyPlaylistDetails(browser);
+    await verifyPlaylistReviewRegressions(browser);
+    await verifyPlaylistLayout(browser, artifactDir);
     await verifyShortsPreviewLayout(browser, artifactDir);
     await verifySocialMedia(browser, artifactDir);
     await verifySavedCastAndSuggestions(browser, artifactDir);
@@ -1808,7 +2339,7 @@ async function verifySocialMedia(browser, artifactDir) {
     await verifyAdminToolsAndSelectAll(browser, artifactDir);
     await verifyMediaManagement(browser, artifactDir);
     await verifyPersonalizedRecommendations(browser);
-    await verifyPlaylistKeepsFocusOnFilter(browser);
+    await verifyPlaylistSurvivesFilter(browser);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const memberLookups = [];
     const deletes = [];
@@ -1880,14 +2411,10 @@ async function verifySocialMedia(browser, artifactDir) {
     assert.equal(await page.locator('text=채널 동기화').count(), 0);
     assert.equal(await page.locator('#mediaSort option[value=registered]').textContent(), '등록순');
 
-    assert.equal(await page.locator('.media-feature__head h2').textContent(), '재생목록');
-    await page.locator('.media-feature__head').screenshot({ path: path.join(artifactDir, 'media-feature-playlist-heading.png') });
-    const hero = page.locator('.media-feature__hero');
-    assert.equal(await hero.getAttribute('class'), 'media-feature__hero is-empty');
-    const still = page.locator('.media-feature__still');
-    assert.equal(await still.getAttribute('data-no-placeholder'), '1');
-    assert.equal(await still.getAttribute('src'), null);
-    assert.equal(await still.evaluate((img) => img.src.includes('image-upload-pending')), false);
+    assert.equal(await page.locator('#mediaPlaylistTitle').textContent(), '내 재생목록');
+    assert.match(await page.locator('#mediaPlaylistEmpty').textContent(), /이 브라우저에만 저장돼요/);
+    assert.equal(await page.locator('#mediaPlaylistCount').isHidden(), true);
+    assert.equal(await page.locator('[data-media-playlist-toggle]').isHidden(), true);
     assert.equal(await page.locator('.media-channel').getAttribute('aria-label'), 'YouTube 채널');
     assert.equal(await page.locator('.media-channel').evaluate(link => getComputedStyle(link).borderTopWidth), '0px');
     const cols = page.locator('[data-media-cols-select]');
@@ -1951,7 +2478,7 @@ async function verifySocialMedia(browser, artifactDir) {
     await page.locator('[data-date-popover]').screenshot({ path: path.join(artifactDir, 'media-date-placeholder-dots.png') });
     await page.keyboard.press('Escape');
 
-    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.getByRole('button', { name: '영상 담기' }).click();
     const mini = page.locator('#mediaPickMini');
     const pager = page.locator('#mediaPickPager .ar-pager');
     await pager.waitFor();
@@ -2110,13 +2637,13 @@ async function verifySocialMedia(browser, artifactDir) {
     await page.getByRole('button', { name: '아니오' }).click();
     await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#mediaPlaylistList .media-playlist__item').count(), 0);
-    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.getByRole('button', { name: '영상 담기' }).click();
     await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
     assert.equal(await page.locator('#mediaPickCount').textContent(), '0개 선택');
     await page.locator('#mediaPickModal .site-modal-close').click();
     await page.locator('#mediaPickModal.is-open').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.site-feedback-dialog[open]').count(), 0);
-    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.getByRole('button', { name: '영상 담기' }).click();
     await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
     await page.locator('#mediaPickGrid input.media-pick-check').first().check();
     await page.locator('#mediaPickModal').press('Escape');
@@ -2124,26 +2651,26 @@ async function verifySocialMedia(browser, artifactDir) {
     await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList .media-playlist__item').length === 1);
     await page.locator('[data-playlist-remove]').click();
     await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList .media-playlist__item').length === 0);
-    await page.getByRole('button', { name: '재생목록 추가' }).click();
+    await page.getByRole('button', { name: '영상 담기' }).click();
     await page.locator('#mediaPickGrid input.media-pick-check').first().waitFor();
 
     await page.locator('#mediaPickGrid input.media-pick-check').first().check();
     await page.locator('#mediaPickConfirm').click();
     await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList .media-playlist__item').length === 1);
-    assert.equal(await hero.evaluate((node) => node.classList.contains('is-empty')), false);
+    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '1개');
+    assert.equal(await page.locator('.media-playlist__order').textContent(), '1');
     const playlistToggle = page.locator('[data-media-playlist-toggle]');
     await playlistToggle.click();
-    assert.equal(await playlistToggle.textContent(), '+');
+    assert.equal(await playlistToggle.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#mediaPlaylistList').isVisible(), false);
-    assert.equal(await hero.isVisible(), true);
+    assert.equal(await page.locator('#mediaPlaylistCount').isVisible(), true);
     await playlistToggle.click();
-    assert.equal(await playlistToggle.textContent(), '−');
+    assert.equal(await playlistToggle.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#mediaPlaylistList').isVisible(), true);
 
     await page.locator('[data-playlist-remove]').click();
     await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList .media-playlist__item').length === 0);
-    assert.equal(await hero.evaluate((node) => node.classList.contains('is-empty')), true);
-    assert.equal(await still.getAttribute('src'), null);
+    assert.equal(await page.locator('#mediaPlaylistEmpty').isVisible(), true);
 
     await page.evaluate(() => {
       const trigger = document.createElement('a');
