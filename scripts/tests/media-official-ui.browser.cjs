@@ -1245,6 +1245,10 @@ async function verifyPersonalizedRecommendations(browser) {
     }, { historyKey, playlistKey, oldAnchor, watched, blockHistory });
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/iframe_api') return route.fulfill({ contentType: 'application/javascript', body:
+        'window.YT = {Player: class { constructor(el, opts) { ' +
+        'window.inlineState = data => opts.events.onStateChange({data}); opts.events.onReady({target:this}); } ' +
+        'setVolume() {} playVideo() {} stopVideo() {} pauseVideo() {} loadVideoById() {} }}; window.onYouTubeIframeAPIReady();' });
       if (recommendationUrl(url)) return route.fulfill({ json: [suggested] });
       if (url.pathname.endsWith('/pick-catalog')) return route.fulfill({ json: catalog });
       if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
@@ -1282,21 +1286,18 @@ async function verifyPersonalizedRecommendations(browser) {
     assert.equal(afterRemove.get('playlist'), added.youtubeId);
 
     await page.locator('#mediaSuggestList a').click();
-    await page.locator('#ytModal.is-open').waitFor();
+    await page.waitForFunction(() => typeof window.inlineState === 'function');
+    assert.equal(await page.locator('#ytModal').isHidden(), true);
+    await page.evaluate(() => window.inlineState(1));
     await page.clock.fastForward(9_000);
-    const hidePlayer = () => page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
-    await hidePlayer();
+    await page.evaluate(() => window.inlineState(2));
     await page.clock.fastForward(2_000);
     assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).map(({ id }) => id), historyKey),
       [watched.youtubeId]);
-    await page.locator('#mediaSuggestList a').click();
-    await page.locator('#ytModal.is-open').waitFor();
+    await page.evaluate(() => window.inlineState(1));
     await page.clock.fastForward(10_000);
     assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).map(({ id }) => id), historyKey),
       [suggested.youtubeId, watched.youtubeId]);
-    const viewing = waitRecommendation();
-    await hidePlayer();
-    assert.equal((await viewing).get('history'), suggested.youtubeId + ',' + watched.youtubeId);
 
     await clear.click();
     const clearing = waitRecommendation();
@@ -1425,6 +1426,20 @@ async function verifyPlaylistLayout(browser, artifactDir) {
       await page.route('**/*', (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (url.pathname === '/iframe_api') return route.fulfill({ contentType: 'application/javascript', body:
+          'window.watchPlayers = []; window.YT = {Player: class { constructor(el, opts) { ' +
+          'this.id = new URL(el.src).pathname.split("/").at(-1); this.events = opts.events; this.pauses = 0; ' +
+          'window.watchPlayers.push(this); opts.events.onReady({target:this}); } setVolume() {} playVideo() {} ' +
+          'pauseVideo() { this.pauses++; } stopVideo() {} loadVideoById(id) { this.id = id; } }}; ' +
+          'window.onYouTubeIframeAPIReady();' });
+        if (url.pathname.startsWith('/api/media/official/videos/')) {
+          const item = saved.find(row => row.youtubeId === url.pathname.split('/').at(-1));
+          return route.fulfill(item ? { json: { ...item, description: '상세 설명',
+            memberBadges: [
+              { artistId: 1, name: '니엔', color: '#ff8a5b', portrait: '/images/media/play-card.svg' },
+              { artistId: 2, name: '마유', color: '#8decd9', portrait: '/images/media/play-card.svg' }
+            ] } } : { status: 404 });
+        }
         if (url.pathname === '/images/media/play-card.svg') {
           return route.fulfill({ contentType: 'image/svg+xml', body: read('images/media/play-card.svg') });
         }
@@ -1454,14 +1469,11 @@ async function verifyPlaylistLayout(browser, artifactDir) {
       await go();
       const panel = page.locator('#mediaPlaylist');
       const items = panel.locator('.media-playlist__item');
-      const paging = panel.locator('.media-playlist__paging');
-      const forward = paging.getByRole('button', { name: '다음 영상' });
       const capture = async (target, name) => {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
         await target.screenshot({ path: path.join(screenshotDir, 'playlist-' + width + '-' + name + '.png') });
       };
       await capture(panel, 'empty');
-      assert.equal(await paging.isHidden(), true);
       const hint = panel.locator('#mediaPlaylistEmpty');
       assert.equal(await hint.isVisible(), true);
       if (width === 1440) {
@@ -1475,16 +1487,42 @@ async function verifyPlaylistLayout(browser, artifactDir) {
         await page.locator('.site-feedback-dialog[open]').getByRole('button', { name: '확인' }).click();
         await panel.locator('#mediaSuggest').waitFor({ state: 'hidden' });
       }
-      for (const count of [3, 8]) {
+      for (const count of [1, 8]) {
         await page.evaluate(rows => localStorage.setItem('triples-media-playlist', JSON.stringify(rows)), saved.slice(0, count));
         await page.reload();
         await items.nth(count - 1).waitFor({ state: 'attached' });
         await panel.locator('.media-suggest__card').first().waitFor();
-        assert.equal(await panel.locator('#mediaPlaylistCount').textContent(), count + '개');
+        assert.equal(await panel.locator('#mediaPlaylistCount').textContent(), '1 / ' + count);
         assert.deepEqual(await panel.locator('.media-playlist__order').allTextContents(),
           Array.from({ length: count }, (_, index) => String(index + 1)));
+        const frameBox = await panel.locator('#mediaWatchFrame').boundingBox();
+        const detailsBox = await panel.locator('.media-watch__details').boundingBox();
+        const queueBox = await panel.locator('.media-watch__queue').boundingBox();
+        assert.ok(detailsBox.y >= frameBox.y + frameBox.height);
+        assert.equal(await panel.locator('#mediaWatch').evaluate(node =>
+          [...node.children].map(child => child.className).join(' ')),
+        'media-watch__frame media-watch__details media-watch__queue');
+        if (width < 900) {
+          assert.ok(queueBox.y >= detailsBox.y + detailsBox.height);
+          const metaBox = await panel.locator('#mediaWatchMeta').boundingBox();
+          const actionsBox = await panel.locator('.media-watch__actions').boundingBox();
+          assert.ok(actionsBox.y >= metaBox.y + metaBox.height - 1);
+        } else {
+          assert.ok(queueBox.x > frameBox.x && Math.abs(queueBox.height - frameBox.height) < 2);
+          assert.ok(Math.abs(queueBox.y - frameBox.y) < 2);
+          const titleBox = await panel.locator('#mediaWatchTitle').boundingBox();
+          const actionsBox = await panel.locator('.media-watch__actions').boundingBox();
+          assert.ok(actionsBox.x >= titleBox.x + titleBox.width - 1);
+          assert.ok(actionsBox.y <= titleBox.y + titleBox.height);
+        }
+        await panel.locator('#mediaWatchMembers .unit-member-chip').first().waitFor();
+        assert.equal(await panel.locator('#mediaWatchMembers .unit-member-chip').first().evaluate(node =>
+          getComputedStyle(node).flexDirection), 'row');
+        assert.equal(await panel.locator('.media-playlist__item[aria-current="true"]').evaluate(node => {
+          const after = getComputedStyle(node, '::after');
+          return after.zIndex === '2' && after.boxShadow.includes('inset');
+        }), true);
         await capture(panel, String(count));
-        if (count === 3 || width === 390) assert.equal(await paging.isHidden(), true);
       }
       if (width === 390) {
         assert.equal(await panel.locator('.media-playlist-remove').first().evaluate(button => {
@@ -1495,15 +1533,6 @@ async function verifyPlaylistLayout(browser, artifactDir) {
         }), true);
       }
       if (width === 1440) {
-        const previous = paging.getByRole('button', { name: '이전 영상' });
-        assert.equal(await previous.isDisabled(), true);
-        assert.equal(await forward.isEnabled(), true);
-        const startOpacity = await previous.evaluate(button => getComputedStyle(button).opacity);
-        await forward.click();
-        await page.waitForFunction(() => document.querySelector('[data-playlist-scroll="1"]').disabled);
-        assert.deepEqual([startOpacity, await forward.evaluate(button => getComputedStyle(button).opacity)], ['0.4', '0.4']);
-        await previous.click();
-        await page.waitForFunction(() => document.querySelector('[data-playlist-scroll="-1"]').disabled);
         await panel.locator('[data-playlist-remove]').first().click();
         assert.equal(await page.evaluate(() => document.activeElement.dataset.playlistRemove), short.youtubeId);
         await page.evaluate(rows => localStorage.setItem('triples-media-playlist', JSON.stringify(rows)), saved);
@@ -1511,20 +1540,30 @@ async function verifyPlaylistLayout(browser, artifactDir) {
       }
       const player = page.locator('#ytModal');
       const toggle = player.locator('#ytModalPlaylist');
-      for (const [index, name] of ['long-player', 'short-player'].entries()) {
-        await items.nth(index).click();
-        await player.waitFor();
-        assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-        const meta = await player.locator('#ytModalMeta').boundingBox();
-        const button = await toggle.boundingBox();
-        assert.ok(button.y >= meta.y + meta.height);
-        await capture(player.locator('.site-modal-panel'), name);
-        await toggle.click();
-        assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
-        await toggle.click();
-        assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-        await player.locator('.site-modal-close').click();
-      }
+      assert.equal(await panel.locator('#mediaWatch iframe').count(), 0);
+      await panel.locator('#mediaWatchStart').click();
+      await page.waitForFunction(id => window.watchPlayers?.[0]?.id === id, long.youtubeId);
+      const frame = await panel.locator('#mediaWatch iframe').elementHandle();
+      await capture(panel, 'long-player');
+      const advance = () => page.evaluate(() => window.watchPlayers[0].events.onStateChange({ data: 0 }));
+      await advance();
+      assert.equal(await items.nth(1).getAttribute('aria-current'), 'true');
+      assert.equal(await panel.locator('#mediaPlaylistCount').textContent(), '2 / 8');
+      assert.equal(await panel.locator('#mediaWatch iframe').evaluate((node, previous) => node === previous, frame), true);
+      await capture(panel, 'short-player');
+      await page.locator('.media-short__open').click();
+      await player.waitFor();
+      assert.equal(await page.evaluate(() => window.watchPlayers[0].pauses > 0), true);
+      await player.locator('.site-modal-close').click();
+      await items.last().click();
+      await panel.locator('[data-playlist-remove]').last().click();
+      assert.equal(await panel.locator('#mediaPlaylistCount').textContent(), '7개');
+      await items.last().click();
+      await advance();
+      assert.equal(await items.last().getAttribute('aria-current'), 'true');
+      await panel.locator('[data-playlist-remove]').last().click();
+      assert.equal(await panel.locator('#mediaPlaylistCount').textContent(), '6 / 6');
+      assert.equal(await panel.locator('#mediaWatchStart').isVisible(), true);
       await panel.locator('[data-media-playlist-toggle]').click();
       await page.getByRole('link', { name: '쇼츠 탭' }).click();
       await panel.waitFor({ state: 'detached' });
@@ -1657,46 +1696,35 @@ async function verifyPlaylistDetails(browser) {
       return route.fulfill({ json: [] });
     });
     await page.goto(origin + '/media/official');
-    const player = page.locator('#ytModal');
+    const player = page.locator('#mediaWatch');
     const edit = page.locator('#mediaEditModal');
-    const editButton = player.locator('#ytModalEdit');
-    const castButton = player.locator('#ytModalCastEdit');
-    const deleteButton = player.locator('#ytModalDelete button');
-    const description = player.locator('#ytModalDesc');
-    const heading = player.locator('#ytModalHeading');
-    const closePlayer = () => player.locator('.site-modal-close').click();
+    const editButton = player.locator('#mediaWatchEdit');
+    const description = player.locator('#mediaWatchDesc');
+    const heading = player.locator('#mediaWatchTitle');
     const openSaved = async (id) => {
-      const requested = page.waitForRequest(request => request.url() === origin + '/api/media/official/videos/' + id);
+      const requested = id === newId ? Promise.resolve() : page.waitForRequest(request => request.url() === origin + '/api/media/official/videos/' + id);
       await page.locator('#mediaPlaylistList a[data-ytid="' + id + '"]').click();
       await requested;
       assert.equal(await heading.textContent(), '저장 제목 ' + id);
     };
     const assertBlocked = async () => {
       assert.equal(await editButton.isDisabled(), true);
-      assert.equal(await castButton.isDisabled(), true);
-      assert.equal(await deleteButton.isDisabled(), true);
-      await page.evaluate(() => {
-        document.getElementById('ytModalEdit').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        document.getElementById('ytModalCastEdit').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        document.getElementById('ytModalDelete').requestSubmit();
-      });
       assert.equal(await edit.isHidden(), true);
       assert.equal(posts.filter(row => row.path.endsWith('/delete')).length, 0);
     };
     for (const id of [newId, oldId]) {
       await openSaved(id);
       await assertBlocked();
-      assert.equal(await description.isHidden(), true);
+      assert.equal(await player.locator('#mediaWatchDescription').isHidden(), true);
       await page.waitForFunction(id => window.started?.includes(id), id);
       const before = await page.evaluate(() => window.started.length);
       gates.get(id).release({ json: details(id) });
       await heading.getByText('현재 제목 ' + id, { exact: true }).waitFor();
       assert.equal(await page.evaluate(() => window.started.length), before);
-      assert.match(await player.locator('#ytModalMeta').textContent(), /조회수 1,234 · 2026.12.20/);
+      assert.match(await player.locator('#mediaWatchMeta').textContent(), /조회수 1,234 · 2026.12.20/);
       assert.equal(await description.textContent(), '현재 등록된 상세 설명');
-      assert.equal(await player.locator('#ytModalMembers .unit-member-chip').textContent(), '김유연');
-      assert.equal(await deleteButton.isEnabled(), true);
-      await (id === newId ? editButton : castButton).click();
+      assert.equal(await player.locator('#mediaWatchMembers .unit-member-chip').textContent(), '김유연');
+      await editButton.click();
       await edit.waitFor();
       assert.equal(await edit.locator('#mediaEditDate').inputValue(), '2026-12-20');
       assert.equal(await edit.locator('input[name=subsection]').inputValue(), 'teaser');
@@ -1719,16 +1747,14 @@ async function verifyPlaylistDetails(browser) {
       gates.get(id).release({ status: code });
       await (await response).finished();
       if (code === 404) {
-        await description.getByText('더 이상 볼 수 없는 영상이에요.').waitFor();
+        await player.getByText('더 이상 볼 수 없는 영상이에요.').waitFor();
         assert.equal(await page.locator('#mediaPlaylistList [data-ytid="' + id + '"]').count(), 1);
       } else {
-        assert.equal(await description.isHidden(), true);
+        assert.equal(await player.locator('#mediaWatchDescription').isHidden(), true);
       }
       await assertBlocked();
-      await closePlayer();
     }
     await openSaved(lateId);
-    await closePlayer();
     await page.evaluate(() => {
       const button = document.createElement('button');
       button.dataset.mediaEdit = '';
@@ -1748,7 +1774,8 @@ async function verifyPlaylistDetails(browser) {
     gates.get(lateId).release({ json: details(lateId) });
     await (await lateResponse).finished();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal(await heading.textContent(), '김유연');
+    assert.equal(await page.locator('#ytModalHeading').textContent(), '김유연');
+    assert.equal(await heading.textContent(), '현재 제목 ' + lateId);
     assert.equal(posts.length, 2);
   } finally {
     for (const gate of gates.values()) gate.release({ status: 500 });
@@ -1842,11 +1869,11 @@ async function verifyPlaylistReviewRegressions(browser) {
     });
     await page.goto(origin + '/media/official');
     await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').waitFor();
-    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '50개');
+    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '1 / 50');
 
     // 1. Editing a recommendation card not in byId must invalidate stale cache and preserve empty/cleared descriptions.
     await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').click();
-    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaWatchEdit').click();
     await page.locator('#mediaEditModal').waitFor();
     await page.locator('#mediaEditDate').fill('2026-12-25');
     await page.locator('#mediaEditModal').getByRole('button', { name: '저장' }).click();
@@ -1855,7 +1882,7 @@ async function verifyPlaylistReviewRegressions(browser) {
     assert.equal(posts.at(-1).includes('name="description"'), false, 'untouched empty description must be omitted');
     assert.equal(posts.at(-1).includes('name="publishedOn"\r\n\r\n2026-12-25\r\n'), true);
     await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').click();
-    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaWatchEdit').click();
     await page.locator('#mediaEditModal').waitFor();
     assert.equal(await page.locator('#mediaEditDate').inputValue(), '2026-12-25');
     await page.locator('#mediaEditDesc').fill('관리자 설명');
@@ -1864,7 +1891,7 @@ async function verifyPlaylistReviewRegressions(browser) {
     await page.waitForFunction(() => !document.querySelector('#mediaEditForm button[type=submit]').disabled);
     assert.equal(posts.at(-1).includes('name="description"\r\n\r\n관리자 설명\r\n'), true);
     await page.locator('#mediaSuggestList [data-ytid="' + recId + '"]').click();
-    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaWatchEdit').click();
     await page.locator('#mediaEditModal').waitFor();
     assert.equal(await page.locator('#mediaEditDesc').inputValue(), '관리자 설명');
     await page.locator('#mediaEditDesc').fill('');
@@ -1888,19 +1915,19 @@ async function verifyPlaylistReviewRegressions(browser) {
     assert.equal(afterDuplicateAttempt.filter((row) => row.youtubeId === videos[0].youtubeId).length, 1);
     await page.locator('#ytModal .site-modal-close').click();
 
-    // 3. Background revision refresh preserves horizontal playlist scroll and does not refetch recommendations.
+    // 3. Background revision refresh preserves playlist scroll and does not refetch recommendations.
     await page.evaluate(() => {
       const list = document.getElementById('mediaPlaylistList');
-      list.scrollLeft = 400;
+      list.scrollTop = 400;
       list.dispatchEvent(new Event('scroll'));
     });
-    const scrollBefore = await page.evaluate(() => document.getElementById('mediaPlaylistList').scrollLeft);
+    const scrollBefore = await page.evaluate(() => document.getElementById('mediaPlaylistList').scrollTop);
     assert.ok(scrollBefore > 100);
     const recsBefore = recRequests;
     revision = '2';
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForFunction(() => document.querySelector('main.media-shell')?.dataset.catalogRevision === '2');
-    assert.equal(await page.evaluate(() => document.getElementById('mediaPlaylistList').scrollLeft), scrollBefore);
+    assert.equal(await page.evaluate(() => document.getElementById('mediaPlaylistList').scrollTop), scrollBefore);
     assert.equal(recRequests, recsBefore);
 
     // 4. Delete edge cases: expired login (200 HTML) keeps card & playlist, double submit posts once, non-admin hides button.
@@ -1942,7 +1969,11 @@ async function verifyPlaylistSurvivesFilter(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const first = videos[0];
   const second = videos[1];
+  const added = videos[2];
+  const fourth = videos[3];
+  let revision = '1';
   try {
+    await page.clock.install();
     await page.addInitScript(({ first, second }) => {
       if (window.top !== window) return;
       localStorage.setItem('triples-media-playlist', JSON.stringify([first, second]));
@@ -1950,33 +1981,100 @@ async function verifyPlaylistSurvivesFilter(browser) {
     await page.route('**/*', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
+      if (url.pathname === '/iframe_api') return route.fulfill({ contentType: 'application/javascript', body:
+        'window.YT = {Player: class { constructor(el, opts) { ' +
+        'window.queuePlayer = this; this.events = opts.events; this.loads = 0; this.plays = 0; this.pauses = 0; ' +
+        'opts.events.onReady({target:this}); } setVolume() {} playVideo() { this.plays++; } ' +
+        'pauseVideo() { this.pauses++; this.events.onStateChange({data:2}); } stopVideo() {} ' +
+        'loadVideoById() { this.loads++; } }}; window.onYouTubeIframeAPIReady();' });
+      if (url.pathname.endsWith('/maxresdefault.jpg') || url.pathname.endsWith('/sddefault.jpg')) {
+        return route.fulfill({ status: 404 });
+      }
+      if (url.pathname.endsWith('/hqdefault.jpg')) return route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#294451"/></svg>'
+      });
       if (url.host !== 'live-media.test') return route.fulfill({ status: 204 });
-      if (url.pathname.endsWith('/catalog-revision')) return route.fulfill({ json: { revision: '1' } });
+      if (url.pathname.endsWith('/catalog-revision')) return route.fulfill({ json: { revision } });
       if (url.pathname.includes('recommendations')) return route.fulfill({ json: [] });
+      if (url.pathname.endsWith('/pick-catalog')) return route.fulfill({ json: [first, second, added, fourth] });
       if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
       if (url.pathname !== '/media/official') return route.fulfill({ status: 204 });
       const query = url.searchParams.get('q') || '';
-      const body = html.replace('<main class="media-shell">', '<main class="media-shell" data-catalog-revision="1" data-current-page="1">')
+      const tab = url.searchParams.get('tab') || 'all';
+      const era = url.searchParams.get('era');
+      const season = '<div class="media-tab-bar"><nav class="media-tabs">' +
+        '<a href="/media/official?tab=signal&amp;era=ims">새 시즌</a></nav></div>';
+      const body = html.replace('<main class="media-shell">',  '<main class="media-shell" data-catalog-revision="' + revision + '" data-current-page="1">')
         .replace('<input type="hidden" name="tab" value="all">',
-          `<input type="hidden" name="tab" value="all"><input name="q" value="${query}">`);
+          '<input type="hidden" name="tab" value="' + tab + '"><input name="q" value="' + query + '">' +
+          (era ? '<input type="hidden" name="era" value="' + era + '">' : ''))
+        .replace('<section class="media-filters">', '<section class="media-filters">' + season);
       return route.fulfill({ contentType: 'text/html', body });
     });
     await page.goto('https://live-media.test/media/official');
     const items = page.locator('#mediaPlaylistList .media-playlist__item');
     assert.deepEqual(await items.evaluateAll(rows => rows.map(row => row.dataset.ytid)), [first.youtubeId, second.youtubeId]);
+    await page.locator('[data-playlist-remove]').first().click();
+    assert.equal(await page.locator('#mediaWatchTitle').textContent(), second.title);
+    assert.equal(await page.locator('#mediaWatch iframe').count(), 0);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#mediaWatchStart img[data-yt-still]')
+      ?.getAttribute('src').endsWith('/hqdefault.jpg'));
+    assert.equal(await page.locator('#mediaWatchStart img[data-yt-still]').evaluate(img => getComputedStyle(img).objectFit), 'cover');
     await items.nth(1).click();
-    await page.locator('#ytModal.is-open').waitFor();
-    assert.equal(await page.locator('#ytModalHeading').textContent(), second.title);
-    await page.locator('#ytModal .site-modal-close').click();
-    await page.locator('[data-media-playlist-toggle]').click();
+    await page.waitForFunction(() => window.queuePlayer?.plays === 1);
+    const iframe = await page.locator('#mediaWatch iframe').elementHandle();
+    assert.equal(await page.locator('#mediaWatchTitle').textContent(), second.title);
+    assert.equal(await page.locator('#ytModal').isHidden(), true);
     await page.locator('#mediaFilterForm [name=q]').fill('영상');
     await page.waitForURL(/q=/);
     await page.waitForFunction(() => !document.querySelector('main.media-shell')?.hasAttribute('aria-busy'));
-    assert.equal(await page.locator('#mediaPlaylistBody').isHidden(), true);
+    assert.equal(await page.locator('#mediaWatch iframe').evaluate((node, before) => node === before, iframe), true);
+    assert.equal(await items.nth(1).getAttribute('aria-current'), 'true');
     assert.equal(await items.count(), 2);
+    await page.getByRole('link', { name: '새 시즌' }).click();
+    await page.waitForURL(/era=ims/);
+    assert.equal(await page.locator('#mediaWatch iframe').evaluate((node, before) => node === before, iframe), true);
+    assert.deepEqual(await items.evaluateAll(rows => rows.map(row => row.dataset.ytid)), [first.youtubeId, second.youtubeId]);
+
+    await items.nth(1).click();
+    assert.deepEqual(await page.evaluate(() => [queuePlayer.loads, queuePlayer.plays, queuePlayer.pauses]), [0, 1, 0]);
+    await page.locator('[data-playlist-add]').click();
+    await page.locator('#mediaPickGrid input[value="' + added.youtubeId + '"]').check();
+    await page.locator('#mediaPickConfirm').click();
+    assert.equal(await page.locator('#mediaWatch iframe').evaluate((node, before) => node === before, iframe), true);
+    assert.equal(await page.locator('#mediaWatchTitle').textContent(), second.title);
+    assert.deepEqual(await items.evaluateAll(rows => rows.map(row => row.dataset.ytid)), [added.youtubeId, first.youtubeId, second.youtubeId]);
+    assert.deepEqual(await page.evaluate(() => [queuePlayer.loads, queuePlayer.plays, queuePlayer.pauses]), [0, 1, 0]);
+    await page.evaluate(() => queuePlayer.events.onStateChange({ data: 2 }));
+    await items.last().click();
+    assert.deepEqual(await page.evaluate(() => [queuePlayer.loads, queuePlayer.plays, queuePlayer.pauses]), [0, 2, 0]);
+    await page.evaluate(() => queuePlayer.events.onStateChange({ data: 0 }));
+    await page.locator('[data-playlist-add]').click();
+    await page.locator('#mediaPickGrid input[value="' + fourth.youtubeId + '"]').check();
+    await page.locator('#mediaPickConfirm').click();
+    assert.equal(await page.locator('#mediaWatchTitle').textContent(), fourth.title);
+    assert.equal(await page.locator('#mediaWatchStart').isVisible(), true);
+    await items.nth(1).click();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('pagehide'));
+      const persisted = new Event('pageshow');
+      Object.defineProperty(persisted, 'persisted', { value: true });
+      window.dispatchEvent(persisted);
+    });
+    assert.equal(await page.locator('#mediaWatchStart').isVisible(), true);
+    assert.equal(await page.locator('#mediaWatch iframe').count(), 0);
+    await items.nth(1).click();
+    const iframeAfterPersisted = await page.locator('#mediaWatch iframe').elementHandle();
+    revision = '2';
+    await page.clock.fastForward(15_000);
+    await page.waitForFunction(() => document.querySelector('main.media-shell').dataset.catalogRevision === '2');
+    assert.equal(await page.locator('#mediaWatch iframe').evaluate((node, before) => node === before, iframeAfterPersisted), true);
+    await page.locator('[data-media-playlist-toggle]').click();
     await page.reload();
     assert.equal(await page.locator('#mediaPlaylistBody').isHidden(), true);
-    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '2개');
+    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '1 / 2');
   } finally {
     await page.close();
   }
@@ -1993,6 +2091,8 @@ async function verifySocialMedia(browser, artifactDir) {
     sourceUrl: 'https://www.tiktok.com/@account/video/123456', title: '틱톡 챌린지',
     tab: 'shorts', tabLabel: 'Shorts & 릴스', duration: '0:15', publishedOn: '2026-12-11'
   };
+  const instagram = { ...tiktok, id: 93, youtubeId: 'ig:b123456', provider: 'INSTAGRAM',
+    providerLabel: 'Instagram', sourceUrl: 'https://www.instagram.com/reel/b123456/', title: '인스타그램 릴스' };
   let rows = [tiktok];
   let clip;
   const writes = [];
@@ -2061,7 +2161,12 @@ async function verifySocialMedia(browser, artifactDir) {
         });
       }
       if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { configured: true, admin: true } });
-      if (url.pathname.endsWith('/pick-catalog')) return route.fulfill({ json: [...videos, ...rows] });
+      if (url.pathname.endsWith('/pick-catalog')) return route.fulfill({ json: [...videos, ...rows, instagram] });
+      if (url.pathname.startsWith('/api/media/official/videos/')) {
+        const id = decodeURIComponent(url.pathname.split('/').at(-1));
+        const video = [...rows, instagram].find(item => item.youtubeId === id);
+        return route.fulfill(video ? { json: { ...video, description: '소셜 영상 설명' } } : { status: 404 });
+      }
       if (request.method() === 'POST') {
         const body = request.postDataBuffer()?.toString('latin1') || '';
         const endpoint = decodeURIComponent(url.pathname);
@@ -2116,6 +2221,25 @@ async function verifySocialMedia(browser, artifactDir) {
     await page.locator('#mediaPickGrid input[value="tt:a123456"]').check();
     await page.locator('#mediaPickConfirm').click();
     assert.equal(await page.locator('#mediaPlaylistList [data-ytid="tt:a123456"] img:not(.media-playlist__play)').getAttribute('src'), coverUrl);
+    await page.locator('#mediaWatchStart').click();
+    const inlineVideo = page.locator('#mediaWatchSocial video');
+    await inlineVideo.waitFor();
+    assert.equal(await inlineVideo.getAttribute('src'), videoUrl);
+    assert.equal(await page.locator('#ytModal').isHidden(), true);
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      await page.locator('#mediaWatch').screenshot({ path: path.join(artifactDir, 'playlist-' + width + '-social.png') });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-playlist-add]').click();
+    await page.locator('#mediaPickGrid input[value="ig:b123456"]').check();
+    await page.locator('#mediaPickConfirm').click();
+    await page.locator('#mediaPlaylistList a[data-ytid="ig:b123456"]').click();
+    await page.locator('#mediaWatchSocial a[href^="https://www.instagram.com/"]').waitFor();
+    assert.equal(await inlineVideo.getAttribute('src'), videoUrl);
+    assert.equal(await page.locator('#mediaWatch iframe').count(), 0);
+    await page.locator('[data-playlist-remove="ig:b123456"]').click();
     await card.click();
     const player = page.locator('#ytModal');
     const localVideo = player.locator('#socialPlayer video');
@@ -2150,6 +2274,14 @@ async function verifySocialMedia(browser, artifactDir) {
     assert.equal(await previousVideo.evaluate(video => video.paused && !video.hasAttribute('src')), true);
 
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-playlist-add]').click();
+    await page.locator('#mediaPickGrid input[value="ig:b123456"]').check();
+    await page.locator('#mediaPickConfirm').click();
+    await page.locator('#mediaPlaylistList a[data-ytid="ig:b123456"]').click();
+    await page.locator('#mediaWatchSocial a[href^="https://www.instagram.com/"]').waitFor();
+    assert.equal(await inlineVideo.getAttribute('src'), videoUrl);
+    assert.equal(await page.locator('#mediaWatch iframe').count(), 0);
+    await page.locator('[data-playlist-remove="ig:b123456"]').click();
     await card.click();
     await localVideo.waitFor();
     assert.deepEqual(
@@ -2316,6 +2448,228 @@ async function verifySocialMedia(browser, artifactDir) {
   }
 }
 
+async function verifyCastModesAndMemberPicker(browser, artifactDir) {
+  const api = '/api/media/official/cast-suggestions';
+  const names = ['테스트 이전 멤버', ...roster.slice(0, 23)];
+  const rows = [
+    { youtubeId: 'castVideo01', title: '출연 24명 영상', state: 'saved', before: names, names, confidence: '' },
+    { youtubeId: 'castVideo02', title: '제안 영상', state: 'suggested', before: [], names: ['이지우'], confidence: 'low' },
+    { youtubeId: 'castVideo03', title: '다시 확인 영상', state: 'review', before: ['김유연'], names: ['정혜린'], confidence: 'high' },
+    { youtubeId: 'castVideo04', title: '추정 불가 영상', state: 'unmatched', before: [], names: [], confidence: '' }
+  ].map(row => ({ tab: 'mv', tabLabel: 'MV', subsection: 'teaser', subsectionLabel: '티저', reasons: [], ...row }));
+  const castMarkup = mediaTemplate.slice(mediaTemplate.indexOf('<div class="ar-dialog" id="mediaCastModal"'),
+    mediaTemplate.indexOf('<div class="ar-dialog" id="mediaAddModal"'))
+    .replace(/\{\{#editMemberOptions\}\}[\s\S]*?\{\{\/editMemberOptions\}\}/,
+      roster.map((name, index) => '<button type="button" class="mpp-item" data-value="' + name +
+        '" data-frame="' + (index + 1) + '"><span class="artist-tab-avatar"><span class="artist-tab-fallback">' +
+        name + '</span></span><span class="artist-tab-label">' + name + '</span></button>').join(''))
+    .replace(/\{\{#sortOptions\}\}[\s\S]*?\{\{\/sortOptions\}\}/,
+      '<option value="latest">최신순</option><option value="views">조회순</option>')
+    .replace(/\{\{#formTabs\}\}[\s\S]*?\{\{\/formTabs\}\}/,
+      '<option value="mv">MV</option><option value="signal">SIGNAL</option><option value="empty">빈 분류</option>')
+    .replace(/\{\{<partials\/ui\/search-control\}\}[\s\S]*?\{\{\/partials\/ui\/search-control\}\}/,
+      '<input type="search" id="mediaCastSearch" aria-label="영상 검색">')
+    .replace('{{#castDateFilter}}{{>partials/date-range-filter}}{{/castDateFilter}}',
+      '<div data-date-filter><button type="button" data-date-toggle><span class="truncate"></span></button>' +
+      '<div data-date-popover hidden><input type="date" data-date-from><input type="date" data-date-to></div></div>');
+  const fixture = html.replace('</style>', '#mediaCastFilters .ar-sort-control .material-symbols-outlined {font-size:0!important}' +
+    '#mediaCastFilters .ar-sort-control .material-symbols-outlined::after {content:"▾";font-size:1rem}</style>')
+    .replace('</main>', '<button id="mediaCastOpen">멤버 다중 수정</button></main>' + castMarkup)
+    .replace('<script>' + read('js/media-page.js'), () =>
+      '<script type="application/json" id="mediaNavChoices">' +
+      '{"mv":[{"key":"teaser","label":"티저"},{"key":"music","label":"뮤비"},{"key":"empty","label":"빈 속탭"}]}</script>' +
+      '<script>' + read('js/member-portrait-picker.js') + '</script>' +
+      '<script>' + read('js/modal-navigation.js') + '</script><script>' + read('js/media-page.js'));
+  await Promise.all([1440, 768, 390].map(async width => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(8000);
+    const writes = [];
+    const queries = [];
+    let releaseSlow;
+    let bulk = false;
+    const slow = new Promise(resolve => { releaseSlow = resolve; });
+    try {
+      await page.addInitScript(() => {
+        const fetch = window.fetch;
+        window.fetch = (url, options) => fetch(url, String(url).includes('state=review')
+          ? { ...options, signal: undefined } : options);
+      });
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.hostname === 'img.youtube.com') return route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#294451"/></svg>'
+        });
+        const state = url.searchParams.get('state');
+        const mode = state ? rows.filter(row => row.state === state) : rows;
+        const items = mode.filter(row => !url.searchParams.has('confidence') || row.confidence === url.searchParams.get('confidence'));
+        if (url.pathname === api + '/ids') {
+          const entries = bulk ? Array.from({ length: 5996 }, (_, index) => ({
+            ...rows[0], youtubeId: 'bulk' + index, before: names, names: [...names].reverse()
+          })) : [];
+          return route.fulfill({ json: [...items, ...entries] });
+        }
+        if (url.pathname === api + '/list') {
+          queries.push(Object.fromEntries(url.searchParams));
+          if (state === 'review' && url.searchParams.get('q') === '늦은 응답') await slow;
+          return route.fulfill({ json: {
+            items, total: items.length, page: 1, totalPages: 1, lookupAvailable: true,
+            modeCounts: { all: 4, saved: 1, suggested: 1, review: 1, unmatched: 1 },
+            tabs: { signal: 1, mv: mode.length },
+            subsections: url.searchParams.get('tab') === 'mv' ? { music: 1, teaser: mode.length } : {}
+          } });
+        }
+        if (url.pathname === api) {
+          writes.push(route.request().postDataJSON());
+          return route.fulfill({ json: writes.at(-1).map(row => ({ youtubeId: row.youtubeId, applied: true })) });
+        }
+        if (url.pathname.endsWith('/admin/status')) return route.fulfill({ json: { admin: true } });
+        if (url.hostname === 'cast-watch.test' && url.pathname === '/media/official') {
+          return route.fulfill({ contentType: 'text/html', body: fixture });
+        }
+        return route.fulfill({ status: 204 });
+      });
+      await page.goto('https://cast-watch.test/media/official');
+      const cast = name => page.locator('#mediaCast' + name);
+      await cast('Open').click();
+      const summary = cast('List').locator('.media-cast-member-summary').first();
+      const trigger = cast('List').locator('[data-cast-members="castVideo01"]');
+      const picker = cast('MemberModal');
+      const capture = async (dialog, name) => {
+        assert.equal(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+        await page.screenshot({ path: path.join(artifactDir, 'cast-' + width + '-' + name + '.png') });
+      };
+      await summary.getByText(/출연 24명/).waitFor();
+      assert.equal(await picker.isHidden(), true);
+      assert.equal(await cast('List').getByText('멤버 비우기').count(), 0);
+      assert.deepEqual(await cast('Tab').locator('option').evaluateAll(nodes => nodes.map(node => node.value)), ['', 'mv', 'signal']);
+      assert.equal(await cast('SubField').isHidden(), true);
+      await capture(cast('Modal'), 'all');
+      await trigger.click();
+      assert.equal(await cast('Modal').evaluate(node => node.inert), true);
+      assert.equal(await picker.locator('.mpp-item').count(), 24);
+      await capture(picker, 'picker-24');
+      await picker.locator('.ar-close').click();
+      assert.equal(await trigger.evaluate(node => document.activeElement === node), true);
+      await trigger.click();
+      await picker.getByRole('button', { name: '윤서연 빼기' }).click();
+      assert.equal(await picker.getByRole('button', { name: '이지우 빼기' }).count(), 1);
+      assert.equal(await picker.locator('[data-value="윤서연"]').getAttribute('aria-pressed'), 'false');
+      await picker.locator('[data-value="윤서연"]').click();
+      assert.equal(await picker.locator('#mediaCastMemberNames button').last().getAttribute('aria-label'), '윤서연 빼기');
+      await picker.locator('[data-value="윤서연"]').click();
+      assert.equal(await picker.getByRole('button', { name: '테스트 이전 멤버 빼기' }).count(), 1);
+      await page.keyboard.press('Escape');
+      assert.equal(await picker.isHidden(), true);
+      assert.equal(await trigger.evaluate(node => document.activeElement === node), true);
+      assert.match(await cast('Count').textContent(), /1개 선택 · 멤버 변경 1개/);
+      await cast('All').click();
+      await cast('Status').getByText('4개 영상을 선택했어요.').waitFor();
+      assert.match(await cast('Count').textContent(), /^4개 선택/);
+      await cast('Clear').click();
+      assert.match(await summary.textContent(), /적용 후 23명/);
+      assert.equal(await summary.locator('.is-removed').getAttribute('title'), '− 윤서연');
+      assert.equal(await summary.locator('.media-cast-summary-line').first().evaluate(node => getComputedStyle(node).webkitLineClamp), '2');
+      assert.equal(await cast('List').locator('article').nth(1).locator('.is-added, .is-removed').count(), 0);
+      assert.equal(await cast('List').locator('article').nth(2).locator('.is-added').textContent(), '+ 정혜린');
+      assert.equal(await cast('List').locator('article').nth(2).locator('.is-removed').textContent(), '− 김유연');
+      assert.equal(await cast('Apply').isDisabled(), true);
+      if (await cast('FilterToggle').isVisible()) {
+        assert.equal(await cast('FilterPanel').isHidden(), true);
+        assert.equal(await cast('State').locator('..').getByRole('button', { name: '모드' }).isVisible(), true);
+        await cast('FilterToggle').click();
+      }
+      const set = (name, value) => cast(name).evaluate((node, next) => {
+        node.value = next;
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+      const ready = () => page.waitForFunction(() => document.getElementById('mediaCastList').getAttribute('aria-busy') === 'false');
+      await cast('Search').fill('검색어');
+      await page.waitForRequest(req => req.url().includes('/list?') && new URL(req.url()).searchParams.get('q') === '검색어');
+      await ready();
+      assert.equal(await cast('FilterCount').isHidden(), true);
+      assert.equal(await cast('Reset').isEnabled(), true);
+      await cast('Reset').click();
+      await ready();
+      await set('Sort', 'views');
+      await ready();
+      await cast('Filters').locator('[data-date-from]').evaluate(node => {
+        node.value = '2025-02-01';
+        node.dispatchEvent(new Event('archive-date-close', { bubbles: true }));
+      });
+      await ready();
+      for (const [mode, hasConfidence] of [['saved', false], ['review', true], ['suggested', true], ['unmatched', false]]) {
+        await set('State', mode);
+        await ready();
+        assert.equal(await cast('ConfidenceField').isVisible(), hasConfidence);
+        assert.equal(await cast('Lookup').isVisible(), mode === 'unmatched');
+        assert.equal(queries.at(-1).sort, 'views');
+        assert.equal(queries.at(-1).from, '2025-02-01');
+        assert.equal(queries.at(-1).confidence, undefined);
+        assert.equal(queries.at(-1).tab, undefined);
+        assert.equal(queries.at(-1).sub, undefined);
+        await capture(cast('Modal'), mode);
+        if (hasConfidence) {
+          assert.equal(await cast('Confidence').locator('option[value=low]').count(), mode === 'suggested' ? 1 : 0);
+          await set('Confidence', mode === 'suggested' ? 'low' : 'high');
+          await ready();
+          assert.equal(queries.at(-1).confidence, mode === 'suggested' ? 'low' : 'high');
+          await set('Tab', 'mv');
+          await ready();
+          assert.deepEqual(await cast('Sub').locator('option').evaluateAll(nodes => nodes.map(node => node.value)), ['', 'teaser', 'music']);
+          await set('Sub', 'teaser');
+          await ready();
+        }
+      }
+      await cast('Search').fill('늦은 응답');
+      const delayed = page.waitForRequest(req => req.url().includes('state=review') && req.url().includes('/list?'));
+      await set('State', 'review');
+      await delayed;
+      await set('State', 'saved');
+      await ready();
+      const oldResponse = page.waitForResponse(res => res.url().includes('state=review') && res.url().includes('/list?'));
+      releaseSlow();
+      await (await oldResponse).finished();
+      await summary.getByText(/적용 후 23명/).waitFor();
+      await trigger.click();
+      for (let index = 0; index < 23; index++) await cast('MemberNames').locator('button').first().click();
+      await picker.getByText('선택한 멤버가 없어요.').waitFor();
+      await picker.getByRole('button', { name: '확인' }).click();
+      assert.equal(await summary.locator('.is-added, .is-removed').count(), 0);
+      assert.equal(writes.length, 0);
+      const applied = page.waitForResponse(res => res.url().endsWith(api) && res.request().method() === 'POST');
+      await cast('Apply').click();
+      await applied;
+      assert.deepEqual(writes, [[{ youtubeId: rows[0].youtubeId, before: names, names: [] }]]);
+      if (width === 1440) {
+        await ready();
+        await set('State', 'all');
+        await ready();
+        bulk = true;
+        await cast('All').click();
+        await cast('Status').getByText('6,000개 영상을 선택했어요.').waitFor();
+        const durations = await cast('List').locator('input[type=checkbox]').first().evaluate(async check => {
+          const samples = [];
+          for (let index = 0; index < 20; index++) {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            const start = performance.now();
+            check.click();
+            samples.push(performance.now() - start);
+          }
+          return samples.sort((left, right) => left - right);
+        });
+        const p50 = durations[10].toFixed(2);
+        const max = durations.at(-1).toFixed(2);
+        console.log('6,000 cast rows, 20 checkbox clicks: p50 ' + p50 + 'ms, max ' + max + 'ms');
+        assert.ok(durations.at(-1) < 30, 'check 6,000-row selection in under 30ms');
+      }
+    } finally {
+      releaseSlow();
+      await page.close();
+    }
+  }));
+}
+
 (async () => {
   const args = ['--no-sandbox'];
   if (process.platform === 'win32') args.push('--disable-gpu', '--disable-accelerated-video-encode');
@@ -2325,6 +2679,7 @@ async function verifySocialMedia(browser, artifactDir) {
       (process.platform !== 'win32' && fs.existsSync('/opt/cursor/artifacts')
         ? '/opt/cursor/artifacts' : path.join(os.tmpdir(), 'objekt-ui'));
     fs.mkdirSync(artifactDir, { recursive: true });
+    await verifyCastModesAndMemberPicker(browser, artifactDir);
     await verifyPlaylistDetails(browser);
     await verifyPlaylistReviewRegressions(browser);
     await verifyPlaylistLayout(browser, artifactDir);
@@ -2657,7 +3012,7 @@ async function verifySocialMedia(browser, artifactDir) {
     await page.locator('#mediaPickGrid input.media-pick-check').first().check();
     await page.locator('#mediaPickConfirm').click();
     await page.waitForFunction(() => document.querySelectorAll('#mediaPlaylistList .media-playlist__item').length === 1);
-    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '1개');
+    assert.equal(await page.locator('#mediaPlaylistCount').textContent(), '1 / 1');
     assert.equal(await page.locator('.media-playlist__order').textContent(), '1');
     const playlistToggle = page.locator('[data-media-playlist-toggle]');
     await playlistToggle.click();
@@ -2725,14 +3080,14 @@ async function verifySocialMedia(browser, artifactDir) {
 
     await page.goto('https://media.test/media/official?tab=signal&era=allHaus');
     const playlist = page.locator('#mediaPlaylistList .media-playlist__item');
-    assert.deepEqual(await playlist.evaluateAll((rows) => rows.map((row) => row.dataset.ytid)), ['vid000']);
+    assert.deepEqual(await playlist.evaluateAll((rows) => rows.map((row) => row.dataset.ytid)), ['vid001', 'vid002', 'vid000']);
     await page.locator('#mediaFilterForm .ar-sort-trigger').click();
     await page.getByRole('option', { name: '오래된순' }).click();
     await page.waitForURL((url) => url.searchParams.get('sort') === 'oldest');
     const scope = new URL(page.url()).searchParams;
     assert.equal(scope.get('tab'), 'signal');
     assert.equal(scope.get('era'), 'allHaus');
-    assert.deepEqual(await playlist.evaluateAll((rows) => rows.map((row) => row.dataset.ytid)), ['vid000']);
+    assert.deepEqual(await playlist.evaluateAll((rows) => rows.map((row) => row.dataset.ytid)), ['vid001', 'vid002', 'vid000']);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('triples-media-playlist')).length), 3);
     const previousUrl = page.url();
     const y = await page.evaluate(() => {

@@ -145,10 +145,6 @@
             <h2 id="mediaPlaylistTitle">내 재생목록</h2>
             <span id="mediaPlaylistCount" aria-live="polite" hidden></span>
             <div class="media-playlist__controls">
-                <div class="media-playlist__paging" hidden>
-                    <button type="button" class="site-btn site-btn--icon site-btn--ghost" data-playlist-scroll="-1" aria-label="이전 영상" aria-controls="mediaPlaylistList">‹</button>
-                    <button type="button" class="site-btn site-btn--icon site-btn--ghost" data-playlist-scroll="1" aria-label="다음 영상" aria-controls="mediaPlaylistList">›</button>
-                </div>
                 <button type="button" class="site-btn site-btn--primary site-btn--sm" data-playlist-add>영상 담기</button>
                 <button type="button" class="site-btn site-btn--ghost site-btn--sm" data-media-playlist-toggle
                         aria-expanded="true" aria-controls="mediaPlaylistBody" hidden>
@@ -158,7 +154,34 @@
         </div>
         <div id="mediaPlaylistBody">
             <p class="media-playlist__empty" id="mediaPlaylistEmpty">보고 싶은 영상을 담아 두면 여기에 모여요. 이 브라우저에만 저장돼요.</p>
-            <div class="media-playlist__list" id="mediaPlaylistList" hidden></div>
+            <div class="media-watch" id="mediaWatch" hidden>
+                <div class="media-watch__frame" id="mediaWatchFrame">
+                    <button type="button" class="media-watch__start" id="mediaWatchStart" aria-label="영상 재생">
+                        <span class="media-watch__preview"></span>
+                        <img src="/images/media/play-card.svg" alt="">
+                    </button>
+                    <div id="mediaWatchYouTube" hidden></div>
+                    <div class="media-social-player" id="mediaWatchSocial" hidden></div>
+                    <p id="mediaWatchStatus" role="status" hidden></p>
+                </div>
+                <div class="media-watch__details">
+                    <div id="mediaWatchKind"></div>
+                    <h3 id="mediaWatchTitle"></h3>
+                    <p id="mediaWatchMeta"></p>
+                    <div class="media-watch__actions">
+                        <button type="button" class="site-btn site-btn--ghost site-btn--sm" id="mediaWatchSave" aria-pressed="true">재생목록에 담김</button>
+                        <button type="button" class="site-btn site-btn--ghost site-btn--sm" id="mediaWatchEdit" data-admin-only disabled>수정</button>
+                    </div>
+                    <div class="media-watch__cast" id="mediaWatchMembers"></div>
+                    <details id="mediaWatchDescription" hidden>
+                        <summary>설명 더보기</summary>
+                        <div id="mediaWatchDesc"></div>
+                    </details>
+                </div>
+                <aside class="media-watch__queue" aria-label="재생목록">
+                    <div class="media-playlist__list" id="mediaPlaylistList"></div>
+                </aside>
+            </div>
             <div class="media-suggest" id="mediaSuggest" hidden>
                 <div class="media-suggest__heading">
                     <h3 class="media-suggest__title" hidden>추천 동영상</h3>
@@ -480,69 +503,69 @@
         <div class="media-cast-body">
             <div class="ar-toolbar media-toolbar media-cast-toolbar">
                 <form class="ar-filter-tools media-pick-mini" id="mediaCastFilters">
+                    <div class="objekt-filter ar-sort">
+                        <span class="objekt-filter-label">모드</span>
+                        <span class="ar-sort-control">
+                            <select id="mediaCastState" aria-label="모드">
+                                <option value="all">전체</option>
+                                <option value="saved">멤버 있음</option>
+                                <option value="review">다시 확인</option>
+                                <option value="suggested">제안 있음</option>
+                                <option value="unmatched">추정 불가</option>
+                            </select>
+                            <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                        </span>
+                    </div>
                     <div id="mediaCastFilterPanel">
-                    <div class="media-pick-tabs">
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label">분류</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaCastTab" aria-label="분류">
-                                    <option value="">전체</option>
-                                    {{#formTabs}}
-                                    <option value="{{key}}">{{label}}</option>
-                                    {{/formTabs}}
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
+                        <div class="media-pick-tabs">
+                            <div class="objekt-filter ar-sort" id="mediaCastConfidenceField" hidden>
+                                <span class="objekt-filter-label">확신도</span>
+                                <span class="ar-sort-control">
+                                    <select id="mediaCastConfidence" aria-label="확신도">
+                                        <option value="all">전체</option>
+                                        <option value="high">높음</option>
+                                        <option value="medium">중간</option>
+                                        <option value="low">낮음</option>
+                                    </select>
+                                    <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                                </span>
+                            </div>
+                            <div class="objekt-filter ar-sort">
+                                <span class="objekt-filter-label">분류</span>
+                                <span class="ar-sort-control">
+                                    <select id="mediaCastTab" aria-label="분류">
+                                        <option value="">전체</option>
+                                        {{#formTabs}}
+                                        <option value="{{key}}">{{label}}</option>
+                                        {{/formTabs}}
+                                    </select>
+                                    <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                                </span>
+                            </div>
+                            <div class="objekt-filter ar-sort" id="mediaCastSubField" hidden>
+                                <span class="objekt-filter-label">속탭</span>
+                                <span class="ar-sort-control">
+                                    <select id="mediaCastSub" aria-label="속탭">
+                                        <option value="">전체</option>
+                                    </select>
+                                    <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                                </span>
+                            </div>
                         </div>
-                        <div class="objekt-filter ar-sort" id="mediaCastSubField" hidden>
-                            <span class="objekt-filter-label">속탭</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaCastSub" aria-label="속탭">
-                                    <option value="">전체</option>
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
+                        <div class="media-pick-filters">
+                            <div class="objekt-filter ar-sort">
+                                <span class="objekt-filter-label">정렬</span>
+                                <span class="ar-sort-control">
+                                    <select id="mediaCastSort" aria-label="정렬">
+                                        {{#sortOptions}}
+                                        <option value="{{value}}">{{label}}</option>
+                                        {{/sortOptions}}
+                                    </select>
+                                    <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                                </span>
+                            </div>
+                            {{#castDateFilter}}{{>partials/date-range-filter}}{{/castDateFilter}}
                         </div>
-                    </div>
-                    <div class="media-pick-filters">
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label">정렬</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaCastSort" aria-label="정렬">
-                                    {{#sortOptions}}
-                                    <option value="{{value}}">{{label}}</option>
-                                    {{/sortOptions}}
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
-                        </div>
-                        {{#castDateFilter}}{{>partials/date-range-filter}}{{/castDateFilter}}
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label">확신도</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaCastConfidence" aria-label="확신도">
-                                    <option value="all">전체</option>
-                                    <option value="high">높음</option>
-                                    <option value="medium">중간</option>
-                                    <option value="low">낮음</option>
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
-                        </div>
-                        <div class="objekt-filter ar-sort">
-                            <span class="objekt-filter-label">상태</span>
-                            <span class="ar-sort-control">
-                                <select id="mediaCastState" aria-label="상태">
-                                    <option value="all">전체</option>
-                                    <option value="saved">멤버 있음</option>
-                                    <option value="review">다시 확인</option>
-                                    <option value="suggested">제안 있음</option>
-                                    <option value="unmatched">추정 불가</option>
-                                </select>
-                                <span class="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
-                            </span>
-                        </div>
-                    </div>
                     </div>
                     <div class="media-pick-search-row">
                         {{<partials/ui/search-control}}
@@ -564,6 +587,36 @@
         <div class="ar-dialog-foot">
             <strong id="mediaCastCount" aria-live="polite">0개 선택</strong>
             <button type="button" class="ar-submit site-btn site-btn--primary" id="mediaCastApply" disabled>적용</button>
+        </div>
+    </div>
+</div>
+
+<div class="ar-dialog" id="mediaCastMemberModal" hidden>
+    <div class="ar-dialog-backdrop" aria-hidden="true"></div>
+    <div class="ar-dialog-panel media-pick-member-dialog" role="dialog" aria-modal="true" aria-labelledby="mediaCastMemberLabel">
+        <div class="ar-dialog-head">
+            <h2 id="mediaCastMemberLabel">출연 멤버 선택</h2>
+            <button type="button" class="ar-close" data-ar-close aria-label="닫기">×</button>
+        </div>
+        <div class="ar-dialog-body">
+            <p id="mediaCastMemberTitle"></p>
+            <h3 id="mediaCastMemberCount" aria-live="polite"></h3>
+            <div id="mediaCastMemberNames" class="media-cast-names"></div>
+            <div class="member-portrait-picker" id="media-cast-member-picker" role="group" aria-label="출연 멤버 선택">
+                {{#editMemberOptions}}
+                <button type="button" class="mpp-item" data-keep-option="true" data-value="{{value}}" data-name="{{label}}" data-frame="{{frame}}" style="--artist-color:{{color}}" aria-pressed="false" title="{{label}}">
+                    <span class="artist-tab-avatar">
+                        <img class="artist-tab-photo" src="{{image}}" referrerpolicy="no-referrer" alt="" loading="lazy">
+                        <img class="artist-tab-frame" crossorigin="anonymous" alt="" aria-hidden="true">
+                        <span class="artist-tab-shine" aria-hidden="true"></span>
+                    </span>
+                    <span class="artist-tab-label">{{label}}</span>
+                </button>
+                {{/editMemberOptions}}
+            </div>
+        </div>
+        <div class="ar-dialog-foot">
+            <button type="button" class="site-btn site-btn--primary" data-ar-close>확인</button>
         </div>
     </div>
 </div>

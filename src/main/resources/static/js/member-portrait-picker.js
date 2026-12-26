@@ -183,7 +183,7 @@
 
   /**
    * @param {ParentNode} root
-   * @param {{ onChange?: (values: string[]) => void, multi?: boolean, selectOnly?: (value: string) => boolean }} opts
+   * @param {{ onChange?: (values: string[], button: HTMLButtonElement) => void, multi?: boolean, selectOnly?: (value: string) => boolean }} opts
    */
   function bindMultiSelect(root, opts) {
     const options = opts || {};
@@ -208,7 +208,7 @@
       }
       setActive(btn, willActive);
       if (typeof options.onChange === "function") {
-        options.onChange(selectedValues(picker));
+        options.onChange(selectedValues(picker), btn);
       }
     };
     picker.__memberClickHandler = handleClick;

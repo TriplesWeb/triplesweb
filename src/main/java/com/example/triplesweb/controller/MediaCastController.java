@@ -26,8 +26,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.text.Normalizer;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,7 +54,8 @@ public class MediaCastController {
                       String subsectionLabel, String publishedOn, long views, String duration,
                       String state, List<String> before, List<String> names, String confidence, List<String> reasons) {}
     public record Entry(String youtubeId, String state, List<String> before, List<String> names, String confidence) {}
-    public record Page(List<Row> items, int total, int page, int totalPages, int pageSize, boolean lookupAvailable) {}
+    public record Page(List<Row> items, int total, int page, int totalPages, int pageSize, boolean lookupAvailable,
+                       Map<String, Integer> modeCounts, Map<String, Integer> tabs, Map<String, Integer> subsections) {}
     private record Candidate(MediaDto video, String subsection, Entry entry, List<String> reasons) {
         Row row() {
             return new Row(entry.youtubeId(), video.getTitle(), video.getTab(), video.getTabLabel(), subsection,
@@ -65,14 +68,30 @@ public class MediaCastController {
     public ResponseEntity<Page> list(@RequestParam Map<String, String> params, HttpServletRequest request,
                                      HttpSession session) {
         auth.requireAdmin(request, session);
-        List<Candidate> filtered = filtered(params);
+        var modes = new LinkedHashMap<String, Integer>();
+        var tabs = new LinkedHashMap<String, Integer>();
+        var subsections = new LinkedHashMap<String, Integer>();
+        var filtered = new ArrayList<Candidate>();
+        var filters = new Filters(params);
+        for (Candidate candidate : candidates(params)) {
+            modes.merge("all", 1, Integer::sum);
+            modes.merge(candidate.entry().state(), 1, Integer::sum);
+            if (!filters.matchesState(candidate)) continue;
+            countChoice(tabs, candidate.video().getTab());
+            if (!filters.tab().isEmpty() && filters.matchesTab(candidate)) {
+                countChoice(subsections, candidate.subsection());
+            }
+            if (filters.matches(candidate)) filtered.add(candidate);
+        }
+        filtered.sort(Comparator.comparing(Candidate::video, ordering(params.getOrDefault("sort", "latest"))));
         int size = number(params.get("size"), 20, 50);
         int totalPages = Math.max(1, (filtered.size() + size - 1) / size);
         int page = number(params.get("page"), 1, totalPages);
         int start = (page - 1) * size;
         var items = filtered.subList(start, Math.min(start + size, filtered.size())).stream()
                 .map(Candidate::row).toList();
-        return noStore(new Page(items, filtered.size(), page, totalPages, size, suggestions.lookupAvailable()));
+        return noStore(new Page(items, filtered.size(), page, totalPages, size, suggestions.lookupAvailable(),
+                modes, tabs, subsections));
     }
 
     @GetMapping("/cast-suggestions/ids")
@@ -131,30 +150,54 @@ public class MediaCastController {
         return suggestions.apply(body);
     }
 
+    private static void countChoice(Map<String, Integer> counts, String key) {
+        if (key != null && !key.isBlank()) counts.merge(key, 1, Integer::sum);
+    }
+
+    private record Filters(String tab, String sub, String state, String confidence) {
+        Filters(Map<String, String> params) {
+            this(params.getOrDefault("tab", ""), params.getOrDefault("sub", ""),
+                    option(params, "state", Set.of("saved", "review", "suggested", "unmatched"), "all"),
+                    option(params, "confidence", Set.of("high", "medium", "low"), "all"));
+        }
+
+        boolean matchesState(Candidate candidate) {
+            return "all".equals(state) || state.equals(candidate.entry().state());
+        }
+
+        boolean matchesTab(Candidate candidate) {
+            return tab.isEmpty() || tab.equals(candidate.video().getTab());
+        }
+
+        boolean matches(Candidate candidate) {
+            return matchesTab(candidate) && (sub.isEmpty() || sub.equals(candidate.subsection()))
+                    && ("all".equals(confidence) || confidence.equals(candidate.entry().confidence()));
+        }
+    }
+
     private List<Candidate> filtered(Map<String, String> params) {
+        var filters = new Filters(params);
+        return candidates(params).stream()
+                .filter(candidate -> filters.matchesState(candidate) && filters.matches(candidate))
+                .sorted(Comparator.comparing(Candidate::video, ordering(params.getOrDefault("sort", "latest"))))
+                .toList();
+    }
+
+    private List<Candidate> candidates(Map<String, String> params) {
         String revision = cache.revision();
         List<MediaDto> videos = archive.youtubeCastVideos();
         Set<String> eligible = videos.stream().map(MediaDto::getYoutubeId).collect(Collectors.toSet());
         var inferred = suggestions.suggestions(revision, eligible);
         String query = fold(params.get("q"));
-        String tab = params.getOrDefault("tab", "");
-        String sub = params.getOrDefault("sub", "");
-        String state = option(params, "state", Set.of("saved", "review", "suggested", "unmatched"), "all");
-        String confidence = option(params, "confidence", Set.of("high", "medium", "low"), "all");
         LocalDate start = date(params.get("from"));
         LocalDate end = date(params.get("to"));
         boolean reversed = start != null && end != null && start.isAfter(end);
         LocalDate from = reversed ? end : start;
         LocalDate to = reversed ? start : end;
-        return videos.stream().filter(video -> (tab.isEmpty() || tab.equals(video.getTab()))
-                        && (query.isEmpty() || fold(video.getTitle()).contains(query)
+        return videos.stream().filter(video -> (query.isEmpty() || fold(video.getTitle()).contains(query)
                             || fold(video.getYoutubeId()).contains(query))
                         && inRange(video, from, to))
                 .map(video -> candidate(video, inferred.get(video.getYoutubeId())))
-                .filter(candidate -> (sub.isEmpty() || sub.equals(candidate.subsection()))
-                        && ("all".equals(state) || state.equals(candidate.entry().state()))
-                        && ("all".equals(confidence) || confidence.equals(candidate.entry().confidence())))
-                .sorted(Comparator.comparing(Candidate::video, ordering(params.getOrDefault("sort", "latest"))))
                 .toList();
     }
 
