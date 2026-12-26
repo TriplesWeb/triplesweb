@@ -13,7 +13,7 @@ class ArticleObjektOrderingTest {
     @Test void composePrefillsOnlyKnownSelectedObjectsForTradeAndSell() {
         var catalog = mock(ObjektService.class);
         var controller = new ArticleController(mock(ArticleService.class), mock(ArticleFileServiceImpl.class),
-                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), catalog, mock(ArtistSnapshotService.class));
+                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), catalog, mock(ArtistSnapshotService.class), mock(ArticleUploadPolicy.class));
         when(catalog.findCollections("triples")).thenReturn(List.of(Map.of("id","uuid","slug","hayeoncc367z","collectionId","Cream02 HaYeon 367Z","member","HaYeon","season","Cream02")));
         for (String category : List.of("trade","sell")) {
             var model = new ExtendedModelMap();
@@ -37,7 +37,7 @@ class ArticleObjektOrderingTest {
         var objekts = mock(ObjektService.class);
         var links = mock(ArticleObjektService.class);
         var controller = new ArticleController(articles, mock(ArticleFileServiceImpl.class),
-                mock(DateTimeFormatService.class), links, objekts, mock(ArtistSnapshotService.class));
+                mock(DateTimeFormatService.class), links, objekts, mock(ArtistSnapshotService.class), mock(ArticleUploadPolicy.class));
         when(objekts.findCollections("triples")).thenReturn(List.of(
                 Map.of("member", "Jiyeon", "season", "Atom01"), Map.of("member", "Alpha", "season", "Cream02"),
                 Map.of("member", "HyeRin", "season", "Ever01"), Map.of("member", "SeoYeon", "season", "Binary02"),
@@ -69,7 +69,7 @@ class ArticleObjektOrderingTest {
     @Test void mergedMemberOptionSearchesAllOriginalAliases() {
         var catalog = mock(ObjektService.class);
         var controller = new ArticleController(mock(ArticleService.class), mock(ArticleFileServiceImpl.class),
-                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), catalog, mock(ArtistSnapshotService.class));
+                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), catalog, mock(ArtistSnapshotService.class), mock(ArticleUploadPolicy.class));
         when(catalog.findCollections("triples")).thenReturn(List.of(Map.of("member", "S21"),
                 Map.of("member", "ChaeWon"), Map.of("member", "김채원"), Map.of("member", "S22"),
                 Map.of("member", "zenith")));
@@ -86,7 +86,7 @@ class ArticleObjektOrderingTest {
     @Test @SuppressWarnings("unchecked") void objektOptionsFiltersKindAndSortsByNumber() {
         var catalog = mock(ObjektService.class);
         var controller = new ArticleController(mock(ArticleService.class), mock(ArticleFileServiceImpl.class),
-                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), catalog, mock(ArtistSnapshotService.class));
+                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), catalog, mock(ArtistSnapshotService.class), mock(ArticleUploadPolicy.class));
         when(catalog.findCollections("triples")).thenReturn(List.of(
                 Map.of("id", "a", "member", "SeoYeon", "collectionNo", "102Z", "createdAt", "2024-01-01"),
                 Map.of("id", "b", "member", "HyeRin", "collectionNo", "101Z", "createdAt", "2024-02-01"),
@@ -104,7 +104,7 @@ class ArticleObjektOrderingTest {
 
     @Test void tradeDetailRedirectsToFeed() {
         var controller = new ArticleController(mock(ArticleService.class), mock(ArticleFileServiceImpl.class),
-                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), mock(ObjektService.class), mock(ArtistSnapshotService.class));
+                mock(DateTimeFormatService.class), mock(ArticleObjektService.class), mock(ObjektService.class), mock(ArtistSnapshotService.class), mock(ArticleUploadPolicy.class));
         var model = new ExtendedModelMap();
         assertThat(controller.showArticle("trade", 9L, model)).isEqualTo("redirect:/cosmo/trade");
         assertThat(controller.showArticle("sell", 11L, model)).isEqualTo("redirect:/cosmo/sell");

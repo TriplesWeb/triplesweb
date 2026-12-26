@@ -2,19 +2,30 @@ package com.example.triplesweb.controller;
 
 import com.example.triplesweb.config.MustacheConfig;
 import com.example.triplesweb.entity.Article;
+import com.example.triplesweb.entity.ArticleFile;
 import com.example.triplesweb.entity.ArticleObjekt;
+import com.example.triplesweb.entity.MediaType;
+import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.service.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.LongStream;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasProperty;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -22,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = ArticleController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(MustacheConfig.class)
+@Import({MustacheConfig.class, ArticleUploadPolicy.class})
 class GroupOrdersControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean ArticleService articles;
@@ -35,6 +46,64 @@ class GroupOrdersControllerTest {
     private Article article(String category) {
         Article a=new Article(); a.setId(5L); a.setTitle("글"); a.setContent("<p>내용</p>"); a.setCategory(category);
         return a;
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "trade,new,extra.svg,1,415,지원하지 않는 파일 형식",
+            "sell,new,extra.mp4,104857601,413,영상 파일의 크기 한도",
+            "trade,5/edit,extra.html,1,415,지원하지 않는 파일 형식",
+            "sell,5/edit,extra.jpg,20971521,413,이미지 파일의 크기 한도"
+    })
+    void invalidFormUploadsKeepInputAndSaveNothing(
+            String category, String action, String filename, long size, int statusCode, String message) throws Exception {
+        boolean editing = action.endsWith("/edit");
+        var original = article(category);
+        if (editing) {
+            original.setFiles(List.of(ArticleFile.builder()
+                    .id(10L)
+                    .article(original)
+                    .file(SavedMeta.builder().originalName("existing.jpg").savedName("images/existing.jpg")
+                            .mediaType(MediaType.IMAGE).size(12L).build())
+                    .build()));
+            when(articles.showWithFiles(5L)).thenReturn(original);
+        }
+        var bad = new MockMultipartFile("uploadFiles", filename, null, new byte[]{1}) {
+            @Override public long getSize() { return size; }
+        };
+        var result = mvc.perform(multipart("/cosmo/" + category + "/" + action)
+                        .file(new MockMultipartFile("uploadFiles", "valid.JPG", null, new byte[]{1}))
+                        .file(bad).param("title", "입력한 제목").param("content", "<p>입력한 내용</p>"))
+                .andExpect(status().is(statusCode))
+                .andExpect(view().name(editing ? "article/article_edit" : "article/article_new"))
+                .andExpect(content().string(containsString(message)))
+                .andExpect(model().attribute(editing ? "article" : "articleForm", hasProperty("title", is("입력한 제목"))));
+        if (editing) {
+            result.andExpect(content().string(containsString("입력한 내용")))
+                    .andExpect(model().attribute("files", hasSize(1)));
+            verify(articles).showWithFiles(5L);
+        } else {
+            result.andExpect(content().string(not(containsString("입력한 내용"))));
+        }
+        verifyNoMoreInteractions(articles);
+        verifyNoInteractions(files);
+        assertThat(original.getTitle()).isEqualTo("글");
+        assertThat(original.getContent()).isEqualTo("<p>내용</p>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trade", "sell"})
+    void rejectedCreateDoesNotEchoSubmittedHtml(String category) throws Exception {
+        String payload = "<script>alert('xss')</script><img src=x onerror=alert(1)>";
+        var bad = new MockMultipartFile("uploadFiles", "bad.svg", null, new byte[]{1});
+        mvc.perform(multipart("/cosmo/" + category + "/new")
+                        .file(bad).param("title", "입력한 제목").param("content", payload))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(view().name("article/article_new"))
+                .andExpect(model().attribute("articleForm", hasProperty("title", is("입력한 제목"))))
+                .andExpect(content().string(not(containsString("<script>alert('xss')</script>"))))
+                .andExpect(content().string(not(containsString("onerror=alert(1)"))));
+        verifyNoInteractions(articles, files);
     }
 
     @Test void marketTabsKeepTradeAndSellWithoutGroupOrders() throws Exception {

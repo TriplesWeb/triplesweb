@@ -10,6 +10,7 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.service.ArtistSnapshotService;
 import com.example.triplesweb.service.ArticleFileServiceImpl;
 import com.example.triplesweb.service.ArticleService;
+import com.example.triplesweb.service.ArticleUploadPolicy;
 import com.example.triplesweb.service.ArticleObjektService;
 import com.example.triplesweb.service.ObjektService;
 import com.example.triplesweb.service.DateTimeFormatService;
@@ -19,8 +20,10 @@ import com.example.triplesweb.util.ObjektCatalogSort;
 import com.example.triplesweb.util.ObjektFilterOrder;
 import com.example.triplesweb.util.ObjektSeasonCodes;
 import com.example.triplesweb.util.MemberPortraitOptions;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Controller;
 import org.springframework.http.HttpStatus;
 import org.springframework.ui.Model;
@@ -51,6 +54,7 @@ public class ArticleController {
     private final ArticleObjektService articleObjektService;
     private final ObjektService objektService;
     private final ArtistSnapshotService artistSnapshot;
+    private final ArticleUploadPolicy uploadPolicy;
 
     private static final Set<String> ALLOWED_CATEGORIES = Set.of(
             "trade", "sell"
@@ -129,7 +133,8 @@ public class ArticleController {
                                 @RequestParam(value = "selectedObjektIds", required = false) List<String> selectedObjektIds,
                                 @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
                                 @RequestParam(value = "selectedWantObjektIds", required = false) List<String> selectedWantObjektIds,
-                                @RequestParam(value = "sellListingSide", required = false) String sellListingSide) throws IOException {
+                                @RequestParam(value = "sellListingSide", required = false) String sellListingSide,
+                                HttpServletResponse response) throws IOException {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
 
         String cleanedContent = ArticleHtmlCleaner.clean(form.getContent());
@@ -139,7 +144,10 @@ public class ArticleController {
         List<String> haveKeys = sides.have();
         List<String> wantKeys = sides.want();
         boolean marketBoard = isObjektBoard(category);
-        String validationError = validateObjektSelection(category, haveKeys, wantKeys);
+        var uploadError = uploadPolicy.checkFormFiles(files);
+        String validationError = uploadError == null
+                ? validateObjektSelection(category, haveKeys, wantKeys) : uploadError.message();
+        if (uploadError != null) response.setStatus(uploadError.status().value());
         if (validationError == null) {
             validationError = validateTitleAndContent(form.getTitle(), cleanedContent, marketBoard);
         }
@@ -605,7 +613,7 @@ public class ArticleController {
                                 @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
                                 @RequestParam(value = "selectedWantObjektIds", required = false) List<String> selectedWantObjektIds,
                                 @RequestParam(value = "sellListingSide", required = false) String sellListingSide,
-                                Model model) throws IOException {
+                                Model model, HttpServletResponse response) throws IOException {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
 
         Article article = articleService.showWithFiles(id);
@@ -616,12 +624,13 @@ public class ArticleController {
                 category, selectedObjektIds, selectedHaveObjektIds, selectedWantObjektIds, sellListingSide);
         List<String> haveKeys = sides.have();
         List<String> wantKeys = sides.want();
-        String validationError = validateArticleUpdate(article, newarticle, category, files, uploadedFiles, deletedFiles, haveKeys, wantKeys);
+        var uploadError = uploadPolicy.checkFormFiles(files);
+        String validationError = uploadError == null
+                ? validateArticleUpdate(article, newarticle, category, files, uploadedFiles, deletedFiles, haveKeys, wantKeys)
+                : uploadError.message();
+        if (uploadError != null) response.setStatus(uploadError.status().value());
         if (validationError != null) {
-            // 사용자가 입력한 값을 유지해 재표시
-            article.setTitle(newarticle.getTitle());
-            article.setContent(newarticle.getContent());
-            prepareEditModel(article, model, validationError);
+            prepareEditModel(editDraft(article, newarticle), model, validationError);
             model.addAttribute("category", category);
             model.addAttribute("categoryName", getCategoryName(category));
             addCategoryFlags(model, category);
@@ -651,9 +660,7 @@ public class ArticleController {
             }
             return "redirect:" + boardPath(category) + "/" + id;
         } catch (RuntimeException | IOException ex) {
-            article.setTitle(newarticle.getTitle());
-            article.setContent(newarticle.getContent());
-            prepareEditModel(article, model, "글을 수정하지 못했습니다. 첨부 파일과 내용을 확인한 뒤 다시 시도해 주세요.");
+            prepareEditModel(editDraft(article, newarticle), model, "글을 수정하지 못했습니다. 첨부 파일과 내용을 확인한 뒤 다시 시도해 주세요.");
             model.addAttribute("category", category);
             model.addAttribute("categoryName", getCategoryName(category));
             addCategoryFlags(model, category);
@@ -711,6 +718,14 @@ public class ArticleController {
         } catch (RuntimeException ex) {
             return "redirect:" + boardPath(category) + "/" + id + "?notice=delete-failed";
         }
+    }
+
+    private Article editDraft(Article existing, Article incoming) {
+        Article draft = new Article();
+        BeanUtils.copyProperties(existing, draft);
+        draft.setTitle(incoming.getTitle());
+        draft.setContent(incoming.getContent());
+        return draft;
     }
 
     private void prepareEditModel(Article article,

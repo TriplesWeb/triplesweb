@@ -59,6 +59,14 @@ CI 설정만 수정된 PR을 머지하면 `main` push의 즉시 운영 배포는
 - 배포 시 전체 uploads `chown -R`/`chmod -R`, `rsync --delete`, 무조건적인 `docker image prune` 제거
 - Pi에서는 pull 재시도 및 배포 잠금을 사용하고 다운로드·시작 시간을 기록
 
+## 공개 업로드 제한
+
+비관리자의 모든 멀티파트 요청은 본문을 읽기 전에 제한합니다. 요청 크기 기본값은 `upload.public.max-request-size=110MB`입니다. IP별로 `upload.public.rate-window=10m` 동안 60회(`upload.public.requests-per-window`), 합계 1GB(`upload.public.max-bytes-per-window`)를 허용합니다. 한도 내에서 처리에 넘긴 요청의 전체 크기를 합산합니다. IP 추적 한도 기본값은 `upload.public.max-tracked-clients=4096`이며, 한도에 차면 기존 창이 만료될 때까지 새 IP에 429를 반환합니다.
+
+프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰게 설정합니다. 업로드 제한은 `X-Forwarded-For`를 IP 판별에 사용하지 않습니다.
+
+교환·거래 게시판과 첨부 API는 로그인 없이 이용할 수 있습니다. 허용 형식은 JPG, JPEG, JFIF, PNG, GIF, WebP, BMP, HEIC, HEIF, AVIF, MP4, MOV, M4V, AVI, MKV, WebM입니다. 첨부 파일당 기본 한도는 `upload.public.max-image-size=20MB`와 `upload.public.max-video-size=100MB`입니다.
+
 ## 운영 배포 추가 최적화
 
 - 사전점검에서 기존 개발 앱 중지(최초 1회), 운영 SHA/readiness 확인을 **한 번의 Pi SSH 접속**으로 검사

@@ -318,8 +318,9 @@
                             method: 'POST', body: fd, headers: buildHeaders(), credentials: 'same-origin'
                         });
                         if (!res.ok) {
-                            const txt = await res.text().catch(() => String(res.status));
-                            throw new Error(`HTTP ${res.status} - ${txt.substring(0, 200)}`);
+                            const txt = (res.headers.get('content-type') || '').startsWith('text/plain')
+                                ? await res.text().catch(() => '') : '';
+                            throw new Error(txt.trim().slice(0, 200) || '파일을 업로드하지 못했습니다.');
                         }
                         const ct = res.headers.get('content-type') || '';
                         const payload = ct.includes('application/json') ? await res.json() : { url: await res.text() };
