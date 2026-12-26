@@ -80,7 +80,7 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
 
     @Query("""
             select a.albumId as albumId, a.albumName as albumName, a.releaseDate as releaseDate,
-                   t.title as trackTitle
+                   a.albumImage as albumImage, t.title as trackTitle
             from Album a left join a.tracks t
             order by a.releaseDate, a.albumId, t.trackNum, t.trackId
             """)
@@ -91,6 +91,7 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
         String getAlbumName();
         String getReleaseDate();
         String getTrackTitle();
+        String getAlbumImage();
     }
 
     interface AlbumVideoRef {

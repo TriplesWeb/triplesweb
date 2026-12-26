@@ -181,9 +181,12 @@ class MobilePageTemplatesTest {
         scheduleTab.put("href", "/search?keyword=323&tab=schedule"); scheduleTab.put("count", 0);
         scheduleTab.put("hasHits", false); scheduleTab.put("active", false); scheduleTab.put("hasMore", true);
         scheduleTab.put("moreHref", "/schedule"); scheduleTab.put("hits", List.of());
+        searchPage.put("hasKeyword", true);
+        searchPage.put("activeTab", "all");
+        cosmoTab.put("hasCards", true);
         searchPage.put("tabs", List.of(cosmoTab, mediaTab, infoTab, scheduleTab));
         String html=compiler.compile(Files.readString(root.resolve("search.mustache"))).execute(searchPage);
-        assertThat(html).contains("search-section").doesNotContain("search-tabs", "data-search-section=\"about\"").contains("지연").contains("HaYeon 323");
+        assertThat(html).contains("search-section").contains("search-tabs").doesNotContain("data-search-section=\"about\"").contains("지연").contains("HaYeon 323");
         Files.writeString(output.resolve("search-tabs.html"), html);
     }
 

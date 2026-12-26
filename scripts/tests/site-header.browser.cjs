@@ -5,15 +5,36 @@ const alertsWithDrops={
  catalogSig:'sig-1',catalogCount:2,dropWindow:true,
 
  objekts:[
-  {label:'Cream02 334Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=334z',collectionId:'cc334',createdAt:'2026-11-15'},
-  {label:'Cream02 336Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=336z',collectionId:'cc336',createdAt:'2026-11-15'},
-  {label:'Cream02 337Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=337z',collectionId:'cc337',createdAt:'2026-11-15'},
-  {label:'Cream02 335Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=335z',collectionId:'cc335',createdAt:'2026-11-15'}
+  {label:'Cream02 334Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=334z',collectionId:'cc334',createdAt:'2026-12-26'},
+  {label:'Cream02 336Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=336z',collectionId:'cc336',createdAt:'2026-12-26'},
+  {label:'Cream02 337Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=337z',collectionId:'cc337',createdAt:'2026-12-26'},
+  {label:'Cream02 335Z 새 오브젝트 출시',href:'/cosmo/objekts?kind=335z',collectionId:'cc335',createdAt:'2026-12-26'}
  ]
 };
-const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekts:[]};
+alertsWithDrops.today='2026-12-26';
+alertsWithDrops.nextRefreshMs=600000;
+alertsWithDrops.items=alertsWithDrops.objekts.slice(0,3).map(item=>({
+ id:'2026-12-26:OBJEKT:'+item.collectionId,type:'OBJEKT',title:item.label,href:item.href,detail:'오브젝트 출시',imageUrl:'',color:'#8decd9'
+}));
+const richAlerts={
+ catalogSig:'sig-rich',catalogCount:5,dropWindow:true,
+ today:'2026-12-26',nextRefreshMs:600000,
+ objekts:[alertsWithDrops.objekts[0]],
+ items:[
+  {id:'2026-12-26:BIRTHDAY:kaede',type:'BIRTHDAY',title:'카에데 생일',detail:'생일을 축하합니다',href:'/schedule?date=2026-12-26',imageUrl:'/images/artist/bite/9.png',color:'#ffc935'},
+  {id:'2026-12-26:RELEASE:14',type:'RELEASE',title:'ASSEMBLE24',detail:'새 앨범 발매',href:'/about/albums/14',imageUrl:'/images/archive/folder-triples.png',color:'#a24870'},
+  {id:'2026-12-26:CONCERT:18',type:'CONCERT',title:'2026 tripleS World Tour [ANDLESS]',detail:'시카고',href:'/info/events/18',imageUrl:'',color:'#275d9b'},
+  {id:'2026-12-26:OBJEKT:cc334',type:'OBJEKT',title:'Cream02(CC) 334Z 새 오브젝트 출시',detail:'새 오브젝트 출시',href:'/cosmo/objekts?kind=334z',imageUrl:'/images/archive/folder-dimension.png',color:'#795ac8'},
+  {id:'2026-12-26:ANNIVERSARY:aaa',type:'ANNIVERSARY',title:'AAA 기념일',detail:'유닛 기념일',href:'/schedule?date=2026-12-26',imageUrl:'/images/archive/unit-folders/27.png',color:'#c699d4'}
+ ]
+};
+const emptyAlerts={today:'2026-12-26',nextRefreshMs:600000,items:[]};
+const captureDir=process.env.SEARCH308_SCREENSHOTS;
 (async()=>{
  let alertsPayload=alertsWithDrops;
+ let failAlertsOnce=false;
+ let failedAlertsRequests=0;
+ let alertsRequests=0;
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),args:['--no-sandbox']});
  try{
   const page=await browser.newPage(); const errors=[]; const suggestionQueries=[]; page.on('pageerror',e=>errors.push(e.message));
@@ -28,6 +49,12 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
     return route.fulfill({contentType:'application/json',body:JSON.stringify({items:q.startsWith('new')?['newwave','newday']:['oldname']})}).catch(()=>{});
    }
    if(url.pathname==='/api/site/alerts'){
+    alertsRequests++;
+    if(failAlertsOnce){
+     failAlertsOnce=false;
+     failedAlertsRequests++;
+     return route.fulfill({status:503,contentType:'application/json',body:'{}'});
+    }
     return route.fulfill({contentType:'application/json',body:JSON.stringify(alertsPayload)});
    }
    if(url.pathname==='/api/about/members/admin/status'){
@@ -93,8 +120,10 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
     assert.equal(await page.locator('#mobile-menu-btn').isVisible(),true,`모바일 햄버거 ${width}`);
     assert.equal(await page.locator('#mobile-menu .mobile-shortcut').count(),0,`전체 메뉴에 원형 바로가기 없음 ${width}`);
     await barAlerts.click();
-    await page.getByText('오브젝트 드롭시간입니다').waitFor();
-    assert.equal(await page.getByText('오브젝트 드롭시간입니다').isVisible(),true);
+    await page.locator('#site-alerts-title').waitFor({state:'visible'});
+    assert.equal(await page.locator('#site-alerts-title').textContent(),'오늘의 알림');
+    assert.equal(await page.locator('[data-alerts-panel]').getAttribute('aria-labelledby'),'site-alerts-title');
+    assert.equal(await page.locator('[data-alerts-panel] h2').count(),0,'알림 패널 제목은 h2를 쓰지 않는다');
     assert.equal(await page.getByText('Cream02 334Z 새 오브젝트 출시').isVisible(),true);
     assert.equal(await page.getByText('Cream02 336Z 새 오브젝트 출시').isVisible(),true);
     assert.equal(await page.getByText('Cream02 337Z 새 오브젝트 출시').isVisible(),true);
@@ -266,13 +295,129 @@ const emptyAlerts={catalogSig:'sig-empty',catalogCount:2,dropWindow:false,objekt
   alertsPayload=emptyAlerts;
   await page.setViewportSize({width:390,height:900});
   await page.goto('https://header.test/',{waitUntil:'load'});
-  await page.evaluate(()=>localStorage.removeItem('site-alerts-catalog-sig'));
+  await page.evaluate(()=>localStorage.removeItem('site-alerts-read-ids'));
   await page.locator('.header-alerts-wrap [data-alerts-open]').click();
   await page.locator('[data-alerts-panel] [data-alerts-body]').waitFor();
   assert.equal(await page.getByText('오브젝트 드롭시간입니다').count(),0);
-  assert.equal(await page.getByText('새로 출시된 오브젝트가 없습니다.').isVisible(),true);
+  assert.equal(await page.getByText('오늘 새 알림이 없습니다.').isVisible(),true);
   assert.equal(await page.locator('.site-header-popover__title').filter({hasText:'알림'}).count(),0);
   assert.equal(await page.locator('[data-alerts-panel] a[href*="/article/notice"]').count(),0);
+  await page.clock.install({time:new Date('2026-12-26T14:50:00Z')});
+  await page.evaluate(()=>localStorage.removeItem('site-alerts-read-ids'));
+  await page.addInitScript(()=>{
+   const fetch=window.fetch.bind(window);
+   window.fetch=(...args)=>{
+    const request=fetch(...args);
+    if(args[0]==='/api/site/alerts'){
+     request.then(response=>{
+      if(response.status!==503) return;
+      // 다음 브라우저 태스크에서 fetch의 catch와 finally가 끝났음을 표시한다.
+      const {port1,port2}=new MessageChannel();
+      port1.onmessage=()=>{
+       window.alertsFailureSettled=true;
+       port1.close();
+       port2.close();
+      };
+      port2.postMessage(null);
+     },()=>{});
+    }
+    return request;
+   };
+  });
+  const isAlertsResponse=response=>new URL(response.url()).pathname==='/api/site/alerts';
+  alertsPayload={...richAlerts,nextRefreshMs:600000};
+  await page.goto('https://header.test/');
+  const bell=page.locator('.header-alerts-wrap [data-alerts-open]');
+  await page.waitForFunction(()=>document.querySelector('[data-alerts-open]').getAttribute('aria-label')==='알림, 새 알림 5개');
+
+  // 1) 다른 탭에서 읽은 알림이 storage 이벤트로 배지에 반영되고, 폴링 저장 시 덮어쓰지 않는다.
+  await page.evaluate(()=>{
+   const next=['2026-12-26:BIRTHDAY:kaede'];
+   localStorage.setItem('site-alerts-read-ids',JSON.stringify(next));
+   window.dispatchEvent(new StorageEvent('storage',{key:'site-alerts-read-ids',newValue:JSON.stringify(next)}));
+  });
+  await page.waitForFunction(()=>document.querySelector('[data-alerts-open]').getAttribute('aria-label')==='알림, 새 알림 4개');
+
+  await bell.click();
+  await page.locator('[data-alerts-date]').waitFor();
+  assert.equal(await page.locator('[data-alerts-date]').textContent(),'12월 26일 토');
+  assert.equal(await page.locator('.site-alerts-new__dot').count(),4,'새 알림 점은 아직 읽지 않은 4개에만 보인다');
+  assert.equal(await page.locator('[data-alerts-panel] img[src="/images/artist/bite/9.png"]').count(),1,'생일 멤버 얼굴 표시');
+  assert.equal(await page.locator('[data-alerts-panel] img[src="/images/archive/unit-folders/27.png"]').count(),1,'유닛 기념일 사진 표시');
+  assert.equal(await bell.getAttribute('aria-label'),'알림');
+  assert.deepEqual((await page.evaluate(()=>JSON.parse(localStorage.getItem('site-alerts-read-ids')))).sort(),
+   ['2026-12-26:ANNIVERSARY:aaa','2026-12-26:BIRTHDAY:kaede','2026-12-26:CONCERT:18','2026-12-26:OBJEKT:cc334','2026-12-26:RELEASE:14']);
+  if(captureDir){
+   fs.mkdirSync(captureDir,{recursive:true});
+   for(const width of [390,1440]){
+    await page.setViewportSize({width,height:900});
+    await page.screenshot({path:path.join(captureDir,'알림-'+width+'.png')});
+   }
+  }
+  await page.keyboard.press('Escape');
+
+  // 2) 한 자료(앨범)가 잠깐 누락되어도 오늘 날짜 읽음 id는 지워지지 않는다.
+  alertsPayload={...richAlerts,nextRefreshMs:300000,items:richAlerts.items.filter(i=>i.type!=='RELEASE')};
+  await page.evaluate(()=>{
+   const fromOtherTab=JSON.parse(localStorage.getItem('site-alerts-read-ids')||'[]');
+   fromOtherTab.push('2026-12-26:EVENT:other-tab','2026-12-25:EVENT:expired');
+   localStorage.setItem('site-alerts-read-ids',JSON.stringify(fromOtherTab));
+  });
+  await Promise.all([
+   page.waitForResponse(response=>isAlertsResponse(response)&&response.ok()),
+   page.clock.fastForward(300001)
+  ]);
+  // 응답 적용으로 어제 읽음이 정리될 때까지 기다린다.
+  await page.waitForFunction(()=>{
+   const ids=JSON.parse(localStorage.getItem('site-alerts-read-ids'));
+   return Array.isArray(ids)&&!ids.includes('2026-12-25:EVENT:expired');
+  });
+  const retainedAfterPartial=await page.evaluate(()=>JSON.parse(localStorage.getItem('site-alerts-read-ids')));
+  assert.ok(retainedAfterPartial.includes('2026-12-26:RELEASE:14'),'잠깐 실패한 오늘 알림의 읽음이 유지된다');
+  assert.ok(retainedAfterPartial.includes('2026-12-26:EVENT:other-tab'),'다른 탭이 저장한 읽음이 합쳐져 유지된다');
+
+  // 3) 자정 예약 fetch가 실패해도 다음 복귀/확인에서 새 날짜 알림을 반드시 가져온다.
+  alertsPayload={today:'2026-12-27',nextRefreshMs:86400000,items:[
+   {id:'2026-12-27:RELEASE:1',type:'RELEASE',title:'자정 앨범',detail:'새 앨범 발매',href:'/about/albums/1',imageUrl:'',color:'#a24870'}
+  ]};
+  failAlertsOnce=true;
+  await Promise.all([
+   page.waitForResponse(response=>isAlertsResponse(response)&&response.status()===503),
+   page.clock.fastForward(306000)
+  ]);
+  await page.waitForFunction(()=>window.alertsFailureSettled===true);
+  assert.equal(failedAlertsRequests,1,'자정 예약 요청은 한 번만 503으로 실패한다');
+  // 자정 예약 요청이 503으로 실패한 뒤, 화면 복귀(visibilitychange)에서 날짜 변화로 즉시 재시도한다.
+  const requestsBeforeVisible=alertsRequests;
+  await Promise.all([
+   page.waitForResponse(response=>isAlertsResponse(response)&&response.ok()),
+   page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:false});
+    document.dispatchEvent(new Event('visibilitychange'));
+   })
+  ]);
+  await page.waitForFunction(()=>document.querySelector('[data-alerts-open]').getAttribute('aria-label')==='알림, 새 알림 1개');
+  assert.equal(alertsRequests,requestsBeforeVisible+1,'화면에 한 번 복귀하면 알림을 한 번 재조회한다');
+  await bell.click();
+  await page.getByText('자정 앨범',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-alerts-date]').textContent(),'12월 27일 일');
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('site-alerts-read-ids'))),['2026-12-27:RELEASE:1']);
+  await page.keyboard.press('Escape');
+
+  // 4) 화면이 숨겨져 있는 동안 자정을 넘기면 복귀 시 즉시 새 날짜 알림으로 갱신된다.
+  await page.evaluate(()=>Object.defineProperty(document,'hidden',{configurable:true,value:true}));
+  alertsPayload={today:'2026-12-28',nextRefreshMs:86400000,items:[
+   {id:'2026-12-28:OBJEKT:drop1',type:'OBJEKT',title:'숨김 후 자정 드롭',detail:'새 오브젝트 출시',href:'/cosmo/objekts',imageUrl:'',color:'#795ac8'}
+  ]};
+  await page.clock.fastForward(86405000);
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:false});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(()=>document.querySelector('[data-alerts-open]').getAttribute('aria-label')==='알림, 새 알림 1개');
+  await bell.click();
+  await page.getByText('숨김 후 자정 드롭',{exact:true}).waitFor();
+  assert.equal(await page.locator('.site-alerts-new').count(),1);
   assert.deepEqual(errors,[]);console.log('PASS: chromium header 320/360/390/1024/1040/1280/1440px, keyboard, navigation, community removed, outside click, search, alerts, cosmo id');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1)});

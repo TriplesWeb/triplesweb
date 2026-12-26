@@ -101,8 +101,8 @@ class SiteSearchServiceTest {
         when(chemistry.findAll()).thenReturn(List.of(ChemistryDto.builder().label("시선강탈")
                 .memberA("서연").memberB("카에데").build()));
         SiteSearchService.Page page = search.search("서연", "about");
-        assertThat(page.getActiveTab()).isEqualTo("cosmo");
-        assertThat(page.getTabs()).extracting(SiteSearchService.Tab::getId).doesNotContain("about");
+        assertThat(page.getActiveTab()).isEqualTo("about");
+        assertThat(tab(page, "about").getCount()).isEqualTo(1);
         assertThat(page.getMembers()).extracting(SiteSearchService.Member::getName)
                 .containsExactly("윤서연");
         assertThat(page.getMembers().get(0).getEngName()).isEqualTo("SeoYeon");
@@ -129,14 +129,44 @@ class SiteSearchServiceTest {
 
         assertThat(tab(search.search("assemble", "about"), "about").getHits())
                 .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/albums/14");
-        assertThat(tab(search.search("AAA", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/units?tab=unit-3");
+        assertThat(search.search("AAA", null).getUnits())
+                .extracting(SiteSearchService.UnitCard::href).containsExactly("/about/units?tab=unit-3");
         assertThat(tab(search.search("시선강탈", null), "about").getHits())
                 .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/chemistry?pair=42");
         assertThat(tab(search.search("Eye Catchers", null), "about").getHits())
                 .extracting(SiteSearchService.Hit::getKind).containsExactly("케미");
-        assertThat(search.search("카에데", null).getTabs())
-                .extracting(SiteSearchService.Tab::getId).doesNotContain("about");
+        assertThat(tab(search.search("카에데", null), "about").isEmpty()).isTrue();
+    }
+
+    @Test
+    void exactUnitRanksFirstAndAllMembersUseArtistOrder() {
+        var younger = new Artist();
+        younger.setArtistId(9L);
+        younger.setName("카에데");
+        var older = new Artist();
+        older.setArtistId(1L);
+        older.setName("윤서연");
+        var youngerMembership = new com.example.triplesweb.entity.UnitMember();
+        youngerMembership.setArtist(younger);
+        var olderMembership = new com.example.triplesweb.entity.UnitMember();
+        olderMembership.setArtist(older);
+        var exact = new Unit();
+        exact.setUnitId(5L);
+        exact.setUnitName("Acid Angel from Asia");
+        exact.setSmallName("AAA");
+        exact.setUnitMembers(List.of(youngerMembership, olderMembership));
+        var other = new Unit();
+        other.setUnitId(6L);
+        other.setUnitName("AAA Remix");
+        when(units.listVisible()).thenReturn(List.of(other, exact));
+        var page = search.search("AAA", "about");
+        assertThat(page.getUnits()).extracting(SiteSearchService.UnitCard::name)
+                .containsExactly("Acid Angel from Asia", "AAA Remix");
+        assertThat(page.getUnits().get(0).members()).extracting(SiteSearchService.UnitArtist::name)
+                .containsExactly("윤서연", "카에데");
+        assertThat(tab(page, "about").getHits()).isEmpty();
+        assertThat(tab(page, "about").getCount()).isEqualTo(2);
+        assertThat(page.isHasAny()).isTrue();
     }
 
     @Test
@@ -163,7 +193,7 @@ class SiteSearchServiceTest {
         assertThat(cosmo.getHits().get(0).isObjekt()).isTrue();
         assertThat(cosmo.isHasMore()).isFalse();
         assertThat(cosmo.getCount()).isLessThanOrEqualTo(SiteSearchService.LIMIT);
-        assertThat(search.search("cc323", null).getActiveTab()).isEqualTo("cosmo");
+        assertThat(search.search("cc323", null).getActiveTab()).isEqualTo("all");
         assertThat(search.search("not-a-real-user", null).isHasAny()).isFalse();
     }
 
@@ -204,8 +234,9 @@ class SiteSearchServiceTest {
 
         SiteSearchService.Page mediaPage = search.search("서연", "media");
         assertThat(tab(mediaPage, "media").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .contains("/media/archive/all?type=image&q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0",
-                        "/media/official/abcdefghijk");
+                .containsExactly("/media/official/abcdefghijk");
+        assertThat(tab(mediaPage, "media").getExtra()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactly("/media/archive/all?type=image&q=%EC%84%9C%EC%97%B0%20%EC%A7%81%EC%BA%A0");
         assertThat(tab(mediaPage, "info").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .containsExactly("/info/goods/5");
         SiteSearchService.Page infoPage = search.search("서연", "info");
@@ -214,9 +245,28 @@ class SiteSearchServiceTest {
         SiteSearchService.Page schedulePage = search.search("서연", "schedule");
         assertThat(tab(schedulePage, "schedule").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .contains("/schedule/1");
-        assertThat(tab(mediaPage, "media").isHasMore()).isFalse();
+        assertThat(tab(mediaPage, "media").getMoreHref()).isEqualTo("/media/official?q=%EC%84%9C%EC%97%B0");
         assertThat(tab(mediaPage, "info").isHasMore()).isFalse();
         assertThat(tab(mediaPage, "schedule").isHasMore()).isFalse();
+    }
+
+    @Test
+    void exactMemberGetsFiveNewestYoutubeAppearancesAndMatchingDestination() {
+        var artist = new Artist();
+        artist.setArtistId(16L);
+        artist.setName("카에데");
+        artist.setEngName("Kaede");
+        when(artists.findAll()).thenReturn(List.of(artist));
+        var videos = java.util.stream.IntStream.rangeClosed(1, 7)
+                .mapToObj(i -> MediaDto.builder().tab("mv").youtubeId("video" + i)
+                        .title("공식 영상 " + i).artistNames("카에데").publishedOn("2026-12-0" + i).build()).toList();
+        when(media.allByTab("mv")).thenReturn(videos);
+        var result = search.searchTab("Kaede", "media");
+        assertThat(result.getHits()).extracting(SiteSearchService.Hit::getHref).containsExactly(
+                "/media/official/video7", "/media/official/video6", "/media/official/video5",
+                "/media/official/video4", "/media/official/video3");
+        assertThat(result.getMoreHref()).isEqualTo("/media/official?artist=%EC%B9%B4%EC%97%90%EB%8D%B0");
+        assertThat(result.getCountLabel()).isEqualTo("7");
     }
 
     @Test
@@ -230,7 +280,9 @@ class SiteSearchServiceTest {
                 MediaDto.builder().tab("mv").youtubeId("b").title("지연 미디어 과거").publishedOn("2024-02-01").build()));
         assertThat(tab(search.search("지연", null), "media").getHits())
                 .extracting(SiteSearchService.Hit::getLabel)
-                .containsExactly("지연 미디어 최신", "지연 영상", "지연 사진", "지연 미디어 과거");
+                .containsExactly("지연 미디어 최신", "지연 미디어 과거");
+        assertThat(search.searchTab("지연", "media").getExtra()).extracting(SiteSearchService.Hit::getLabel)
+                .containsExactly("지연 영상", "지연 사진");
     }
 
     @Test
@@ -239,7 +291,7 @@ class SiteSearchServiceTest {
         video.setDescription("연습 영상");
         when(archives.searchLatestByType(MediaType.VIDEO, "연습", 8)).thenReturn(List.of(video));
 
-        assertThat(tab(search.search("연습", null), "media").getHits()).singleElement().satisfies(hit -> {
+        assertThat(tab(search.search("연습", null), "media").getExtra()).singleElement().satisfies(hit -> {
             assertThat(hit.getLabel()).isEqualTo("연습 영상");
             assertThat(hit.getHref()).isEqualTo("/media/archive/all?type=video&q=%EC%97%B0%EC%8A%B5%20%EC%98%81%EC%83%81");
         });
@@ -348,7 +400,7 @@ class SiteSearchServiceTest {
         when(objekts.findCollections("triples")).thenReturn(List.of());
         SiteSearchService.Page page = search.search("없는검색어", "cosmo");
         assertThat(page.getTabs()).extracting(SiteSearchService.Tab::getId)
-                .containsExactly("cosmo", "media", "info", "schedule");
+                .containsExactly("about", "media", "info", "schedule", "cosmo");
         assertThat(page.getTabs()).allMatch(tab -> !tab.isHasHits() || tab.getCount() <= SiteSearchService.LIMIT);
     }
 
@@ -356,9 +408,9 @@ class SiteSearchServiceTest {
     void emptyKeywordDoesNotQuerySourcesAndUnknownTabFallsBack() {
         SiteSearchService.Page empty = search.search("  ", "nope");
         assertThat(empty.isHasAny()).isFalse();
-        assertThat(empty.getActiveTab()).isEqualTo("cosmo");
+        assertThat(empty.getActiveTab()).isEqualTo("all");
         assertThat(empty.getTabs()).extracting(SiteSearchService.Tab::getId)
-                .containsExactly("cosmo", "media", "info", "schedule");
+                .containsExactly("media", "info", "schedule", "cosmo");
     }
 
     @Test
@@ -369,7 +421,7 @@ class SiteSearchServiceTest {
                 .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM).providerPostId("stage").build();
         when(media.allByTab("mv")).thenReturn(List.of(standard));
         when(media.listAll()).thenReturn(List.of(standard, custom));
-        assertThat(search.searchTab("서연", "media").getHits()).extracting(SiteSearchService.Hit::getHref)
+        assertThat(search.searchTab("서연", "media").getExtra()).extracting(SiteSearchService.Hit::getHref)
                 .containsExactlyInAnyOrder("/media/official/ig:mv", "/media/official/ig:stage");
     }
 
@@ -395,7 +447,7 @@ class SiteSearchServiceTest {
         SiteSearchService.Page initial = search.searchInitial("서연", "cosmo");
 
         assertThat(initial.getTabs()).extracting(SiteSearchService.Tab::getId)
-                .containsExactlyElementsOf(full.getTabs().stream().map(SiteSearchService.Tab::getId).toList());
+                .containsExactlyInAnyOrderElementsOf(full.getTabs().stream().map(SiteSearchService.Tab::getId).toList());
         assertThat(tab(initial, "cosmo").isDeferred()).isFalse();
         assertThat(tab(initial, "cosmo").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .containsExactlyElementsOf(tab(full, "cosmo").getHits().stream().map(SiteSearchService.Hit::getHref).toList());
@@ -496,8 +548,10 @@ class SiteSearchServiceTest {
                 MediaDto.builder().title("새 직캠").youtubeId("cast").artistNames("윤서연").publishedOn("2026-01-01").build()));
         assertThat(search.searchTab("신위 김유연", "media").getHits()).extracting(SiteSearchService.Hit::getHref)
                 .containsExactly("/media/official/yes");
+        assertThat(search.searchTab("신위 김유연", "media").isHasMore()).isFalse();
         assertThat(search.searchTab("서연", "media").getHits()).extracting(SiteSearchService.Hit::getHref)
-                .containsExactly("/media/official/title", "/media/official/cast");
+                .containsExactly("/media/official/title");
+        assertThat(search.searchTab("서연", "media").getMoreHref()).isEqualTo("/media/official?q=%EC%84%9C%EC%97%B0");
     }
 
     @Test
@@ -512,8 +566,8 @@ class SiteSearchServiceTest {
                 albumTrack(2L, "ASSEMBLE24", "Girls Never Die"),
                 albumTrack(3L, "일본 앨범 Girls Never Die", "Girls Never Die"));
         when(albums.searchTracks()).thenReturn(tracks);
-        assertThat(tab(search.search("크리스탈아이즈", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/units?tab=unit-5");
+        assertThat(search.search("크리스탈아이즈", null).getUnits())
+                .extracting(SiteSearchService.UnitCard::href).containsExactly("/about/units?tab=unit-5");
         assertThat(tab(search.search("Generation", null), "about").getHits())
                 .extracting(SiteSearchService.Hit::getSnippet).containsExactly("수록곡 Generation");
         assertThat(tab(search.search("Girls Never Die", null), "about").getHits())
@@ -555,7 +609,7 @@ class SiteSearchServiceTest {
                 .name("공연").events(List.of(new EventListCard(event))).build()));
         for (String keyword : List.of("시카고", "Chicago Theatre", "Generation")) {
             assertThat(search.searchTab(keyword, "info").getHits())
-                    .extracting(SiteSearchService.Hit::getSnippet).containsExactly(keyword);
+                    .extracting(SiteSearchService.Hit::getSnippet).singleElement().satisfies(value -> assertThat(value).contains(keyword));
         }
     }
 
@@ -625,18 +679,18 @@ class SiteSearchServiceTest {
                 .extracting(SiteSearchService.Hit::getLabel).contains("LOVE & POP");
         assertThat(tab(search.search("girls capitalism", null), "about").getHits())
                 .extracting(SiteSearchService.Hit::getLabel).contains("Girls' Capitalism");
-        assertThat(tab(search.search("∞!", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getHref).containsExactly("/about/units?tab=unit-8");
+        assertThat(search.search("∞!", null).getUnits())
+                .extracting(SiteSearchService.UnitCard::href).containsExactly("/about/units?tab=unit-8");
         assertThat(search.searchTab("@%", "info").getHits())
                 .extracting(SiteSearchService.Hit::getLabel).containsExactly("@%");
         var crystal = new Unit();
         crystal.setUnitId(5L);
         crystal.setUnitName("+(KR)ystal Eyes");
         when(units.listVisible()).thenReturn(List.of(crystal));
-        assertThat(tab(search.search("+(KR)ystal Eyes", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getLabel).containsExactly("+(KR)ystal Eyes");
-        assertThat(tab(search.search("krystal", null), "about").getHits())
-                .extracting(SiteSearchService.Hit::getLabel).containsExactly("+(KR)ystal Eyes");
+        assertThat(search.search("+(KR)ystal Eyes", null).getUnits())
+                .extracting(SiteSearchService.UnitCard::name).containsExactly("+(KR)ystal Eyes");
+        assertThat(search.search("krystal", null).getUnits())
+                .extracting(SiteSearchService.UnitCard::name).containsExactly("+(KR)ystal Eyes");
     }
 
     @Test
@@ -699,6 +753,349 @@ class SiteSearchServiceTest {
         when(articles.searchTitlesByTokens("trade", "카에데 포카", 8)).thenReturn(List.of(trade));
         assertThat(search.searchTab("카에데 포카", "cosmo").getHits())
                 .extracting(SiteSearchService.Hit::getLabel).contains("카에데 포카 교환");
+    }
+
+    @Test
+    void fewTitleMatchesKeepMoreLinkAndExcludeFallbackWhileZeroTitleMatchesUseFallback() {
+        when(media.allByTab("mv")).thenReturn(List.of(
+                MediaDto.builder().tab("mv").youtubeId("t1").title("아우라 티저 1").publishedOn("2026-12-20").build(),
+                MediaDto.builder().tab("mv").youtubeId("t2").title("아우라 티저 2").publishedOn("2026-12-25").build(),
+                MediaDto.builder().tab("mv").youtubeId("f1").title("다른 영상").artistNames("윤서연").displaySubsection("아우라").publishedOn("2026-12-26").build()));
+        var withTitle = search.searchTab("아우라", "media");
+        assertThat(withTitle.getHits()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactly("/media/official/t2", "/media/official/t1");
+        assertThat(withTitle.getMoreHref()).isEqualTo("/media/official?q=%EC%95%84%EC%9A%B0%EB%9D%BC");
+        assertThat(withTitle.getCountLabel()).isEqualTo("2");
+
+        when(media.allByTab("mv")).thenReturn(List.of(
+                MediaDto.builder().tab("mv").youtubeId("f2").title("무대 직캠").displaySubsection("비하인드특집").publishedOn("2026-12-25").build()));
+        var onlyFallback = search.searchTab("비하인드특집", "media");
+        assertThat(onlyFallback.getHits()).extracting(SiteSearchService.Hit::getHref)
+                .containsExactly("/media/official/f2");
+        assertThat(onlyFallback.isHasMore()).isFalse();
+    }
+
+    @Test
+    void unitAbbreviationFallsBackToUnitFullNameForYoutubeAndMoreHref() {
+        var kre = new Unit();
+        kre.setUnitId(2L);
+        kre.setUnitName("+(KR)ystal Eyes");
+        kre.setSmallName("KRE");
+        var vv = new Unit();
+        vv.setUnitId(3L);
+        vv.setUnitName("Visionary Vision");
+        vv.setSmallName("VV");
+        when(units.listVisible()).thenReturn(List.of(kre, vv));
+        when(media.allByTab("mv")).thenReturn(List.of(
+                MediaDto.builder().tab("mv").youtubeId("kre1").title("[MV] +(KR)ystal Eyes 'Cherry Talk'").publishedOn("2026-05-04").build(),
+                MediaDto.builder().tab("mv").youtubeId("vv1").title("[MV] Visionary Vision 'Hit the Floor'").publishedOn("2026-10-23").build()));
+
+        var kreMedia = search.searchTab("KRE", "media");
+        assertThat(kreMedia.getHits()).extracting(SiteSearchService.Hit::getHref).containsExactly("/media/official/kre1");
+        assertThat(kreMedia.getMoreHref()).isEqualTo("/media/official?q=%2B%28KR%29ystal%20Eyes");
+
+        var vvMedia = search.searchTab("VV", "media");
+        assertThat(vvMedia.getHits()).extracting(SiteSearchService.Hit::getHref).containsExactly("/media/official/vv1");
+        assertThat(vvMedia.getMoreHref()).isEqualTo("/media/official?q=Visionary%20Vision");
+    }
+
+    @Test
+    void youtubeCountShowsExactDeduplicatedTotalWithoutPlusTruncation() {
+        var videos = new java.util.ArrayList<MediaDto>();
+        for (int i = 1; i <= 12; i++) {
+            videos.add(MediaDto.builder().tab("mv").youtubeId("yt-" + i)
+                    .title("트리플에스 라이브 " + i).publishedOn(String.format("2026-12-%02d", i)).build());
+        }
+        videos.add(MediaDto.builder().tab("mv").youtubeId("yt-12")
+                .title("트리플에스 라이브 12").publishedOn("2026-12-12").build());
+        when(media.allByTab("mv")).thenReturn(videos);
+
+        var result = search.searchTab("트리플에스", "media");
+        assertThat(result.getHits()).hasSize(5);
+        assertThat(result.getTotal()).isEqualTo(12);
+        assertThat(result.getCount()).isEqualTo(12);
+        assertThat(result.getCountLabel()).isEqualTo("12");
+    }
+
+    @Test
+    void unitCardShortcutsComeFromServerIndexes() {
+        var album = new Album();
+        album.setAlbumId(77L);
+        album.setAlbumName("ACCESS");
+        var unit = new Unit();
+        unit.setUnitId(5L);
+        unit.setUnitName("Acid Angel from Asia");
+        unit.setSmallName("AAA");
+        unit.setDisplayAlbums(List.of(album));
+        when(units.listVisible()).thenReturn(List.of(unit));
+        when(media.allByTab("mv")).thenReturn(List.of(
+                MediaDto.builder().tab("mv").youtubeId("aaa1").title("Acid Angel from Asia 'Generation' MV").publishedOn("2022-10-28").build()));
+        LocalDate today = calendar.today();
+        when(calendar.readFeed(today, today.plusYears(1).plusDays(1))).thenReturn(new SiteCalendarService.FeedResult(List.of(
+                new SiteCalendarService.Item("decoration-1-2026", SiteCalendarService.Kind.UNIT, today.plusDays(5), today.plusDays(5),
+                        "AAA 기념일", "AAA", "#c699d4", "유닛", "/schedule?date=" + today.plusDays(5), "", "", "Acid Angel from Asia", true)), 0));
+
+        var card = search.search("AAA", null).getUnits().get(0);
+        assertThat(card.links()).extracting(com.example.triplesweb.navigation.SiteNavigation.Link::label,
+                        com.example.triplesweb.navigation.SiteNavigation.Link::href)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("앨범", "/about/albums/77"),
+                        org.assertj.core.groups.Tuple.tuple("공식 미디어", "/media/official?q=Acid%20Angel%20from%20Asia"),
+                        org.assertj.core.groups.Tuple.tuple("일정", "/schedule?date=" + today.plusDays(5)));
+    }
+
+    @Test
+    void shortQueryAndOverflowUnitsMoveToAboutTilesWithoutLosingResults() {
+        var list = new java.util.ArrayList<Unit>();
+        for (int i = 1; i <= 8; i++) {
+            var u = new Unit();
+            u.setUnitId((long) i);
+            u.setUnitName("Alpha Unit " + i);
+            list.add(u);
+        }
+        when(units.listVisible()).thenReturn(list);
+
+        var singleChar = search.search("a", null);
+        assertThat(singleChar.getUnits()).isEmpty();
+        assertThat(tab(singleChar, "about").getHits()).hasSize(8)
+                .allMatch(hit -> "유닛".equals(hit.getKind()));
+        assertThat(tab(singleChar, "about").getCount()).isEqualTo(8);
+
+        var multiChar = search.search("Alpha", null);
+        assertThat(multiChar.getUnits()).hasSize(6);
+        assertThat(tab(multiChar, "about").getHits()).hasSize(2)
+                .allMatch(hit -> "유닛".equals(hit.getKind()));
+        assertThat(tab(multiChar, "about").getCount()).isEqualTo(8);
+        assertThat(tab(multiChar, "about").getCountLabel()).isEqualTo("8");
+    }
+
+    @Test
+    void aboutTabCountStaysExactWhenRepresentativesAloneExceedEight() {
+        var memberList = java.util.stream.IntStream.rangeClosed(1, 4).mapToObj(i -> {
+            var a = new Artist();
+            a.setArtistId((long) i);
+            a.setName("서연" + i);
+            return a;
+        }).toList();
+        var unitList = java.util.stream.IntStream.rangeClosed(1, 6).mapToObj(i -> {
+            var u = new Unit();
+            u.setUnitId((long) i);
+            u.setUnitName("서연유닛" + i);
+            return u;
+        }).toList();
+        when(artists.findAll()).thenReturn(memberList);
+        when(units.listVisible()).thenReturn(unitList);
+
+        var page = search.search("서연", "about");
+        var about = tab(page, "about");
+        assertThat(about.isEmpty()).isFalse();
+        assertThat(about.getHits()).isEmpty();
+        assertThat(about.getCount()).isEqualTo(10);
+        assertThat(about.getCountLabel()).isEqualTo("10");
+    }
+
+    @Test
+    void videoCardLabelsColorsHostAndMetaMatchMediaOfficial() {
+        var defs = List.of(new MediaNavService.TabDef("signal", "시그널 커스텀", "#11AAFF", "era", null, null, List.of(
+                new MediaNavService.SubDef("debut24", "24인 완전체", "#FF5599"))));
+        when(media.searchNavigation()).thenReturn(defs);
+        MediaDto dto = MediaDto.builder()
+                .tab("signal").subsection("debut24").youtubeId("vidXYZ12345")
+                .title("완전체 첫 시그널").views(710L).viewCountFmt("710")
+                .duration("12:34").publishedOn("2026-12-26").build();
+        when(media.allByTab("signal")).thenReturn(List.of(dto));
+
+        MediaDto officialCopy = MediaService.copyOf(dto);
+        com.example.triplesweb.media.MediaNavLabels.apply(List.of(officialCopy), defs);
+
+        var hit = search.searchTab("완전체", "media").getHits().get(0);
+        assertThat(hit.getImageUrl()).isEqualTo("https://img.youtube.com/vi/vidXYZ12345/hqdefault.jpg");
+        assertThat(hit.getSnippet()).isEqualTo("조회수 710 · 2026.12.26");
+        assertThat(hit.getTabLabel()).isEqualTo(officialCopy.getTabLabel());
+        assertThat(hit.getTabColor()).isEqualTo(officialCopy.getTabColor());
+        assertThat(hit.getSubKind()).isEqualTo(officialCopy.getSubsectionLabel());
+        assertThat(hit.getSubKindColor()).isEqualTo(officialCopy.getSubsectionColor());
+        assertThat(hit.getKind()).isEqualTo(officialCopy.getTabLabel() + " · " + officialCopy.getSubsectionLabel());
+    }
+
+    @Test
+    void scheduleHitExposesCalendarPartsBirthdayPortraitAndPastFlag() {
+        var kaede = new Artist();
+        kaede.setArtistId(9L);
+        kaede.setName("카에데");
+        kaede.setProfileImage("/images/artist/bite/9.png");
+        when(artists.findAll()).thenReturn(List.of(kaede));
+        LocalDate today = calendar.today();
+        var birthday = new SiteCalendarService.Item("birthday-9-2026", SiteCalendarService.Kind.BIRTHDAY,
+                today.plusDays(13), today.plusDays(13), "카에데 생일", "카에데", "#ffc935", "생일",
+                "/schedule?date=" + today.plusDays(13), "", "카에데", "", true);
+        var past = new SiteCalendarService.Item("99", SiteCalendarService.Kind.SCHEDULE,
+                today.minusDays(5), today.minusDays(5), "카에데 지난 팬싸", "지난 팬싸", "#a7d5ff", "행사",
+                "/schedule/99", "", "카에데", "", false);
+        when(calendar.readFeed(today, today.plusYears(1).plusDays(1)))
+                .thenReturn(new SiteCalendarService.FeedResult(List.of(birthday), 0));
+        when(calendar.registeredSchedules()).thenReturn(List.of(past));
+
+        var hits = search.searchTab("카에데", "schedule").getHits();
+        assertThat(hits).hasSize(2);
+        assertThat(hits.get(0).getDateMonth()).isEqualTo(today.plusDays(13).getMonthValue() + "월");
+        assertThat(hits.get(0).getDateDay()).isEqualTo(String.valueOf(today.plusDays(13).getDayOfMonth()));
+        assertThat(hits.get(0).getStatus()).isEqualTo("D-13");
+        assertThat(hits.get(0).getStatusKind()).isEqualTo("upcoming");
+        assertThat(hits.get(0).isPast()).isFalse();
+        assertThat(hits.get(0).getImageUrl()).isEqualTo("/images/artist/bite/9.png");
+
+        assertThat(hits.get(1).getStatus()).isEqualTo("지난 일정");
+        assertThat(hits.get(1).getStatusKind()).isEqualTo("past");
+        assertThat(hits.get(1).isPast()).isTrue();
+    }
+
+    @Test
+    void photoArchiveSearchReusesArchiveCardPreviewUrlAndVideoKeepsThumbnail() {
+        var jpgFile = new com.example.triplesweb.entity.SavedMeta();
+        jpgFile.setMediaType(MediaType.IMAGE);
+        jpgFile.setUrl("/uploads/2026/kaede-photo.jpg");
+        Archive photo = new Archive();
+        photo.setDescription("카에데 사진");
+        photo.setArtistNames("카에데");
+        photo.setRegisteredOn(LocalDate.of(2026, 12, 26));
+        photo.setFile(jpgFile);
+
+        var gifFile = new com.example.triplesweb.entity.SavedMeta();
+        gifFile.setMediaType(MediaType.IMAGE);
+        gifFile.setUrl("/uploads/2026/kaede-anim.gif");
+        Archive gifPhoto = new Archive();
+        gifPhoto.setDescription("카에데 움짤");
+        gifPhoto.setArtistNames("카에데");
+        gifPhoto.setRegisteredOn(LocalDate.of(2026, 12, 25));
+        gifPhoto.setFile(gifFile);
+
+        Archive multiPhoto = new Archive();
+        multiPhoto.setDescription("카에데 다중 사진");
+        multiPhoto.setArtistNames("카에데");
+        multiPhoto.setRegisteredOn(LocalDate.of(2026, 12, 24));
+        multiPhoto.setImagesJson("[\"/uploads/2026/multi-1.png\",\"/uploads/2026/multi-2.png\"]");
+
+        var videoFile = new com.example.triplesweb.entity.SavedMeta();
+        videoFile.setMediaType(MediaType.VIDEO);
+        videoFile.setUrl("/uploads/2026/kaede-clip.mp4");
+        Archive video = new Archive();
+        video.setDescription("카에데 아카이브 영상");
+        video.setArtistNames("카에데");
+        video.setRegisteredOn(LocalDate.of(2026, 12, 23));
+        video.setFile(videoFile);
+        video.setThumbnailUrl("/uploads/2026/kaede-clip-thumb.jpg");
+
+        when(archives.searchLatestByType(MediaType.IMAGE, "카에데", 8))
+                .thenReturn(List.of(photo, gifPhoto, multiPhoto));
+        when(archives.searchLatestByType(MediaType.VIDEO, "카에데", 8))
+                .thenReturn(List.of(video));
+
+        var extra = search.searchTab("카에데", "media").getExtra();
+        assertThat(extra).extracting(SiteSearchService.Hit::getLabel, SiteSearchService.Hit::getImageUrl)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("카에데 사진",
+                                com.example.triplesweb.util.ArchiveCardImages.previewUrl("/uploads/2026/kaede-photo.jpg")),
+                        org.assertj.core.groups.Tuple.tuple("카에데 움짤", "/uploads/2026/kaede-anim.gif"),
+                        org.assertj.core.groups.Tuple.tuple("카에데 다중 사진",
+                                com.example.triplesweb.util.ArchiveCardImages.previewUrl("/uploads/2026/multi-1.png")),
+                        org.assertj.core.groups.Tuple.tuple("카에데 아카이브 영상", "/uploads/2026/kaede-clip-thumb.jpg"));
+    }
+
+    @Test
+    void archiveMemberSummaryFormatsSmallLargeAndFullLineup() {
+        List<String> all24 = com.example.triplesweb.util.MemberPortraitOptions.koreanOrder();
+        List<Artist> visible24 = java.util.stream.IntStream.range(0, all24.size())
+                .mapToObj(i -> {
+                    Artist a = new Artist();
+                    a.setArtistId((long) (i + 1));
+                    a.setName(all24.get(i));
+                    return a;
+                }).toList();
+        when(artists.findAll()).thenReturn(visible24);
+
+        Archive twoMembers = new Archive();
+        twoMembers.setDescription("둘 사진");
+        twoMembers.setArtistNames("윤서연, 주빈");
+        twoMembers.setRegisteredOn(LocalDate.of(2026, 12, 26));
+
+        Archive fiveMembers = new Archive();
+        fiveMembers.setDescription("다섯 사진");
+        fiveMembers.setArtistNames("윤서연, 정혜린, 이지우, 김채연, 김유연");
+        fiveMembers.setRegisteredOn(LocalDate.of(2026, 12, 25));
+
+        Archive twentyThree = new Archive();
+        twentyThree.setDescription("23명 사진");
+        twentyThree.setArtistNames(String.join(", ", all24.subList(0, 23)));
+        twentyThree.setRegisteredOn(LocalDate.of(2026, 12, 24));
+
+        Archive fullLineup = new Archive();
+        fullLineup.setDescription("전원 사진");
+        fullLineup.setArtistNames(String.join(", ", all24));
+        fullLineup.setRegisteredOn(LocalDate.of(2026, 12, 23));
+
+        when(archives.searchLatestByType(MediaType.IMAGE, "사진", 8))
+                .thenReturn(List.of(twoMembers, fiveMembers, twentyThree, fullLineup));
+
+        var extra = search.searchTab("사진", "media").getExtra();
+        assertThat(extra).extracting(SiteSearchService.Hit::getSnippet)
+                .containsExactly("윤서연 · 주빈", "윤서연 외 4명", "윤서연 외 22명", "전원");
+        assertThat(extra.get(1).getSnippetTitle()).isEqualTo("윤서연 · 정혜린 · 이지우 · 김채연 · 김유연");
+        assertThat(extra.get(3).getSnippetTitle()).isEqualTo(String.join(" · ", all24));
+    }
+
+    @Test
+    void gravityHitsUseBannerImageUrlAndImageLessMarketArticlesAreTextCards() throws Exception {
+        var realGravity = new GravityService(new com.fasterxml.jackson.databind.ObjectMapper());
+        var realSearch = new SiteSearchService(artists, albums, units, chemistry, objekts, realGravity,
+                articles, archives, media, events, shop, calendar, decorations);
+        Article trade = new Article();
+        trade.setId(12L);
+        trade.setTitle("Vancouver Encore Gravity 교환");
+        trade.setUserId("fan01");
+        Article sell = new Article();
+        sell.setId(13L);
+        sell.setTitle("Vancouver Encore Gravity 거래");
+        sell.setUserId("fan02");
+        when(articles.searchTitlesByTokens("trade", "Vancouver Encore Gravity", 8)).thenReturn(List.of(trade));
+        when(articles.searchTitlesByTokens("sell", "Vancouver Encore Gravity", 8)).thenReturn(List.of(sell));
+
+        var hits = realSearch.searchTab("Vancouver Encore Gravity", "cosmo").getHits();
+        var gravityHit = hits.stream().filter(h -> "그래비티".equals(h.getKind())).findFirst().orElseThrow();
+        assertThat(gravityHit.isHasImage()).isTrue();
+        assertThat(gravityHit.getImageUrl()).startsWith("https://resources.cosmo.fans/images/gravity-banners/");
+        assertThat(gravityHit.isTextCard()).isFalse();
+
+        var tradeHit = hits.stream().filter(h -> "교환".equals(h.getKind())).findFirst().orElseThrow();
+        assertThat(tradeHit.isHasImage()).isFalse();
+        assertThat(tradeHit.isTextCard()).isTrue();
+        var sellHit = hits.stream().filter(h -> "거래".equals(h.getKind())).findFirst().orElseThrow();
+        assertThat(sellHit.isTextCard()).isTrue();
+
+        when(gravity.fetchGravityList("tripleS")).thenReturn(List.of(Map.of(
+                "id", 999, "title", "배너 없는 그래비티", "detailUrl", "/cosmo/gravity/999",
+                "statusLabel", "종료", "bannerImageUrl", "")));
+        var noBanner = search.searchTab("배너 없는 그래비티", "cosmo").getHits().get(0);
+        assertThat(noBanner.isHasImage()).isFalse();
+        assertThat(noBanner.isTextCard()).isFalse();
+    }
+
+    @Test
+    void aboutTabCountIncludesRepresentativesWhileSectionCountMatchesSectionTiles() {
+        Artist kaede = new Artist();
+        kaede.setArtistId(9L);
+        kaede.setName("카에데");
+        when(artists.findAll()).thenReturn(List.of(kaede));
+        var track = albumTrack(14L, "카에데 스페셜 앨범", null);
+        when(albums.searchTracks()).thenReturn(List.of(track));
+
+        SiteSearchService.Page page = search.search("카에데", "all");
+        SiteSearchService.Tab about = tab(page, "about");
+        assertThat(about.getCount()).isEqualTo(2);
+        assertThat(about.getCountLabel()).isEqualTo("2");
+        assertThat(about.getSectionCount()).isEqualTo(1);
+        assertThat(about.getSectionCountLabel()).isEqualTo("1");
+        assertThat(page.isHasMultipleUnits()).isFalse();
     }
 
     private static SiteSearchService.Tab tab(SiteSearchService.Page page, String id) {

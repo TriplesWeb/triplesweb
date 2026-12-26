@@ -1,46 +1,38 @@
-<section id="search-{{id}}" class="search-section{{^hasHits}}{{^deferred}} search-section--compact{{/deferred}}{{/hasHits}}" data-search-section="{{id}}" aria-label="{{label}} 검색 결과"{{#deferred}} data-search-load="{{{loadHref}}}" aria-busy="true"{{/deferred}}>
+<section id="search-{{id}}" class="search-section" data-search-section="{{id}}" aria-label="{{label}} 검색 결과"
+    {{#empty}}data-section-empty{{/empty}}{{#deferred}} data-search-load="{{{loadHref}}}" aria-busy="true"{{/deferred}}
+    {{^hasCards}}{{^deferred}}{{^failed}}hidden{{/failed}}{{/deferred}}{{/hasCards}}>
     <div class="search-section__head">
+        <span class="material-symbols-outlined" aria-hidden="true">{{icon}}</span>
         <h2>{{label}}</h2>
-        {{#hasHits}}<em data-search-count>{{countLabel}}</em>{{/hasHits}}
+        <em data-search-count>{{#sectionCountLabel}}{{sectionCountLabel}}{{/sectionCountLabel}}{{^sectionCountLabel}}{{countLabel}}{{/sectionCountLabel}}</em>
     </div>
     {{#deferred}}
-    <p class="search-section__empty" role="status">불러오는 중…</p>
-    <noscript><p class="search-more"><a href="{{{href}}}">{{label}} 결과 보기</a></p></noscript>
+    <div class="search-skeleton" role="status"><span>불러오는 중…</span><i></i><i></i><i></i></div>
+    <noscript><p class="search-more"><a href="{{href}}">{{label}} 결과 보기</a></p></noscript>
     {{/deferred}}
-    {{^deferred}}
-    {{#hasHits}}
-    <ul class="search-hits">
-        {{#hits}}
-        <li class="{{#objekt}}search-hits__objekt{{/objekt}}{{^objekt}}search-hits__item{{/objekt}}">
-            {{#objekt}}
-            <a href="{{{href}}}" class="search-objekt">
-                <span class="search-objekt__image">
-                    {{#hasImage}}<img {{#-first}}src="{{imageUrl}}" fetchpriority="high" decoding="async"{{/-first}}{{^-first}}data-lazy-src="{{imageUrl}}" data-lazy-priority="low"{{/-first}} alt="">{{/hasImage}}
-                    {{^hasImage}}<span class="material-symbols-outlined" aria-hidden="true">image</span>{{/hasImage}}
-                </span>
-                <span class="search-objekt__body">
-                    <strong class="search-objekt__label">{{label}}</strong>
-                    {{#snippet}}<span class="search-objekt__snippet">{{snippet}}</span>{{/snippet}}
-                </span>
-            </a>
-            {{/objekt}}
-            {{^objekt}}
-            <a href="{{{href}}}" class="search-hit">
-                <span class="search-hit__kind">{{kind}}</span>
-                <strong class="search-hit__label">{{label}}</strong>
-                {{#snippet}}<p class="search-hit__snippet">{{snippet}}</p>{{/snippet}}
-            </a>
-            {{/objekt}}
-        </li>
-        {{/hits}}
-    </ul>
-    {{#hasMore}}
-    <p class="search-more"><a href="{{{moreHref}}}" aria-label="{{label}}에서 더 보기">→ 더보기</a></p>
-    {{/hasMore}}
-    {{/hasHits}}
-    {{^hasHits}}
+    {{#hasCards}}
+    {{^cosmo}}
+    {{#hits}}{{#-first}}<ul class="search-hits {{#media}}search-videos{{/media}}">{{/-first}}
+        {{>partials/search-result-card}}
+    {{#-last}}</ul>{{/-last}}{{/hits}}
+    {{#hasMore}}<p class="search-more"><a href="{{moreHref}}" aria-label="{{label}}에서 더 보기">더보기 <span aria-hidden="true">→</span></a></p>{{/hasMore}}
+    {{/cosmo}}
+    {{#cosmo}}
+    {{#objektHits}}{{#-first}}<ul class="search-hits">{{/-first}}
+        {{>partials/search-result-card}}
+    {{#-last}}</ul>{{/-last}}{{/objektHits}}
+    {{#hasMore}}<p class="search-more"><a href="{{moreHref}}" aria-label="{{label}}에서 더 보기">더보기 <span aria-hidden="true">→</span></a></p>{{/hasMore}}
+    {{#otherCosmoHits}}{{#-first}}
+        <h3 class="search-secondary-title">그래비티 · 교환 · 거래</h3>
+        <ul class="search-hits search-cosmo-extra">
+    {{/-first}}
+        {{>partials/search-result-card}}
+    {{#-last}}</ul>{{/-last}}{{/otherCosmoHits}}
+    {{/cosmo}}
+    {{#hasExtra}}
+    <h3 class="search-secondary-title">아카이브 · 릴스 · 틱톡</h3>
+    <ul class="search-hits search-media-extra">{{#extra}}{{>partials/search-result-card}}{{/extra}}</ul>
+    {{/hasExtra}}
+    {{/hasCards}}
     {{#failed}}<p class="search-section__empty" role="status">결과를 불러오지 못했습니다. <a href="{{href}}">다시 시도</a></p>{{/failed}}
-    {{^failed}}<span class="search-section__empty" data-search-count aria-label="0건">이 분류에 없음</span>{{/failed}}
-    {{/hasHits}}
-    {{/deferred}}
 </section>

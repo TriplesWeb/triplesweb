@@ -10,10 +10,17 @@ import com.example.triplesweb.entity.Article;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.MediaType;
 import com.example.triplesweb.entity.Unit;
+import com.example.triplesweb.media.MediaNavLabels;
 import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.navigation.SiteNavigation;
 import com.example.triplesweb.repository.AlbumRepository.SearchTrack;
+import com.example.triplesweb.util.ArchiveCardImages;
 import com.example.triplesweb.util.MemberPortraitOptions;
+import com.example.triplesweb.util.ImageUrls;
+import com.example.triplesweb.util.MediaSearch;
+import com.example.triplesweb.util.MediaOrdering;
+import com.example.triplesweb.entity.UnitMember;
+import java.time.format.DateTimeFormatter;
 import com.example.triplesweb.util.ObjektLinks;
 import com.example.triplesweb.util.ObjektSeasonCodes;
 import com.example.triplesweb.util.SearchQuery;
@@ -56,7 +63,9 @@ public class SiteSearchService {
     public static final int LIMIT = 8;
     static final int OBJEKT_LIMIT = 5;
     static final int INFO_SCHEDULE_LIMIT = 5;
-    static final List<String> TAB_IDS = List.of("cosmo", "media", "info", "schedule");
+    static final int YOUTUBE_LIMIT = 5;
+    static final int MAX_UNIT_CARDS = 6;
+    static final List<String> TAB_IDS = List.of("media", "info", "schedule", "cosmo");
     private static final Pattern DATE = Pattern.compile("(?<!\\d)(\\d{4})[.\\-/](\\d{1,2})[.\\-/](\\d{1,2})(?!\\d)");
 
     private final ArtistSnapshotService artists;
@@ -226,14 +235,10 @@ public class SiteSearchService {
                             ? "/cosmo/objekts?search=" + encode(query) : "", cosmo.hits(), query);
                 }
                 case "media" -> {
-                    List<Hit> hits = mediaHits(query);
-                    SearchQuery parsed = SearchQuery.of(query);
-                    String more = hits.size() > LIMIT && hits.stream().limit(LIMIT).allMatch(hit ->
-                            hit.getHref().startsWith("/media/official/") && parsed.phraseIn(hit.getLabel()))
-                            && hits.stream().limit(LIMIT).allMatch(hit -> hit.getLabel().toLowerCase(Locale.ROOT)
-                                    .contains(query.toLowerCase(Locale.ROOT)))
-                            ? "/media/official?q=" + encode(query) : "";
-                    yield tabOf("media", "미디어", more, hits, query);
+                    MediaResults results = mediaHits(query);
+                    yield new Tab(id, labelOf(id), "/search?keyword=" + encode(query) + "&tab=" + id,
+                            results.moreHref(), results.hits(), false, false, false,
+                            results.total(), results.truncated(), results.extra());
                 }
                 case "info" -> tabOf("info", "정보", "", infoHits(query), query);
                 default -> tabOf("schedule", "일정", "", scheduleHits(query), query);
@@ -254,19 +259,15 @@ public class SiteSearchService {
         CompletableFuture<AboutResults> about = CompletableFuture.supplyAsync(() -> aboutHits(query));
         Map<String, CompletableFuture<Tab>> pending = new LinkedHashMap<>();
         for (String id : TAB_IDS) {
-            if (deferInactive && !id.equals(active) && !(id.equals("cosmo") && "about".equals(active))) continue;
+            if (deferInactive && !id.equals(active) && !("all".equals(active) && "media".equals(id))) continue;
             pending.put(id, CompletableFuture.supplyAsync(() -> searchTab(query, id)));
         }
         AboutResults aboutResults = about.join();
         List<Tab> tabs = new ArrayList<>();
-        if (!aboutResults.hits().isEmpty()) {
-            tabs.add(tabOf("about", "About 트리플에스", "", aboutResults.hits(), query));
-        } else if (aboutResults.failed()) {
-            tabs.add(new Tab("about", "About 트리플에스", "/search?keyword=" + encode(query) + "&tab=about",
-                    "", List.of(), false, false, true));
-        } else if ("about".equals(active)) {
-            active = "cosmo";
-        }
+        int aboutTotal = aboutResults.totalHits() + members.size() + aboutResults.units().size();
+        tabs.add(new Tab("about", "About 트리플에스", "/search?keyword=" + encode(query) + "&tab=about",
+                "", aboutResults.hits(), false, false, aboutResults.failed(), aboutTotal, aboutResults.totalHits(),
+                false, List.of()));
         for (String id : TAB_IDS) {
             CompletableFuture<Tab> done = pending.get(id);
             tabs.add(done != null ? done.join() : deferredTab(id, query));
@@ -274,7 +275,7 @@ public class SiteSearchService {
         String activeTab = active;
         List<Tab> marked = tabs.stream().map(item -> item.withActive(item.id.equals(activeTab)))
                 .sorted(Comparator.comparingInt(item -> item.isHasHits() ? 0 : item.isDeferred() ? 1 : 2)).toList();
-        return new Page(query, active, marked, members);
+        return new Page(query, active, marked, members, aboutResults.units());
     }
 
     private Tab deferredTab(String id, String query) {
@@ -372,7 +373,119 @@ public class SiteSearchService {
         return fields.toArray(String[]::new);
     }
 
-    private record AboutResults(List<Hit> hits, boolean failed) {}
+    public record UnitCard(String name, String abbreviation, String date, String image, String href,
+                           List<UnitArtist> members, List<SiteNavigation.Link> links) {
+        public int getMemberCount() { return members.size(); }
+        public boolean isHasImage() { return image != null && !image.isBlank() && !ImageUrls.PLACEHOLDER.equals(image); }
+        public boolean isHasLinks() { return links != null && !links.isEmpty(); }
+        public boolean isLargeRoster() { return members.size() >= 12; }
+        public boolean isMediumRoster() { return members.size() >= 9 && members.size() < 12; }
+    }
+
+    public record UnitArtist(String name, String image, String href, String color) {
+        public boolean isHasImage() { return image != null && !image.isBlank() && !ImageUrls.PLACEHOLDER.equals(image); }
+    }
+
+    private record AboutResults(List<Hit> hits, List<UnitCard> units, int totalHits, boolean failed) {}
+
+    private UnitCard unitCard(Unit unit, Map<String, List<String>> aliases, IndexedMedia[] mediaSnapshot,
+                              List<IndexedSchedule> schedules, LocalDate today) {
+        String href = "/about/units?tab=unit-" + unit.getUnitId();
+        var members = unit.getUnitMembers().stream().map(UnitMember::getArtist).filter(Objects::nonNull)
+                .sorted(Comparator.comparing(Artist::getArtistId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(artist -> new UnitArtist(artist.getName(), artist.getDisplayProfileImage(),
+                        "/about/members?tab=member-" + artist.getArtistId(), safeColor(artist.getColor()))).toList();
+        List<SiteNavigation.Link> links = new ArrayList<>();
+        unit.getDisplayAlbums().stream().filter(album -> album.getAlbumId() != null)
+                .findFirst().ifPresent(album -> links.add(new SiteNavigation.Link("앨범", "/about/albums/" + album.getAlbumId())));
+        List<String> candidates = unitCandidateNames(unit, aliases);
+        String matchedMediaQuery = findMatchingUnitMediaQuery(candidates, mediaSnapshot);
+        if (!matchedMediaQuery.isEmpty()) {
+            links.add(new SiteNavigation.Link("공식 미디어", "/media/official?q=" + encode(matchedMediaQuery)));
+        }
+        String scheduleHref = findMatchingUnitScheduleHref(unit, candidates, schedules, today);
+        if (!scheduleHref.isEmpty()) {
+            links.add(new SiteNavigation.Link("일정", scheduleHref));
+        }
+        String name = blankTo(unit.getUnitName(), "유닛");
+        String abbreviation = blankTo(unit.getSmallName(), "");
+        return new UnitCard(name, abbreviation.isEmpty() || name.equalsIgnoreCase(abbreviation) ? null : abbreviation,
+                blankTo(unit.getFormationDate(), blankTo(unit.getDebutDate(), null)),
+                unit.getDisplayUnitImage(), href, members, List.copyOf(links));
+    }
+
+    private static List<String> unitCandidateNames(Unit unit, Map<String, List<String>> aliases) {
+        List<String> names = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        addCandidateName(names, seen, unit.getUnitName());
+        addCandidateName(names, seen, unit.getSmallName());
+        for (String alias : aliases.getOrDefault(SearchQuery.normalize(unit.getUnitName()), List.of())) {
+            addCandidateName(names, seen, alias);
+        }
+        return names;
+    }
+
+    private static void addCandidateName(List<String> names, Set<String> seen, String value) {
+        if (value == null || value.isBlank()) return;
+        String trimmed = value.strip();
+        if (seen.add(SearchQuery.normalize(trimmed))) names.add(trimmed);
+    }
+
+    private static String findMatchingUnitMediaQuery(List<String> candidates, IndexedMedia[] mediaSnapshot) {
+        if (mediaSnapshot == null || mediaSnapshot.length == 0) return "";
+        for (String candidate : candidates) {
+            for (IndexedMedia indexed : mediaSnapshot) {
+                MediaDto item = indexed.item();
+                if (!item.isSocial() && MediaSearch.matches(item.getTitle(), candidate)) {
+                    return candidate;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String findMatchingUnitScheduleHref(Unit unit, List<String> candidates,
+                                                       List<IndexedSchedule> schedules, LocalDate today) {
+        if (schedules == null || schedules.isEmpty() || today == null) return "";
+        String normalizedUnit = SearchQuery.normalize(unit.getUnitName());
+        List<SearchQuery> queries = candidates.stream()
+                .filter(name -> name.codePointCount(0, name.length()) >= 2 || normalizedUnit.equals(SearchQuery.normalize(name)))
+                .map(SearchQuery::of)
+                .filter(parsed -> !parsed.raw().isEmpty())
+                .toList();
+        return schedules.stream()
+                .filter(indexed -> !indexed.item().repeatYearly() || !indexed.item().start().isBefore(today))
+                .filter(indexed -> (!normalizedUnit.isEmpty() && normalizedUnit.equals(SearchQuery.normalize(indexed.item().unitName())))
+                        || queries.stream().anyMatch(parsed -> parsed.matches(indexed.fields())))
+                .map(IndexedSchedule::item)
+                .min(Comparator.comparing((SiteCalendarService.Item item) -> item.end().isBefore(today))
+                        .thenComparingLong(item -> Math.abs(ChronoUnit.DAYS.between(today,
+                                item.end().isBefore(today) ? item.end() : item.start()))))
+                .map(SiteCalendarService.Item::href)
+                .orElse("");
+    }
+
+    private static boolean unitExactMatch(Unit unit, String normalizedQuery, Map<String, List<String>> aliases) {
+        if (normalizedQuery == null || normalizedQuery.isEmpty()) return false;
+        return Stream.of(unitFields(unit, aliases)).filter(Objects::nonNull)
+                .anyMatch(field -> normalizedQuery.equals(SearchQuery.normalize(field)));
+    }
+
+    private static Hit unitTile(Unit unit) {
+        String name = blankTo(unit.getUnitName(), "유닛");
+        String abbr = blankTo(unit.getSmallName(), "");
+        int memberCount = unit.getUnitMembers() == null ? 0 : (int) unit.getUnitMembers().stream()
+                .map(UnitMember::getArtist).filter(Objects::nonNull).count();
+        String snippet = memberCount > 0
+                ? (!abbr.isEmpty() && !name.equalsIgnoreCase(abbr) ? abbr + " · 멤버 " + memberCount + "명" : "멤버 " + memberCount + "명")
+                : (!abbr.isEmpty() && !name.equalsIgnoreCase(abbr) ? abbr : "디멘션");
+        return new Hit(name, "/about/units?tab=unit-" + unit.getUnitId(), "유닛", snippet,
+                false, unit.getDisplayUnitImage());
+    }
+
+    private static String safeColor(String color) {
+        return color != null && color.matches("#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})") ? color : "";
+    }
 
     private AboutResults aboutHits(String query) {
         SearchQuery parsed = SearchQuery.of(query);
@@ -381,11 +494,11 @@ public class SiteSearchService {
         try {
             for (IndexedTrack row : trackIndex(albums.searchTracks())) {
                 if (parsed.matches(row.album())) {
-                    albumHits.put(row.albumId(), hit(row.albumName(), "/about/albums/" + row.albumId(),
-                            "앨범", blankTo(row.releaseDate(), "앨범")));
+                    albumHits.put(row.albumId(), new Hit(row.albumName(), "/about/albums/" + row.albumId(),
+                            "앨범", blankTo(row.releaseDate(), "앨범"), false, row.image()));
                 } else if (row.trackTitle() != null && parsed.matches(row.album(), row.track())) {
-                    albumHits.putIfAbsent(row.albumId(), hit(row.albumName(), "/about/albums/" + row.albumId(),
-                            "앨범", "수록곡 " + row.trackTitle()));
+                    albumHits.putIfAbsent(row.albumId(), new Hit(row.albumName(), "/about/albums/" + row.albumId(),
+                            "앨범", "수록곡 " + row.trackTitle(), false, row.image()));
                 }
             }
         } catch (RuntimeException ex) {
@@ -393,13 +506,32 @@ public class SiteSearchService {
             log.warn("About 앨범 검색 실패 ({})", ex.getClass().getSimpleName());
         }
         List<Hit> hits = new ArrayList<>(albumHits.values());
+        List<UnitCard> unitCards = List.of();
         try {
             var aliases = unitAliases();
-            for (Unit unit : units.listVisible()) {
-                if (parsed.matches(SearchQuery.indexAll(unitFields(unit, aliases)))) {
-                    hits.add(hit(unit.getUnitName(), "/about/units?tab=unit-" + unit.getUnitId(), "유닛",
-                            blankTo(unit.getSmallName(), "디멘션")));
+            String normalized = SearchQuery.normalize(query);
+            boolean shortQuery = query.codePointCount(0, query.length()) < 2;
+            List<Unit> matchedUnits = units.listVisible().stream()
+                    .filter(unit -> parsed.matches(SearchQuery.indexAll(unitFields(unit, aliases))))
+                    .sorted(Comparator.comparing(unit -> !unitExactMatch(unit, normalized, aliases)))
+                    .toList();
+            List<Unit> cardUnits = new ArrayList<>();
+            for (Unit unit : matchedUnits) {
+                boolean exact = unitExactMatch(unit, normalized, aliases);
+                if ((!shortQuery || exact) && cardUnits.size() < MAX_UNIT_CARDS) {
+                    cardUnits.add(unit);
+                } else {
+                    hits.add(unitTile(unit));
                 }
+            }
+            if (!cardUnits.isEmpty()) {
+                IndexedMedia[] mediaSnapshot = safeMediaIndex();
+                CalendarSearch calendarSnapshot = safeCalendarItems();
+                List<IndexedSchedule> schedules = calendarSnapshot == null ? List.of() : scheduleIndex(calendarSnapshot);
+                LocalDate today = calendarSnapshot == null ? null : calendarSnapshot.today();
+                unitCards = cardUnits.stream()
+                        .map(unit -> unitCard(unit, aliases, mediaSnapshot, schedules, today))
+                        .toList();
             }
         } catch (RuntimeException ex) {
             failed++;
@@ -410,16 +542,35 @@ public class SiteSearchService {
                 if (parsed.matches(SearchQuery.index(item.getLabel()), SearchQuery.index(item.getLabelEn()))) {
                     String pair = (blankTo(item.getMemberA(), "") + " · " + blankTo(item.getMemberB(), "")).trim();
                     String href = item.getId() == null ? "/about/chemistry" : "/about/chemistry?pair=" + item.getId();
-                    hits.add(hit(blankTo(item.getLabel(), item.getLabelEn()), href, "케미", pair));
+                    hits.add(new Hit(blankTo(item.getLabel(), item.getLabelEn()), href, "케미", pair, false, item.getImageUrl()));
                 }
             }
         } catch (RuntimeException ex) {
             failed++;
             log.warn("About 케미 검색 실패 ({})", ex.getClass().getSimpleName());
         }
-        List<Hit> ranked = hits.stream().sorted(Comparator.comparing(hit -> !parsed.phraseIn(hit.getLabel())))
-                .limit(LIMIT + 1).toList();
-        return new AboutResults(ranked, ranked.isEmpty() && failed > 0);
+        List<Hit> sortedHits = hits.stream().sorted(Comparator.comparing(hit -> !parsed.phraseIn(hit.getLabel()))).toList();
+        List<Hit> displayHits = sortedHits.stream().limit(LIMIT).toList();
+        return new AboutResults(displayHits, unitCards, sortedHits.size(),
+                sortedHits.isEmpty() && unitCards.isEmpty() && failed > 0);
+    }
+
+    private IndexedMedia[] safeMediaIndex() {
+        try {
+            return mediaIndex();
+        } catch (RuntimeException ex) {
+            log.warn("유닛 공식 미디어 바로가기 확인 실패 ({})", ex.getClass().getSimpleName());
+            return new IndexedMedia[0];
+        }
+    }
+
+    private CalendarSearch safeCalendarItems() {
+        try {
+            return calendarItems();
+        } catch (RuntimeException ex) {
+            log.warn("유닛 일정 바로가기 확인 실패 ({})", ex.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private record CosmoResults(List<Hit> hits, boolean hasMoreObjekts) {}
@@ -524,8 +675,12 @@ public class SiteSearchService {
                 String season = first(objekt, "season", "seasonKey");
                 String label = (member + " " + number).trim();
                 if (label.isBlank()) label = first(objekt, "collectionId", "searchText", "slug");
-                hits.add(new Hit(blankTo(label, "오브젝트"), ObjektLinks.detail(objekt), "오브젝트", season,
-                        true, first(objekt, "thumbnailImage", "frontImage")));
+                String klass = first(objekt, "classKey", "class");
+                String detail = klass.isBlank() ? season : season + " · " + klass;
+                hits.add(new Hit(blankTo(label, "오브젝트"), ObjektLinks.detail(objekt), "오브젝트", detail,
+                        true, first(objekt, "thumbnailImage", "frontImage"),
+                        safeColor(first(objekt, "memberColor", "artistColor", "color")), "",
+                        "", "", "", "", "", "", false, false, "", "", "", ""));
             }
             hasMoreObjekts = matchingObjekts.size() > OBJEKT_LIMIT;
         } catch (RuntimeException ex) {
@@ -570,7 +725,8 @@ public class SiteSearchService {
     private volatile GravitySearch gravitySearch;
     private final Object gravityLock = new Object();
     private record GravitySearch(long expires, List<IndexedGravity> items) {}
-    private record IndexedGravity(String title, SearchQuery.IndexedField titleField, String href, String statusLabel) {}
+    private record IndexedGravity(String title, SearchQuery.IndexedField titleField, String href,
+                                  String statusLabel, String bannerImageUrl) {}
 
     private List<IndexedGravity> gravityIndex() {
         GravitySearch cached = gravitySearch;
@@ -587,7 +743,8 @@ public class SiteSearchService {
                 String href = first(item, "detailUrl");
                 if (href.isBlank() && item.get("id") != null) href = "/cosmo/gravity/" + item.get("id");
                 built.add(new IndexedGravity(title, SearchQuery.index(title),
-                        href.isBlank() ? "/cosmo/gravity" : href, first(item, "statusLabel")));
+                        href.isBlank() ? "/cosmo/gravity" : href, first(item, "statusLabel"),
+                        first(item, "bannerImageUrl")));
             }
             List<IndexedGravity> items = List.copyOf(built);
             gravitySearch = new GravitySearch(System.nanoTime() + Duration.ofMinutes(1).toNanos(), items);
@@ -601,7 +758,8 @@ public class SiteSearchService {
             List<Hit> hits = new ArrayList<>();
             for (IndexedGravity item : gravityIndex()) {
                 if (!parsed.matches(item.titleField())) continue;
-                hits.add(hit(item.title(), item.href(), "그래비티", item.statusLabel()));
+                hits.add(new Hit(blankTo(item.title(), "그래비티"), item.href(), "그래비티",
+                        blankTo(item.statusLabel(), ""), false, item.bannerImageUrl()));
                 if (hits.size() >= LIMIT) break;
             }
             return hits;
@@ -621,49 +779,191 @@ public class SiteSearchService {
                 .limit(limit).map(DatedHit::hit).toList();
     }
 
-    private List<Hit> mediaHits(String query) {
-        SearchQuery parsed = SearchQuery.of(query);
-        List<DatedHit> hits = new ArrayList<>();
-        int failed = 0;
-        try {
-            for (Archive archive : archiveHits(MediaType.IMAGE, query)) {
-                String headline = blankTo(archive.getDescription(), "");
-                String searchTerm = headline.length() <= 255 ? headline.trim() : "";
-                hits.add(new DatedHit(hit(headline, archiveHref(archive, "image", searchTerm), "사진",
-                        blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn()), titleRank(parsed, headline)));
-            }
-        } catch (RuntimeException ex) {
-            failed++;
-            log.warn("아카이브 사진 검색 실패 ({})", ex.getClass().getSimpleName());
+    private record MediaResults(List<Hit> hits, List<Hit> extra, String moreHref, int total, boolean truncated) {}
+
+    record MemberSummary(String display, String full) {}
+
+    static MemberSummary summarizeMembers(String artistNames, List<Artist> visibleArtists) {
+        if (artistNames == null || artistNames.isBlank()) return new MemberSummary("아카이브", "아카이브");
+        List<String> names = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
+        for (String part : artistNames.split(",")) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) continue;
+            String canonical = MemberPortraitOptions.memberName(trimmed);
+            String key = MediaOrdering.memberKey(canonical.isEmpty() ? trimmed : canonical);
+            if (seenKeys.add(key)) names.add(trimmed);
         }
-        try {
-            for (Archive archive : archiveHits(MediaType.VIDEO, query)) {
-                String headline = blankTo(archive.getDescription(), "");
-                // 긴 설명 전체를 검색 URL에 넣지 않는다.
-                String searchTerm = headline.length() <= 255 ? headline.trim() : query;
-                hits.add(new DatedHit(hit(headline, archiveHref(archive, "video", searchTerm), "영상",
-                        blankTo(archive.getArtistNames(), "아카이브")), dateTime(archive.getRegisteredOn()), titleRank(parsed, headline)));
+        if (names.isEmpty()) return new MemberSummary("아카이브", "아카이브");
+        String full = String.join(" · ", names);
+        if (isAllVisibleMembers(names, seenKeys, visibleArtists)) {
+            return new MemberSummary("전원", full);
+        }
+        if (names.size() >= 5) {
+            return new MemberSummary(names.get(0) + " 외 " + (names.size() - 1) + "명", full);
+        }
+        return new MemberSummary(full, full);
+    }
+
+    private static boolean isAllVisibleMembers(List<String> names, Set<String> seenKeys, List<Artist> visibleArtists) {
+        int fullLineupSize = MemberPortraitOptions.koreanOrder().size();
+        if (visibleArtists != null && visibleArtists.size() >= fullLineupSize) {
+            Set<String> requiredKeys = new HashSet<>();
+            for (Artist artist : visibleArtists) {
+                if (artist == null || artist.getName() == null || artist.getName().isBlank()) continue;
+                String canonical = MemberPortraitOptions.memberName(artist.getName());
+                requiredKeys.add(MediaOrdering.memberKey(canonical.isEmpty() ? artist.getName() : canonical));
             }
-        } catch (RuntimeException ex) {
-            failed++;
-            log.warn("아카이브 영상 검색 실패 ({})", ex.getClass().getSimpleName());
+            return !requiredKeys.isEmpty() && seenKeys.containsAll(requiredKeys);
+        }
+        return MemberPortraitOptions.coversFullLineup(names);
+    }
+
+    private MediaResults mediaHits(String query) {
+        SearchQuery parsed = SearchQuery.of(query);
+        List<Artist> visibleArtists = safeList(artists::findAll);
+        String exactMember = visibleArtists.stream()
+                .filter(artist -> Stream.of(memberFields(artist)).filter(Objects::nonNull)
+                        .anyMatch(name -> name.equalsIgnoreCase(query)))
+                .map(Artist::getName).filter(Objects::nonNull).findFirst().orElse("");
+        List<DatedHit> extra = new ArrayList<>();
+        List<IndexedMedia> youtubePool = new ArrayList<>();
+        Set<String> seenSocial = new HashSet<>();
+        boolean archiveTruncated = false;
+        int failed = 0;
+        for (MediaType type : List.of(MediaType.IMAGE, MediaType.VIDEO)) {
+            try {
+                List<Archive> found = archiveHits(type, query);
+                if (found.size() >= LIMIT) archiveTruncated = true;
+                for (Archive archive : found) {
+                    String kind = type == MediaType.IMAGE ? "사진" : "영상";
+                    String typeName = type == MediaType.IMAGE ? "image" : "video";
+                    String headline = blankTo(archive.getDescription(), kind);
+                    String term = headline.length() <= 255 ? headline.trim() : query;
+                    String preview = type == MediaType.IMAGE
+                            ? ArchiveCardImages.photoPreviewUrl(archive)
+                            : archive.getThumbnailUrl();
+                    MemberSummary members = summarizeMembers(archive.getArtistNames(), visibleArtists);
+                    extra.add(new DatedHit(new Hit(headline, archiveHref(archive, typeName, term), kind,
+                            members.display(), members.full(), false, preview),
+                            dateTime(archive.getRegisteredOn())));
+                }
+            } catch (RuntimeException ex) {
+                failed++;
+                log.warn("아카이브 검색 실패 ({})", ex.getClass().getSimpleName());
+            }
         }
         try {
             for (IndexedMedia indexed : mediaIndex()) {
                 MediaDto item = indexed.item();
-                if (!parsed.matches(indexed.fields())) continue;
-                String kind = indexed.kind();
-                hits.add(new DatedHit(hit(blankTo(item.getTitle(), item.getYoutubeId()),
-                        "/media/official/" + item.getYoutubeId(), kind,
-                        blankTo(item.getArtistNames(), kind)), firstDate(item.getPublishedOn()),
-                        titleRank(parsed, indexed.title())));
+                if (item.isSocial()) {
+                    if (parsed.matches(indexed.fields()) && seenSocial.add(blankTo(item.getYoutubeId(), ""))) {
+                        extra.add(new DatedHit(videoHit(indexed, List.of()), firstDate(item.getPublishedOn())));
+                    }
+                    continue;
+                }
+                youtubePool.add(indexed);
             }
         } catch (RuntimeException ex) {
             failed++;
             log.warn("공식 미디어 검색 실패 ({})", ex.getClass().getSimpleName());
         }
-        if (hits.isEmpty() && failed > 0) throw new IllegalStateException("미디어 검색 자료 일부를 가져오지 못했습니다.");
-        return newest(hits, LIMIT + 1);
+        List<IndexedMedia> uniqueYoutube = deduplicateMedia(youtubePool);
+        List<IndexedMedia> official = new ArrayList<>();
+        List<IndexedMedia> fallback = new ArrayList<>();
+        String matchedTitleQuery = query;
+        if (!exactMember.isBlank()) {
+            String memberKey = MediaOrdering.memberKey(exactMember);
+            for (IndexedMedia indexed : uniqueYoutube) {
+                boolean matches = Stream.of(blankTo(indexed.item().getArtistNames(), "").split(","))
+                        .anyMatch(name -> MediaOrdering.memberKey(name).equals(memberKey));
+                if (matches) official.add(indexed);
+            }
+        } else {
+            for (IndexedMedia indexed : uniqueYoutube) {
+                if (MediaSearch.matches(indexed.item().getTitle(), query)) {
+                    official.add(indexed);
+                } else if (parsed.matches(indexed.fields())) {
+                    fallback.add(indexed);
+                }
+            }
+            if (official.isEmpty()) {
+                var resolvedUnit = matchExactUnitYoutube(query, uniqueYoutube);
+                if (resolvedUnit != null) {
+                    official = resolvedUnit.matches();
+                    matchedTitleQuery = resolvedUnit.query();
+                }
+            }
+        }
+        if (official.isEmpty() && fallback.isEmpty() && extra.isEmpty() && failed > 0) {
+            throw new IllegalStateException("미디어 검색 자료 일부를 가져오지 못했습니다.");
+        }
+        List<MediaNavService.TabDef> rawNavDefs = safeList(media::searchNavigation);
+        List<MediaNavService.TabDef> navDefs = rawNavDefs.isEmpty() ? MediaNavService.defaults() : rawNavDefs;
+        Comparator<IndexedMedia> newestFirst = Comparator
+                .comparing((IndexedMedia indexed) -> MediaOrdering.parseDate(indexed.item().getPublishedOn()),
+                        Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(indexed -> indexed.item().getId(), Comparator.nullsLast(Comparator.reverseOrder()));
+        List<IndexedMedia> chosen = !official.isEmpty() ? official : fallback;
+        String more = official.isEmpty() ? "" : "/media/official?" + (exactMember.isBlank()
+                ? "q=" + encode(matchedTitleQuery) : "artist=" + encode(exactMember));
+        List<Hit> newestVideos = chosen.stream().sorted(newestFirst).limit(YOUTUBE_LIMIT)
+                .map(indexed -> videoHit(indexed, navDefs)).toList();
+        return new MediaResults(newestVideos, newest(extra, 4), more, chosen.size() + extra.size(), archiveTruncated);
+    }
+
+    private record UnitYoutubeMatch(String query, List<IndexedMedia> matches) {}
+
+    private UnitYoutubeMatch matchExactUnitYoutube(String query, List<IndexedMedia> uniqueYoutube) {
+        if (uniqueYoutube.isEmpty()) return null;
+        String normalized = SearchQuery.normalize(query);
+        if (normalized.isEmpty()) return null;
+        var aliases = unitAliases();
+        List<Unit> exactUnits = safeList(units::listVisible).stream()
+                .filter(unit -> unitExactMatch(unit, normalized, aliases))
+                .toList();
+        for (Unit unit : exactUnits) {
+            for (String candidate : unitCandidateNames(unit, aliases)) {
+                if (normalized.equals(SearchQuery.normalize(candidate))) continue;
+                List<IndexedMedia> matches = uniqueYoutube.stream()
+                        .filter(indexed -> MediaSearch.matches(indexed.item().getTitle(), candidate))
+                        .toList();
+                if (!matches.isEmpty()) return new UnitYoutubeMatch(candidate, matches);
+            }
+        }
+        return null;
+    }
+
+    private static List<IndexedMedia> deduplicateMedia(List<IndexedMedia> source) {
+        if (source.isEmpty()) return List.of();
+        Map<String, IndexedMedia> unique = new LinkedHashMap<>();
+        int anon = 0;
+        for (IndexedMedia indexed : source) {
+            String key = indexed.item().getYoutubeId();
+            unique.putIfAbsent(key == null || key.isBlank() ? "__anon_" + (anon++) : key, indexed);
+        }
+        return List.copyOf(unique.values());
+    }
+
+    private static Hit videoHit(IndexedMedia indexed, List<MediaNavService.TabDef> navDefs) {
+        MediaDto item = indexed.item();
+        if (item.isSocial()) return new Hit(blankTo(item.getTitle(), indexed.kind()),
+                "/media/official/" + item.getYoutubeId(), indexed.kind(), item.getPublishedLabel(), false, item.getCoverUrl());
+        MediaNavLabels.Resolved resolved = MediaNavLabels.resolve(item, navDefs);
+        String tabLabel = blankTo(resolved.tabLabel(), indexed.kind());
+        String subLabel = blankTo(resolved.subsectionLabel(), "");
+        String tabColor = safeColor(resolved.tabColor());
+        String subColor = safeColor(resolved.subsectionColor());
+        String kind = subLabel.isBlank() ? tabLabel : tabLabel + " · " + subLabel;
+        String accent = !subColor.isBlank() ? subColor : tabColor;
+        String views = blankTo(item.getViewCountFmt(), item.getViews() == null ? "" : String.format(Locale.KOREA, "%,d", item.getViews()));
+        String published = blankTo(item.getPublishedLabel(), "");
+        String meta = views.isBlank() ? published
+                : published.isBlank() ? "조회수 " + views : "조회수 " + views + " · " + published;
+        return new Hit(blankTo(item.getTitle(), item.getYoutubeId()), "/media/official/" + item.getYoutubeId(),
+                kind, meta, false, "https://img.youtube.com/vi/" + item.getYoutubeId() + "/hqdefault.jpg",
+                accent, blankTo(item.getDuration(), ""),
+                "", "", "", "", "", "", false, true, tabLabel, tabColor, subLabel, subColor);
     }
 
     private static String archiveHref(Archive archive, String type, String term) {
@@ -704,8 +1004,10 @@ public class SiteSearchService {
                             break;
                         }
                     }
-                    hits.add(new DatedHit(hit(event.eventName(), "/info/events/" + event.eventId(), "공연/이벤트",
-                            blankTo(detail, blankTo(event.eventDate(), group.getName()))), firstDate(event.eventDate()),
+                    hits.add(new DatedHit(new Hit(event.eventName(), "/info/events/" + event.eventId(), group.getName(),
+                            Stream.of(event.eventDate(), card.getRegionLabel(), detail).filter(Objects::nonNull)
+                                    .filter(value -> !value.isBlank()).distinct().collect(java.util.stream.Collectors.joining(" · ")),
+                            false, card.getDisplayEventImage()), firstDate(event.eventDate()),
                             titleRank(parsed, event.name())));
                 }
             }
@@ -716,8 +1018,8 @@ public class SiteSearchService {
         try {
             for (ShopListCard card : shop.listCards()) {
                 if (!contains(card.getEventName(), query)) continue;
-                hits.add(new DatedHit(hit(card.getEventName(), "/info/goods/" + card.getId(), "굿즈",
-                        blankTo(card.getSalesPeriod(), "굿즈")), firstDate(card.getSalesPeriod())));
+                hits.add(new DatedHit(new Hit(card.getEventName(), "/info/goods/" + card.getId(), "굿즈",
+                        blankTo(card.getSalesPeriod(), "굿즈"), false, card.getDisplayCoverImage()), firstDate(card.getSalesPeriod())));
             }
         } catch (RuntimeException ex) {
             failed++;
@@ -802,10 +1104,10 @@ public class SiteSearchService {
         }
         for (MediaDto item : sources.get(tabCount)) {
             String tab = item.getTab();
-            if (!item.isSocial() || tab == null || MediaNavService.POOL.equals(tab)
+            if (tab == null || MediaNavService.POOL.equals(tab)
                     || MediaTab.from(tab).getKey().equals(tab)) continue;
             items.add(item);
-            kinds.add(item.getProviderLabel());
+            kinds.add(item.isSocial() ? item.getProviderLabel() : "공식 미디어");
         }
     }
 
@@ -834,7 +1136,7 @@ public class SiteSearchService {
 
     private volatile TrackSearchIndex trackSearchIndex;
     private record TrackSearchIndex(List<?> sourceRef, String fingerprint, List<IndexedTrack> rows) {}
-    private record IndexedTrack(long albumId, String albumName, String releaseDate, String trackTitle,
+    private record IndexedTrack(long albumId, String albumName, String releaseDate, String trackTitle, String image,
                                 SearchQuery.IndexedField album, SearchQuery.IndexedField track) {}
 
     private List<IndexedTrack> trackIndex(List<SearchTrack> rows) {
@@ -851,7 +1153,7 @@ public class SiteSearchService {
             List<IndexedTrack> built = new ArrayList<>(rows.size());
             for (var row : rows) {
                 built.add(new IndexedTrack(row.getAlbumId(), row.getAlbumName(), row.getReleaseDate(),
-                        row.getTrackTitle(), SearchQuery.index(row.getAlbumName()), SearchQuery.index(row.getTrackTitle())));
+                        row.getTrackTitle(), row.getAlbumImage(), SearchQuery.index(row.getAlbumName()), SearchQuery.index(row.getTrackTitle())));
             }
             trackSearchIndex = new TrackSearchIndex(rows, fingerprint, List.copyOf(built));
             return trackSearchIndex.rows();
@@ -862,7 +1164,7 @@ public class SiteSearchService {
         StringBuilder text = new StringBuilder(rows.size() * 32);
         for (var row : rows) {
             text.append(row.getAlbumId()).append('\u0001').append(row.getAlbumName()).append('\u0001')
-                    .append(row.getTrackTitle()).append('\u0001').append(row.getReleaseDate()).append('\u0002');
+                    .append(row.getAlbumImage()).append('|').append(row.getTrackTitle()).append('\u0001').append(row.getReleaseDate()).append('\u0002');
         }
         return text.toString();
     }
@@ -996,6 +1298,8 @@ public class SiteSearchService {
         CalendarSearch source = calendarItems();
         LocalDate today = source.today();
         Set<String> recurring = new HashSet<>();
+        Map<String, Artist> portraits = new HashMap<>();
+        for (Artist artist : safeList(artists::findAll)) portraits.putIfAbsent(artist.getName(), artist);
         var hits = scheduleIndex(source).stream()
                 .filter(item -> !item.item().repeatYearly() || !item.item().start().isBefore(today))
                 .filter(item -> parsed.matches(item.fields()))
@@ -1005,9 +1309,26 @@ public class SiteSearchService {
                                 item.end().isBefore(today) ? item.end() : item.start()))))
                 .filter(item -> !item.repeatYearly() || recurring.add(item.id().substring(0, item.id().lastIndexOf('-'))))
                 .limit(INFO_SCHEDULE_LIMIT + 1)
-                .map(item -> hit(item.title(), item.href(), item.categoryLabel(), item.start().toString())).toList();
+                .map(item -> scheduleHit(item, today, portraits)).toList();
         if (hits.isEmpty() && source.incomplete()) throw new IllegalStateException("일정 검색 자료 일부를 가져오지 못했습니다.");
         return hits;
+    }
+
+    private static Hit scheduleHit(SiteCalendarService.Item item, LocalDate today, Map<String, Artist> portraits) {
+        boolean past = today.isAfter(item.end());
+        long days = ChronoUnit.DAYS.between(today, item.start());
+        String status = past ? "지난 일정" : days > 0 ? "D-" + days : "오늘";
+        String statusKind = past ? "past" : days > 0 ? "upcoming" : "today";
+        Artist birthday = item.kind() == SiteCalendarService.Kind.BIRTHDAY ? portraits.get(item.artistNames()) : null;
+        String period = item.start().equals(item.end()) ? item.start().toString() : item.start() + " ~ " + item.end();
+        String dateMonth = item.start().getMonthValue() + "월";
+        String dateDay = String.valueOf(item.start().getDayOfMonth());
+        String dateWeekday = item.start().format(DateTimeFormatter.ofPattern("E", Locale.KOREAN));
+        String dateTile = item.start().format(DateTimeFormatter.ofPattern("M월 d일 E", Locale.KOREAN));
+        return new Hit(item.title(), item.href(), item.categoryLabel(), period, false,
+                birthday == null ? "" : birthday.getDisplayProfileImage(), safeColor(item.color()), "",
+                dateTile, dateMonth, dateDay, dateWeekday, status, statusKind, past, false,
+                "", "", "", "");
     }
 
     private static LocalDateTime dateTime(LocalDate date) {
@@ -1047,7 +1368,7 @@ public class SiteSearchService {
     private static String normalizeTab(String tab, String query) {
         String requested = tab == null ? "" : tab.trim().toLowerCase(Locale.ROOT);
         if (("about".equals(requested) && query != null && !query.isBlank()) || TAB_IDS.contains(requested)) return requested;
-        return "cosmo";
+        return "all";
     }
 
     private static Hit hit(String label, String href, String kind, String snippet) {
@@ -1098,12 +1419,18 @@ public class SiteSearchService {
         private final String activeTab;
         private final List<Tab> tabs;
         private final List<Member> members;
+        private final List<UnitCard> units;
 
         public Page(String keyword, String activeTab, List<Tab> tabs) {
             this(keyword, activeTab, tabs, List.of());
         }
 
         public Page(String keyword, String activeTab, List<Tab> tabs, List<Member> members) {
+            this(keyword, activeTab, tabs, members, List.of());
+        }
+
+        public Page(String keyword, String activeTab, List<Tab> tabs, List<Member> members, List<UnitCard> units) {
+            this.units = List.copyOf(units);
             this.keyword = keyword;
             this.activeTab = activeTab;
             this.tabs = tabs;
@@ -1111,11 +1438,19 @@ public class SiteSearchService {
         }
 
         public boolean isHasAny() {
-            return !members.isEmpty() || !shortcuts(keyword).isEmpty() || tabs.stream().anyMatch(Tab::isHasHits);
+            return !units.isEmpty() || !members.isEmpty() || !shortcuts(keyword).isEmpty() || tabs.stream().anyMatch(Tab::isHasHits);
         }
 
         public boolean isHasMembers() {
             return !members.isEmpty();
+        }
+
+        public boolean isHasUnits() {
+            return !units.isEmpty();
+        }
+
+        public boolean isHasMultipleUnits() {
+            return units.size() >= 2;
         }
 
         /** 아직 가져오지 않은 분류가 있으면 true. 이때 '결과 없음'은 아직 단정할 수 없다. */
@@ -1135,6 +1470,9 @@ public class SiteSearchService {
         private final boolean deferred;
         private final boolean failed;
         private final boolean truncated;
+        private final int total;
+        private final int sectionTotal;
+        private final List<Hit> extra;
 
         public Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active) {
             this(id, label, href, moreHref, hits, active, false);
@@ -1146,8 +1484,23 @@ public class SiteSearchService {
 
         public Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active,
                    boolean deferred, boolean failed) {
+            this(id, label, href, moreHref, hits, active, deferred, failed, hits == null ? 0 : hits.size(),
+                    (hits == null ? 0 : hits.size()) > ("info".equals(id) || "schedule".equals(id) ? INFO_SCHEDULE_LIMIT : LIMIT),
+                    List.of());
+        }
+
+        private Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active,
+                    boolean deferred, boolean failed, int total, boolean truncated, List<Hit> extra) {
+            this(id, label, href, moreHref, hits, active, deferred, failed, total, total, truncated, extra);
+        }
+
+        private Tab(String id, String label, String href, String moreHref, List<Hit> hits, boolean active,
+                    boolean deferred, boolean failed, int total, int sectionTotal, boolean truncated, List<Hit> extra) {
             int limit = "info".equals(id) || "schedule".equals(id) ? INFO_SCHEDULE_LIMIT : LIMIT;
-            this.truncated = hits != null && hits.size() > limit;
+            this.truncated = truncated;
+            this.total = total;
+            this.sectionTotal = sectionTotal;
+            this.extra = extra;
             this.failed = failed;
             this.deferred = deferred;
             this.id = id;
@@ -1159,13 +1512,19 @@ public class SiteSearchService {
         }
 
         public int getCount() {
-            return hits.size();
+            return truncated ? ("media".equals(id) ? total : hits.size()) : total;
         }
 
         public String getCountLabel() { return getCount() + (truncated ? "+" : ""); }
 
+        public int getSectionCount() {
+            return truncated ? ("media".equals(id) ? sectionTotal : hits.size()) : sectionTotal;
+        }
+
+        public String getSectionCountLabel() { return getSectionCount() + (truncated ? "+" : ""); }
+
         public boolean isHasHits() {
-            return !hits.isEmpty();
+            return total > 0;
         }
 
         public boolean isActive() {
@@ -1179,6 +1538,30 @@ public class SiteSearchService {
         /** 첫 응답에서 계산을 미룬 분류. 결과는 {@link #loadHref}로 나중에 가져온다. */
         public boolean isDeferred() {
             return deferred;
+        }
+
+        public boolean isHasCards() { return !hits.isEmpty() || !extra.isEmpty(); }
+
+        public boolean isEmpty() { return !isHasHits() && !deferred && !failed; }
+
+        public boolean isHasExtra() { return !extra.isEmpty(); }
+
+        public boolean isMedia() { return "media".equals(id); }
+
+        public boolean isCosmo() { return "cosmo".equals(id); }
+
+        public List<Hit> getObjektHits() { return hits.stream().filter(Hit::isObjekt).toList(); }
+
+        public List<Hit> getOtherCosmoHits() { return hits.stream().filter(hit -> !hit.isObjekt()).toList(); }
+
+        public String getIcon() {
+            return switch (id) {
+                case "about" -> "groups";
+                case "media" -> "play_circle";
+                case "info" -> "campaign";
+                case "schedule" -> "calendar_month";
+                default -> "layers";
+            };
         }
 
         public String getLoadHref() {
@@ -1195,6 +1578,9 @@ public class SiteSearchService {
             this.deferred = tab.deferred;
             this.failed = tab.failed;
             this.truncated = tab.truncated;
+            this.total = tab.total;
+            this.sectionTotal = tab.sectionTotal;
+            this.extra = tab.extra;
         }
 
         Tab withActive(boolean value) {
@@ -1221,6 +1607,10 @@ public class SiteSearchService {
             this.profileImage = profileImage == null ? "" : profileImage;
             this.profileUrl = profileUrl == null ? "#" : profileUrl;
         }
+
+        public boolean isHasImage() {
+            return !profileImage.isBlank() && !ImageUrls.PLACEHOLDER.equals(profileImage);
+        }
     }
 
     @Getter
@@ -1229,7 +1619,22 @@ public class SiteSearchService {
         private final String href;
         private final String kind;
         private final String snippet;
+        private final String snippetTitle;
         private final boolean objekt;
+        private final String color;
+        private final String duration;
+        private final String dateTile;
+        private final String dateMonth;
+        private final String dateDay;
+        private final String dateWeekday;
+        private final String status;
+        private final String statusKind;
+        private final boolean past;
+        private final boolean video;
+        private final String tabLabel;
+        private final String tabColor;
+        private final String subKind;
+        private final String subKindColor;
         private final String imageUrl;
 
         public Hit(String label, String href, String kind, String snippet) {
@@ -1237,16 +1642,80 @@ public class SiteSearchService {
         }
 
         public Hit(String label, String href, String kind, String snippet, boolean objekt, String imageUrl) {
+            this(label, href, kind, snippet, snippet, objekt, imageUrl, "", "", "", "", "", "", "", "", false, false,
+                    "", "", "", "");
+        }
+
+        private Hit(String label, String href, String kind, String snippet, String snippetTitle, boolean objekt, String imageUrl) {
+            this(label, href, kind, snippet, snippetTitle, objekt, imageUrl, "", "", "", "", "", "", "", "", false, false,
+                    "", "", "", "");
+        }
+
+        private Hit(String label, String href, String kind, String snippet, boolean objekt, String imageUrl,
+                    String color, String duration, String dateTile, String dateMonth, String dateDay, String dateWeekday,
+                    String status, String statusKind, boolean past, boolean video,
+                    String tabLabel, String tabColor, String subKind, String subKindColor) {
+            this(label, href, kind, snippet, snippet, objekt, imageUrl, color, duration, dateTile, dateMonth, dateDay,
+                    dateWeekday, status, statusKind, past, video, tabLabel, tabColor, subKind, subKindColor);
+        }
+
+        private Hit(String label, String href, String kind, String snippet, String snippetTitle, boolean objekt, String imageUrl,
+                    String color, String duration, String dateTile, String dateMonth, String dateDay, String dateWeekday,
+                    String status, String statusKind, boolean past, boolean video,
+                    String tabLabel, String tabColor, String subKind, String subKindColor) {
+            this.color = blankTo(color, null);
+            this.duration = blankTo(duration, null);
+            this.dateTile = blankTo(dateTile, null);
+            this.dateMonth = blankTo(dateMonth, null);
+            this.dateDay = blankTo(dateDay, null);
+            this.dateWeekday = blankTo(dateWeekday, null);
+            this.status = blankTo(status, null);
+            this.statusKind = blankTo(statusKind, null);
+            this.past = past;
+            this.video = video;
+            this.tabLabel = blankTo(tabLabel, null);
+            this.tabColor = blankTo(tabColor, null);
+            this.subKind = blankTo(subKind, null);
+            this.subKindColor = blankTo(subKindColor, null);
             this.label = label;
             this.href = href;
             this.kind = kind;
-            this.snippet = snippet;
+            this.snippet = blankTo(snippet, null);
+            this.snippetTitle = blankTo(snippetTitle, this.snippet);
             this.objekt = objekt;
-            this.imageUrl = imageUrl == null ? "" : imageUrl;
+            this.imageUrl = ImageUrls.PLACEHOLDER.equals(imageUrl) ? "" : blankTo(imageUrl, "");
         }
 
         public boolean isHasImage() {
             return !imageUrl.isBlank();
+        }
+
+        public boolean isTextCard() {
+            return !isHasImage() && !video && !objekt && !isHasDateParts()
+                    && ("교환".equals(kind) || "거래".equals(kind) || "분철".equals(kind));
+        }
+
+        public boolean isHasDateParts() {
+            return dateMonth != null && dateDay != null;
+        }
+
+        public boolean isHasMediaBadges() {
+            return video && tabLabel != null;
+        }
+
+        public String getFallbackIcon() {
+            if (video) return "play_circle";
+            if (objekt) return "layers";
+            if (dateTile != null || dateDay != null) return "calendar_month";
+            String k = kind == null ? "" : kind;
+            if (k.contains("앨범")) return "album";
+            if (k.contains("유닛")) return "groups";
+            if (k.contains("케미")) return "favorite";
+            if (k.contains("굿즈")) return "shopping_bag";
+            if (k.contains("사진")) return "photo_library";
+            if (k.contains("영상") || k.contains("릴스") || k.contains("틱톡")) return "movie";
+            if (k.contains("그래비티") || k.contains("교환") || k.contains("거래") || k.contains("분철")) return "layers";
+            return "campaign";
         }
     }
 }

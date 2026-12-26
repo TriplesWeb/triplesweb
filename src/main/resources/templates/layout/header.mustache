@@ -136,7 +136,8 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V10a6 6 0 1 1 12 0v6.5l1.2 1.5H4.8Z"/><path d="M10 19.2a2 2 0 0 0 4 0"/></svg>
             <span class="site-header-badge" data-alerts-badge hidden></span>
         </button>
-        <div id="site-alerts-panel" class="site-header-popover" hidden data-alerts-panel>
+        <div id="site-alerts-panel" class="site-header-popover" hidden data-alerts-panel aria-labelledby="site-alerts-title">
+            <div class="site-alerts-heading"><strong id="site-alerts-title" class="site-alerts-heading__title">오늘의 알림</strong><time data-alerts-date></time></div>
             <p class="site-header-popover__status" data-alerts-status>불러오는 중</p>
             <div data-alerts-body></div>
         </div>

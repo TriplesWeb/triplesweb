@@ -45,6 +45,7 @@ public class SearchController {
             return "search-section-fragment";
         }
         model.addAttribute("keyword", query);
+        model.addAttribute("hasKeyword", !query.isEmpty());
         if (query.isEmpty()) {
             model.addAttribute("errorMessage", "검색어를 입력해주세요.");
             SiteSearchService.Page empty = search.search("", tab);
@@ -61,10 +62,20 @@ public class SearchController {
         model.addAttribute("hasShortcuts", !shortcuts.isEmpty());
         model.addAttribute("tabs", page.getTabs());
         model.addAttribute("memberResults", page.getMembers());
+        model.addAttribute("unitResults", page.getUnits());
+        model.addAttribute("hasUnits", page.isHasUnits());
+        model.addAttribute("hasMultipleUnits", page.isHasMultipleUnits());
+        model.addAttribute("allHref", "/search?keyword=" + java.net.URLEncoder.encode(query, java.nio.charset.StandardCharsets.UTF_8));
+        model.addAttribute("allActive", "all".equals(page.getActiveTab()));
+        String emptyLabels = page.getTabs().stream().filter(SiteSearchService.Tab::isEmpty)
+                .map(SiteSearchService.Tab::getLabel).collect(java.util.stream.Collectors.joining(" · "));
+        model.addAttribute("emptyLabels", emptyLabels.isEmpty() ? null : emptyLabels);
         model.addAttribute("hasMembers", page.isHasMembers());
         model.addAttribute("hasAnyResults", page.isHasAny());
         model.addAttribute("hasPending", page.isHasPending());
         model.addAttribute("activeTab", page.getActiveTab());
+        model.addAttribute("activeEmpty", page.getTabs().stream()
+                .anyMatch(item -> item.isActive() && item.isEmpty()));
         return "search";
     }
 }

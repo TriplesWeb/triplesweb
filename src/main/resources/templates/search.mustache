@@ -1,28 +1,25 @@
 {{>layout/head-open}}
     <title>{{#keyword}}‘{{keyword}}’ 검색 결과{{/keyword}}{{^keyword}}검색{{/keyword}} - 트리플에스 커뮤니티</title>
-    {{#keyword}}<link rel="preconnect" href="https://resources.cosmo.fans" crossorigin>
+    {{#keyword}}<link rel="preconnect" href="https://img.youtube.com" crossorigin>
+    <link rel="preconnect" href="https://resources.cosmo.fans" crossorigin>
     <link rel="preconnect" href="https://media.objekt.top" crossorigin>{{/keyword}}
     <link rel="stylesheet" href="{{#asset}}/css/search-page.css{{/asset}}">
 </head><body class="site-page bg-surface text-on-surface min-h-screen flex flex-col">
 {{>layout/header}}
 
-<main class="flex-1 flex items-start justify-center px-4 sm:px-6 py-6 z-10 relative">
-    <div class="w-full max-w-4xl relative">
-        <div class="relative bg-surface-container/95 border border-outline-variant/50 rounded-3xl p-6 sm:p-10 backdrop-blur-2xl shadow-2xl">
+<main class="flex-1 flex items-start justify-center px-4 sm:px-6 py-4 sm:py-6 z-10 relative">
+    <div class="w-full search-layout relative">
+        <div class="relative bg-surface-container/95 border border-outline-variant/50 rounded-3xl p-3 sm:p-6 shadow-2xl search-results-frame">
 
-            <div class="flex flex-col gap-5 mb-8 pb-5 border-b border-outline-variant/30 sm:flex-row sm:items-end sm:justify-between">
-                <div class="flex items-start gap-3">
-                    <span class="material-symbols-outlined text-primary-container text-3xl mt-0.5" data-icon="search">search</span>
-                    <div>
-                        <p class="font-mono text-[10px] uppercase tracking-[0.22em] text-primary-container">SITE SEARCH</p>
-                        <h1 class="search-results-title font-headline-lg text-headline-md font-bold text-on-surface tracking-tight mt-1">
-                            {{#keyword}}‘{{keyword}}’ 검색 결과{{/keyword}}{{^keyword}}사이트 전체 검색{{/keyword}}
-                        </h1>
-                        <p class="mt-1.5 text-sm text-on-surface-variant">사이트 전체의 검색 결과를 모았습니다.</p>
-                    </div>
+            <div class="search-page-head">
+                <div class="search-page-head__title">
+                    <span class="material-symbols-outlined search-page-head__icon" aria-hidden="true">search</span>
+                    <h1 class="search-results-title font-headline-lg text-headline-md font-bold text-on-surface tracking-tight">
+                        {{#keyword}}‘{{keyword}}’ 검색 결과{{/keyword}}{{^keyword}}사이트 전체 검색{{/keyword}}
+                    </h1>
                 </div>
 
-                <form action="/search" method="get" class="flex w-full sm:w-auto items-center gap-2">
+                <form action="/search" method="get" class="search-page-head__form">
                     {{<partials/ui/search-control}}
                         {{$controlClass}} flex-1 sm:w-64{{/controlClass}}
                         {{$inputAttributes}}name="keyword" value="{{keyword}}" placeholder="사이트 전체 검색" aria-label="사이트 검색어" autocomplete="off"{{/inputAttributes}}
@@ -38,30 +35,32 @@
             </div>
             {{/errorMessage}}
 
-            {{#keyword}}
+            {{#hasKeyword}}
+            <div class="search-results" data-search-results data-active-tab="{{activeTab}}">
             {{#hasShortcuts}}
             <nav class="search-chips" aria-label="바로가기" data-search-shortcuts>
                 <span class="search-chips__label">바로가기</span>
                 {{#shortcuts}}<a href="{{href}}">{{label}}</a>{{/shortcuts}}
             </nav>
             {{/hasShortcuts}}
-            <nav class="search-chips" aria-label="검색 결과 구역">
-                {{#tabs}}<a href="#search-{{id}}" data-search-chip="{{id}}" class="{{^hasHits}}{{^deferred}}search-chip--empty{{/deferred}}{{/hasHits}}">{{label}} <span>{{#deferred}}…{{/deferred}}{{^deferred}}{{countLabel}}{{/deferred}}</span></a>{{/tabs}}
-            </nav>
+            <div class="search-representatives">
             {{#hasMembers}}
             <section class="search-members" aria-label="멤버 검색 결과">
                 <div class="search-members__head">
-                    <span class="material-symbols-outlined" data-icon="person_search">person_search</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">person_search</span>
                     <h2>멤버 검색 결과</h2>
                 </div>
                 <div class="search-members__grid">
                     {{#memberResults}}
                     <div class="search-member-card"><a href="{{{profileUrl}}}" class="search-member">
-                        <img {{#-first}}src="{{{profileImage}}}" decoding="async"{{/-first}}{{^-first}}data-lazy-src="{{{profileImage}}}" data-lazy-priority="low"{{/-first}} alt="{{name}}" referrerpolicy="no-referrer">
+                        <span class="search-member__avatar">
+                            {{#hasImage}}<img src="{{{profileImage}}}" {{#-first}}fetchpriority="high" {{/-first}}width="64" height="64" decoding="async" alt="{{name}}" referrerpolicy="no-referrer" data-no-placeholder="1" data-fallback-icon="person">{{/hasImage}}
+                            {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>{{/hasImage}}
+                        </span>
                         <span class="search-member__text">
                             <strong class="search-member__name">{{name}}</strong>
                             {{#engName}}<span class="search-member__eng">{{engName}}</span>{{/engName}}
-                            <span class="search-member__go">프로필 보기 <span class="material-symbols-outlined" data-icon="arrow_forward">arrow_forward</span></span>
+                            <span class="search-member__go">프로필 보기 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
                         </span>
                     </a>
                     <div class="search-chips">{{#links}}<a href="{{href}}">{{label}}</a>{{/links}}</div></div>
@@ -69,11 +68,69 @@
                 </div>
             </section>
             {{/hasMembers}}
+            {{#unitResults}}{{#-first}}
+            <section class="search-units" aria-label="유닛 검색 결과">
+                <div class="search-members__head">
+                    <span class="material-symbols-outlined" aria-hidden="true">groups</span>
+                    <h2>유닛 검색 결과</h2>
+                </div>
+                <div class="search-units__list{{#hasMultipleUnits}} search-units__list--multi{{/hasMultipleUnits}}">
+            {{/-first}}
+                    <article class="search-unit{{#largeRoster}} search-unit--large{{/largeRoster}}{{#mediumRoster}} search-unit--medium{{/mediumRoster}}">
+                        <div class="search-unit__aside">
+                            <a class="search-unit__photo" href="{{href}}" tabindex="-1" aria-hidden="true">
+                                {{#hasImage}}<img src="{{image}}" {{#-first}}fetchpriority="high" {{/-first}}{{^-first}}loading="lazy" {{/-first}}width="220" height="220" decoding="async" referrerpolicy="no-referrer" alt="" data-no-placeholder="1" data-fallback-icon="groups">{{/hasImage}}
+                                {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">groups</span>{{/hasImage}}
+                            </a>
+                            <a class="search-unit__meta" href="{{href}}">
+                                <strong class="search-unit__name">{{name}}</strong>
+                                {{#abbreviation}}<span class="search-unit__abbr">{{abbreviation}}</span>{{/abbreviation}}
+                                {{#date}}<span class="search-unit__date">{{date}}</span>{{/date}}
+                                <span class="search-unit__go">유닛 보기 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
+                            </a>
+                            {{#hasLinks}}
+                            <div class="search-chips search-unit-links">
+                                {{#links}}<a href="{{href}}">{{label}}</a>{{/links}}
+                            </div>
+                            {{/hasLinks}}
+                        </div>
+                        <div class="search-unit__roster">
+                            <h3 class="search-unit__roster-title">멤버 <span>{{memberCount}}명</span></h3>
+                            <ul class="search-unit-members">
+                                {{#members}}
+                                <li><a href="{{href}}" {{#color}}style="--member-color:{{color}}"{{/color}}>
+                                    <span class="search-unit-member__avatar">
+                                        {{#hasImage}}<img src="{{image}}" width="132" height="132" decoding="async" referrerpolicy="no-referrer" alt="" data-no-placeholder="1" data-fallback-icon="person">{{/hasImage}}
+                                        {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>{{/hasImage}}
+                                    </span>
+                                    <span class="search-unit-member__name">{{name}}</span>
+                                </a></li>
+                                {{/members}}
+                            </ul>
+                        </div>
+                    </article>
+            {{#-last}}
+                </div>
+            </section>
+            {{/-last}}{{/unitResults}}
+            </div>
+            <nav class="search-tabs" aria-label="검색 결과 분류" data-search-tabs>
+                <a href="{{allHref}}" data-search-chip="all" {{#allActive}}aria-current="page"{{/allActive}}>전체</a>
+                {{#tabs}}
+                <a {{^empty}}href="{{href}}"{{/empty}}{{#empty}}aria-disabled="true"{{/empty}}
+                    data-search-chip="{{id}}" data-label="{{label}}" {{#active}}aria-current="page"{{/active}}>
+                    <span class="material-symbols-outlined" aria-hidden="true">{{icon}}</span>
+                    {{label}} <span class="search-tab-count" data-tab-count>{{#failed}}오류{{/failed}}{{^failed}}{{#deferred}}…{{/deferred}}{{^deferred}}{{countLabel}}{{/deferred}}{{/failed}}</span>
+                </a>
+                {{/tabs}}
+            </nav>
 
             {{#tabs}}
             {{>partials/search-section}}
             {{/tabs}}
 
+            <p class="search-no-results" data-empty-categories aria-live="polite">{{#emptyLabels}}{{emptyLabels}}에는 결과가 없습니다.{{/emptyLabels}}</p>
+            <p class="search-no-results" data-active-empty role="status" {{^activeEmpty}}hidden{{/activeEmpty}}>이 분류에는 결과가 없습니다.</p>
             {{^hasAnyResults}}
             <div {{#hasPending}}hidden data-search-empty {{/hasPending}}class="mt-8 rounded-2xl border border-dashed border-outline-variant/50 bg-surface-container-lowest/20 p-8 text-center">
                 <span class="material-symbols-outlined text-outline text-4xl mb-2" data-icon="search_off">search_off</span>
@@ -82,7 +139,8 @@
                 <nav class="search-chips" aria-label="주요 메뉴"><a href="/about">About 트리플에스</a><a href="/schedule">일정</a><a href="/media/official">공식 미디어</a></nav>
             </div>
             {{/hasAnyResults}}
-            {{/keyword}}
+            </div>
+            {{/hasKeyword}}
 
         </div>
     </div>

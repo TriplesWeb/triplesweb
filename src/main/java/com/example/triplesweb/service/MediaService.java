@@ -168,6 +168,11 @@ public class MediaService {
         return cachedAll();
     }
 
+    public List<MediaNavService.TabDef> searchNavigation() {
+        MediaNavService.NavState state = mediaNav == null ? null : mediaNav.state();
+        return state == null || !state.ready() ? MediaNavService.defaults() : state.tabs();
+    }
+
     private List<MediaDto> cachedAll() {
         return catalogCache.getOrLoad("all", this::loadCatalog);
     }

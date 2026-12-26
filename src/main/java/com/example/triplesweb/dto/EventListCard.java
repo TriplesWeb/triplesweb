@@ -25,12 +25,17 @@ public class EventListCard {
     private final String regionLabel;
     private final Long sectionId;
     private final List<String> searchDetails;
+    private final List<StopDate> stopDates;
+
+    public record StopDate(Long id, String date, String region, String venue) {}
 
     public EventListCard(Event event) {
         this.eventId = event.getEventId() == null ? 0L : event.getEventId();
         this.eventName = event.getEventName() == null ? "" : event.getEventName();
         this.displayEventImage = ImageUrls.orPlaceholder(event.getEventImage());
         List<EventStop> ordered = event.getOrderedStops();
+        this.stopDates = ordered.stream()
+                .map(stop -> new StopDate(stop.getStopId(), stop.getEventDate(), stop.getRegion(), stop.getVenue())).toList();
         this.eventDate = periodLabel(ordered);
         this.regionLabel = regionLabel(ordered);
         this.searchDetails = ordered.stream().flatMap(stop -> Stream.concat(

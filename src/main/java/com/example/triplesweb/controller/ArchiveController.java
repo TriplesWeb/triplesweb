@@ -578,14 +578,11 @@ public class ArchiveController {
             card.put("memberOrder", MemberPortraitOptions.earliestMemberIndex(archive.getArtistNames()));
             card.put("file", archive.getFile());
             String imagesJson = ArchiveImages.write(imageUrls, objectMapper);
-            String coverUrl = archive.getFile() == null || archive.getFile().getUrl() == null
-                    ? ""
-                    : archive.getFile().getUrl().trim();
-            String previewSource = imageUrls.contains(coverUrl) ? coverUrl : ArchiveImages.primary(imageUrls);
+            String previewSource = ArchiveCardImages.photoPreviewSource(archive, imageUrls);
             boolean gifPreview = ArchiveCardImages.isGif(previewSource);
             List<Map<String, Object>> badges = memberBadges(archive.getArtistNames(), artists, colors);
             card.put("imageUrlsJson", imagesJson == null ? "[]" : imagesJson);
-            card.put("previewUrl", gifPreview ? previewSource : ArchiveCardImages.previewUrl(previewSource));
+            card.put("previewUrl", ArchiveCardImages.cardPreviewUrl(previewSource));
             if (gifPreview) {
                 card.put("reducedMotionPreviewUrl", ArchiveCardImages.reducedMotionGifUrl(previewSource));
             }
