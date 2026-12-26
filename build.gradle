@@ -1,7 +1,7 @@
 plugins {
 	id 'java'
 	id 'war'
-	id 'org.springframework.boot' version '3.5.0'
+	id 'org.springframework.boot' version '3.5.16'
 	id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -17,6 +17,10 @@ java {
 repositories {
 	mavenCentral()
 }
+
+// Spring Boot 3.5.16의 기본 BOM 이후에 나온 보안 수정 버전을 적용한다.
+ext['tomcat.version'] = '10.1.63'
+ext['jackson-bom.version'] = '2.21.10'
 
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
@@ -38,17 +42,11 @@ dependencies {
 	compileOnly 'org.projectlombok:lombok:1.18.30'
 	annotationProcessor 'org.projectlombok:lombok:1.18.30'
 	implementation 'com.google.code.gson:gson:2.10.1'
-	implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.15.2'
+	implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
 	implementation 'net.coobird:thumbnailator:0.4.19'
-	implementation 'org.hibernate.validator:hibernate-validator:9.1.5.Final'
+	implementation 'org.hibernate.validator:hibernate-validator'
 	implementation 'org.mariadb.jdbc:mariadb-java-client:3.5.11'
-	implementation 'org.springframework.boot:spring-boot-starter-mustache'
 
-}
-dependencyManagement {
-	imports {
-		mavenBom "org.springframework.boot:spring-boot-dependencies:3.5.0"
-	}
 }
 war {
 	archiveFileName = 'triples.war'
@@ -63,6 +61,23 @@ tasks.named('bootWar') {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	systemProperty 'app.dotenv.enabled', 'false'
+	def testOptions = [
+		'MEDIA_LAYOUT_FIXTURE_DIR', 'MEDIA_CAST_FIXTURE_DIR', 'MEDIA_CLASSIFY_SNAPSHOT',
+		'MEDIA_NAV_DELETE_SNAPSHOT', 'OBJEKT_LIVE_TEST'
+	]
+	// .env.example, docker-compose.yml, application*.properties의 앱 설정을 격리한다.
+	def appPrefixes = [
+		'ABSTRACT_', 'ALCHEMY_', 'APP_', 'CHEMISTRY_', 'COSMO_', 'FILE_', 'FLYWAY_',
+		'LOGGING_', 'MANAGEMENT_', 'MARIADB_', 'MEDIA_', 'MYSQL_', 'OBJEKT_', 'SERVER_',
+		'SPRING_', 'UPLOAD_', 'WARMUP_', 'YOUTUBE_'
+	]
+	// 운영 변수가 없는 환경에서도 회귀 테스트가 필터의 동작을 검사한다.
+	environment 'UPLOAD_GRADLE_ENV_PROBE', '1'
+	setEnvironment(environment.findAll { name, value ->
+		def key = name.toUpperCase(Locale.ROOT)
+		testOptions.contains(key) || (key != 'IMAGE' && !appPrefixes.any { key.startsWith(it) })
+	})
 	// 소스를 정규식으로 읽는 보호 테스트가 긴 SQL 문자열에서 기본 스택(1MB)을 넘길 수 있다.
 	jvmArgs '-Xss4m'
 	// 스프링 테스트 환경이 한 프로세스에 쌓여 기본 힙(512MB)이 모자라면 남은 테스트를 돌리지 못하고 끝난다.

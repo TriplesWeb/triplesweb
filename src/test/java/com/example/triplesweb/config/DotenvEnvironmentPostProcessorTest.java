@@ -24,7 +24,7 @@ class DotenvEnvironmentPostProcessorTest {
         Files.writeString(dotenv, content);
         StandardEnvironment environment = isolatedEnvironment(external);
         environment.getPropertySources().addFirst(new MapPropertySource("testOptions",
-                Map.of("app.dotenv.path", dotenv.toString())));
+                Map.of("app.dotenv.path", dotenv.toString(), "app.dotenv.enabled", true)));
         return environment;
     }
 
@@ -54,7 +54,7 @@ class DotenvEnvironmentPostProcessorTest {
         application.setWebApplicationType(WebApplicationType.NONE);
         application.setDefaultProperties(Map.of("app.dotenv.path", file.toString(),
                 "spring.main.banner-mode", "off"));
-        try (var context = application.run()) {
+        try (var context = application.run("--app.dotenv.enabled=true")) {
             assertThat(context.getEnvironment().getProperty("spring.datasource.url"))
                     .isEqualTo("jdbc:mariadb://127.0.0.1:13306/ide_probe?useSSL=false");
             assertThat(context.getEnvironment().getProperty("spring.datasource.password"))
@@ -116,6 +116,8 @@ class DotenvEnvironmentPostProcessorTest {
         System.setProperty("user.dir", out.toString());
         try {
             var env = isolatedEnvironment(Map.of("APP_DOTENV_PATH", filename));
+            env.getPropertySources().addFirst(new MapPropertySource("testOptions",
+                    Map.of("app.dotenv.enabled", true)));
             new DotenvEnvironmentPostProcessor().postProcessEnvironment(env, new SpringApplication());
             assertThat(env.getProperty("spring.datasource.url"))
                     .isEqualTo("jdbc:mariadb://10.1.2.3:3306/triples?useSSL=false");
@@ -141,17 +143,28 @@ class DotenvEnvironmentPostProcessorTest {
         application.setDefaultProperties(Map.of("app.dotenv.path", file.toString(),
                 "spring.main.banner-mode", "off",
                 "spring.devtools.restart.enabled", "false"));
-        try (var context = application.run()) {
+        try (var context = application.run("--app.dotenv.enabled=true")) {
             assertThat(context.getEnvironment().getProperty("spring.session.store-type")).isEqualTo("memory");
             assertThat(context.getEnvironment().getProperty("warmup.enabled")).isEqualTo("false");
         }
     }
 
     @Test
+    void gradleTestDisablesDotenvEvenWhenTheFileExists() throws Exception {
+        Path file = directory.resolve(".env");
+        Files.writeString(file, "APP_DOTENV_PROBE=loaded");
+        var env = isolatedEnvironment(Map.of());
+        env.getPropertySources().addFirst(new MapPropertySource("testOptions",
+                Map.of("app.dotenv.path", file.toString())));
+        new DotenvEnvironmentPostProcessor().postProcessEnvironment(env, new SpringApplication());
+        assertThat(env.getPropertySources().contains("projectDotenv")).isFalse();
+    }
+
+    @Test
     void missingDotenvDoesNotChangeServerSettingsOrProfiles() {
         var env = new StandardEnvironment();
         env.getPropertySources().addFirst(new MapPropertySource("testOptions",
-                Map.of("app.dotenv.path", directory.resolve("missing").toString())));
+                Map.of("app.dotenv.path", directory.resolve("missing").toString(), "app.dotenv.enabled", true)));
         new DotenvEnvironmentPostProcessor().postProcessEnvironment(env, new SpringApplication());
         assertThat(env.getPropertySources().contains("projectDotenv")).isFalse();
         assertThat(env.getPropertySources().contains("projectDotenvDefaults")).isFalse();
