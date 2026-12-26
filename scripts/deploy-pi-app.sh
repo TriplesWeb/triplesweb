@@ -15,8 +15,17 @@ COMPOSE=(docker compose -f docker-compose.yml)
 source "$(dirname "${BASH_SOURCE[0]}")/deploy-pi-image-retention.sh"
 
 log() { printf '[deploy] %s\n' "$*" >&2; }
+warn() { printf '::warning::[deploy] %s\n' "$*"; }
 fail() { log "ERROR: $*"; exit 1; }
 running_image() { docker inspect -f '{{.Config.Image}}' "$1"; }
+
+warn_if_alchemy_key_missing() {
+  local container="$1"
+  if ! docker inspect -f '{{range .Config.Env}}{{if eq (index (split . "=") 0) "ALCHEMY_API_KEY"}}{{println .}}{{end}}{{end}}' "$container" 2>/dev/null |
+    python3 -c 'import sys; vals = [line.rstrip("\r\n").split("=", 1)[1].strip() for line in sys.stdin if line.startswith("ALCHEMY_API_KEY=")]; sys.exit(0 if vals and vals[-1] else 1)'; then
+    warn "ALCHEMY_API_KEY is empty in the app container; new Objekt mints will queue until configured."
+  fi
+}
 
 production_flags_enabled() {
   local flags
@@ -61,16 +70,147 @@ pull_image() {
   fail "Image pull failed. The running app was left in place."
 }
 
-record_success() {
-  local staged_env staged_tree
-  staged_env="$(mktemp .env.deploy.XXXXXX)"
-  cp -p .env "$staged_env"
-  if grep -q '^IMAGE=' "$staged_env"; then
-    sed -i "s|^IMAGE=.*|IMAGE=$IMAGE|" "$staged_env"
-  else
-    printf '\nIMAGE=%s\n' "$IMAGE" >> "$staged_env"
+RUNTIME_ENV_KEYS=(
+  IMAGE
+  OBJEKT_MINT_CHAIN_ENABLED
+  OBJEKT_MINT_CHAIN_ID
+  OBJEKT_MINT_RPC_URL
+  OBJEKT_MINT_CONTRACT
+  OBJEKT_MINT_START_BLOCK
+  OBJEKT_MINT_AUDIT_ENABLED
+  OBJEKT_TRANSFERS_BASE_ENABLED
+  OBJEKT_TRANSFERS_BASE_RPC_URL
+  OBJEKT_TRANSFERS_BASE_START_BLOCK
+  FLYWAY_ENABLED
+)
+
+stage_runtime_env() {
+  local source_env="$1" staged_env="$2"
+  python3 - "$source_env" "$staged_env" "${RUNTIME_ENV_KEYS[@]}" <<'PY'
+import os
+from pathlib import Path
+import re
+import sys
+
+source = Path(sys.argv[1])
+staged = Path(sys.argv[2])
+keys = sys.argv[3:]
+allowed = re.compile(rb"^[A-Za-z0-9:/._-]+$")
+
+def split_lines(data):
+    if not data:
+        return []
+    parts = data.split(b"\n")
+    lines = [part + b"\n" for part in parts[:-1]]
+    if parts[-1]:
+        lines.append(parts[-1])
+    return lines
+
+original = source.read_bytes()
+if not original.strip():
+    print("::warning::[deploy] Skipping .env update because .env is empty")
+    sys.exit(1)
+
+settings = {}
+for key in keys:
+    if key not in os.environ:
+        continue
+    value = os.fsencode(os.environ[key])
+    if not value:
+        continue
+    if not allowed.fullmatch(value):
+        print(f"::warning::[deploy] Skipping .env persistence for {key}: unsupported characters in value")
+        continue
+    settings[key.encode()] = value
+
+if not settings:
+    sys.exit(1)
+
+first_lf = original.find(b"\n")
+newline = b"\r\n" if first_lf > 0 and original[first_lf - 1:first_lf] == b"\r" else b"\n"
+prefixes = tuple(k + b"=" for k in settings)
+kept = [line for line in split_lines(original) if not line.startswith(prefixes)]
+if kept and not kept[-1].endswith(b"\n"):
+    kept[-1] = kept[-1] + newline
+updated = b"".join(kept) + b"".join(k + b"=" + v + newline for k, v in settings.items())
+staged.write_bytes(updated)
+PY
+}
+
+verify_staged_env() {
+  local source_env="$1" staged_env="$2"
+  python3 - "$source_env" "$staged_env" "${RUNTIME_ENV_KEYS[@]}" <<'PY'
+import os
+from pathlib import Path
+import re
+import sys
+
+source = Path(sys.argv[1])
+staged = Path(sys.argv[2])
+keys = sys.argv[3:]
+allowed = re.compile(rb"^[A-Za-z0-9:/._-]+$")
+
+def split_lines(data):
+    if not data:
+        return []
+    parts = data.split(b"\n")
+    lines = [part + b"\n" for part in parts[:-1]]
+    if parts[-1]:
+        lines.append(parts[-1])
+    return lines
+
+original = source.read_bytes()
+updated = staged.read_bytes()
+if not original.strip() or not updated.strip():
+    sys.exit(1)
+
+active_keys = [
+    key.encode()
+    for key in keys
+    if key in os.environ and os.environ[key] and allowed.fullmatch(os.fsencode(os.environ[key]))
+]
+if not active_keys:
+    sys.exit(1)
+
+first_lf = original.find(b"\n")
+newline = b"\r\n" if first_lf > 0 and original[first_lf - 1:first_lf] == b"\r" else b"\n"
+prefixes = tuple(k + b"=" for k in active_keys)
+expected_kept = [line for line in split_lines(original) if not line.startswith(prefixes)]
+if expected_kept and not expected_kept[-1].endswith(b"\n"):
+    expected_kept[-1] = expected_kept[-1] + newline
+actual_kept = [line for line in split_lines(updated) if not line.startswith(prefixes)]
+sys.exit(0 if actual_kept == expected_kept else 1)
+PY
+}
+
+persist_runtime_env() {
+  local staged_env
+  if [[ ! -s .env ]]; then
+    warn "Skipping .env update because .env is empty"
+    return 0
   fi
+  staged_env="$(mktemp .env.deploy.XXXXXX)"
+  if ! cp -p .env "$staged_env" || ! chmod u+w "$staged_env"; then
+    rm -f "$staged_env"
+    warn "Skipping .env update because a temporary copy could not be prepared"
+    return 0
+  fi
+  if ! stage_runtime_env .env "$staged_env"; then
+    rm -f "$staged_env"
+    return 0
+  fi
+  if ! verify_staged_env .env "$staged_env"; then
+    rm -f "$staged_env"
+    warn "Skipping .env update because non-target lines changed unexpectedly"
+    return 0
+  fi
+  chmod --reference=.env "$staged_env"
   mv -f "$staged_env" .env
+}
+
+record_success() {
+  local staged_tree
+  persist_runtime_env
   staged_tree="$(mktemp "${MIGRATION_FILE}.XXXXXX")"
   printf '%s\n' "$MIGRATIONS_TREE" > "$staged_tree"
   mv -f "$staged_tree" "$MIGRATION_FILE"
@@ -124,6 +264,7 @@ run_deploy() {
     [[ "$(running_image "$candidate")" == "$IMAGE" ]] &&
     production_flags_enabled "$candidate" && wait_until_healthy; then
     record_success
+    warn_if_alchemy_key_missing "$candidate"
     log "Deployment healthy after $((SECONDS - start))s"
     cleanup_after_deploy "$previous_image"
     return

@@ -4,11 +4,11 @@ import com.example.triplesweb.service.GravityService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
-/** Read-only Gravity proxy. Account credentials never leave the server. */
+/** Read-only Gravity archive. */
 @RestController
 // TODO: 다음 PR에서 이전 API 주소 매핑을 제거한다.
 @RequestMapping({"/api/cosmo/gravity", "/api/gravity"})
@@ -18,9 +18,6 @@ public class GravityApiController {
 
     @GetMapping
     public Object list(@RequestParam(name = "artistId", defaultValue = "tripleS") String artist) {
-        if (!java.util.Set.of("tripleS", "artms", "idntt").contains(artist)) {
-            throw new IllegalArgumentException("Invalid artist");
-        }
         return service.fetchGravityList(artist);
     }
 
@@ -42,10 +39,10 @@ public class GravityApiController {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> error(Exception error) {
-        HttpStatus status = error instanceof IllegalArgumentException ? HttpStatus.BAD_REQUEST
+        var status = error instanceof ResponseStatusException response ? response.getStatusCode()
+                : error instanceof IllegalArgumentException ? HttpStatus.BAD_REQUEST
                 : error instanceof IllegalStateException ? HttpStatus.SERVICE_UNAVAILABLE
-                : error instanceof RestClientResponseException response && response.getStatusCode().value() == 404
-                ? HttpStatus.NOT_FOUND : HttpStatus.BAD_GATEWAY;
+                : HttpStatus.INTERNAL_SERVER_ERROR;
         return ResponseEntity.status(status).body(Map.of("message", GravityService.describeApiError(error)));
     }
 }

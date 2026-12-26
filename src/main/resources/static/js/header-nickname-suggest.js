@@ -95,7 +95,7 @@
   function schedule() {
     cancel();
     const query = input.value.trim();
-    if (query.length < 3 || query.length > 40 || panel.hidden) return;
+    if (query.length < 3 || query.length > 40 || /^0x/i.test(query) || panel.hidden) return;
     const current = generation;
     timer = setTimeout(() => refresh(query, current), 180);
   }

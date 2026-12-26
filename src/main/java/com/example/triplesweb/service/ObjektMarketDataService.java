@@ -27,7 +27,8 @@ public class ObjektMarketDataService {
     private boolean chainMints;
     private final RestClient index;
     private final ObjektIndexClient historyIndex;
-    private final RestClient cosmo;
+    private final CosmoPublicApi cosmo;
+    private final ObjektMetadataService metadata;
     private final RestClient rpc;
     private final String contract;
     private final ObjektSerialSupplyService serialSupply;
@@ -43,7 +44,7 @@ public class ObjektMarketDataService {
     @Autowired
     public ObjektMarketDataService(
             @Value("${objekt.api.base-url:https://objekt.top/api/v1}") String indexUrl,
-            @Value("${cosmo.api.base-url:https://api.cosmo.fans}") String cosmoUrl,
+            CosmoPublicApi cosmo, ObjektMetadataService metadata,
             @Value("${objekt.mints.rpc-url:https://base-rpc.publicnode.com}") String rpcUrl,
             @Value("${objekt.mints.contract:0xfff1b07ea8439d571c35dd36e942c66e3f63f56c}") String contract,
             ObjektIndexClient historyIndex, ObjektSerialSupplyService serialSupply, ObjektLiveSettings live,
@@ -52,7 +53,8 @@ public class ObjektMarketDataService {
                 .connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
         this.index = GzipRestClients.create(indexUrl, Duration.ofSeconds(2), Duration.ofSeconds(5));
-        this.cosmo = RestClient.builder().baseUrl(cosmoUrl).requestFactory(factory).build();
+        this.cosmo = cosmo;
+        this.metadata = metadata;
         this.rpc = RestClient.builder().baseUrl(rpcUrl).requestFactory(factory).build();
         this.contract = contract;
         this.historyIndex = historyIndex;
@@ -67,8 +69,16 @@ public class ObjektMarketDataService {
 
     ObjektMarketDataService(String indexUrl, String cosmoUrl, String rpcUrl, String contract,
             boolean legacyIndexEnabled) {
-        this(indexUrl, cosmoUrl, rpcUrl, contract, new ObjektIndexClient(indexUrl),
+        this(indexUrl, new CosmoPublicApi(new com.fasterxml.jackson.databind.ObjectMapper(), cosmoUrl, true, 0),
+                rpcUrl, contract, new ObjektIndexClient(indexUrl),
                 new ObjektSerialSupplyService(indexUrl), null, legacyIndexEnabled);
+    }
+
+    ObjektMarketDataService(String indexUrl, CosmoPublicApi cosmo, String rpcUrl, String contract,
+                           ObjektIndexClient index, ObjektSerialSupplyService serialSupply,
+                           ObjektLiveSettings live, boolean legacyIndexEnabled) {
+        this(indexUrl, cosmo, new ObjektMetadataService(cosmo, new com.fasterxml.jackson.databind.ObjectMapper(),
+                "", "", contract), rpcUrl, contract, index, serialSupply, live, legacyIndexEnabled);
     }
 
     @Autowired(required = false)
@@ -198,9 +208,35 @@ public class ObjektMarketDataService {
         return serialSupply.view(String.valueOf(item.getOrDefault("slug","")),offset,limit);
     }
 
+    boolean alchemyEnabled() {
+        return metadata.alchemyEnabled();
+    }
+
+    Map<String, JsonNode> fetchTokenMetadataBatch(List<String> tokens) {
+        return metadata.fetchCollectedBatch(tokens);
+    }
+
+    Map<String, JsonNode> fetchTokenMetadataBatch(List<String> tokens, Duration budget) {
+        return metadata.fetchCollectedBatch(tokens, budget);
+    }
+
+    JsonNode cachedTokenMetadata(String token) {
+        return metadata.cached(token);
+    }
+
+    void discardTokenMetadata(String token) {
+        metadata.discard(token);
+    }
+
     JsonNode fetchTokenMetadata(String token) {
-        JsonNode metadata = cosmo.get().uri("/bff/v3/objekts/nft-metadata/{id}", token)
-                .retrieve().body(JsonNode.class);
+        return requireMetadata(this.metadata.fetch(token));
+    }
+
+    JsonNode fetchCollectedTokenMetadata(String token) {
+        return requireMetadata(this.metadata.fetchCollected(token));
+    }
+
+    private static JsonNode requireMetadata(JsonNode metadata) {
         if (metadata == null) throw new IllegalStateException("메타데이터가 없습니다.");
         return metadata;
     }
@@ -226,15 +262,17 @@ public class ObjektMarketDataService {
         }
         if (!token.matches("[0-9]{1,78}")) throw new IllegalStateException("잘못된 토큰 응답입니다.");
 
-        // COSMO metadata names now contain token ID, not collection serial. Never infer one from the other.
-        JsonNode metadata = fetchTokenMetadata(token);
-        Map<String, String> traits = new LinkedHashMap<>();
-        for (JsonNode trait : metadata.path("attributes")) {
-            traits.put(trait.path("trait_type").asText(), trait.path("value").asText());
-        }
-        for (var pair : Map.of("Member", "member", "Season", "season", "Collection", "collectionNo").entrySet()) {
-            if (!String.valueOf(collection.get(pair.getValue())).equalsIgnoreCase(traits.getOrDefault(pair.getKey(), "")))
-                throw new IllegalStateException("컬렉션과 토큰의 메타데이터가 일치하지 않습니다.");
+        if (indexed != null) {
+            // COSMO metadata names now contain token ID, not collection serial. Never infer one from the other.
+            JsonNode metadata = fetchTokenMetadata(token);
+            Map<String, String> traits = new LinkedHashMap<>();
+            for (JsonNode trait : metadata.path("attributes")) {
+                traits.put(trait.path("trait_type").asText(), trait.path("value").asText());
+            }
+            for (var pair : Map.of("Member", "member", "Season", "season", "Collection", "collectionNo").entrySet()) {
+                if (!String.valueOf(collection.get(pair.getValue())).equalsIgnoreCase(traits.getOrDefault(pair.getKey(), "")))
+                    throw new IllegalStateException("컬렉션과 토큰의 메타데이터가 일치하지 않습니다.");
+            }
         }
         String hex = new BigInteger(token).toString(16);
         if (hex.length() > 64) throw new IllegalStateException("잘못된 토큰 번호입니다.");
@@ -242,7 +280,7 @@ public class ObjektMarketDataService {
                 "params", List.of(Map.of("to", contract, "data", "0x6352211e" + "0".repeat(64 - hex.length()) + hex), "latest")))
                 .retrieve().body(JsonNode.class);
         String result = chain == null ? "" : chain.path("result").asText();
-        if (chain.has("error") || !result.matches("0x0{24}[0-9a-fA-F]{40}"))
+        if (chain == null || chain.has("error") || !result.matches("0x0{24}[0-9a-fA-F]{40}"))
             throw new IllegalStateException("Base 소유자 검증에 실패했습니다.");
         String address = "0x" + result.substring(26).toLowerCase(java.util.Locale.ROOT);
         if (address.equals("0x" + "0".repeat(40))) return Map.of("status", "burned");
@@ -351,7 +389,15 @@ public class ObjektMarketDataService {
         NicknameCache cached = nicknames.get(address);
         if (cached != null) return cached.nickname;
         if (tokenHistory != null) {
-            tokenHistory.findCachedNickname(address).ifPresent(name -> candidates.add(0, name));
+            try {
+                var known = tokenHistory.findCachedNickname(address);
+                if (known.isPresent() && (cosmo == null || !cosmo.enabled() || tokenHistory.findFreshNickname(address).isPresent())) {
+                    return known.get();
+                }
+                known.ifPresent(candidates::add);
+            } catch (RuntimeException ignored) {
+                // DB 오류나 닉네임 조회 실패가 Base에서 확인한 소유자 조회를 실패시키지 않는다.
+            }
         } else if (legacyIndexEnabled) {
             // 운영 검증 후 삭제 예정: 레거시 objekt.top 프로필 조회 격리
             try {
@@ -364,8 +410,7 @@ public class ObjektMarketDataService {
         }
         for (String candidate : candidates.stream().filter(s -> !s.isBlank()).distinct().limit(3).toList()) {
             try {
-                JsonNode account = cosmo.get().uri("/bff/v3/users/by-nickname/{nickname}", candidate)
-                        .retrieve().body(JsonNode.class);
+                JsonNode account = cosmo.userByNickname(candidate);
                 if (account != null && address.equalsIgnoreCase(account.path("address").asText())) {
                     String nickname = account.path("nickname").asText(candidate);
                     nicknames.put(address, new NicknameCache(nickname, now + 300));

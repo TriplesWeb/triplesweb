@@ -40,6 +40,7 @@ class ObjektFeaturesTest {
     @Autowired MockMvc mvc;
     @MockitoBean ObjektService catalog;
     @MockitoBean ObjektDownloadService downloads;
+    @MockitoBean ObjektBackImageFiles backImageFiles;
     @MockitoBean ArtistSnapshotService artists;
     @MockitoBean ObjektMarketDataService market;
     @MockitoBean ObjektLiveSettings live;
@@ -364,6 +365,10 @@ class ObjektFeaturesTest {
         mvc.perform(get("/cosmo/objekts/kaede/download/other")).andExpect(status().isNotFound());
         mvc.perform(get("/cosmo/objekts/missing/download/front")).andExpect(status().isNotFound());
         verifyNoMoreInteractions(downloads);
+        when(catalog.findByKey("uploaded")).thenReturn(Map.of(
+                "collectionId", "Sample SeoYeon 001Z", "backImage", "/uploads/images/objekt-back/card.png"));
+        mvc.perform(get("/cosmo/objekts/uploaded/download/back")).andExpect(status().isOk());
+        verify(backImageFiles).download(eq("/uploads/images/objekt-back/card.png"), eq("Sample SeoYeon 001Z"), any());
     }
 
     @Test void realIndexSlugResolvesShortPublicAliasAndPreservesUpstreamAlias() throws Exception {
@@ -594,6 +599,8 @@ class ObjektFeaturesTest {
         stubCatalog(List.of(item));
         when(market.withMintCounts(anyList())).thenAnswer(call -> call.getArgument(0));
         var result = mvc.perform(get("/cosmo/objekts")).andExpect(status().isOk()).andReturn();
+        org.assertj.core.api.Assertions.assertThat(result.getResponse().getContentAsString())
+                .contains("href=\"/cosmo/objekts/incomplete\"", "data-admin-only", "hidden");
         java.nio.file.Files.writeString(java.nio.file.Path.of("build/objekt-modal-preview.html"), result.getResponse().getContentAsString());
         mvc.perform(get("/cosmo/objekts/hayeoncc367z").accept(MediaType.TEXT_HTML))
             .andExpect(redirectedUrl("/cosmo/objekts?objekt=hayeoncc367z"));

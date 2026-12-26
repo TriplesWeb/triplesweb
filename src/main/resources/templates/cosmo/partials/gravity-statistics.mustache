@@ -1,0 +1,87 @@
+<nav class="ga-panel ga-year" aria-label="통계 연도 선택">
+    <a class="ga-year-link{{#allYears}} is-active{{/allYears}}" href="/cosmo/gravity?view=stats"{{#allYears}} aria-current="page"{{/allYears}}>전체</a>
+    {{#statsYears}}<a class="ga-year-link{{#selected}} is-active{{/selected}}" href="/cosmo/gravity?view=stats&amp;year={{value}}"{{#selected}} aria-current="page"{{/selected}}>{{value}}</a>{{/statsYears}}
+</nav>
+<dl class="ga-metrics ga-metrics--summary">
+    <div><dt>그래비티 수</dt><dd>{{summaryCount}}건</dd></div>
+    <div><dt>총 사용 COMO</dt><dd>{{summaryTotal}}</dd></div>
+    <div><dt>그래비티당 평균 COMO</dt><dd>{{summaryAverage}}</dd></div>
+    <div><dt>가장 많이 쓴 그래비티</dt><dd>{{#peak}}<a href="/cosmo/gravity/{{id}}">{{title}}</a><span>{{value}} COMO</span>{{/peak}}{{^peak}}자료 없음{{/peak}}</dd></div>
+</dl>
+<section class="ga-panel ga-section">
+    <h2>{{periodTitle}}</h2>
+    <ul class="ga-legend"><li><i class="ga-grand"></i>그랜드 그래비티</li><li><i class="ga-event"></i>이벤트 그래비티</li></ul>
+    <div class="ga-chart">
+        <div class="ga-chart-yaxis" aria-hidden="true">
+            {{#periodTicks}}<span>{{.}}</span>{{/periodTicks}}
+        </div>
+        <div class="ga-chart-body">
+            <div class="ga-gridlines" aria-hidden="true">
+                {{#periodTicks}}<span></span>{{/periodTicks}}
+            </div>
+            <div class="ga-columns{{#monthly}} ga-columns--months{{/monthly}}">
+                {{#periods}}
+                <div class="ga-column">
+                    <div class="ga-column-plot" role="img" tabindex="0" data-tip="{{label}} · 그랜드 {{grand}} · 이벤트 {{event}} · 총 {{total}} COMO" aria-label="{{label}} 그랜드 {{grand}}, 이벤트 {{event}}, 총 {{total}} COMO">
+                        <div class="ga-stack{{#hasGrand}}{{#hasEvent}} ga-stack--split{{/hasEvent}}{{/hasGrand}}" style="--height:{{height}}%;--grand-share:{{grandShare}}%">
+                            {{#hasEvent}}<span class="ga-event"></span>{{/hasEvent}}{{#hasGrand}}<span class="ga-grand"></span>{{/hasGrand}}
+                        </div>
+                    </div>
+                    <span>{{label}}</span>
+                </div>
+                {{/periods}}
+            </div>
+        </div>
+    </div>
+    <details>
+        <summary>시기별 사용량 표</summary>
+        <table class="ga-table">
+            <thead><tr><th scope="col">시기</th><th scope="col">그랜드</th><th scope="col">이벤트</th><th scope="col">총 COMO</th></tr></thead>
+            <tbody>{{#periods}}<tr><th scope="row">{{label}}</th><td>{{grand}}</td><td>{{event}}</td><td>{{total}}</td></tr>{{/periods}}</tbody>
+        </table>
+    </details>
+</section>
+<div class="ga-stats-grid">
+    <section class="ga-panel ga-section">
+        <h2>멤버별 순위</h2>
+        <p class="ga-muted">단독 이름으로 나온 멤버를 집계합니다. 조합 투표의 COMO는 자리별로 합산하고 후보 횟수는 투표당 한 번 셉니다.</p>
+        {{#hasMembers}}
+        <div class="ga-sort" role="group" aria-label="멤버 순위 정렬" hidden>
+            <button type="button" data-metric="como" aria-pressed="true">COMO</button>
+            <button type="button" data-metric="wins" aria-pressed="false">1위 횟수</button>
+            <button type="button" data-metric="appearances" aria-pressed="false">후보 횟수</button>
+        </div>
+        <ol class="ga-ranks" id="gaMembers">
+            {{#members}}{{>cosmo/partials/gravity-candidate}}{{/members}}
+        </ol>
+        {{/hasMembers}}{{^hasMembers}}<p>해당 연도에 멤버 후보가 없습니다.</p>{{/hasMembers}}
+    </section>
+    <div class="ga-stats-side">
+        <section class="ga-panel ga-section">
+            <h2>곡·콘셉트·커플 후보 TOP 10</h2>
+            <p class="ga-muted">두 번 이상 나온 후보만</p>
+            <ol class="ga-ranks">{{#concepts}}{{>cosmo/partials/gravity-candidate}}{{/concepts}}</ol>
+            {{^hasConcepts}}<p>두 번 이상 나온 후보가 없습니다.</p>{{/hasConcepts}}
+        </section>
+        <section class="ga-panel ga-section">
+            <h2>COMO를 가장 많이 쓴 그래비티 TOP 10</h2>
+            <ol class="ga-ranks">
+                {{#highest}}
+                <li>
+                    <div class="ga-rank-line"><a href="/cosmo/gravity/{{id}}">{{title}}</a><strong>{{value}} COMO</strong></div>
+                    <div class="ga-bar" aria-hidden="true" data-tip="{{title}} · {{value}} COMO"><span style="width:{{width}}%"></span></div>
+                </li>
+                {{/highest}}
+            </ol>
+            {{^hasHighest}}<p>COMO 사용 기록이 없습니다.</p>{{/hasHighest}}
+        </section>
+        <section class="ga-panel ga-section">
+            <h2>접전 TOP 5</h2>
+            <p class="ga-muted">공개된 후보 COMO 합 기준</p>
+            <ol class="ga-close">
+                {{#closest}}<li><a href="/cosmo/gravity/{{id}}">{{title}}</a><p>1위 {{first}} · 2위 {{second}}</p><strong>{{points}}%p · {{difference}} COMO 차이</strong></li>{{/closest}}
+            </ol>
+            {{^hasClosest}}<p>득표 차이를 계산할 수 있는 투표가 없습니다.</p>{{/hasClosest}}
+        </section>
+    </div>
+</div>

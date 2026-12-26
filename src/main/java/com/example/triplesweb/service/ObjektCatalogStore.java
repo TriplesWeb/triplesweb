@@ -25,10 +25,10 @@ public class ObjektCatalogStore {
     }
 
     @Transactional
-    public int fillMissingChainBackImages(List<ObjektCatalog> rows) {
+    public int fillMissingBackImagesFromCatalog(List<ObjektCatalog> rows) {
         int updated = 0;
         for (ObjektCatalog row : rows) {
-            updated += repository.fillMissingChainBackImage(row.getCollectionId(), row.getBackImage());
+            updated += repository.fillMissingBackImageByCollectionId(row.getCollectionId(), row.getBackImage());
         }
         return updated;
     }

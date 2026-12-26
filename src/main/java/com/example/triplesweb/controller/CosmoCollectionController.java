@@ -1,5 +1,6 @@
 package com.example.triplesweb.controller;
 
+import com.example.triplesweb.service.CosmoPublicApi;
 import com.example.triplesweb.service.ArtistSnapshotService;
 import com.example.triplesweb.service.CosmoCollectionService;
 import com.example.triplesweb.util.MemberPortraitOptions;
@@ -114,6 +115,8 @@ public class CosmoCollectionController {
             model.addAttribute("collectionError", ex.getMessage());
         } catch (IllegalArgumentException ex) {
             model.addAttribute("collectionError", ex.getMessage());
+        } catch (CosmoPublicApi.Unavailable ex) {
+            model.addAttribute("collectionError", ex.getMessage());
         } catch (RuntimeException ex) {
             model.addAttribute("collectionError", "소유 오브젝트를 바로 불러오지 못했습니다. 잠시 후 다시 검색해 주세요.");
         }
@@ -157,6 +160,9 @@ public class CosmoCollectionController {
             return ResponseEntity.ok(body);
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of(
+                    "error", ex.getMessage(), "items", List.of(), "hasMore", false));
+        } catch (CosmoPublicApi.Unavailable ex) {
+            return ResponseEntity.status(503).body(Map.of(
                     "error", ex.getMessage(), "items", List.of(), "hasMore", false));
         } catch (RuntimeException ex) {
             return ResponseEntity.status(503).body(Map.of(

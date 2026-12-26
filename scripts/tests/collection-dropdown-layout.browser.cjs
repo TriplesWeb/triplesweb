@@ -456,7 +456,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     const nicknameInput = page.locator('#collection-nickname-input');
     await nicknameInput.fill('ott');
     await page.locator('#collection-nickname-suggest [role="option"]').first().waitFor();
-    await page.waitForURL('**/cosmo/profiles/ott/collection');
+    assert.equal(new URL(page.url()).pathname, '/cosmo/profiles/suggest-front');
     await assertCollectionColumns(5);
     assert.equal(await page.locator('#collection-nickname-suggest mark').first().textContent(), 'Ott');
     await nicknameInput.press('ArrowDown');
@@ -502,7 +502,7 @@ document.getElementById('season-toggle').addEventListener('click', () => {
 
     await nicknameInput.fill('ottv');
     await page.getByRole('option', { name: 'Ottvi' }).waitFor();
-    await page.locator('#cover-profile').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#cover-profile h1').textContent(), 'Otto');
     assert.equal(await page.locator('#collection-results .gv-notice').count(), 0);
     assert.equal(new URL(page.url()).pathname, '/cosmo/profiles/Otto/collection');
     await nicknameInput.fill('Otto');
@@ -517,6 +517,17 @@ document.getElementById('season-toggle').addEventListener('click', () => {
     await page.locator('#collection-results .gv-notice').waitFor();
 
     await page.setViewportSize({ width: 360, height: 800 });
+    const wallet = '0x1234' + '0'.repeat(32) + 'abcd';
+    const walletSuggests = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/suggest') && url.searchParams.get('q') === wallet) walletSuggests.push(url.href);
+    });
+    await nicknameInput.fill(wallet);
+    await nicknameInput.press('ArrowDown');
+    await nicknameInput.press('Enter');
+    await page.waitForURL('**/cosmo/profiles/' + wallet + '/collection');
+    assert.deepEqual(walletSuggests, []);
     await nicknameInput.fill('xyz');
     await page.locator('#collection-nickname-dd').getByText('일치하는 연관 닉네임이 없습니다.').waitFor();
     await nicknameInput.press('Escape');

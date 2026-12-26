@@ -1,0 +1,48 @@
+<article class="fill-group" data-group="{{anchor}}">
+    <header class="fill-group-head">
+        <div>
+            <h2>{{season}} {{number}}</h2>
+            <p>{{cardClass}} · {{issuedLabel}}</p>
+        </div>
+        <strong>{{count}}장</strong>
+    </header>
+    <div class="fill-group-body">
+        {{#needsDescription}}
+        <form data-description class="fill-section">
+            <h3>설명</h3>
+            <label for="fill-description-{{anchor}}">설명이 빈 카드 {{descriptionCount}}장</label>
+            <textarea id="fill-description-{{anchor}}" rows="4" maxlength="10000" required></textarea>
+            {{#descriptionCards}}<input type="hidden" name="keys" value="{{id}}">{{/descriptionCards}}
+            <button class="site-btn site-btn-primary">설명 저장</button>
+        </form>
+        {{/needsDescription}}
+        {{#needsBack}}
+        <section class="fill-section" data-backs>
+            <div class="fill-actions fill-back-heading">
+                <h3>뒷면 {{backCount}}장</h3>
+                <button type="button" class="site-btn site-btn-secondary" data-apply-group hidden>이 묶음에 적용</button>
+            </div>
+            <ul class="fill-cards">
+                {{#backCards}}
+                <li data-card="{{id}}" data-member="{{member}}" data-english="{{english}}" data-member-slug="{{memberSlug}}" data-slug="{{slug}}">
+                    <div class="fill-card-images">
+                        {{#front}}<a href="{{front}}" target="_blank" rel="noopener"><img src="{{front}}" alt="앞면" loading="lazy"></a>{{/front}}
+                        <a data-preview-link target="_blank" rel="noopener" hidden><img data-preview alt="공개 목록 뒷면" loading="lazy" hidden></a>
+                        <a data-local-preview-link target="_blank" rel="noopener" hidden><img data-local-preview alt="업로드할 뒷면" loading="lazy" hidden></a>
+                    </div>
+                    <span>{{member}}</span>
+                </li>
+                {{/backCards}}
+            </ul>
+            <form data-upload>
+                <label>뒷면 파일 선택
+                    <input type="file" multiple accept=".png,.jpg,.jpeg,.webp">
+                </label>
+                <p class="fill-hint">PNG, JPEG, WebP · 장당 10MB · 최대 30장</p>
+                <div data-file-matches></div>
+                <button type="submit" class="site-btn site-btn-primary" hidden>선택한 뒷면 저장</button>
+            </form>
+        </section>
+        {{/needsBack}}
+    </div>
+</article>

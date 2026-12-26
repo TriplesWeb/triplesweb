@@ -115,7 +115,7 @@
             <form action="/cosmo/collection" method="get" class="site-header-popover__form">
                 {{<partials/ui/search-control}}
                     {{$controlClass}} search-control--compact{{/controlClass}}
-                    {{$inputAttributes}}name="nickname" placeholder="닉네임 입력" aria-label="코스모 닉네임" autocomplete="off" minlength="1" required data-cosmo-id-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="site-cosmo-id-suggest"{{/inputAttributes}}
+                    {{$inputAttributes}}name="nickname" placeholder="닉네임 또는 지갑 주소" maxlength="42" aria-label="닉네임 또는 지갑 주소" autocomplete="off" minlength="1" required data-cosmo-id-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="site-cosmo-id-suggest"{{/inputAttributes}}
                     {{$leading}}{{>partials/ui/search-submit}}{{/leading}}
                 {{/partials/ui/search-control}}
             </form>

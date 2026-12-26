@@ -1,172 +1,92 @@
 {{>layout/head-open}}
-
-<link rel="stylesheet" href="{{#asset}}/css/about-admin.css{{/asset}}">
-<link rel="stylesheet" href="{{#asset}}/css/gravity-admin.css{{/asset}}">
-<link rel="stylesheet" href="{{#asset}}/css/gravity-page.css{{/asset}}">
-<link rel="stylesheet" href="{{#asset}}/css/cosmo-collection.css{{/asset}}">
-<link rel="stylesheet" href="{{#asset}}/css/gravity-filters.css{{/asset}}">
-<title>역대 그래비티 - 트리플에스 커뮤니티</title>
-</head><body class="site-page collection-page min-h-screen flex flex-col">
-<div class="gv-glow gv-glow-violet"></div>
-<div class="gv-glow gv-glow-mint"></div>
+{{^statsView}}
+<link rel="stylesheet" href="{{#asset}}/css/archive-page.css{{/asset}}">
+<link rel="stylesheet" href="{{#asset}}/css/objekt-filter.css{{/asset}}">
+{{/statsView}}
+<link rel="stylesheet" href="{{#asset}}/css/gravity-archive.css{{/asset}}">
+<title>그래비티 - 트리플에스 커뮤니티</title>
+</head><body class="site-page ga-page">
 {{>layout/header}}
-<main class="gravity-page">
-    <section class="gv-kicker">
-        <div><strong>COSMO GRAVITY</strong> · 역대 그래비티</div>
-        {{>cosmo/partials/gravity-admin-controls}}
-    </section>
-    <p id="gravityAdminHint" class="about-admin-hint" hidden>관리자 모드: COSMO 계정 연결을 관리할 수 있습니다.</p>
-    <p id="gravityAdminMessage" role="status" class="gv-muted" hidden></p>
-    {{#gravityListError}}<p role="status" class="gv-notice">{{gravityListError}}</p>{{/gravityListError}}
-
-    <section class="gv-hero">
-        <div class="gv-panel gv-headline">
-            <div>
-                <h1>역대 그래비티 <span>(Grand Gravity)</span></h1>
-                <p>tripleS의 투표와 역대 그래비티 공식 결과를 확인하세요.</p>
-            </div>
-            <div class="gv-pills">
-                <a class="gv-pill" href="/cosmo/objekts">오브젝트</a>
-                <a class="gv-pill is-active" href="/cosmo/gravity"><span class="gv-dot"></span>역대 그래비티</a>
-            </div>
+<main class="ga-shell">
+    <header class="ga-header">
+        <div>
+            <p class="ga-muted">코스모 / 그래비티</p>
+            <h1>그래비티</h1>
         </div>
-        {{#hasGravityList}}
-        <div class="gv-stats">
-            <article class="gv-panel gv-stat"><span>불러온 그래비티</span><strong>{{gravityCount}}<em>건</em></strong></article>
-            <article class="gv-panel gv-stat"><span>진행 중</span><strong>{{gravityOngoing}}<em>건</em></strong></article>
-            <article class="gv-panel gv-stat"><span>예정</span><strong>{{gravityUpcoming}}<em>건</em></strong></article>
-            {{#hasGravityComo}}<article class="gv-panel gv-stat"><span>목록 COMO 합계</span><strong>{{gravityComoTotal}}</strong></article>{{/hasGravityComo}}
-        </div>
-        {{/hasGravityList}}
-    </section>
-
-    {{#hasGravityList}}
-    <section>
-        <div class="gv-section-title">
-            <h2>최근 그래비티</h2>
-            <div>
-                <button type="button" class="gv-icon-btn" id="gvPrev" aria-label="이전">←</button>
-                <button type="button" class="gv-icon-btn" id="gvNext" aria-label="다음">→</button>
-            </div>
-        </div>
-        <div class="gv-track" id="gvTrack">
-            {{#gravityHighlights}}
-            <article class="gv-panel gv-highlight">
-                <div>
-                    <div class="gv-meta">{{>cosmo/partials/gravity-status}}{{#type}}<span class="gv-badge">{{type}}</span>{{/type}}</div>
-                    <h3><a href="{{detailUrl}}">{{title}}</a></h3>
-                    <div class="gv-period">{{periodLabel}} <span class="gv-timezone">한국 시간</span></div>
-                    {{#description}}<p class="gv-muted">{{description}}</p>{{/description}}
+        {{^statsView}}
+        <dl class="ga-metrics ga-metrics--header">
+            <div><dt>그래비티</dt><dd>{{gravityCount}}건</dd></div>
+            <div><dt>투표</dt><dd>{{pollCount}}건</dd></div>
+            <div><dt>총 사용 COMO</dt><dd>{{gravityComoTotal}}</dd></div>
+        </dl>
+        {{/statsView}}
+    </header>
+    <nav class="site-section-tabs ga-tabs" aria-label="그래비티 보기">
+        <a class="site-section-tab{{^statsView}} is-active{{/statsView}}" href="/cosmo/gravity"{{^statsView}} aria-current="page"{{/statsView}}>목록</a>
+        <a class="site-section-tab{{#statsView}} is-active{{/statsView}}" href="/cosmo/gravity?view=stats"{{#statsView}} aria-current="page"{{/statsView}}>통계</a>
+    </nav>
+    {{#latestDate}}<p class="ga-muted ga-cutoff">{{latestDate}}까지 시작한 그래비티 기준</p>{{/latestDate}}
+    {{#statsView}}{{>cosmo/partials/gravity-statistics}}{{/statsView}}
+    {{^statsView}}
+    <section class="ar-panel ar-toolbar ga-toolbar" aria-label="그래비티 필터">
+        <form id="gvFilters" class="ar-filters" autocomplete="off" role="search" aria-label="그래비티 필터">
+            <div class="ar-filter-tools objekt-filter-bar ga-filter-tools">
+                <div class="objekt-filter">
+                    <span class="objekt-filter-label">유형</span>
+                    <select id="gvType" name="type" data-objekt-dropdown aria-label="유형"><option value="">전체 ({{gravityCount}})</option>{{#typeOptions}}<option value="{{value}}">{{label}}</option>{{/typeOptions}}</select>
                 </div>
-                <div class="gv-foot">
-                    <div>
-                        {{#hasComo}}<span class="gv-muted">총 사용 COMO</span><div class="gv-como">{{comoUsed}}</div>{{/hasComo}}
-                    </div>
-                    <a class="gv-link" href="{{detailUrl}}">투표 및 결과 보기</a>
+                <div class="objekt-filter">
+                    <span class="objekt-filter-label">연도</span>
+                    <select id="gvYear" name="year" data-objekt-dropdown aria-label="연도"><option value="">전체 ({{gravityCount}})</option>{{#yearOptions}}<option value="{{value}}">{{label}}</option>{{/yearOptions}}</select>
                 </div>
-            </article>
-            {{/gravityHighlights}}
-        </div>
-    </section>
-
-    <section class="gv-panel gv-toolbar">
-        <div class="gv-filters">
-            <div class="objekt-filter"><span class="objekt-filter-label">진행 상태</span><select id="gvStatus" data-objekt-dropdown aria-label="진행 상태">
-                <option value="">전체</option>
-                <option value="진행 중">진행 중</option>
-                <option value="예정">예정</option>
-                <option value="종료">종료</option>
-            </select></div>
-            <div class="objekt-filter"><span class="objekt-filter-label">유형</span><select id="gvType" data-objekt-dropdown aria-label="유형"><option value="">전체</option></select></div>
-            <div class="objekt-filter"><span class="objekt-filter-label">정렬</span><select id="gvSort" data-objekt-dropdown aria-label="정렬">
-                <option value="newest">최신순</option>
-                <option value="oldest">오래된 순</option>
-                <option value="como">COMO 많은 순</option>
-            </select></div>
-            {{<partials/ui/search-control}}
-                {{$inputAttributes}}id="gvSearch" placeholder="그래비티 제목 검색" aria-label="그래비티 제목 검색"{{/inputAttributes}}
-            {{/partials/ui/search-control}}
-        </div>
-        <div class="gv-toolbar-meta">
-            <span>표시 중 <strong id="gvVisible">{{gravityCount}}</strong> / {{gravityCount}}</span>
-            <button type="button" class="objekt-reset-button" id="gvReset">필터 초기화</button>
-        </div>
-    </section>
-
-    <section class="gv-grid" id="gvGrid">
-        {{#gravityList}}
-        <article class="gv-panel gv-card" data-status="{{statusLabel}}" data-type="{{type}}" data-title="{{title}}" data-id="{{id}}" data-como="{{comoUsed}}">
-            <div>
-                {{#bannerImageUrl}}<img src="{{bannerImageUrl}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{/bannerImageUrl}}
-                <div class="gv-meta">
-                    {{>cosmo/partials/gravity-status}}
-                    {{#type}}<span class="gv-badge">{{type}}</span>{{/type}}
+                <div class="objekt-filter">
+                    <span class="objekt-filter-label">진행 상태</span>
+                    <select id="gvStatus" name="status" data-objekt-dropdown aria-label="진행 상태"><option value="">전체 ({{gravityCount}})</option>{{#statusOptions}}<option value="{{value}}">{{label}}</option>{{/statusOptions}}</select>
                 </div>
-                <h3><a href="{{detailUrl}}">{{title}}</a></h3>
-                <div class="gv-period">{{periodLabel}} <span class="gv-timezone">한국 시간</span></div>
-                {{#description}}<p>{{description}}</p>{{/description}}
+                <div class="objekt-filter">
+                    <span class="objekt-filter-label">정렬</span>
+                    <select id="gvSort" name="sort" data-objekt-dropdown data-dropdown-default="newest" aria-label="정렬">
+                        <option value="newest">최신순</option><option value="oldest">오래된 순</option><option value="como">COMO 많은 순</option>
+                    </select>
+                </div>
+                <div class="ar-search-row ga-search-row">
+                    {{<partials/ui/search-control}}
+                        {{$controlClass}} search-control--compact{{/controlClass}}
+                        {{$inputAttributes}}id="gvSearch" name="q" placeholder="제목·멤버·후보 검색" aria-label="제목·멤버·후보 검색" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"{{/inputAttributes}}
+                    {{/partials/ui/search-control}}
+                </div>
             </div>
-            <div class="gv-foot">
-                <div>{{#hasComo}}<span class="gv-muted">총 사용 COMO </span><span class="gv-como">{{comoUsed}}</span>{{/hasComo}}</div>
-                <a class="gv-link" href="{{detailUrl}}">결과 보기</a>
-            </div>
-        </article>
-        {{/gravityList}}
+        </form>
     </section>
-    <p id="gvNone" class="gv-panel gv-empty" hidden>조건에 맞는 그래비티가 없습니다.</p>
-    {{/hasGravityList}}
-    {{#emptyList}}<p class="gv-panel gv-empty">등록된 그래비티가 없습니다.</p>{{/emptyList}}
+    <div class="ga-results">
+        <div class="ga-results-meta">
+            <p id="gvVisible" aria-live="polite">{{gravityCount}}건</p>
+            <span class="ga-muted">한국 시간 기준</span>
+        </div>
+        <button type="button" id="gvReset" class="site-btn site-btn--secondary" hidden>초기화</button>
+    </div>
+    {{#hasActive}}
+    <section id="gvActive" class="ga-active">
+        <h2>진행 중·예정</h2>
+        <div class="ga-grid">
+            {{#gravityActive}}{{>cosmo/partials/gravity-card}}{{/gravityActive}}
+        </div>
+    </section>
+    {{/hasActive}}
+    <section class="ga-grid" id="gvGrid" aria-label="그래비티 목록">
+        {{#gravityList}}{{>cosmo/partials/gravity-card}}{{/gravityList}}
+    </section>
+    {{^gravityList}}<noscript><p class="ga-panel">등록된 그래비티가 없습니다.</p></noscript>{{/gravityList}}
+    <div id="gvNone" class="ga-panel ga-empty" hidden>
+        <p id="gvEmptyMessage"></p>
+        <button type="button" class="site-btn site-btn--secondary" id="gvEmptyReset">초기화</button>
+    </div>
+    <button type="button" id="gvMore" class="site-btn site-btn--secondary ga-more" hidden>더 보기</button>
+    {{/statsView}}
 </main>
-<script src="{{#asset}}/js/gravity-connect.js{{/asset}}" defer></script>
+{{^statsView}}
 <script src="{{#asset}}/js/objekt-dropdown.js{{/asset}}" defer></script>
-<script>
-(function () {
-    const grid = document.getElementById('gvGrid');
-    if (!grid) return;
-    const cards = [...grid.querySelectorAll('.gv-card')];
-    const status = document.getElementById('gvStatus');
-    const type = document.getElementById('gvType');
-    const sort = document.getElementById('gvSort');
-    const search = document.getElementById('gvSearch');
-    const visible = document.getElementById('gvVisible');
-    const none = document.getElementById('gvNone');
-    const types = [...new Set(cards.map(card => card.dataset.type).filter(Boolean))].sort();
-    types.forEach(value => {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = value;
-        type.appendChild(option);
-    });
-    function apply() {
-        const query = search.value.trim().toLowerCase();
-        const shown = cards.filter(card => {
-            const okStatus = !status.value || card.dataset.status === status.value;
-            const okType = !type.value || card.dataset.type === type.value;
-            const okQuery = !query || (card.dataset.title || '').toLowerCase().includes(query);
-            card.hidden = !(okStatus && okType && okQuery);
-            return !card.hidden;
-        });
-        const ranked = [...cards].sort((a, b) => {
-            if (sort.value === 'como') return Number(b.dataset.como || 0) - Number(a.dataset.como || 0);
-            const delta = Number(b.dataset.id || 0) - Number(a.dataset.id || 0);
-            return sort.value === 'oldest' ? -delta : delta;
-        });
-        ranked.forEach(card => grid.appendChild(card));
-        visible.textContent = String(shown.length);
-        none.hidden = shown.length !== 0;
-    }
-    [status, type, sort].forEach(input => input.addEventListener('change', apply));
-    search.addEventListener('input', apply);
-    document.getElementById('gvReset').addEventListener('click', () => {
-        status.value = '';
-        type.value = '';
-        sort.value = 'newest';
-        search.value = '';
-        [status,type,sort].forEach(input => input.dispatchEvent(new Event('change',{bubbles:true})));
-    });
-    const track = document.getElementById('gvTrack');
-    document.getElementById('gvPrev').addEventListener('click', () => track.scrollBy({ left: -360, behavior: 'smooth' }));
-    document.getElementById('gvNext').addEventListener('click', () => track.scrollBy({ left: 360, behavior: 'smooth' }));
-})();
-</script>
+<script src="{{#asset}}/js/gravity-list.js{{/asset}}" defer></script>
+{{/statsView}}
+<script src="{{#asset}}/js/gravity-charts.js{{/asset}}" defer></script>
 {{>layout/page-end}}

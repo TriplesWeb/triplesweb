@@ -1,0 +1,53 @@
+{{>layout/head-open}}
+    <title>새 카드 보완</title>
+    <meta name="robots" content="noindex,nofollow">
+    <link rel="stylesheet" href="{{#asset}}/css/objekt-incomplete.css{{/asset}}">
+    <script src="{{#asset}}/js/site-ui.js{{/asset}}" defer></script>
+    <script src="{{#asset}}/js/objekt-incomplete.js{{/asset}}" defer></script>
+</head>
+<body class="site-page">
+{{>layout/header}}
+<main class="site-container objekt-fill" data-objekt-fill>
+    <a href="/cosmo/objekts" class="fill-back">← 오브젝트</a>
+    <h1>새 카드 보완</h1>
+    <form method="get" action="/cosmo/objekts/incomplete" class="fill-actions">
+        <label>보완 항목
+            <select name="filter">
+                <option value="all">전체</option>
+                <option value="back" {{#backOnly}}selected{{/backOnly}}>뒷면 없음</option>
+                <option value="description" {{#descriptionOnly}}selected{{/descriptionOnly}}>설명 없음</option>
+            </select>
+        </label>
+        <label>발행 기간
+            <select name="period">
+                <option value="recent">최근 60일</option>
+                <option value="all" {{#allDates}}selected{{/allDates}}>전체 기간</option>
+            </select>
+        </label>
+        <button class="site-btn site-btn-secondary">보기</button>
+    </form>
+    <div class="fill-overview">
+        <strong data-fill-count>{{listing.groupCount}}묶음 · {{listing.cardCount}}장</strong>
+        <div class="fill-overview-actions">
+            <div class="fill-actions">
+                <button type="button" class="site-btn site-btn-secondary" data-find>공개 목록에서 뒷면 찾기</button>
+                <button type="button" class="site-btn site-btn-primary" data-apply-all hidden></button>
+            </div>
+            <p class="fill-hint" data-apply-all-hint hidden></p>
+        </div>
+    </div>
+    <p data-fill-status role="status" aria-live="polite" tabindex="-1"></p>
+    <div data-fill-groups>
+        {{#empty}}<p class="fill-empty">보완할 카드가 없습니다.</p>{{/empty}}
+        {{#listing.groups}}{{>cosmo/partials/objekt-incomplete-group}}{{/listing.groups}}
+    </div>
+    <nav data-fill-pages aria-label="페이지" class="fill-actions fill-pages">
+        {{#hasPrevious}}<a href="?filter={{filter}}&amp;period={{period}}&amp;page={{previousPage}}">이전</a>{{/hasPrevious}}
+        <span>{{pageNumber}} / {{listing.pageCount}}</span>
+        {{#hasNext}}<a href="?filter={{filter}}&amp;period={{period}}&amp;page={{nextPage}}">다음</a>{{/hasNext}}
+    </nav>
+    <template data-member-aliases>
+        {{#memberAliases}}<span data-ko="{{korean}}" data-en="{{english}}"></span>{{/memberAliases}}
+    </template>
+</main>
+{{>layout/page-end}}

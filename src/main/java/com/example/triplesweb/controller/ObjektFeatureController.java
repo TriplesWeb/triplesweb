@@ -6,6 +6,7 @@ import com.example.triplesweb.repository.ObjektDescriptionRepository;
 import com.example.triplesweb.repository.ObjektFavoriteRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.ArtistSnapshotService;
+import com.example.triplesweb.service.ObjektBackImageFiles;
 import com.example.triplesweb.service.ObjektDescriptionEditor;
 import com.example.triplesweb.service.ObjektDownloadService;
 import com.example.triplesweb.service.ObjektService;
@@ -45,6 +46,7 @@ public class ObjektFeatureController {
     private final ObjektMarketDataService marketData;
     private final ArtistSnapshotService artistSnapshot;
     private final ObjektDownloadService downloads;
+    private final ObjektBackImageFiles backImageFiles;
 
     @GetMapping(value = "/cosmo/objekts/{key}", produces = MediaType.TEXT_HTML_VALUE)
     public String detail(@PathVariable String key, HttpServletRequest request) {
@@ -122,6 +124,10 @@ public class ObjektFeatureController {
         };
         if (source.isBlank()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         String name = value(item, "collectionId", "slug");
+        if ("back".equals(face) && source.startsWith("/uploads/")) {
+            backImageFiles.download(source, name.isBlank() ? ObjektLinks.key(item) : name, response);
+            return;
+        }
         downloads.write(source, name.isBlank() ? ObjektLinks.key(item) : name, face, request, response);
     }
 

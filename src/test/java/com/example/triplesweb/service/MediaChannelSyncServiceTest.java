@@ -109,6 +109,209 @@ class MediaChannelSyncServiceTest {
     }
 
     @Test
+    void feedSavesNewUploadsWithChannelExceptionsAndKeepsStoredUploads() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String hayeon = MediaSubsection.HAYEON_CHANNEL;
+        String chaeyeon = MediaSubsection.CHAEYEON_CHANNEL;
+        String mbc = MediaSubsection.MUSIC_CORE_CHANNEL;
+        String oldId = "chaeOldVid1";
+        String removed = "chaeRemoved";
+        String brian = "brian000001";
+        String chaeyeonShort = "chaeShort01";
+        Media existing = org.mockito.Mockito.spy(Media.builder().youtubeId(oldId).tab("external")
+                .subsection("chaeyeon").mediaTitle("기존 제목").build());
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "", "", "",
+                        List.of(new MediaNavService.SubDef("chaeyeon", "13년 차 신인 김채연"),
+                                new MediaNavService.SubDef("hayeon", "마법소녀 정하연"),
+                                new MediaNavService.SubDef("other", "기타"))),
+                new MediaNavService.TabDef("shorts", "Shorts & 릴스", "", "", "",
+                        List.of(new MediaNavService.SubDef("preview", "미리보기"),
+                                new MediaNavService.SubDef("challenge", "챌린지"),
+                                new MediaNavService.SubDef("collaboration", "품앗이"))))));
+        when(youtube.resolveChannelId("KBSKpop")).thenReturn(mbc);
+        when(youtube.latestChannelFeeds(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).contains(official, hayeon, chaeyeon, mbc);
+            return Map.of(official, List.of("CoXlsuSL2O4", "zl6s32aKSuU"),
+                    hayeon, List.of("hayeonNew01", brian),
+                    chaeyeon, List.of(chaeyeonShort, "_7stSons8gQ", oldId, removed),
+                    mbc, List.of("3R_KICqYctw"));
+        });
+        when(mediaRepository.findByYoutubeIdIn(any())).thenAnswer(call ->
+                call.<java.util.Collection<String>>getArgument(0).contains(oldId) ? List.of(existing) : List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of(removed));
+        when(youtube.fetchChannelVideos(any())).thenAnswer(call -> {
+            assertThat(call.<Set<String>>getArgument(0)).doesNotContain(oldId, removed);
+            return List.of(
+                    clip("CoXlsuSL2O4", "Christmas with 카코마린🎅", "", official, "tripleS", true, 100),
+                    clip("zl6s32aKSuU", "once bitten, twice shy ฅ^•ﻌ•^ฅ", "", official, "tripleS", true, 100),
+                    clip("hayeonNew01", "난 여기서 이런 선택을 해버려",
+                            "🪄여러분의 반짝임을 수거할게요 🪄 #트리플에스 #tripleS #정하연 #아이돌 #idol #마법소녀 #마법소녀정하연",
+                            hayeon, "럭키 팩토리", true, 100),
+                    clip(brian, "회사원 브라이언", "", hayeon, "럭키 팩토리", true, 100),
+                    clip(chaeyeonShort, "오늘의 팬캠", "", chaeyeon, "김채연", true, 100),
+                    clip("_7stSons8gQ", "[ENG] 나랑 크리스마스에 데이트 할래요?", "크리스마스 기념 김채연의 첫 소개팅🎄",
+                            chaeyeon, "김채연", false, 100),
+                    clip("3R_KICqYctw", "트리플에스는 아련발라드도 잘합니다 #tripleS_Aura #트리플에스 #tripleS #shorts",
+                            "", mbc, "MBCkpop", true, 100));
+        });
+        when(youtube.listUploadFormatVideoIds(official, true, 1)).thenReturn(List.of("CoXlsuSL2O4", "zl6s32aKSuU"));
+        when(youtube.listUploadFormatVideoIds(hayeon, true, 1)).thenReturn(List.of("hayeonNew01", brian));
+        when(youtube.listUploadFormatVideoIds(chaeyeon, true, 1)).thenReturn(List.of(chaeyeonShort, oldId, removed));
+        when(youtube.listUploadFormatVideoIds(chaeyeon, false, 1)).thenReturn(List.of("_7stSons8gQ"));
+        when(youtube.listUploadFormatVideoIds(mbc, true, 1)).thenReturn(List.of("3R_KICqYctw"));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(pollFeeds().inserted()).isEqualTo(6);
+        verify(youtube).fetchChannelAudiences(List.of(official, hayeon, mbc));
+        verify(youtube).listUploadFormatVideoIds(chaeyeon, true, 1);
+        verify(youtube).listUploadFormatVideoIds(chaeyeon, false, 1);
+        verify(fancamChannels, never()).saveAll(any());
+        verify(existing).getYoutubeId();
+        org.mockito.Mockito.verifyNoMoreInteractions(existing);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactlyInAnyOrder(
+                        tuple("CoXlsuSL2O4", "shorts", "challenge"),
+                        tuple("zl6s32aKSuU", "shorts", "challenge"),
+                        tuple("hayeonNew01", "shorts", "preview"),
+                        tuple(chaeyeonShort, "shorts", "preview"),
+                        tuple("_7stSons8gQ", "external", "chaeyeon"),
+                        tuple("3R_KICqYctw", "shorts", "preview"));
+    }
+
+    @Test
+    void feedCollectsChaeyeonEvenWhenSubsectionIsRenamedAndSavesShortAppearingAfterTwentyMinutes() {
+        String chaeyeon = MediaSubsection.CHAEYEON_CHANNEL;
+        String delayedShort = "chaeShort02";
+        Instant start = time.get();
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, List.of(
+                new MediaNavService.TabDef("external", "외부 콘텐츠", "", "", "",
+                        List.of(new MediaNavService.SubDef("renamed", "이름이 바뀐 하위 탭"))),
+                new MediaNavService.TabDef("shorts", "Shorts & 릴스", "", "", "",
+                        List.of(new MediaNavService.SubDef("preview", "미리보기"))))));
+        when(youtube.latestChannelFeeds(any())).thenReturn(Map.of(chaeyeon, List.of("_7stSons8gQ", delayedShort)));
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
+        when(youtube.fetchChannelVideos(any())).thenAnswer(call -> {
+            Set<String> ids = call.getArgument(0);
+            List<YoutubeDataApiClient.ChannelVideo> result = new java.util.ArrayList<>();
+            if (ids.contains("_7stSons8gQ")) {
+                result.add(clip("_7stSons8gQ", "[ENG] 나랑 크리스마스에 데이트 할래요?", "크리스마스 기념 김채연의 첫 소개팅🎄",
+                        chaeyeon, "김채연", false, 100));
+            }
+            if (ids.contains(delayedShort)) result.add(clip(delayedShort, "늦게 반영된 쇼츠", "", chaeyeon, "김채연", true, 100));
+            return result;
+        });
+        when(youtube.listUploadFormatVideoIds(chaeyeon, true, 1)).thenAnswer(call ->
+                time.get().isBefore(start.plusSeconds(20 * 60)) ? List.of() : List.of(delayedShort));
+        when(youtube.listUploadFormatVideoIds(chaeyeon, false, 1)).thenReturn(List.of("_7stSons8gQ"));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(pollFeeds().inserted()).isEqualTo(1);
+        for (int minute : List.of(1, 2, 3, 4, 14)) {
+            time.set(start.plusSeconds(minute * 60L));
+            assertThat(pollFeeds().inserted()).isZero();
+        }
+        // 업로드 후 20분 뒤 UUSH에 반영되면 다음 확인(24분)에서 바로 저장된다.
+        time.set(start.plusSeconds(24 * 60L));
+        assertThat(pollFeeds().inserted()).isEqualTo(1);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository, times(2)).saveAll(saved.capture());
+        List<Media> allSaved = saved.getAllValues().stream().flatMap(List::stream).toList();
+        assertThat(allSaved).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactlyInAnyOrder(
+                        tuple("_7stSons8gQ", "external", ""),
+                        tuple(delayedShort, "shorts", "preview"));
+    }
+
+    @Test
+    void feedSettlesPersistentFormatMissingReplayForOneHourAfterThresholdAttempts() {
+        String chaeyeon = MediaSubsection.CHAEYEON_CHANNEL;
+        String replay = "chaeReplay1";
+        Instant start = time.get();
+        when(youtube.latestChannelFeeds(any())).thenReturn(Map.of(chaeyeon, List.of(replay)));
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
+        when(youtube.fetchChannelVideos(Set.of(replay)))
+                .thenReturn(List.of(clip(replay, "라이브 다시보기", "", chaeyeon, "김채연", false, 100)));
+        when(youtube.listUploadFormatVideoIds(chaeyeon, true, 1)).thenReturn(List.of());
+        when(youtube.listUploadFormatVideoIds(chaeyeon, false, 1)).thenReturn(List.of());
+
+        // 1분 5회(0~4분) + 10분 간격 4회(14·24·34·44분): 대기열 시도 8회에 도달한 44분 확인에서 1시간 보류한다.
+        for (int minute : List.of(0, 1, 2, 3, 4, 14, 24, 34, 44)) {
+            time.set(start.plusSeconds(minute * 60L));
+            assertThat(pollFeeds().inserted()).isZero();
+        }
+        verify(youtube, times(9)).fetchChannelVideos(Set.of(replay));
+
+        for (int minute : List.of(45, 74, 103)) {
+            time.set(start.plusSeconds(minute * 60L));
+            assertThat(pollFeeds().inserted()).isZero();
+        }
+        verify(youtube, times(9)).fetchChannelVideos(Set.of(replay));
+
+        time.set(start.plusSeconds(104 * 60L));
+        assertThat(pollFeeds().inserted()).isZero();
+        verify(youtube, times(10)).fetchChannelVideos(Set.of(replay));
+    }
+
+    @Test
+    void feedDoesNotSettleWhenUploadFormatLookupsFailWithNull() {
+        String chaeyeon = MediaSubsection.CHAEYEON_CHANNEL;
+        String delayedShort = "chaeShort03";
+        Instant start = time.get();
+        when(youtube.latestChannelFeeds(any())).thenReturn(Map.of(chaeyeon, List.of(delayedShort)));
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
+        when(youtube.fetchChannelVideos(Set.of(delayedShort)))
+                .thenReturn(List.of(clip(delayedShort, "장애 중 올라온 쇼츠", "", chaeyeon, "김채연", true, 100)));
+        when(youtube.listUploadFormatVideoIds(chaeyeon, true, 1)).thenAnswer(call ->
+                time.get().isBefore(start.plusSeconds(54 * 60L)) ? null : List.of(delayedShort));
+        when(youtube.listUploadFormatVideoIds(chaeyeon, false, 1)).thenReturn(null);
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        for (int minute : List.of(0, 1, 2, 3, 4, 14, 24, 34, 44)) {
+            time.set(start.plusSeconds(minute * 60L));
+            assertThat(pollFeeds().inserted()).isZero();
+        }
+        verify(youtube, times(9)).fetchChannelVideos(Set.of(delayedShort));
+
+        // 44분 시점까지 실패(null)만 했으므로 1시간 보류되지 않고 다음 10분 확인(54분)에서 복구 즉시 저장된다.
+        time.set(start.plusSeconds(54 * 60L));
+        assertThat(pollFeeds().inserted()).isEqualTo(1);
+        verify(youtube, times(10)).fetchChannelVideos(Set.of(delayedShort));
+    }
+
+    @Test
+    void officialUploadQueuedOverOneHourDuringQuotaPauseSavesImmediatelyAfterRecovery() {
+        String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
+        String fresh = "officialQ01";
+        Instant start = time.get();
+        var paused = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(youtube.dataQuotaPaused()).thenAnswer(call -> paused.get());
+        when(youtube.latestChannelFeeds(any())).thenReturn(Map.of(official, List.of(fresh)));
+        when(mediaRepository.findByYoutubeIdIn(any())).thenReturn(List.of());
+        when(removals.findRemovedYoutubeIds()).thenReturn(Set.of());
+        when(youtube.fetchChannelVideos(Set.of(fresh)))
+                .thenReturn(List.of(clip(fresh, "Christmas with 카코마린🎅", "", official, "tripleS", true, 100)));
+        when(youtube.listUploadFormatVideoIds(official, true, 1)).thenReturn(List.of(fresh));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(pollFeeds().inserted()).isZero();
+        assertThat(service.status().pendingFeedIds()).isEqualTo(1);
+        verify(youtube, never()).fetchChannelVideos(any());
+
+        paused.set(false);
+        time.set(start.plusSeconds(61 * 60L));
+        assertThat(pollFeeds().inserted()).isEqualTo(1);
+        verify(youtube, times(1)).fetchChannelVideos(Set.of(fresh));
+    }
+
+    @Test
     void feedSettlesVideosFromChannelsOutsideTheAllowList() {
         String official = "UCJnL-TBcsYrF2SLs7tmiC8Q";
         String foreign = "UCzzzzzzzzzzzzzzzzzzzzzz";
@@ -1039,7 +1242,6 @@ class MediaChannelSyncServiceTest {
         when(youtube.hasApiKey()).thenReturn(true);
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
         when(youtube.resolveUploadsPlaylist(isNull(), eq(MediaSubsection.CHAEYEON_CHANNEL))).thenReturn("UUchae");
-        stubMemberAudience();
         when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
         when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0)))
                 .thenReturn(List.of("Gf0GALvv4k0", "longform011", "longshort12"));
@@ -1287,7 +1489,7 @@ class MediaChannelSyncServiceTest {
                 List.of("oldshort111"), List.of("oldshort111"), List.of("oldshort111", "newshort111"));
         when(youtube.listUploadFormatVideoIds(channel, true, 3)).thenReturn(List.of("oldshort111", "newshort111"));
         when(youtube.listUploadFormatVideoIds(channel, false, 3)).thenReturn(List.of());
-        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(video("oldshort111", "일반 쇼츠", "PT30S", "none")),
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(video("oldshort111", "일반 직캠 쇼츠", "PT30S", "none")),
                 List.of(video("newshort111", "윤서연 쇼츠", "PT30S", "none")));
         when(transactionManager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
 
@@ -1405,21 +1607,21 @@ class MediaChannelSyncServiceTest {
         when(youtube.resolveUploadsPlaylist(any(), any())).thenReturn("UUofficial");
         when(youtube.resolveUploadsPlaylist(org.mockito.ArgumentMatchers.isNull(), eq(com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL)))
                 .thenReturn("UUchae");
-        stubMemberAudience();
         when(youtube.listUploadedVideoIds(any(), anyInt())).thenReturn(List.of());
         when(youtube.listUploadedVideoIds(eq("UUchae"), eq(0))).thenReturn(List.of("chaeNewVid1", "chaeOldVid1", "chaeNoTag01"));
         when(youtube.searchVideoIds(any(), any(), anyInt())).thenReturn(List.of());
         when(youtube.searchHashtagVideoIds(any(), anyInt())).thenReturn(List.of());
         when(namu.videoIds()).thenReturn(List.of());
         when(namu.externalVideoIds()).thenReturn(List.of());
-        when(youtube.hasUploadFormat(any(), any(), anyBoolean())).thenReturn(false);
-        when(youtube.hasUploadFormat(eq(com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL), eq("chaeOldVid1"), eq(true)))
-                .thenReturn(true);
-        when(youtube.hasUploadFormat(MediaSubsection.CHAEYEON_CHANNEL, "chaeNewVid1", false)).thenReturn(true);
+        lenient().when(youtube.listUploadFormatVideoIds(any(), anyBoolean(), anyInt())).thenReturn(List.of());
+        when(youtube.listUploadFormatVideoIds(MediaSubsection.CHAEYEON_CHANNEL, true, 0))
+                .thenReturn(List.of("chaeOldVid1"));
+        when(youtube.listUploadFormatVideoIds(MediaSubsection.CHAEYEON_CHANNEL, false, 0))
+                .thenReturn(List.of("chaeNewVid1"));
         when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
                 new YoutubeDataApiClient.ChannelVideo(
                         "chaeNewVid1", "오늘도 빛나는 김채연", "2026-11-29", "1:14", "PT1M14S",
-                        26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", "#채연 #트리플에스 #tripleS"),
+                        26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
                 new YoutubeDataApiClient.ChannelVideo(
                         "chaeNoTag01", "다른 김채연 영상", "2026-11-29", "1:14", "PT1M14S",
                         26000L, "none", com.example.triplesweb.media.MediaSubsection.CHAEYEON_CHANNEL, "김채연", ""),
@@ -1507,11 +1709,6 @@ class MediaChannelSyncServiceTest {
         assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab)
                 .containsExactly(tuple(a, "shorts"), tuple(b, "shorts"));
         verify(mediaRepository, never()).deleteAll(any());
-    }
-
-    private void stubMemberAudience() {
-        when(youtube.fetchChannelAudiences(any())).thenReturn(java.util.Map.of(
-                MediaSubsection.CHAEYEON_CHANNEL, new YoutubeDataApiClient.ChannelAudience(10_001L, "")));
     }
 
     private void stubEmptySliceSearch() {
@@ -1689,6 +1886,36 @@ class MediaChannelSyncServiceTest {
         service.scheduledSearch();
         verify(youtube, times(5)).searchVideoPage(any(), any(), any(), any());
         assertThat(service.status().searchSliceNextAt()).isEqualTo(Instant.parse("2026-12-20T01:00:00Z"));
+    }
+
+    @Test
+    void searchSliceUsesOneRequestPerFormatForChaeyeonWithoutGroupMarks() {
+        String channel = MediaSubsection.CHAEYEON_CHANNEL;
+        String shortId = "chaeShort01";
+        String longId = "_7stSons8gQ";
+        String unknown = "chaeUnknown";
+        stubEmptySliceSearch();
+        when(youtube.searchVideoPage("#tripleS", null, null, "date")).thenReturn(
+                new YoutubeDataApiClient.SearchPage(List.of(shortId, longId, unknown), ""));
+        when(youtube.fetchChannelVideos(any())).thenReturn(List.of(
+                clip(shortId, "오늘의 팬캠", "", channel, "김채연", true, 100),
+                clip(longId, "[ENG] 나랑 크리스마스에 데이트 할래요?", "크리스마스 기념 김채연의 첫 소개팅🎄", channel, "김채연", false, 100),
+                clip(unknown, "형식 미확인 영상", "", channel, "김채연", false, 100)));
+        when(youtube.listUploadFormatVideoIds(channel, true, 1)).thenReturn(List.of(shortId));
+        when(youtube.listUploadFormatVideoIds(channel, false, 1)).thenReturn(List.of(longId));
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        service.scheduledSearch();
+
+        verify(youtube).listUploadFormatVideoIds(channel, true, 1);
+        verify(youtube).listUploadFormatVideoIds(channel, false, 1);
+        verify(youtube, never()).hasUploadFormat(eq(channel), any(), anyBoolean());
+        verify(youtube, never()).fetchChannelAudiences(any());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
+        verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab, Media::getSubsection)
+                .containsExactly(tuple(shortId, "shorts", "signal-preview"), tuple(longId, "external", "chaeyeon"));
     }
 
     @Test

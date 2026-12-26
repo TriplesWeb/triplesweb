@@ -1,5 +1,6 @@
 package com.example.triplesweb.controller;
 
+import com.example.triplesweb.service.CosmoPublicApi;
 import com.example.triplesweb.service.ObjektTransferService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.CacheControl;
@@ -32,11 +33,17 @@ public class ObjektTransferController {
             @RequestParam(defaultValue = "") String cursorTimestamp, @RequestParam(defaultValue = "") String cursorId,
             @RequestParam(defaultValue = "") String chain) {
         try {
+            String account = nickname.trim();
+            boolean useBase = "base".equals(chain) || (chain.isBlank()
+                    && account.matches("(?i)0x[0-9a-f]{40}") && transfers.baseEnabled());
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                    .body(transfers.account(nickname.trim(), cursorTimestamp, cursorId, "base".equals(chain)));
+                    .body(transfers.account(account, cursorTimestamp, cursorId, useBase));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
                     .body(Map.of("message", "닉네임과 다음 페이지 정보를 확인해 주세요."));
+        } catch (CosmoPublicApi.Unavailable e) {
+            return ResponseEntity.status(503).cacheControl(CacheControl.noStore())
+                    .body(Map.of("message", e.getMessage()));
         } catch (RuntimeException e) {
             return ResponseEntity.status(503).cacheControl(CacheControl.noStore())
                     .body(Map.of("message", "전송 내역을 불러오지 못했습니다. 잠시 후 다시 조회해 주세요."));

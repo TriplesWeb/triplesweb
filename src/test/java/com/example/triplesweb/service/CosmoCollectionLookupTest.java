@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 class CosmoCollectionLookupTest {
     private HttpServer server;
     private CosmoCollectionService service;
+    private CosmoUserCacheService users;
     private final AtomicInteger profiles = new AtomicInteger();
     private final AtomicInteger holdings = new AtomicInteger();
     private int profileStatus = 200;
@@ -35,8 +36,6 @@ class CosmoCollectionLookupTest {
             if (exchange.getRequestURI().getPath().contains("by-nickname")) {
                 profiles.incrementAndGet(); status = profileStatus;
                 body = "{\"nickname\":\"테스트\",\"address\":\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}";
-            } else if (exchange.getRequestURI().getPath().contains("/users/search")) {
-                body = "{\"results\":[{\"nickname\":\"테스트\",\"address\":\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
             } else {
                 holdings.incrementAndGet();
                 if (indexFailure) { status = 503; body = "{}"; }
@@ -58,7 +57,8 @@ class CosmoCollectionLookupTest {
         });
         server.start();
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
-        service = new CosmoCollectionService(org.mockito.Mockito.mock(ArtistSnapshotService.class), url, url);
+        users = ObjektTransferServiceTest.testUsers(url);
+        service = new CosmoCollectionService(org.mockito.Mockito.mock(ArtistSnapshotService.class), users, null, url);
     }
     @AfterEach void close() { continuePage.countDown(); service.close(); server.stop(0); }
 
@@ -218,9 +218,10 @@ class CosmoCollectionLookupTest {
         assertThat((List<String>) view.get("kindOptions")).containsExactly("101Z", "201A");
     }
 
-    @Test void morePayloadSkipsFacetsAndExactSuggestWarmsTheCache() {
+    @Test void morePayloadSkipsFacetsAndAutocompleteReadsOnlyTheCache() {
+        users.remember("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "테스트", "");
         assertThat(service.suggestNicknames("테스트", 8)).contains("테스트");
-        await().atMost(Duration.ofSeconds(5)).until(() -> holdings.get() >= 1);
+        assertThat(holdings.get()).isZero();
         var slim = completed();
         assertThat(slim).containsKeys("allCards", "kindOptions", "filterMembers", "kindByClass");
         assertThat(service.search("테스트", 0, "", List.of(), List.of(), "", "all", "all", "latest", false))

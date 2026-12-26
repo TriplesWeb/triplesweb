@@ -567,18 +567,47 @@ public class SiteSearchService {
         return new CosmoResults(hits, hasMoreObjekts);
     }
 
-    private List<Hit> gravityHits(String query) {
-        List<Hit> hits = new ArrayList<>();
-        for (Map<String, Object> item : gravity.cachedList("tripleS")) {
-            String title = first(item, "title");
-            if (!contains(title, query)) continue;
-            String href = first(item, "detailUrl");
-            if (href.isBlank() && item.get("id") != null) href = "/cosmo/gravity/" + item.get("id");
-            hits.add(hit(title, href.isBlank() ? "/cosmo/gravity" : href, "그래비티",
-                    first(item, "statusLabel")));
-            if (hits.size() >= LIMIT) break;
+    private volatile GravitySearch gravitySearch;
+    private final Object gravityLock = new Object();
+    private record GravitySearch(long expires, List<IndexedGravity> items) {}
+    private record IndexedGravity(String title, SearchQuery.IndexedField titleField, String href, String statusLabel) {}
+
+    private List<IndexedGravity> gravityIndex() {
+        GravitySearch cached = gravitySearch;
+        if (cached != null && System.nanoTime() - cached.expires() < 0) return cached.items();
+        synchronized (gravityLock) {
+            cached = gravitySearch;
+            if (cached != null && System.nanoTime() - cached.expires() < 0) return cached.items();
+            List<Map<String, Object>> source = gravity.fetchGravityList("tripleS");
+            if (source == null || source.isEmpty()) return List.of();
+            List<IndexedGravity> built = new ArrayList<>(source.size());
+            for (Map<String, Object> item : source) {
+                if (item == null) continue;
+                String title = first(item, "title");
+                String href = first(item, "detailUrl");
+                if (href.isBlank() && item.get("id") != null) href = "/cosmo/gravity/" + item.get("id");
+                built.add(new IndexedGravity(title, SearchQuery.index(title),
+                        href.isBlank() ? "/cosmo/gravity" : href, first(item, "statusLabel")));
+            }
+            List<IndexedGravity> items = List.copyOf(built);
+            gravitySearch = new GravitySearch(System.nanoTime() + Duration.ofMinutes(1).toNanos(), items);
+            return items;
         }
-        return hits;
+    }
+
+    private List<Hit> gravityHits(String query) {
+        try {
+            SearchQuery parsed = SearchQuery.of(query);
+            List<Hit> hits = new ArrayList<>();
+            for (IndexedGravity item : gravityIndex()) {
+                if (!parsed.matches(item.titleField())) continue;
+                hits.add(hit(item.title(), item.href(), "그래비티", item.statusLabel()));
+                if (hits.size() >= LIMIT) break;
+            }
+            return hits;
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
     }
 
     private record DatedHit(Hit hit, LocalDateTime date, int rank) {
