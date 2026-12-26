@@ -97,9 +97,12 @@
         if (month === currentMonth()) todayButton.style.visibility = "hidden";
         nav.append(todayButton);
         for (const delta of [-1, 1]) {
-            const button = action(delta < 0 ? "‹" : "›", () => navigate(shiftMonth(month, delta), button.dataset.control));
+            const button = action(null, () => navigate(shiftMonth(month, delta), button.dataset.control));
             button.dataset.control = delta < 0 ? "previous" : "next";
             button.setAttribute("aria-label", delta < 0 ? "이전 달" : "다음 달");
+            const icon = node("span", "material-symbols-outlined", delta < 0 ? "chevron_left" : "chevron_right");
+            icon.setAttribute("aria-hidden", "true");
+            button.append(icon);
             nav.append(button);
         }
         toolbar.append(title, nav);
@@ -121,12 +124,19 @@
             if (i % 7 === 0) row = body.insertRow();
             const cell = row.insertCell();
             const day = i - offset + 1;
-            if (day < 1 || day > days) continue;
-            const dayKey = key(new Date(start.getTime() + (day - 1) * DAY));
+            const value = new Date(start.getTime() + (day - 1) * DAY);
+            if (day < 1 || day > days) {
+                const outside = node("span", "main-calendar-outside");
+                outside.setAttribute("aria-hidden", "true");
+                outside.append(node("span", "main-calendar-number", value.getUTCDate()));
+                cell.append(outside);
+                continue;
+            }
+            const dayKey = key(value);
             const items = onDate(events, dayKey);
-            if (items.length) cell.classList.add("has-events");
             const link = node("a", "main-calendar-day");
-            link.append(node("span", "", day + "일"));
+            link.append(node("span", "main-calendar-number", day));
+            if (dayKey < today) link.classList.add("is-past");
             link.href = "/schedule?date=" + dayKey;
             link.dataset.day = dayKey;
             link.setAttribute("role", "button");
@@ -135,11 +145,13 @@
             link.setAttribute("aria-pressed", String(dayKey === selected));
             if (dayKey === today) link.setAttribute("aria-current", "date");
             if (items.length) {
+                link.classList.add("has-events");
+                color(link, items[0]);
                 const marks = node("span", "main-calendar-labels");
                 marks.setAttribute("aria-hidden", "true");
                 for (const event of items.slice(0, 2)) {
                     const label = node("span", "main-calendar-label",
-                        (prefix[event.kind] || "") + (event.shortTitle || event.title));
+                        event.shortTitle || event.title);
                     color(label, event);
                     marks.append(label);
                 }

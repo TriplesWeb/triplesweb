@@ -59,26 +59,24 @@
         </section>
     </main>
 
-    <div class="site-modal" id="dayScheduleModal" tabindex="-1" aria-labelledby="dayScheduleDate" aria-hidden="true">
+    <div class="site-modal" id="dayScheduleModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="dayScheduleDate" aria-hidden="true">
         <div class="site-modal-dialog">
             <div class="site-modal-panel">
-                <div class="site-modal-body">
+                <div class="site-modal-header">
                     <p id="dayScheduleDate" class="day-schedule-date"></p>
+                    <button type="button" class="site-modal-close schedule-modal-close" data-site-dismiss="modal" aria-label="닫기">&times;</button>
+                </div>
+                <div class="site-modal-body">
                     <div id="dayScheduleBoard" class="day-schedule-board">
                         <div id="dayScheduleList" class="day-schedule-list" role="listbox" aria-label="이 날짜의 일정"></div>
                         <div id="dayScheduleDetail" class="day-schedule-detail"></div>
                     </div>
                 </div>
-                <div class="site-modal-footer schedule-view-footer">
-                    {{#isAdmin}}
-                    <form id="deleteForm" hidden method="post" data-confirm="이 일정을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.">
-                        {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
-                    </form>
-                    {{/isAdmin}}
-                    <div class="schedule-view-actions">
-                        <button type="button" class="site-btn site-btn--secondary" data-site-dismiss="modal">닫기</button>
-                    </div>
-                </div>
+                {{#isAdmin}}
+                <form id="deleteForm" hidden method="post" data-confirm="이 일정을 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.">
+                    {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+                </form>
+                {{/isAdmin}}
             </div>
         </div>
     </div>
@@ -88,7 +86,7 @@
         <div class="ar-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="addScheduleLabel">
             <div class="ar-dialog-head">
                 <h2 id="addScheduleLabel">스케줄 추가</h2>
-                <button type="button" class="ar-close" data-ar-close aria-label="닫기">&times;</button>
+                <button type="button" class="site-modal-close schedule-modal-close" data-ar-close aria-label="닫기">&times;</button>
             </div>
             {{#isAdmin}}
             <div class="schedule-add-switch" role="tablist" aria-label="추가 종류">
@@ -200,7 +198,7 @@
                         <span class="material-symbols-outlined" aria-hidden="true">edit</span>
                         스케줄 수정
                     </h2>
-                    <button type="button" class="site-modal-close" data-ar-close aria-label="닫기">&times;</button>
+                    <button type="button" class="site-modal-close schedule-modal-close" data-ar-close aria-label="닫기">&times;</button>
                 </div>
                 <div class="ar-dialog-body">
                     <input type="hidden" id="editScheduleId" name="id">
@@ -964,6 +962,7 @@
                 const edit = document.createElement('button');
                 edit.type = 'button';
                 edit.className = 'md-btn md-btn-filled btn-custom-primary pick-edit';
+                if (index == null && dayBoardEntries.length === 1) edit.id = 'editBtn';
                 edit.textContent = '수정';
                 edit.addEventListener('click', click => {
                     click.stopPropagation();
@@ -1005,18 +1004,17 @@
             function renderDayBoard(dayEvents) {
                 const board = document.getElementById('dayScheduleBoard');
                 const list = document.getElementById('dayScheduleList');
-                const dialog = document.querySelector('#dayScheduleModal .site-modal-dialog');
                 if (!board || !list) return;
                 dayBoardEntries = scheduleEntries(dayEvents);
-                const split = dayBoardEntries.length > 0;
+                const split = dayBoardEntries.length > 1;
                 board.classList.toggle('is-split', split);
                 board.classList.toggle('is-empty', dayBoardEntries.length === 0);
-                if (dialog) dialog.classList.add('is-wide');
                 list.replaceChildren();
                 dayBoardButtons = [];
-                if (!dayBoardEntries.length) {
-                    paintDayDetail(null);
-                    syncViewedSchedule(null);
+                if (!split) {
+                    const entry = dayBoardEntries[0] || null;
+                    paintDayDetail(entry);
+                    syncViewedSchedule(entry);
                     return;
                 }
                 const admin = Boolean(document.getElementById('deleteForm'));
@@ -1079,6 +1077,7 @@
                     if (index > 0) selectDayEntry(index);
                 }
                 scheduleModal(dayModal).show();
+                dayModal.querySelector('.schedule-modal-close')?.focus();
             }
 
             function scheduleText(event) {

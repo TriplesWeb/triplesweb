@@ -27,7 +27,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    font-family: "JetBrains Mono", monospace;
+    font-family: inherit; font-variant-numeric: tabular-nums;
     font-size: 12px;
     letter-spacing: 0.05em;
     color: #b9cac4;
@@ -78,7 +78,7 @@
 
 .gv-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 .gv-stat { padding: 1.1rem; min-height: 7.5rem; display: flex; flex-direction: column; justify-content: space-between; }
-.gv-stat span { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.06em; color: #b9cac4; }
+.gv-stat span { font-family: inherit; font-variant-numeric: tabular-nums; font-size: 11px; letter-spacing: 0.06em; color: #b9cac4; }
 .gv-stat strong { display: block; margin-top: 0.75rem; font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 1.7rem; color: #d7fff3; }
 .gv-stat em { font-style: normal; color: #00f5d4; font-size: 0.85rem; }
 
@@ -112,7 +112,7 @@
     display: inline-flex;
     padding: 0.15rem 0.5rem;
     border-radius: 0.3rem;
-    font-family: "JetBrains Mono", monospace;
+    font-family: inherit; font-variant-numeric: tabular-nums;
     font-size: 11px;
     color: #00f5d4;
     background: rgba(0, 245, 212, 0.12);

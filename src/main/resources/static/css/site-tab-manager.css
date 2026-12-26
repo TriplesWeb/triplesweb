@@ -39,7 +39,7 @@
 
 .ux,.ux *,.ux *::before,.ux *::after{box-sizing:border-box}
 .ux{
-  font-family:var(--font-sans, system-ui, sans-serif);
+  font-family:inherit;
   color:var(--ux-ink);-webkit-font-smoothing:antialiased;letter-spacing:-.01em;
   -webkit-tap-highlight-color:transparent;
   word-break:keep-all;overflow-wrap:break-word;

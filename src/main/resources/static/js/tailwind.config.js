@@ -18,7 +18,7 @@ error: '#f87171'
 },
 fontFamily: {
     sans: ['Pretendard Variable', 'Pretendard', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'sans-serif'],
-    mono: ['JetBrains Mono', 'monospace'],
+    mono: ['var(--font-sans)'],
     display: ['Pretendard Variable', 'Pretendard', 'sans-serif'],
 },
 }

@@ -133,7 +133,7 @@ body.site-page > main.archive-page.is-folder-view {
     width: fit-content;
     max-width: 100%;
     color: #00f5d4;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-family: inherit; font-variant-numeric: tabular-nums;
     font-size: 11px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -1261,7 +1261,7 @@ body.site-page > main.archive-page.is-folder-view {
     border-radius: 9999px;
     background: rgba(0, 245, 212, 0.16);
     color: #00f5d4;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-family: inherit; font-variant-numeric: tabular-nums;
     font-size: 0.72rem;
     text-align: center;
 }
