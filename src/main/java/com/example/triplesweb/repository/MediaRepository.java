@@ -10,11 +10,20 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 public interface MediaRepository extends JpaRepository<Media, Long> {
+    interface YoutubeCastCandidate {
+        String getYoutubeId();
+        String getMediaTitle();
+        String getDescription();
+        String getChannelId();
+        String getTab();
+        LocalDate getPublishedOn();
+    }
 
     Page<Media> findByTabOrderBySortOrderAscIdAsc(String tab, Pageable pageable);
 
@@ -66,6 +75,15 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
             order by m.publishedOn desc, m.id desc
             """)
     List<Media> findEmptyCast();
+
+    @Query("""
+            select m.youtubeId as youtubeId, m.mediaTitle as mediaTitle, m.description as description,
+                   m.channelId as channelId, m.tab as tab, m.publishedOn as publishedOn
+            from Media m where m.providerPostId is null
+              and not exists (select r from MediaRemoval r where r.youtubeId = lower(m.youtubeId))
+            """)
+    List<YoutubeCastCandidate> findYoutubeCastCandidates();
+
 
     @Query("""
             select m from Media m where m.providerPostId is null and m.youtubeId in :ids and m.artists is empty

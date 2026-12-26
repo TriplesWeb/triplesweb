@@ -485,6 +485,8 @@ public class MediaService {
                             res.put("title", item.getSnippet().getTitle());
                             resolved = true;
                         }
+                        res.put("description", item.getSnippet().getDescription());
+                        res.put("channelId", item.getSnippet().getChannelId());
                         String pub = item.getSnippet().getPublishedAt();
                         if (pub != null && pub.length() >= 10) {
                             String day = pub.substring(0, 10);

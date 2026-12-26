@@ -18,12 +18,26 @@ import java.util.regex.Pattern;
 public final class OtherIdolNames {
     private static final Pattern NAMES = compile();
 
+    private static final Pattern ASSOCIATED_MEMBER = Pattern.compile("[\\s_]+(?:[가-힣]{2,}|[a-z]+)(?![a-z0-9가-힣])");
+
     private OtherIdolNames() {}
 
     public static boolean inTitle(String title) {
         if (title == null || title.isBlank() || NAMES == null) return false;
         String folded = Normalizer.normalize(title, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
         return NAMES.matcher(folded).find();
+    }
+
+    static String withoutAssociatedMember(String title) {
+        if (NAMES == null) return title;
+        var matches = NAMES.matcher(title);
+        StringBuilder result = new StringBuilder(title);
+        while (matches.find()) {
+            var associated = ASSOCIATED_MEMBER.matcher(title).region(matches.end(), title.length());
+            if (associated.lookingAt()) result.replace(matches.start(), associated.end(),
+                    " ".repeat(associated.end() - matches.start()));
+        }
+        return result.toString();
     }
 
     private static Pattern compile() {

@@ -6,7 +6,6 @@ import com.example.triplesweb.media.SocialMediaLinks;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.MediaCastSuggestionService;
-import com.example.triplesweb.service.MediaCastSuggestionService.Labels;
 import com.example.triplesweb.service.MediaCastSuggestionService.Result;
 import com.example.triplesweb.service.MediaCastSuggestionService.Selection;
 import com.example.triplesweb.service.MediaCastSuggestionService.Suggestion;
@@ -38,7 +37,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @RestController
-@RequestMapping("/api/media/official/cast-suggestions")
+@RequestMapping("/api/media/official")
 @RequiredArgsConstructor
 public class MediaCastController {
     private static final Pattern IGNORED = Pattern.compile("[\\u0000-\\u001f\\u007f-\\u009f\\u200b\\ufeff]");
@@ -62,7 +61,7 @@ public class MediaCastController {
         }
     }
 
-    @GetMapping("/list")
+    @GetMapping("/cast-suggestions/list")
     public ResponseEntity<Page> list(@RequestParam Map<String, String> params, HttpServletRequest request,
                                      HttpSession session) {
         auth.requireAdmin(request, session);
@@ -76,14 +75,14 @@ public class MediaCastController {
         return noStore(new Page(items, filtered.size(), page, totalPages, size, suggestions.lookupAvailable()));
     }
 
-    @GetMapping("/ids")
+    @GetMapping("/cast-suggestions/ids")
     public ResponseEntity<List<Entry>> ids(@RequestParam Map<String, String> params, HttpServletRequest request,
                                           HttpSession session) {
         auth.requireAdmin(request, session);
         return noStore(filtered(params).stream().map(Candidate::entry).toList());
     }
 
-    @GetMapping("/video")
+    @GetMapping("/cast-suggestions/video")
     public ResponseEntity<Map<String, Object>> video(@RequestParam String youtubeId, HttpServletRequest request,
                                                      HttpSession session) {
         auth.requireAdmin(request, session);
@@ -93,7 +92,22 @@ public class MediaCastController {
                 : noStore(row);
     }
 
-    @PostMapping("/youtube")
+    public record Preview(String youtubeId, String title, String description, String publishedOn,
+                          String tab, String channelId, boolean editing) {}
+
+    @PostMapping("/cast-suggestions/preview")
+    public ResponseEntity<Suggestion> preview(@RequestBody Preview body, HttpServletRequest request,
+                                               HttpSession session) {
+        auth.requireAdmin(request, session);
+        if (body.title() == null || body.title().length() > 255
+                || body.description() != null && body.description().length() > 60000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "제목과 설명을 확인해 주세요.");
+        }
+        return noStore(suggestions.preview(body.youtubeId(), body.title(), body.description(),
+                body.publishedOn(), body.tab(), body.channelId(), body.editing()));
+    }
+
+    @PostMapping("/cast-suggestions/youtube")
     public ResponseEntity<Map<String, Suggestion>> lookup(@RequestBody List<String> ids,
                                                           HttpServletRequest request, HttpSession session) {
         auth.requireAdmin(request, session);
@@ -107,7 +121,7 @@ public class MediaCastController {
         return noStore(suggestions.lookup(unmatched));
     }
 
-    @PostMapping
+    @PostMapping("/cast-suggestions")
     public List<Result> apply(@RequestBody List<Selection> body, HttpServletRequest request, HttpSession session) {
         auth.requireAdmin(request, session);
         if (body.isEmpty() || body.size() > 200 || body.stream().anyMatch(item -> item == null
@@ -120,15 +134,12 @@ public class MediaCastController {
     private List<Candidate> filtered(Map<String, String> params) {
         String revision = cache.revision();
         List<MediaDto> videos = archive.youtubeCastVideos();
-        Map<String, Labels> labels = videos.stream()
-                .filter(video -> video.getArtistNames() == null || video.getArtistNames().isBlank())
-                .collect(Collectors.toMap(MediaDto::getYoutubeId,
-                        video -> new Labels(video.getTabLabel(), video.getSubsectionLabel()), (first, second) -> first));
-        var inferred = suggestions.suggestions(revision, labels);
+        Set<String> eligible = videos.stream().map(MediaDto::getYoutubeId).collect(Collectors.toSet());
+        var inferred = suggestions.suggestions(revision, eligible);
         String query = fold(params.get("q"));
         String tab = params.getOrDefault("tab", "");
         String sub = params.getOrDefault("sub", "");
-        String state = option(params, "state", Set.of("saved", "suggested", "unmatched"), "all");
+        String state = option(params, "state", Set.of("saved", "review", "suggested", "unmatched"), "all");
         String confidence = option(params, "confidence", Set.of("high", "medium", "low"), "all");
         LocalDate start = date(params.get("from"));
         LocalDate end = date(params.get("to"));
@@ -152,7 +163,15 @@ public class MediaCastController {
                 : Arrays.stream(video.getArtistNames().split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
         String id = video.getYoutubeId();
         String sub = archive.catalogSubsection(video);
-        if (!before.isEmpty()) return new Candidate(video, sub, new Entry(id, "saved", before, before, ""), List.of());
+        if (!before.isEmpty()) {
+            boolean confident = suggestion != null && !suggestion.names().isEmpty()
+                    && ("high".equals(suggestion.confidence()) || "medium".equals(suggestion.confidence()));
+            if (confident && !Set.copyOf(before).equals(Set.copyOf(suggestion.names()))) {
+                return new Candidate(video, sub, new Entry(id, "review", before, suggestion.names(),
+                        suggestion.confidence()), suggestion.reasons());
+            }
+            return new Candidate(video, sub, new Entry(id, "saved", before, before, ""), List.of());
+        }
         if (suggestion == null || suggestion.names().isEmpty()) {
             return new Candidate(video, sub, new Entry(id, "unmatched", before, List.of(), ""), List.of());
         }

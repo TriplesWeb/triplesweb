@@ -1595,11 +1595,15 @@
         const id = form?.elements?.namedItem('youtubeId')?.value;
         if (!id) return;
         const picker = form.querySelector('.member-portrait-picker');
-        const names = (window.MemberPortraitPicker ? MemberPortraitPicker.selectedValues(picker) : []).join(',');
-        const row = byId.get(id);
-        if (row) row.artistNames = names;
-        if (currentVideo?.youtubeId === id) currentVideo.artistNames = names;
-        if (featuredVideo?.youtubeId === id) featuredVideo.artistNames = names;
+        if (!picker || !window.MemberPortraitPicker) return;
+        const names = MemberPortraitPicker.selectedValues(picker);
+        const rows = [byId.get(id), recommendations.get(id), currentVideo, featuredVideo];
+        for (const row of new Set(rows)) {
+            if (row?.youtubeId !== id) continue;
+            const badges = new Map((row.memberBadges || []).map(badge => [badge.name, badge]));
+            row.artistNames = names.join(',');
+            row.memberBadges = names.map(name => badges.get(name) || { name });
+        }
     }
     function reloadCatalog() {
         const catalogNode = document.getElementById('mediaCatalog');
@@ -1623,7 +1627,6 @@
     let youtubeApiUnavailable = false;
     let youtubePlayerReady = null;
     let requestedVideoId = null;
-    let modalMembersRequest = null;
     let playerOpener = null;
 
     function playMediaVideo(id) {
@@ -1766,36 +1769,6 @@
             if (returnTo) returnTo.value = location.pathname + location.search;
         }
         showModal(ytModal);
-        loadModalMembers(row);
-    }
-
-    async function loadModalMembers(video) {
-        modalMembersRequest?.abort();
-        modalMembersRequest = null;
-        if (!video.youtubeId || isSocialKey(video.youtubeId)) return;
-
-        const request = new AbortController();
-        modalMembersRequest = request;
-        try {
-            const badges = await fetchYoutubeMembers(video, request.signal);
-            if (modalMembersRequest === request && currentVideo === video && badges.length) {
-                paintModalMembers({ memberBadges: badges });
-            }
-        } catch (error) {
-            // The saved cast remains visible if the request fails or the player is closed.
-        } finally {
-            if (modalMembersRequest === request) modalMembersRequest = null;
-        }
-    }
-
-    async function fetchYoutubeMembers(video, signal) {
-        const params = new URLSearchParams({ youtubeId: video.youtubeId, tab: video.tab || '' });
-        const response = await fetch('/api/media/official/youtube-members?' + params, {
-            credentials: 'same-origin',
-            signal
-        });
-        const badges = response.ok ? await response.json() : [];
-        return Array.isArray(badges) ? badges : [];
     }
 
     function paintModalMembers(video) {
@@ -1811,7 +1784,7 @@
             unit.replaceChildren();
         }
         if (!badges.length) {
-            cast.hidden = true;
+            cast.hidden = !document.body.classList.contains('site-admin-enabled');
             return;
         }
         badges.forEach((badge) => {
@@ -1837,14 +1810,6 @@
                 const label = document.createElement('span');
                 label.textContent = badge.name || '';
                 chip.append(label);
-            }
-            if (badge.inferred) {
-                chip.dataset.inferred = 'true';
-                chip.classList.add('is-inferred');
-                if (document.body.classList.contains('site-admin-enabled')) {
-                    chip.title = (badge.name || '출연 멤버') + ' · 유튜브 설명에서 추정 · 저장되지 않음';
-                    chip.setAttribute('aria-label', chip.title);
-                }
             }
             members.append(chip);
         });
@@ -1994,10 +1959,13 @@
         if (!dialog || dialog.dataset.uploading) return;
         if (dialog.id === 'mediaEditModal' && !editKindSaved) restoreEditedKind();
         editKindSaved = false;
-        if (dialog.id === 'mediaAddModal') addInfoRequest?.abort();
+        if (dialog.id === 'mediaAddModal') {
+            addInfoRequest?.abort();
+            formSuggestions.get(dialog.querySelector('form'))?.reset();
+        }
         if (dialog.id === 'mediaEditModal') {
             editInfoRequest?.abort();
-            clearEditMemberSuggestions();
+            formSuggestions.get(mediaEditForm)?.reset();
         }
         dialog.querySelector('.media-sub-multi__trigger[aria-expanded=true]')?.click();
         const calendar = dialog.querySelector('.ar-cal-board');
@@ -2047,7 +2015,7 @@
         const dateFilter = filters.querySelector('[data-date-filter]');
         const drafts = new Map();
         const extra = new Map();
-        const stateLabels = { saved: '멤버 있음', suggested: '제안 있음', unmatched: '추정 불가' };
+        const stateLabels = { saved: '멤버 있음', review: '다시 확인', suggested: '제안 있음', unmatched: '추정 불가' };
         const confidenceLabels = { high: '높음', medium: '중간', low: '낮음' };
         const defaults = { Tab: '', Sub: '', Sort: 'latest', Confidence: 'all', State: 'all' };
         let rows = [];
@@ -2116,13 +2084,15 @@
 
         function draftFor(row) {
             if (!drafts.has(row.youtubeId)) {
-                drafts.set(row.youtubeId, { selected: false, before: row.before, names: candidateNames(row), edited: false });
+                const proposed = candidateNames(row);
+                drafts.set(row.youtubeId, { selected: false, before: row.before,
+                    names: proposed.length ? proposed : row.before, edited: false });
             }
             return drafts.get(row.youtubeId);
         }
 
         function canApply(draft) {
-            return draft.names.length > 0 && !sameNames(draft.before, draft.names);
+            return !sameNames(draft.before, draft.names);
         }
 
         function paintCount() {
@@ -2208,6 +2178,9 @@
             text.append(badges, heading);
             const reasons = lookup?.reasons || row.reasons;
             if (reasons.length) text.append(make('p', reasons.join(' · ')));
+            if (row.state === 'review') {
+                text.append(make('p', (row.before.join(', ') || '없음') + ' → ' + (row.names.join(', ') || '없음')));
+            }
             if (row.state === 'unmatched' && !lookup) {
                 text.append(make('p', '추정할 수 없어요. 제목을 눌러 멤버를 추가하세요.'));
             }
@@ -2226,6 +2199,17 @@
                     paintCount();
                 };
                 chips.append(chip);
+            }
+            if (row.before.length) {
+                const clear = make('button', '멤버 비우기');
+                clear.type = 'button';
+                clear.onclick = () => {
+                    const current = draftFor(row);
+                    current.names = [];
+                    current.edited = true;
+                    paintRows();
+                };
+                chips.append(clear);
             }
             if (chips.childElementCount) item.append(chips);
             return item;
@@ -2500,8 +2484,7 @@
             const skip = (reason) => skipped.set(reason, (skipped.get(reason) || 0) + 1);
             for (const [youtubeId, draft] of drafts) {
                 if (!draft.selected) continue;
-                if (!draft.names.length) skip('멤버 없음');
-                else if (sameNames(draft.names, draft.before)) skip('변경 없음');
+                if (sameNames(draft.names, draft.before)) skip('변경 없음');
                 else selected.push({ youtubeId, names: draft.names, before: draft.before });
             }
             action = true;
@@ -2571,20 +2554,27 @@
         const picker = root.querySelector('.member-portrait-picker');
         if (!picker) return;
         const unitChecks = root.querySelector('[data-unit-checks]');
+        if (formSuggestions.has(root)) {
+            const summary = root.querySelector('[data-artist-tags]');
+            if (summary) picker.before(summary);
+            root.querySelector('[data-artist-chips]')?.setAttribute('data-show-all-names', '');
+        }
         const paint = () => {
             window.MemberSelectionSummary?.paintArtistMeta(root);
             window.UnitCheckboxGroup?.syncFromMembers(unitChecks, MemberPortraitPicker.selectedValues(picker));
-            if (root === mediaEditForm) paintEditMemberSuggestions();
+            formSuggestions.get(root)?.paint();
+        };
+        const changed = () => {
+            const suggestions = formSuggestions.get(root);
+            if (suggestions) suggestions.touched = true;
+            paint();
         };
         MemberPortraitPicker.bindMultiSelect(picker, {
-            multi: true,
-            onChange: paint,
-            selectOnly: (name) => {
-                const units = unitChecks?.querySelectorAll('input[type="checkbox"]:checked');
+            multi: true, onChange: changed,
+            selectOnly(name) {
+                const checked = [...(unitChecks?.querySelectorAll('input:checked') || [])];
                 const group = window.UnitCheckboxGroup;
-                if (!units || !group || !Array.from(units).some(unit => group.parseMembers(unit).includes(name))) {
-                    return false;
-                }
+                if (!group || !checked.some(unit => group.parseMembers(unit).includes(name))) return false;
                 group.setChecks(unitChecks, []);
                 return true;
             }
@@ -2593,7 +2583,7 @@
             getMembers: () => MemberPortraitPicker.selectedValues(picker),
             applyMembers: (names) => {
                 MemberPortraitPicker.setValues(picker, names);
-                paint();
+                changed();
             },
             replaceOutsiders: true
         });
@@ -2607,70 +2597,134 @@
 
     const mediaEditForm = document.getElementById('mediaEditForm');
     const editTitle = document.getElementById('mediaEditTitle');
-    const editMemberSuggestions = mediaEditForm?.querySelector('[data-edit-member-suggestions]');
-    let editMembersRequest;
-    let inferredEditMembers = [];
     let editInfoRequest;
+    const formSuggestions = new Map();
 
-    function clearEditMemberSuggestions() {
-        editMembersRequest?.abort();
-        editMembersRequest = null;
-        inferredEditMembers = [];
-        paintEditMemberSuggestions();
-    }
+    function bindFormSuggestions(form, editing) {
+        const panel = form?.querySelector('[data-edit-member-suggestions]');
+        const picker = form?.querySelector('.member-portrait-picker');
+        if (!panel || !picker || !window.MemberPortraitPicker) return;
+        const list = panel.querySelector('[data-edit-member-list]');
+        const reason = panel.querySelector('[data-member-reason]');
+        const available = new Set([...picker.querySelectorAll('.mpp-item')]
+            .map(item => item.dataset.value || item.dataset.name));
+        let names = [];
+        let request;
+        let timer;
+        let metadata;
+        const values = () => MemberPortraitPicker.selectedValues(picker);
 
-    function paintEditMemberSuggestions() {
-        if (!editMemberSuggestions || !editPicker || !window.MemberPortraitPicker) return;
-        const selected = MemberPortraitPicker.selectedValues(editPicker);
-        const names = inferredEditMembers.filter(name => !selected.includes(name));
-        const list = editMemberSuggestions.querySelector('[data-edit-member-list]');
-        list.replaceChildren();
-        editMemberSuggestions.hidden = !names.length;
-        for (const name of names) {
-            const item = document.createElement('span');
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'site-btn site-btn--secondary site-btn--sm';
-            button.dataset.selectInferred = name;
-            button.textContent = '선택';
-            button.setAttribute('aria-label', name + ' 선택');
-            item.append(name, button);
-            list.append(item);
+        function sameSelection(left, right) {
+            return left.length === right.length && left.every(name => right.includes(name));
         }
-    }
 
-    async function loadEditMemberSuggestions(video) {
-        if (!editMemberSuggestions || !editPicker || !window.MemberPortraitPicker || isSocialKey(video.youtubeId)) return;
-        const request = new AbortController();
-        editMembersRequest = request;
-        try {
-            const badges = await fetchYoutubeMembers(video, request.signal);
-            if (editMembersRequest !== request || editModal.hidden ||
-                document.getElementById('mediaEditId')?.value !== video.youtubeId) return;
-            const available = new Set(Array.from(editPicker.querySelectorAll('.mpp-item'),
-                item => item.dataset.value || item.dataset.name));
-            inferredEditMembers = [...new Set(badges.filter(badge => badge.inferred && available.has(badge.name))
-                .map(badge => badge.name))];
-            paintEditMemberSuggestions();
-        } catch (_) {
-            // Suggestions are optional.
-        } finally {
-            if (editMembersRequest === request) editMembersRequest = null;
+        function setMembers(selection) {
+            MemberPortraitPicker.setValues(picker, selection);
+            window.MemberSelectionSummary?.paintArtistMeta(form);
+            window.UnitCheckboxGroup?.syncFromMembers(form.querySelector('[data-unit-checks]'), selection);
+            paint();
         }
+
+        function paint() {
+            panel.hidden = !names.length;
+            const selected = values();
+            const same = names.length > 0 && sameSelection(names, selected);
+            if ('open' in panel) panel.open = names.length > 0 && !same;
+            const focused = document.activeElement?.dataset.selectInferred;
+            list.replaceChildren();
+            for (const name of names) {
+                const pressed = selected.includes(name);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'media-suggestion-chip';
+                button.dataset.selectInferred = name;
+                button.setAttribute('aria-pressed', String(pressed));
+                const mark = document.createElement('span');
+                mark.className = 'media-suggestion-chip__mark';
+                mark.setAttribute('aria-hidden', 'true');
+                mark.textContent = pressed ? '✓' : '+';
+                const label = document.createElement('span');
+                label.textContent = name;
+                button.append(mark, label);
+                button.addEventListener('click', () => {
+                    state.touched = true;
+                    const current = values();
+                    setMembers(current.includes(name) ? current.filter(value => value !== name) : [...current, name]);
+                });
+                list.append(button);
+                if (focused === name) button.focus({ preventScroll: true });
+            }
+        }
+
+        async function analyze() {
+            if (form.closest('.ar-dialog').hidden) return;
+            const title = form.elements.namedItem('title')?.value.trim();
+            if (!title) {
+                names = [];
+                reason.textContent = '';
+                if (!editing && !state.touched) setMembers([]);
+                else paint();
+                return;
+            }
+            const controller = new AbortController();
+            request = controller;
+            const youtubeId = form.elements.namedItem('youtubeId')?.value;
+            const info = metadata?.youtubeId === youtubeId ? metadata : null;
+            try {
+                const response = await fetch('/api/media/official/cast-suggestions/preview', {
+                    method: 'POST', credentials: 'same-origin', signal: controller.signal,
+                    headers: authHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({
+                        youtubeId, title, editing, channelId: info?.channelId,
+                        description: form.elements.namedItem('description')?.value || info?.description || '',
+                        publishedOn: form.elements.namedItem('publishedOn')?.value,
+                        tab: form.elements.namedItem('tab')?.value
+                    })
+                });
+                if (!response.ok) return;
+                const evidence = await response.json();
+                if (controller.signal.aborted || form.closest('.ar-dialog').hidden ||
+                    form.elements.namedItem('youtubeId')?.value !== youtubeId) return;
+                names = (evidence.names || []).filter(name => available.has(name));
+                reason.textContent = (evidence.reasons || []).join(' · ');
+                if (!editing && !state.touched) setMembers(evidence.confidence === 'high' ? names : []);
+                else paint();
+            } catch (_) {
+                // The picker remains usable when suggestions are unavailable.
+            }
+        }
+
+        const state = {
+            touched: false,
+            paint,
+            schedule(info) {
+                if (info) metadata = info;
+                request?.abort();
+                clearTimeout(timer);
+                if (!editing && !state.touched && names.length) {
+                    names = [];
+                    setMembers([]);
+                }
+                timer = setTimeout(analyze, 250);
+            },
+            reset() {
+                request?.abort();
+                clearTimeout(timer);
+                metadata = null;
+                state.touched = false;
+                names = [];
+                reason.textContent = '';
+                paint();
+            }
+        };
+        formSuggestions.set(form, state);
+        form.addEventListener('input', event => {
+            if (['title', 'description', 'publishedOn', 'youtubeId', 'tab'].includes(event.target.name)) state.schedule();
+        });
     }
 
-    editMemberSuggestions?.addEventListener('click', event => {
-        const button = event.target.closest('button');
-        if (!button) return;
-        const names = button.hasAttribute('data-select-all-inferred')
-            ? inferredEditMembers : [button.dataset.selectInferred];
-        const selected = MemberPortraitPicker.selectedValues(editPicker);
-        const combined = [...new Set([...selected, ...names.filter(name => inferredEditMembers.includes(name))])];
-        MemberPortraitPicker.setValues(editPicker, combined);
-        syncEditMembers();
-        window.UnitCheckboxGroup?.syncFromMembers(editModal.querySelector('[data-unit-checks]'), combined);
-        paintEditMemberSuggestions();
-    });
+    bindFormSuggestions(mediaEditForm, true);
+    bindFormSuggestions(document.getElementById('mediaAddForm'), false);
     editTitle?.addEventListener('input', () => {
         editInfoRequest?.abort();
         formStatus(mediaEditForm, '');
@@ -2686,6 +2740,7 @@
             if (request.signal.aborted) return;
             if (missingTitle(data.title)) throw new Error('missing title');
             editTitle.value = data.title;
+            formSuggestions.get(mediaEditForm)?.schedule(data);
             formStatus(mediaEditForm, '제목을 불러왔습니다. 저장하면 반영됩니다.');
         } catch (_) {
             if (!request.signal.aborted) formStatus(mediaEditForm, titleError, true);
@@ -2716,10 +2771,10 @@
         };
     }
 
-    function openEdit(video, fresh = false) {
+    function openEdit(video, fresh = false, focusMembers = false) {
         if (!fresh) video = latestVideo(video);
         if (!editModal || !video || !video.youtubeId) return;
-        clearEditMemberSuggestions();
+        formSuggestions.get(mediaEditForm)?.reset();
         rememberPlace();
         if (!fresh) currentVideo = video;
         const tab = document.getElementById('mediaEditTab');
@@ -2774,7 +2829,12 @@
         }
         window.UnitCheckboxGroup?.syncFromMembers(editModal.querySelector('[data-unit-checks]'), names);
         openArDialog(editModal);
-        loadEditMemberSuggestions(video);
+        formSuggestions.get(mediaEditForm)?.schedule();
+        if (focusMembers && editPicker) {
+            editPicker.scrollIntoView({ block: 'center' });
+            (editPicker.querySelector('.mpp-item.is-active') || editPicker.querySelector('.mpp-item'))
+                ?.focus({ preventScroll: true });
+        }
     }
 
     function applyHero(item) {
@@ -3278,7 +3338,14 @@
         if (!currentVideo || !editModal) return;
         const video = latestVideo(currentVideo);
         window.SiteUi?.modal(ytModal).hide();
-        openEdit(video);
+        openEdit(video, false, false);
+    });
+
+    document.getElementById('ytModalCastEdit')?.addEventListener('click', () => {
+        if (!currentVideo || !editModal) return;
+        const video = latestVideo(currentVideo);
+        window.SiteUi?.modal(ytModal).hide();
+        openEdit(video, false, true);
     });
 
     document.addEventListener('click', (event) => {
@@ -3348,8 +3415,6 @@
     ytModal?.addEventListener('site-modal:hidden', () => {
         cancelWatchTimer();
         refreshSuggestions();
-        modalMembersRequest?.abort();
-        modalMembersRequest = null;
         stopYouTube();
         window.MediaSocialPlayer?.clear(socialPlayer);
         ytModal.classList.remove('is-short-player');
@@ -3477,6 +3542,7 @@
             setField('mediaAddDuration', data.duration || '');
             setField('mediaAddViews', data.views != null ? data.views : '');
             setField('mediaAddViewsHidden', data.views != null ? data.views : '');
+            formSuggestions.get(input.form)?.schedule(data);
             if (data.publishedOn) {
                 setField('mediaAddDate', data.publishedOn);
                 document.getElementById('mediaAddDate')?.dispatchEvent(new Event('input'));
@@ -3529,6 +3595,7 @@
         const previousTab = tab?.value;
         const previousSubsection = subsection?.value;
         form.reset();
+        formSuggestions.get(form)?.reset();
         if (tab && !preserveSection) tab.disabled = false;
         clearUrlError();
         if (preserveSection && tab && [...tab.options].some((option) => option.value === previousTab)) {
@@ -3785,6 +3852,7 @@
                 }
                 try {
                     await refreshSavedMedia?.();
+                    if (!adding && currentVideo && ytModal.classList.contains('is-open')) paintModalMembers(currentVideo);
                 } catch (_) {
                     window.SiteFeedback?.alert('저장했습니다. 목록을 새로 고치지 못했습니다.');
                 } finally {

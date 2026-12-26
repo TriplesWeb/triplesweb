@@ -6,7 +6,6 @@ import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.media.MediaCatalogCache;
-import com.example.triplesweb.media.MediaCastNames;
 import com.example.triplesweb.media.MediaNavLabels;
 import com.example.triplesweb.media.MediaRecommendations;
 import com.example.triplesweb.media.MediaViewerProfile;
@@ -26,11 +25,9 @@ import com.example.triplesweb.service.ArtistSnapshotService;
 import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
 import com.example.triplesweb.service.MediaChannelSyncService;
-import com.example.triplesweb.service.MediaGroupCast;
 import com.example.triplesweb.service.MediaNavService;
 import com.example.triplesweb.service.MediaService;
 import com.example.triplesweb.service.MediaViewCountService;
-import com.example.triplesweb.service.MediaYoutubeCastService;
 import com.example.triplesweb.service.UnitService;
 import com.example.triplesweb.util.ImageUrls;
 import com.example.triplesweb.util.MediaOrdering;
@@ -91,7 +88,6 @@ public class MediaArchiveController {
 
     private final MediaService media;
     private final MediaViewCountService mediaViewCounts;
-    private final MediaYoutubeCastService youtubeCast;
     private final MediaChannelSyncService youtubeSync;
     private final ArtistRepository artistRepository;
     private final AlbumRepository albumRepository;
@@ -102,7 +98,6 @@ public class MediaArchiveController {
     private final UnitService unitService;
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
-    private final MediaGroupCast groupCast;
     private final MediaCatalogCache catalogCache;
     private final MediaNavService mediaNav;
     private final SocialMediaUploadFiles socialFiles;
@@ -477,34 +472,6 @@ public class MediaArchiveController {
             if (ids.size() == RECOMMENDATION_SIGNAL_LIMIT) break;
         }
         return List.copyOf(ids);
-    }
-
-    @GetMapping(value = {"/api/media/official/youtube-members", "/media/youtube-members.json"}, produces = "application/json")
-    @ResponseBody
-    public List<Map<String, Object>> youtubeMembers(@RequestParam String youtubeId,
-                                                    @RequestParam(defaultValue = "") String tab) {
-        if (!youtubeId.matches("[A-Za-z0-9_-]{11}")) return List.of();
-        MediaDto video = media.findOne(MediaTab.from(tab), youtubeId).orElse(null);
-        if (video == null) return List.of();
-
-        List<String> saved = splitNames(video.getArtistNames());
-        if (MemberPortraitOptions.coversFullLineup(saved)) return List.of();
-        String liveDescription = youtubeCast.description(video.getYoutubeId());
-        List<String> cast = new ArrayList<>(splitNames(expandedCast(video, liveDescription)));
-        Set<String> existing = new LinkedHashSet<>();
-        for (String name : cast) existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
-        for (String name : youtubeCast.findMembers(video.getYoutubeId())) {
-            if (existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)))) cast.add(name);
-        }
-        if (cast.size() == saved.size()) return List.of();
-        Set<String> savedKeys = new LinkedHashSet<>();
-        for (String name : saved) savedKeys.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
-        List<Map<String, Object>> badges = memberBadges(String.join(",", cast), artistRepository.findAll());
-        for (Map<String, Object> badge : badges) {
-            badge.put("inferred", !savedKeys.contains(
-                    MediaOrdering.memberKey(MemberPortraitOptions.memberName((String) badge.get("name")))));
-        }
-        return badges;
     }
 
     @GetMapping("/media/official/{youtubeId}")
@@ -943,11 +910,6 @@ public class MediaArchiveController {
         for (MediaDto video : videos) {
             video.setMemberBadges(memberBadges(video.getArtistNames(), artists));
         }
-    }
-
-    /** 저장된 출연에 제목·설명·해시태그의 멤버, 케미, 유닛 구성원을 보탠다. */
-    private String expandedCast(MediaDto video, String extraDescription) {
-        return MediaCastNames.expand(video, extraDescription, groupCast::membersMentioned);
     }
 
     private List<Map<String, Object>> memberBadges(String artistNames, List<Artist> artists) {

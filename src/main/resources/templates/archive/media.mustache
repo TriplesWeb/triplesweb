@@ -442,7 +442,10 @@
                         <p class="media-player-meta" id="ytModalMeta"></p>
                         <div class="media-player-summary__foot">
                             <section class="ar-detail-cast" id="ytModalCast" aria-label="출연 멤버" hidden>
-                                <p class="ar-detail-kicker">출연 멤버</p>
+                                <div class="media-player-cast-head">
+                                    <p class="ar-detail-kicker">출연 멤버</p>
+                                    <button type="button" class="site-btn site-btn--secondary site-btn--sm media-player-cast-edit" id="ytModalCastEdit" data-admin-only>멤버 수정</button>
+                                </div>
                                 <div class="ar-detail-members" id="ytModalMembers"></div>
                                 <div class="media-player-units" id="ytModalUnit" role="group" aria-label="유닛" hidden></div>
                             </section>
@@ -534,6 +537,7 @@
                                 <select id="mediaCastState" aria-label="상태">
                                     <option value="all">전체</option>
                                     <option value="saved">멤버 있음</option>
+                                    <option value="review">다시 확인</option>
                                     <option value="suggested">제안 있음</option>
                                     <option value="unmatched">추정 불가</option>
                                 </select>
@@ -587,9 +591,28 @@
                 </div>
                 <span class="ar-field-hint" id="mediaAddStatus" role="status"></span>
                 {{<partials/archive-admin-fields}}
+                    {{$unitField}}
+                    <div class="ar-field">빠른 선택
+                        <div class="unit-checks media-cast-quick" role="group" aria-label="빠른 선택" data-unit-checks>
+                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-all>전원</button>
+                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-clear>모두 해제</button>
+                            {{>partials/unit-checkbox-chips}}
+                        </div>
+                    </div>
+                    {{/unitField}}
                     {{$pickerAttributes}} id="media-add-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
-                    {{$artistInputs}}<div id="mediaAddMembers" data-artist-inputs></div>{{/artistInputs}}
+                    {{$pickerMetaActions}}{{/pickerMetaActions}}
+                    {{$artistInputs}}
+                        <div id="mediaAddMembers" data-artist-inputs></div>
+                        <details class="media-edit-member-suggestions" data-edit-member-suggestions hidden>
+                            <summary class="media-edit-member-suggestions__head">
+                                <span class="media-edit-member-suggestions__label">추천 멤버</span>
+                                <span class="media-edit-member-suggestions__reason" data-member-reason></span>
+                            </summary>
+                            <div class="media-edit-member-suggestions__list" data-edit-member-list></div>
+                        </details>
+                    {{/artistInputs}}
                     {{$descriptionField}}{{/descriptionField}}
                 {{/partials/archive-admin-fields}}
                 <label class="ar-field">제목
@@ -716,15 +739,27 @@
                     </span>
                 </div>
                 {{<partials/archive-admin-fields}}
+                    {{$unitField}}
+                    <div class="ar-field">빠른 선택
+                        <div class="unit-checks media-cast-quick" role="group" aria-label="빠른 선택" data-unit-checks>
+                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-all>전원</button>
+                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-clear>모두 해제</button>
+                            {{>partials/unit-checkbox-chips}}
+                        </div>
+                    </div>
+                    {{/unitField}}
                     {{$pickerAttributes}} id="media-edit-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
+                    {{$pickerMetaActions}}{{/pickerMetaActions}}
                     {{$artistInputs}}
                         <div id="mediaEditMembers" data-artist-inputs></div>
-                        <div class="media-edit-member-suggestions" data-edit-member-suggestions hidden>
-                            <span>유튜브 설명 기준 추정 멤버:</span>
-                            <span data-edit-member-list></span>
-                            <button type="button" class="site-btn site-btn--secondary site-btn--sm" data-select-all-inferred>추정 멤버 모두 선택</button>
-                        </div>
+                        <details class="media-edit-member-suggestions" data-edit-member-suggestions hidden>
+                            <summary class="media-edit-member-suggestions__head">
+                                <span class="media-edit-member-suggestions__label">추천 멤버</span>
+                                <span class="media-edit-member-suggestions__reason" data-member-reason></span>
+                            </summary>
+                            <div class="media-edit-member-suggestions__list" data-edit-member-list></div>
+                        </details>
                     {{/artistInputs}}
                     {{$descriptionField}}
                     <label class="ar-field">상세 설명 (선택)
