@@ -3,6 +3,7 @@
     {{#keyword}}<link rel="preconnect" href="https://img.youtube.com" crossorigin>
     <link rel="preconnect" href="https://resources.cosmo.fans" crossorigin>
     <link rel="preconnect" href="https://media.objekt.top" crossorigin>{{/keyword}}
+    <link rel="stylesheet" href="{{#asset}}/css/artist-content.css{{/asset}}">
     <link rel="stylesheet" href="{{#asset}}/css/search-page.css{{/asset}}">
 </head><body class="site-page bg-surface text-on-surface min-h-screen flex flex-col">
 {{>layout/header}}
@@ -47,25 +48,19 @@
             {{#hasMembers}}
             <section class="search-members" aria-label="멤버 검색 결과">
                 <div class="search-members__head">
-                    <span class="material-symbols-outlined" aria-hidden="true">person_search</span>
+                    <span class="material-symbols-outlined" data-icon="person_search">person_search</span>
                     <h2>멤버 검색 결과</h2>
                 </div>
                 <div class="search-members__grid">
                     {{#memberResults}}
-                    <div class="search-member-card">
-                        <a href="{{{profileUrl}}}" class="search-member">
-                            <span class="search-member__avatar">
-                                {{#hasImage}}<img src="{{{profileImage}}}" {{#-first}}fetchpriority="high" {{/-first}}width="48" height="48" decoding="async" alt="" referrerpolicy="no-referrer" data-no-placeholder="1" data-fallback-icon="person">{{/hasImage}}
-                                {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>{{/hasImage}}
-                            </span>
-                            <span class="search-member__text">
-                                <strong class="search-member__name">{{name}}</strong>
-                                {{#engName}}<span class="search-member__eng">{{engName}}</span>{{/engName}}
-                            </span>
-                            <span class="sr-only">프로필 보기</span>
-                        </a>
-                        <div class="search-chips search-representative-links">{{#links}}<a href="{{href}}">{{label}}</a>{{/links}}</div>
-                    </div>
+                    <a href="{{{profileUrl}}}" class="search-member">
+                        <img {{#-first}}src="{{{profileImage}}}" decoding="async"{{/-first}}{{^-first}}data-lazy-src="{{{profileImage}}}" data-lazy-priority="low"{{/-first}} width="64" height="64" alt="{{name}}" referrerpolicy="no-referrer">
+                        <span class="search-member__text">
+                            <strong class="search-member__name">{{name}}</strong>
+                            {{#engName}}<span class="search-member__eng">{{engName}}</span>{{/engName}}
+                            <span class="search-member__go">프로필 보기 <span class="material-symbols-outlined" data-icon="arrow_forward">arrow_forward</span></span>
+                        </span>
+                    </a>
                     {{/memberResults}}
                 </div>
             </section>

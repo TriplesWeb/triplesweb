@@ -5,6 +5,7 @@ import com.example.triplesweb.entity.MediaType;
 import com.example.triplesweb.service.AlbumService;
 import com.example.triplesweb.service.ArchiveService;
 import com.example.triplesweb.service.SiteCalendarService;
+import com.example.triplesweb.service.HomeVideoSection;
 import com.example.triplesweb.util.ArchiveCardImages;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,7 @@ public class MainController {
     private final AlbumService albumService;
     private final SiteCalendarService calendar;
     private final ObjectMapper objectMapper;
+    private final HomeVideoSection homeVideoSection;
     private volatile Map<String, Object> homeSnapshot;
 
     private record RecentPhoto(String description, String previewUrl) {}
@@ -65,6 +67,7 @@ public class MainController {
         } else {
             populateHome(model);
         }
+        model.addAttribute("homeVideos", homeVideoSection.forVisit(calendar.today()));
         return "main";
     }
 

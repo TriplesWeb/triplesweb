@@ -230,9 +230,7 @@ public class SiteSearchService {
             return switch (id) {
                 case "cosmo" -> {
                     CosmoResults cosmo = cosmoHits(query);
-                    yield tabOf("cosmo", "코스모", cosmo.hasMoreObjekts() && SearchQuery.of(query).usableTokens()
-                            && SearchQuery.of(query).tokens().size() == 1
-                            ? "/cosmo/objekts?search=" + encode(query) : "", cosmo.hits(), query);
+                    yield tabOf("cosmo", "코스모", cosmoMoreHref(cosmo, query), cosmo.hits(), query);
                 }
                 case "media" -> {
                     MediaResults results = mediaHits(query);
@@ -327,18 +325,9 @@ public class SiteSearchService {
                     blankTo(artist.getName(), artist.getEngName()),
                     blankTo(artist.getEngName(), ""),
                     artist.getDisplayProfileImage(),
-                    "/about/members?tab=member-" + artist.getArtistId(), memberLinks(artist.getName())));
+                    "/about/members?tab=member-" + artist.getArtistId()));
         }
         return members;
-    }
-
-    private static List<SiteNavigation.Link> memberLinks(String name) {
-        String encoded = encode(name);
-        return List.of(new SiteNavigation.Link("오브젝트", "/cosmo/objekts?member=" +
-                        encoded),
-                new SiteNavigation.Link("아카이브", "/media/archive?members=" + encoded),
-                new SiteNavigation.Link("공식 미디어", "/media/official?artist=" + encoded),
-                new SiteNavigation.Link("일정", "/schedule?artist=" + encoded));
     }
 
     private static boolean exactName(Artist artist, String query) {
@@ -571,6 +560,22 @@ public class SiteSearchService {
     }
 
     private record CosmoResults(List<Hit> hits, boolean hasMoreObjekts) {}
+
+    private static String cosmoMoreHref(CosmoResults result, String query) {
+        if (result.hits().isEmpty()) return "";
+        Hit first = result.hits().get(0);
+        if (first.isObjekt()) {
+            SearchQuery parsed = SearchQuery.of(query);
+            return result.hasMoreObjekts() && parsed.usableTokens() && parsed.tokens().size() == 1
+                    ? "/cosmo/objekts?search=" + encode(query) : "";
+        }
+        return switch (first.getKind()) {
+            case "그래비티" -> "/cosmo/gravity";
+            case "교환", "분철" -> "/cosmo/trade?type=title&keyword=" + encode(query);
+            case "거래" -> "/cosmo/sell?type=title&keyword=" + encode(query);
+            default -> "";
+        };
+    }
 
     private volatile ObjektSearchIndex objektIndex;
 
@@ -906,7 +911,16 @@ public class SiteSearchService {
                 ? "q=" + encode(matchedTitleQuery) : "artist=" + encode(exactMember));
         List<Hit> newestVideos = chosen.stream().sorted(newestFirst).limit(YOUTUBE_LIMIT)
                 .map(indexed -> videoHit(indexed, navDefs)).toList();
-        return new MediaResults(newestVideos, newest(extra, 4), more, chosen.size() + extra.size(), archiveTruncated);
+        List<Hit> newestExtra = newest(extra, 4);
+        if (newestVideos.isEmpty() && !newestExtra.isEmpty()) {
+            String encoded = encode(query);
+            more = switch (newestExtra.get(0).getKind()) {
+                case "사진" -> "/media/archive/all?type=image&q=" + encoded;
+                case "영상" -> "/media/archive/all?type=video&q=" + encoded;
+                default -> "/media/official?tab=shorts&q=" + encoded;
+            };
+        }
+        return new MediaResults(newestVideos, newestExtra, more, chosen.size() + extra.size(), archiveTruncated);
     }
 
     private record UnitYoutubeMatch(String query, List<IndexedMedia> matches) {}
@@ -1532,6 +1546,14 @@ public class SiteSearchService {
 
         public boolean isHasCards() { return !hits.isEmpty() || !extra.isEmpty(); }
 
+        public boolean isShowPrimary() {
+            return deferred || failed || (isCosmo() ? hits.stream().anyMatch(Hit::isObjekt) : !hits.isEmpty());
+        }
+
+        public boolean isHasOtherCosmoHits() {
+            return isCosmo() && hits.stream().anyMatch(hit -> !hit.isObjekt());
+        }
+
         public boolean isEmpty() { return !isHasHits() && !deferred && !failed; }
 
         public boolean isHasExtra() { return !extra.isEmpty(); }
@@ -1543,6 +1565,17 @@ public class SiteSearchService {
         public List<Hit> getObjektHits() { return hits.stream().filter(Hit::isObjekt).toList(); }
 
         public List<Hit> getOtherCosmoHits() { return hits.stream().filter(hit -> !hit.isObjekt()).toList(); }
+
+        public String getDescription() {
+            return switch (id) {
+                case "about" -> "검색어와 관련된 트리플에스 소개예요.";
+                case "media" -> "검색어가 들어간 공식 미디어예요.";
+                case "info" -> "검색어와 관련된 소식과 행사예요.";
+                case "schedule" -> "검색어와 관련된 일정이에요.";
+                case "cosmo" -> "검색어와 맞는 오브젝트예요.";
+                default -> "";
+            };
+        }
 
         public String getIcon() {
             return switch (id) {
@@ -1585,22 +1618,12 @@ public class SiteSearchService {
         private final String engName;
         private final String profileImage;
         private final String profileUrl;
-        private final List<SiteNavigation.Link> links;
 
         public Member(String name, String engName, String profileImage, String profileUrl) {
-            this(name, engName, profileImage, profileUrl, List.of());
-        }
-
-        public Member(String name, String engName, String profileImage, String profileUrl, List<SiteNavigation.Link> links) {
             this.name = name;
-            this.links = links;
             this.engName = engName == null ? "" : engName;
             this.profileImage = profileImage == null ? "" : profileImage;
             this.profileUrl = profileUrl == null ? "#" : profileUrl;
-        }
-
-        public boolean isHasImage() {
-            return !profileImage.isBlank() && !ImageUrls.PLACEHOLDER.equals(profileImage);
         }
     }
 

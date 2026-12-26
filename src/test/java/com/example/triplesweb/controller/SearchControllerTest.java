@@ -96,7 +96,7 @@ class SearchControllerTest {
                 .andExpect(content().string(containsString("search-tile--objekt")))
                 .andExpect(content().string(containsString("https://example.org/thumb.jpg")))
                 .andExpect(content().string(containsString("aria-hidden=\"true\">smartphone")))
-                .andExpect(content().string(containsString("aria-hidden=\"true\">layers")))
+                .andExpect(content().string(containsString("artist-content-thumb--objekt")))
                 .andExpect(content().string(not(containsString("search-tile__date"))))
                 .andExpect(content().string(not(containsString("search-video__play"))));
     }
@@ -188,16 +188,17 @@ class SearchControllerTest {
                 .andExpect(content().string(not(containsString("<h2>오늘의 알림</h2>"))))
                 .andExpect(content().string(containsString("search-units__list--multi")))
                 .andExpect(content().string(containsString("https://resources.cosmo.fans/images/gravity-banners/banner.webp")))
-                .andExpect(content().string(containsString("search-tile--compact")))
+                .andExpect(content().string(containsString("artist-content-card")))
                 .andExpect(content().string(containsString("title=\"카에데 포카 교환 구합니다\"")))
                 .andReturn().getResponse().getContentAsString();
 
         int objektIdx = html.indexOf("search-tile--objekt");
         int cosmoMoreIdx = html.indexOf("코스모에서 더 보기");
-        int cosmoExtraHeadingIdx = html.indexOf("그래비티 · 교환 · 거래");
+        int cosmoExtraHeadingIdx = html.indexOf("id=\"search-title-cosmo-extra\"");
         assertThat(objektIdx).isGreaterThan(0);
-        assertThat(cosmoMoreIdx).isGreaterThan(objektIdx);
-        assertThat(cosmoExtraHeadingIdx).isGreaterThan(cosmoMoreIdx);
+        assertThat(cosmoMoreIdx).isPositive().isLessThan(objektIdx);
+        assertThat(cosmoExtraHeadingIdx).isGreaterThan(objektIdx);
+        assertThat(html).containsOnlyOnce("id=\"search-title-cosmo-extra\"");
 
         assertThat(photoHit.getImageUrl()).isEqualTo("/uploads/2026/photo.jpg?w=480");
         assertThat(tradeHit.isTextCard()).isTrue();

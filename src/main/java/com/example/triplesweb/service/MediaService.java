@@ -163,9 +163,14 @@ public class MediaService {
         return MediaTab.MV.getKey().equals(tab) || MediaTab.BEHIND.getKey().equals(tab) || localCatalog.affectsTab(tab);
     }
 
-    @Transactional(propagation = Propagation.SUPPORTS)
+    @Transactional(readOnly = true, propagation = Propagation.SUPPORTS)
     public List<MediaDto> listAll() {
         return cachedAll();
+    }
+
+    @Transactional(readOnly = true, propagation = Propagation.SUPPORTS)
+    public List<MediaDto> listAllWithoutWaiting() {
+        return catalogCache.getAndRefresh("all", this::loadCatalog);
     }
 
     public List<MediaNavService.TabDef> searchNavigation() {

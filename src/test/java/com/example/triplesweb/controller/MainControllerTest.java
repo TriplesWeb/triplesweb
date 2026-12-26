@@ -1,6 +1,12 @@
 package com.example.triplesweb.controller;
 
 import com.example.triplesweb.config.MustacheConfig;
+import com.example.triplesweb.dto.MediaDto;
+import com.example.triplesweb.infra.YoutubeDataApiClient;
+import com.example.triplesweb.service.MediaService;
+import com.example.triplesweb.service.HomeVideoSection;
+import com.example.triplesweb.service.MediaNavService;
+import com.example.triplesweb.service.MediaShortsPolicy;
 import com.example.triplesweb.dto.HomeAlbumHero;
 import com.example.triplesweb.entity.Album;
 import com.example.triplesweb.entity.Archive;
@@ -34,7 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(MainController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import({MustacheConfig.class, com.example.triplesweb.config.ClockConfig.class, com.example.triplesweb.service.SiteCalendarService.class})
+@Import({MustacheConfig.class, com.example.triplesweb.config.ClockConfig.class, com.example.triplesweb.service.SiteCalendarService.class,
+        HomeVideoSection.class, MediaShortsPolicy.class})
 class MainControllerTest {
     @Autowired MockMvc mvc;
     @Autowired MainController controller;
@@ -45,6 +52,9 @@ class MainControllerTest {
     @MockitoBean ArchiveService archives;
     @MockitoBean AlbumService albumService;
     @MockitoBean ArtistSnapshotService artists;
+    @MockitoBean MediaService media;
+    @MockitoBean MediaNavService mediaNav;
+    @MockitoBean YoutubeDataApiClient youtube;
 
     @ParameterizedTest
     @CsvSource({"2026-12-31T14:59:59Z,2026-12-31", "2026-12-31T15:00:00Z,2027-01-01"})
@@ -70,12 +80,21 @@ class MainControllerTest {
         album.setAlbumImage("/uploads/images/album/cover.jpg");
         album.setAlbumInfo("끝나지 않을 영원한 트리플에스의 스토리");
         when(albumService.findLatestHomeHero()).thenReturn(HomeAlbumHero.from(album));
+        var videos = List.of(MediaDto.builder()
+                .youtubeId("eznv4iznl_w").title("tripleS(트리플에스) Aura ‘Dream Drip’ Official MV")
+                .channelId("UCJnL-TBcsYrF2SLs7tmiC8Q").tab("mv").publishedOn(today.toString()).duration("4:16").build());
+        when(media.listAll()).thenReturn(videos);
+        when(media.listAllWithoutWaiting()).thenReturn(videos);
+        when(mediaNav.state()).thenReturn(new MediaNavService.NavState(true, MediaNavService.defaults()));
 
         clearInvocations(schedules);
         controller.refreshHomeSnapshot();
+        verifyNoInteractions(media, mediaNav);
         verify(schedules).findOverlapping(first, today.plusYears(1).plusDays(1), null);
         clearInvocations(schedules, archives, albumService, artists);
-        mvc.perform(get("/")).andExpect(status().isOk())
+        mvc.perform(get("/").header("User-Agent", "triplesweb-startup-warmup")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"home-official-media\"")))
+                .andExpect(content().string(containsString("eznv4iznl_w")))
                 .andExpect(content().string(not(containsString("공지사항"))))
                 .andExpect(content().string(containsString("스케줄")))
                 .andExpect(content().string(containsString("다가오는 일정")))

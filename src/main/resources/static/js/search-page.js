@@ -118,7 +118,7 @@
     }
     const empty = root.querySelector("[data-search-empty]");
     if (empty) {
-      empty.hidden = Boolean(root.querySelector(".search-representatives article, .search-member-card, .search-hits, [data-search-load], [data-search-error], [data-search-shortcuts]"));
+      empty.hidden = Boolean(root.querySelector(".search-representatives article, .search-member, .search-hits, [data-search-load], [data-search-error], [data-search-shortcuts]"));
     }
   }
 
@@ -141,9 +141,8 @@
         if (!next || next.dataset.searchSection !== section.dataset.searchSection) throw new Error("search fragment");
         section.replaceWith(next);
         checkBrokenImages(next);
-        const label = next.querySelector("[data-search-count]")?.textContent.trim();
-        const empty = next.hasAttribute("data-section-empty") || label === "0";
-        count.textContent = empty ? "0" : label;
+        const empty = next.hasAttribute("data-section-empty");
+        count.textContent = next.hasAttribute("data-search-error") ? "오류" : empty ? "0" : next.dataset.searchTabCount;
         if (empty) {
           chip.removeAttribute("href");
           chip.setAttribute("aria-disabled", "true");

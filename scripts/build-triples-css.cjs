@@ -11,6 +11,7 @@ buildTailwindBundle({
     'src/main/resources/static/css/about-admin.css',
     'src/main/resources/static/css/album-detail.css',
     'src/main/resources/static/css/artist.css',
+    'src/main/resources/static/css/artist-content.css',
     'src/main/resources/static/css/chemistry.css',
     'src/main/resources/static/css/member-portrait-picker.css'
   ]

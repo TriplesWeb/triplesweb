@@ -23,7 +23,7 @@ import java.util.function.Supplier;
 /**
  * Stores the full catalog and the bounded set of official tabs.
  *
- * <p>TTL이 지난 항목은 이전 값을 바로 돌려주고 백그라운드에서 다시 계산한다(stale-while-revalidate).
+ * <p>{@code getOrLoad}는 TTL이 지난 항목을 바로 돌려주고 백그라운드에서 다시 계산한다(stale-while-revalidate).
  * 이전 값은 {@link #MAX_STALE_MS}까지만 쓰며, 그보다 오래되면 요청 스레드가 직접 다시 계산한다.
  * 데이터를 바꾸는 쓰기는 {@link #evict()} 또는 {@link #evictAndWarm()}으로 스냅샷을 즉시 버리므로
  * 관리자 수정은 stale 값 없이 바로 반영된다.
@@ -67,6 +67,17 @@ public class MediaCatalogCache {
             }
         }
         return load(current, key, loader);
+    }
+
+    /** Returns the current entry while refreshing missing, empty or expired data in the background. */
+    public List<MediaDto> getAndRefresh(String key, Supplier<List<MediaDto>> loader) {
+        loaders.put(key, loader);
+        Generation current = generation;
+        Entry entry = current.entries.get(key);
+        if (entry == null || entry.videos().isEmpty() || !fresh(entry)) {
+            refreshInBackground(current, key, loader, entry != null && entry.videos().isEmpty());
+        }
+        return entry == null ? List.of() : entry.videos();
     }
 
     /** 재생목록처럼 만들어 둔 문자열을 목록 스냅샷과 같이 버린다. */

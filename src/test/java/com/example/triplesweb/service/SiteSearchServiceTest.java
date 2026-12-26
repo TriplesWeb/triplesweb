@@ -421,8 +421,11 @@ class SiteSearchServiceTest {
                 .provider(com.example.triplesweb.media.MediaProvider.INSTAGRAM).providerPostId("stage").build();
         when(media.allByTab("mv")).thenReturn(List.of(standard));
         when(media.listAll()).thenReturn(List.of(standard, custom));
-        assertThat(search.searchTab("서연", "media").getExtra()).extracting(SiteSearchService.Hit::getHref)
+        var tab = search.searchTab("서연", "media");
+        assertThat(tab.getExtra()).extracting(SiteSearchService.Hit::getHref)
                 .containsExactlyInAnyOrder("/media/official/ig:mv", "/media/official/ig:stage");
+        assertThat(tab.isShowPrimary()).isFalse();
+        assertThat(tab.getMoreHref()).isEqualTo("/media/official?tab=shorts&q=%EC%84%9C%EC%97%B0");
     }
 
     @Test
@@ -751,8 +754,24 @@ class SiteSearchServiceTest {
         trade.setId(7L);
         trade.setTitle("카에데 포카 교환");
         when(articles.searchTitlesByTokens("trade", "카에데 포카", 8)).thenReturn(List.of(trade));
-        assertThat(search.searchTab("카에데 포카", "cosmo").getHits())
+        var tab = search.searchTab("카에데 포카", "cosmo");
+        assertThat(tab.getHits())
                 .extracting(SiteSearchService.Hit::getLabel).contains("카에데 포카 교환");
+        assertThat(tab.isShowPrimary()).isFalse();
+        assertThat(tab.isHasOtherCosmoHits()).isTrue();
+        assertThat(tab.getMoreHref()).isEqualTo("/cosmo/trade?type=title&keyword=%EC%B9%B4%EC%97%90%EB%8D%B0%20%ED%8F%AC%EC%B9%B4");
+    }
+
+    @Test
+    void sellSearchMoreLinkFiltersByTitle() {
+        Article sell = new Article();
+        sell.setId(8L);
+        sell.setTitle("카에데 미개봉 양도");
+        when(articles.searchTitlesByTokens("sell", "카에데 양도", 8)).thenReturn(List.of(sell));
+        var tab = search.searchTab("카에데 양도", "cosmo");
+        assertThat(tab.isShowPrimary()).isFalse();
+        assertThat(tab.isHasOtherCosmoHits()).isTrue();
+        assertThat(tab.getMoreHref()).isEqualTo("/cosmo/sell?type=title&keyword=%EC%B9%B4%EC%97%90%EB%8D%B0%20%EC%96%91%EB%8F%84");
     }
 
     @Test

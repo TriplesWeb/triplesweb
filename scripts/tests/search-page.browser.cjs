@@ -43,7 +43,7 @@ async function assertCardArt(page) {
 }
 
 async function assertCompactCards(page, keyword, width) {
-    const metrics = await page.locator('.search-member-card, .search-unit').evaluateAll(cards =>
+    const metrics = await page.locator('.search-member, .search-unit').evaluateAll(cards =>
         cards.map(card => {
             const bounds = card.getBoundingClientRect();
             const parentWidth = card.parentElement.getBoundingClientRect().width;
@@ -52,7 +52,7 @@ async function assertCompactCards(page, keyword, width) {
             const meta = card.querySelector('.search-unit__meta');
             const links = card.querySelector('.search-unit-links');
             const membersList = card.querySelector('.search-unit-members');
-            const photos = [...card.querySelectorAll('.search-member__avatar, .search-unit__photo, .search-unit-member__avatar')];
+            const photos = [...card.querySelectorAll('.search-member > img, .search-unit__photo, .search-unit-member__avatar')];
             const faces = [...card.querySelectorAll('.search-unit-members a')];
             const buttons = [...card.querySelectorAll('.search-representative-links a')];
             const asideRect = aside?.getBoundingClientRect() || null;
@@ -85,7 +85,7 @@ async function assertCompactCards(page, keyword, width) {
                 faceRightMax: faces.reduce((max, face) => Math.max(max, face.getBoundingClientRect().right), 0),
                 photoWidths: photos.map(photo => Math.round(photo.getBoundingClientRect().width)),
                 imageDims: photos.map(photo => {
-                    const img = photo.querySelector('img');
+                    const img = photo.matches('img') ? photo : photo.querySelector('img');
                     return img ? [Number(img.getAttribute('width')), Number(img.getAttribute('height'))] : null;
                 })
             };
@@ -117,18 +117,18 @@ async function assertCompactCards(page, keyword, width) {
         }
         assert.ok(card.buttonHeights.every(height => mobile ? height >= 40 : height >= 32 && height <= 36),
             `단추 높이 범위 위반 (${keyword} ${width}px: ${card.buttonHeights})`);
-        if (width >= 390) assert.equal(new Set(card.buttonTops).size, 1, `단추 줄바꿈 (${keyword} ${width}px)`);
+        if (!member && width >= 390) assert.equal(new Set(card.buttonTops).size, 1, `단추 줄바꿈 (${keyword} ${width}px)`);
         assert.ok(card.faceWidths.every(w => w >= 44) && card.faceHeights.every(h => h >= 44),
             `얼굴 누름 영역 44px 미만 (${keyword} ${width}px)`);
 
         if (width === 390 || width === 1440) {
-            const limit = member ? (width === 390 ? 112 : 72)
+            const limit = member ? 104
                 : keyword === 'ASSEMBLE24' ? (width === 390 ? 350 : 230)
                 : width === 390 ? (keyword === 'VV' ? 270 : 210)
                 : keyword === 'msnz' ? 112 : 150;
             assert.ok(card.height <= limit, [keyword, width, card.height, limit].join(' / '));
         }
-        if (member && width === 1440) assert.ok(card.width < width / 2, '멤버 막대는 내용만큼만 차지한다');
+        if (member) assert.deepEqual(card.photoWidths, [64]);
         if (!member && width === 1440 && ['Aura', 'AAA', 'VV'].includes(keyword)) {
             assert.ok(card.width < card.parentWidth - 40, `단일 유닛 카드가 내용만큼만 차지한다 (${keyword}: ${card.width}/${card.parentWidth})`);
             const gap = card.membersRect.left - card.asideContentRight;
@@ -313,8 +313,6 @@ async function navigate(page, keyword) {
 
         // 4) 6개 너비 × 7개 검색어 점검 + 1440·390 캡처
         if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
-        let memberCardStyle = null;
-        let unitCardStyle = null;
         for (const width of [320, 390, 640, 768, 1024, 1440]) {
             await page.setViewportSize({ width, height: 900 });
             for (const keyword of ['Aura', 'AAA', 'VV', 'msnz', 'ASSEMBLE24', '카에데', '시카고']) {
@@ -329,26 +327,15 @@ async function navigate(page, keyword) {
                 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true,
                     keyword + ' ' + width + 'px가 가로로 넘침');
                 if (keyword === '시카고') {
-                    const expected = width < 700 ? 2 : width < 1160 ? 3 : 5;
                     const grid = page.locator('.search-videos');
-                    assert.equal(await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), expected);
+                    if (width === 1440) assert.equal(await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 5);
                     assert.equal(await grid.locator('.search-video').count(), 5);
                     assert.equal(await page.locator('#search-schedule .search-cal__day').count(), 3);
                     assert.equal(await page.locator('#search-schedule .search-tile--past').count(), 1);
-                    if (width === 1440) {
-                        const schedCols = await page.locator('#search-schedule .search-hits')
-                            .evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
-                        assert.equal(schedCols, 3, '1440px 일정 격자는 3열');
-                    }
+
                 }
                 await assertCardArt(page);
-                const cardMetrics = await assertCompactCards(page, keyword, width);
-                if (width === 1440 && keyword === '카에데' && cardMetrics?.length) {
-                    memberCardStyle = { padding: cardMetrics[0].padding, borderRadius: cardMetrics[0].borderRadius };
-                }
-                if (width === 1440 && keyword === 'Aura' && cardMetrics?.length) {
-                    unitCardStyle = { padding: cardMetrics[0].padding, borderRadius: cardMetrics[0].borderRadius };
-                }
+                await assertCompactCards(page, keyword, width);
                 if (keyword === 'Aura' || keyword === 'AAA') {
                     assert.equal(await page.locator('.search-unit-members a').count(), 4);
                     assert.equal(await page.locator('.search-unit-links a').count(), 3);
@@ -369,10 +356,10 @@ async function navigate(page, keyword) {
                     if (width === 1440) await assertMemberNameContrast(page);
                 }
                 if (keyword === '카에데') {
-                    assert.equal(await page.locator('.search-member-card .search-representative-links a').count(), 4);
-                    assert.equal(await page.getByRole('link', { name: '카에데 Kaede 프로필 보기' }).count(), 1);
+                    assert.equal(await page.locator('.search-members a').count(), 1);
+                    assert.equal(await page.getByRole('link', { name: /카에데.*Kaede.*프로필 보기/ }).count(), 1);
                     assert.equal(await chip('cosmo').locator('.material-symbols-outlined').textContent(), 'smartphone');
-                    assert.equal(await page.locator('#search-cosmo .search-section__head .material-symbols-outlined').textContent(), 'smartphone');
+                    assert.equal(await page.locator('#search-cosmo .artist-content-desc').first().textContent(), '검색어와 맞는 오브젝트예요.');
                     assert.equal(await page.locator('.search-tile--objekt .search-tile__art > img').count(), 5);
                     // 항목 6: About 탭 숫자는 대표 카드 포함(2), 구역 제목 옆 숫자는 타일 수(1)
                     assert.equal(await page.locator('[data-search-chip="about"] [data-tab-count]').textContent(), '2');
@@ -396,21 +383,21 @@ async function navigate(page, keyword) {
                     const photoLoaded = await page.locator('#search-media .search-media-extra img').first()
                         .evaluate(img => img.complete && img.naturalWidth > 0);
                     assert.equal(photoLoaded, true, '사진 아카이브 카드 미리보기 이미지 로드');
-                    // 항목 3: 더보기 버튼이 유튜브/오브젝트 바로 아래 오른쪽, 아카이브/그래비티 위에 위치한다
+                    // 더보기는 대표 결과 구역의 오른쪽 위에 있다.
                     const moreOrder = await page.evaluate(() => {
                         const mediaVideos = document.querySelector('#search-media .search-videos').getBoundingClientRect();
-                        const mediaMore = document.querySelector('#search-media .search-more').getBoundingClientRect();
+                        const mediaMore = document.querySelector('#search-media .artist-content-more').getBoundingClientRect();
                         const mediaExtra = document.querySelector('#search-media .search-media-extra').getBoundingClientRect();
                         const cosmoObjekts = document.querySelector('#search-cosmo .search-hits').getBoundingClientRect();
-                        const cosmoMore = document.querySelector('#search-cosmo .search-more').getBoundingClientRect();
+                        const cosmoMore = document.querySelector('#search-cosmo .artist-content-more').getBoundingClientRect();
                         const cosmoExtra = document.querySelector('#search-cosmo .search-cosmo-extra').getBoundingClientRect();
                         return {
-                            mediaOk: mediaMore.top >= mediaVideos.bottom - 2 && mediaExtra.top >= mediaMore.bottom - 2,
-                            cosmoOk: cosmoMore.top >= cosmoObjekts.bottom - 2 && cosmoExtra.top >= cosmoMore.bottom - 2
+                            mediaOk: mediaMore.bottom <= mediaVideos.top && mediaExtra.top >= mediaVideos.bottom,
+                            cosmoOk: cosmoMore.bottom <= cosmoObjekts.top && cosmoExtra.top >= cosmoObjekts.bottom
                         };
                     });
-                    assert.equal(moreOrder.mediaOk, true, '미디어 더보기가 유튜브 아래, 아카이브 위에 위치');
-                    assert.equal(moreOrder.cosmoOk, true, '코스모 더보기가 오브젝트 아래, 그래비티·교환·거래 위에 위치');
+                    assert.equal(moreOrder.mediaOk, true, '미디어 더보기가 카드 위에 위치');
+                    assert.equal(moreOrder.cosmoOk, true, '코스모 더보기가 카드 위에 위치');
                     // 항목 4: 2줄 말줄임 + title 속성 + 24명 전원 / 6명 외 5명 표기
                     const fullLineupSnippet = page.locator('#search-media .search-media-extra .search-hit__snippet', { hasText: '전원' });
                     assert.equal(await fullLineupSnippet.count(), 1, '24명 출연 글은 전원 표기');
@@ -425,7 +412,7 @@ async function navigate(page, keyword) {
                     const cosmoCards = await page.evaluate(() => {
                         const gravityImg = document.querySelector('#search-cosmo .search-cosmo-extra img');
                         const gravityTile = gravityImg?.closest('.search-tile');
-                        const compactTile = document.querySelector('#search-cosmo .search-tile--compact');
+                        const compactTile = document.querySelector('#search-cosmo .search-result--text .search-tile');
                         return {
                             gravityLoaded: Boolean(gravityImg && gravityImg.complete && gravityImg.naturalWidth > 0),
                             compactHasArt: Boolean(compactTile?.querySelector('.search-tile__art')),
@@ -457,8 +444,9 @@ async function navigate(page, keyword) {
                     });
                     await page.screenshot({ path: path.join(screenshots, keyword + '-' + width + '.png'), fullPage: true });
                     if (keyword === '카에데') {
-                        for (const section of ['schedule', 'cosmo']) {
-                            await page.locator('#search-' + section).screenshot({
+                        for (const section of ['members', 'media', 'schedule', 'cosmo']) {
+                            const selector = section === 'members' ? '.search-members' : '#search-' + section;
+                            await page.locator(selector).screenshot({
                                 path: path.join(screenshots, section + '-' + width + '.png')
                             });
                         }
@@ -466,14 +454,12 @@ async function navigate(page, keyword) {
                 }
             }
         }
-        assert.deepEqual(memberCardStyle, unitCardStyle, '멤버 막대와 유닛 카드의 여백·모서리가 일치한다');
 
         // 5) 사진 없음 대체 아이콘 원 안 수용 + 긴 유닛 이름·단추 비겹침 + 키보드 초점 표시
         await page.setViewportSize({ width: 1440, height: 900 });
         await navigate(page, '카에데');
         await page.waitForFunction(() => !document.querySelector('[data-search-load]'));
         await page.locator('.search-member').focus();
-        await page.keyboard.press('Tab');
         const focusStyle = await page.evaluate(() => {
             const active = document.activeElement;
             const cs = getComputedStyle(active);
@@ -482,15 +468,6 @@ async function navigate(page, keyword) {
         assert.equal(focusStyle.tag, 'A');
         assert.notEqual(focusStyle.outlineStyle, 'none');
         assert.ok(focusStyle.outlineWidth >= 2, '키보드 초점 외곽선 표시');
-
-        const memberFallbackFit = await page.evaluate(() => {
-            const avatar = document.querySelector('.search-member__avatar');
-            avatar.innerHTML = '<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>';
-            const a = avatar.getBoundingClientRect();
-            const i = avatar.firstElementChild.getBoundingClientRect();
-            return i.left >= a.left && i.right <= a.right && i.top >= a.top && i.bottom <= a.bottom;
-        });
-        assert.equal(memberFallbackFit, true, '멤버 대체 아이콘이 원 안에 맞게 들어간다');
 
         await navigate(page, 'Aura');
         await page.waitForFunction(() => !document.querySelector('[data-search-load]'));

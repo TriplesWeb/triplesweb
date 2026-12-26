@@ -97,11 +97,22 @@ class HomeSearchPagesFixtureTest {
                 {"id":"b8","kind":"BIRTHDAY","start":"2027-02-03","end":"2027-02-03","title":"공유빈 생일","shortTitle":"유빈","color":"#ffe3e2","categoryLabel":"생일","href":"/schedule?date=2027-02-03"},
                 {"id":"b24","kind":"BIRTHDAY","start":"2027-02-13","end":"2027-02-13","title":"지연 생일","shortTitle":"지연","color":"#ffab62","categoryLabel":"생일","href":"/schedule?date=2027-02-13"}]
                 """);
+        var day = java.time.LocalDate.of(2026, 12, 11);
+        home.put("homeVideos", new com.example.triplesweb.service.HomeVideoSection.Content(
+                new com.example.triplesweb.service.HomeVideoSection.Hero("eznv4iznl_w", "Aura ‘Dream Drip’", day),
+                List.of(new com.example.triplesweb.service.HomeVideoSection.TabLink("뮤직비디오", "/media/official?tab=mv"),
+                        new com.example.triplesweb.service.HomeVideoSection.TabLink("비하인드", "/media/official?tab=behind")),
+                java.util.stream.IntStream.range(0, 8).mapToObj(index ->
+                        new com.example.triplesweb.service.HomeVideoSection.Card("uqJ6GDJSyfY",
+                                List.of("LOVE & POP Pt.2 : Andless", "재킷 촬영 비하인드",
+                                        "Girls Never Die", "음악 방송 무대").get(index % 4), "4:16",
+                                index % 2 == 0 ? "뮤직비디오" : "비하인드", day.minusDays(index + 1))).toList()));
         String main = compiler.compile(Files.readString(Path.of("src/main/resources/templates/main.mustache"))).execute(home);
         assertThat(main).contains("다가오는 일정", "오늘 기준", "12.23 (수)", "외 1개 · 전체 달력", "id=\"homeScheduleData\"");
         Files.writeString(output.resolve("main.html"), main);
 
         Map<String, Object> emptyHome = new HashMap<>(home);
+        emptyHome.put("homeVideos", com.example.triplesweb.service.HomeVideoSection.empty());
         emptyHome.put("hasUpcomingSchedules", false);
         emptyHome.put("upcomingSchedules", List.of());
         emptyHome.put("schedulesJson", "[]");
@@ -145,11 +156,7 @@ class HomeSearchPagesFixtureTest {
         );
 
         SiteSearchService.Member kaede = new SiteSearchService.Member("카에데", "Kaede", "/images/artist/bite/9.png",
-                "/about/members?tab=member-9", List.of(
-                new SiteNavigation.Link("오브젝트", "/cosmo/objekts?member=카에데"),
-                new SiteNavigation.Link("아카이브", "/media/archive?members=카에데"),
-                new SiteNavigation.Link("공식 미디어", "/media/official?artist=카에데"),
-                new SiteNavigation.Link("일정", "/schedule?artist=카에데")));
+                "/about/members?tab=member-9");
 
         String all24Names = MEMBERS.stream().map(FixtureMember::name).collect(java.util.stream.Collectors.joining(" · "));
         List<Map<String, Object>> realisticMediaExtra = List.of(
@@ -320,6 +327,20 @@ class HomeSearchPagesFixtureTest {
         Files.writeString(output.resolve("search-fragment-cosmo.html"), fragmentTemplate.execute(Map.of("section",
                 new SiteSearchService.Tab("cosmo", "코스모", "", "", List.of(), false))));
 
+        var extraOnly = new HashMap<>(search);
+        extraOnly.put("tabs", List.of(
+                sectionMap("media", "미디어", "play_circle", "/search?keyword=Andless&tab=media",
+                        "4", "4", false, true, false, false, "/media/archive/all?q=Andless",
+                        List.of(), realisticMediaExtra),
+                sectionMap("cosmo", "코스모", "smartphone", "/search?keyword=Andless&tab=cosmo",
+                        "8", "8", false, false, true, false, "/cosmo/gravity",
+                        List.of(new SiteSearchService.Hit("Andless 그래비티", "/cosmo/gravity/10", "그래비티", "종료"),
+                                new SiteSearchService.Hit("Andless 교환", "/cosmo/trade/10", "교환", "작성자")), List.of())));
+        String extraOnlyHtml = searchTemplate.execute(extraOnly);
+        assertThat(extraOnlyHtml).doesNotContain("id=\"search-title-media\"", "id=\"search-title-cosmo\"")
+                .contains("id=\"search-title-media-extra\"", "id=\"search-title-cosmo-extra\"", "코스모에서 더 보기");
+        Files.writeString(output.resolve("search-extra-only.html"), extraOnlyHtml);
+
         Map<String, Object> emptySearch = new HashMap<>(search);
         emptySearch.put("keyword", "없는검색어");
         emptySearch.put("allActive", true);
@@ -396,6 +417,7 @@ class HomeSearchPagesFixtureTest {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", id);
         map.put("label", label);
+        map.put("description", new SiteSearchService.Tab(id, label, href, moreHref, List.of(), active).getDescription());
         map.put("icon", icon);
         map.put("href", href);
         map.put("countLabel", countLabel);
@@ -409,6 +431,10 @@ class HomeSearchPagesFixtureTest {
         boolean hasHits = hits != null && !hits.isEmpty();
         boolean hasExtra = extra != null && !extra.isEmpty();
         map.put("hasCards", hasHits || hasExtra);
+        map.put("showPrimary", hasHits && (!cosmo
+                || hits.stream().anyMatch(h -> h instanceof SiteSearchService.Hit hit && hit.isObjekt())));
+        map.put("hasOtherCosmoHits", cosmo && hasHits
+                && hits.stream().anyMatch(h -> !(h instanceof SiteSearchService.Hit hit && hit.isObjekt())));
         map.put("hasExtra", hasExtra);
         map.put("extra", extra == null ? List.of() : extra);
         map.put("hasMore", moreHref != null && !moreHref.isBlank());

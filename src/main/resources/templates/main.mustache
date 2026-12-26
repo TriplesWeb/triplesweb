@@ -40,20 +40,26 @@
 
         <!-- 비디오 영역 -->
         <div class="lg:col-span-7 bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-4 backdrop-blur-md shadow-xl flex flex-col justify-between">
-            <div class="flex items-center justify-between pb-3 mb-2 border-b border-outline-variant/30">
+            <div class="home-video-heading flex items-center justify-between pb-3 mb-2 border-b border-outline-variant/30">
                 <div class="flex items-center gap-2">
-                    <span class="font-mono text-xs text-on-surface font-semibold tracking-wider">OFFICIAL MEDIA</span>
+                    <span class="text-xs text-on-surface font-semibold tracking-wider">OFFICIAL MEDIA</span>
+                    <span class="text-xs text-on-surface-variant">최신 MV</span>
                 </div>
-                <span class="text-xs text-on-surface-variant font-mono">LOVE &amp; POP Pt.2 : Andless</span>
+                {{#homeVideos.hero}}
+                <div class="home-video-caption text-xs text-on-surface-variant">
+                    <a class="hover:text-primary-container" href="/media/official/{{id}}">{{title}}</a>
+                    {{#date}}<time datetime="{{date}}">{{date}}</time>{{/date}}
+                </div>
+                {{/homeVideos.hero}}
             </div>
             <div class="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-outline-variant/30" id="home-yt-facade"
-                 data-youtube-id="uqJ6GDJSyfY" data-youtube-title="tripleS LOVE &amp; POP Pt.2 : Andless">
+                 data-youtube-id="{{homeVideos.hero.id}}" data-youtube-title="{{homeVideos.hero.title}}">
                 <button type="button" class="absolute inset-0 w-full h-full group cursor-pointer border-0 p-0 bg-transparent" aria-label="영상 재생">
-                    <img src="https://i.ytimg.com/vi/uqJ6GDJSyfY/hqdefault.jpg" alt="" width="1280" height="720"
+                    <img src="https://i.ytimg.com/vi/{{homeVideos.hero.id}}/hqdefault.jpg" alt="" width="1280" height="720"
                          class="absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
                     <span class="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors"></span>
                     <span class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-red-600/95 text-white flex items-center justify-center shadow-lg">
-                        <span class="material-symbols-outlined text-3xl leading-none" style="margin-left:2px">play_arrow</span>
+                        <span class="material-symbols-outlined text-3xl leading-none" style="margin-left:2px" aria-hidden="true">play_arrow</span>
                     </span>
                 </button>
             </div>
@@ -157,6 +163,7 @@
     </section>
 
     <section class="grid grid-cols-1 gap-6 items-start">
+        {{>partials/home-official-media}}
         <div class="main-fade-up bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-5 backdrop-blur-md shadow-xl">
             <div class="flex items-center justify-between border-b border-outline-variant/30 pb-3 mb-4">
                 <div class="flex items-center gap-2">

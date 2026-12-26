@@ -89,6 +89,43 @@ class MediaCatalogCacheTest {
     }
 
     @Test
+    void nonBlockingReadRefreshesMissesEmptyEntriesAndExpiredEntries() {
+        var clock = new AtomicLong(1_000);
+        var executor = new ManualExecutor();
+        var cache = new MediaCatalogCache(clock::get, executor);
+        var loads = new AtomicInteger();
+        java.util.function.Supplier<List<MediaDto>> loader = () -> switch (loads.incrementAndGet()) {
+            case 1 -> List.of();
+            case 2 -> videos("v1");
+            default -> videos("v2");
+        };
+        assertThat(cache.getAndRefresh("all", loader)).isEmpty();
+        assertThat(cache.getAndRefresh("all", loader)).isEmpty();
+        assertThat(executor.tasks).hasSize(1);
+        assertThat(loads).hasValue(0);
+        executor.runAll();
+
+        assertThat(cache.getAndRefresh("all", loader)).isEmpty();
+        assertThat(executor.tasks).hasSize(1);
+        executor.runAll();
+        var v1 = cache.getAndRefresh("all", loader);
+        assertThat(v1).extracting(MediaDto::getYoutubeId).containsExactly("v1");
+        assertThat(executor.tasks).isEmpty();
+
+        clock.addAndGet(MediaCatalogCache.TTL_MS);
+        assertThat(cache.getAndRefresh("all", loader)).isSameAs(v1);
+        assertThat(executor.tasks).hasSize(1);
+        executor.runAll();
+        assertThat(cache.getAndRefresh("all", loader)).extracting(MediaDto::getYoutubeId).containsExactly("v2");
+
+        cache.evictAndWarm();
+        assertThat(cache.getAndRefresh("all", loader)).isEmpty();
+        assertThat(executor.tasks).hasSize(1);
+        executor.runAll();
+        assertThat(cache.getAndRefresh("all", loader)).extracting(MediaDto::getYoutubeId).containsExactly("v2");
+    }
+
+    @Test
     void expiredEntryIsServedImmediatelyWhileRefreshingInBackground() {
         var clock = new AtomicLong(1_000);
         var executor = new ManualExecutor();

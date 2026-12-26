@@ -172,3 +172,18 @@
 @media (min-width: 1024px) {
     .main-mini-calendar { min-height: 21.5rem; }
 }
+.home-video-heading { flex-wrap: wrap; gap: .5rem 1rem; }
+.home-video-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .55rem; overflow-wrap: anywhere; }
+.home-video-caption time { white-space: nowrap; }
+.home-video-duration {
+    position: absolute;
+    right: .35rem;
+    bottom: .35rem;
+    padding: .1rem .35rem;
+    border-radius: .3rem;
+    color: #fff;
+    background: rgba(13, 14, 18, .84);
+    font-size: .7rem;
+    font-variant-numeric: tabular-nums;
+}
+.home-video-meta { margin-top: .25rem; }

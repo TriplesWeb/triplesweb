@@ -1,5 +1,5 @@
-<li class="search-result{{#textCard}} search-result--compact{{/textCard}}">
-    <a class="search-tile{{#video}} search-video{{/video}}{{#objekt}} search-tile--objekt{{/objekt}}{{#hasDateParts}} search-tile--schedule{{/hasDateParts}}{{#textCard}} search-tile--compact{{/textCard}}{{#past}} search-tile--past{{/past}}" href="{{href}}" {{#color}}style="--tile-color:{{color}}"{{/color}}>
+<li class="search-result artist-content-card{{#textCard}} search-result--text{{/textCard}}">
+    <a class="artist-content-card-link search-tile{{#video}} search-video{{/video}}{{#objekt}} search-tile--objekt{{/objekt}}{{#hasDateParts}} search-tile--schedule{{/hasDateParts}}{{#past}} search-tile--past{{/past}}" href="{{href}}" {{#color}}style="--tile-color:{{color}}"{{/color}}>
         {{#hasDateParts}}
         <span class="search-schedule-lead">
             <span class="search-cal" aria-hidden="true">
@@ -8,30 +8,30 @@
                 <span class="search-cal__weekday">{{dateWeekday}}</span>
             </span>
         </span>
-        <span class="search-tile__copy">
+        <div class="search-tile__copy artist-content-body">
             <span class="search-tile__head">
                 <span class="search-hit__kind">{{kind}}</span>
                 {{#status}}<span class="search-status-chip{{#statusKind}} search-status-chip--{{statusKind}}{{/statusKind}}">{{status}}</span>{{/status}}
             </span>
-            <strong class="search-hit__label" title="{{label}}">{{label}}</strong>
-            {{#snippet}}<span class="search-hit__snippet" title="{{#snippetTitle}}{{snippetTitle}}{{/snippetTitle}}{{^snippetTitle}}{{snippet}}{{/snippetTitle}}">{{snippet}}</span>{{/snippet}}
-        </span>
+            <strong class="search-hit__label artist-content-card-title" title="{{label}}">{{label}}</strong>
+            {{#snippet}}<span class="search-hit__snippet artist-content-meta" title="{{#snippetTitle}}{{snippetTitle}}{{/snippetTitle}}{{^snippetTitle}}{{snippet}}{{/snippetTitle}}">{{snippet}}</span>{{/snippet}}
+        </div>
         {{/hasDateParts}}
         {{^hasDateParts}}
         {{^textCard}}
-        <span class="search-tile__art">
+        <div class="search-tile__art artist-content-thumb{{#objekt}} artist-content-thumb--objekt{{/objekt}}">
             {{#hasImage}}<img {{#-first}}src="{{imageUrl}}" {{/-first}}{{^-first}}data-lazy-src="{{imageUrl}}" {{/-first}}width="320" height="180" decoding="async" referrerpolicy="no-referrer" data-no-placeholder="1" data-fallback-icon="{{#fallbackIcon}}{{fallbackIcon}}{{/fallbackIcon}}{{^fallbackIcon}}{{icon}}{{/fallbackIcon}}" alt="">{{/hasImage}}
-            {{^hasImage}}{{^dateTile}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">{{#fallbackIcon}}{{fallbackIcon}}{{/fallbackIcon}}{{^fallbackIcon}}{{icon}}{{/fallbackIcon}}</span>{{/dateTile}}{{/hasImage}}
+            {{^hasImage}}{{^dateTile}}{{^objekt}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">{{#fallbackIcon}}{{fallbackIcon}}{{/fallbackIcon}}{{^fallbackIcon}}{{icon}}{{/fallbackIcon}}</span>{{/objekt}}{{/dateTile}}{{/hasImage}}
             {{^objekt}}
             {{#dateTile}}<span class="search-tile__date">{{dateTile}}</span>{{/dateTile}}
             {{#video}}
-            <span class="search-video__play material-symbols-outlined" aria-hidden="true">play_circle</span>
-            {{#duration}}<span class="search-video__duration">{{duration}}</span>{{/duration}}
+            <span class="search-video__play artist-content-play material-symbols-outlined" aria-hidden="true">play_arrow</span>
+            {{#duration}}<span class="search-video__duration artist-content-duration">{{duration}}</span>{{/duration}}
             {{/video}}
             {{/objekt}}
-        </span>
+        </div>
         {{/textCard}}
-        <span class="search-tile__copy">
+        <div class="search-tile__copy artist-content-body">
             {{#hasMediaBadges}}
             <span class="search-hit__kind search-hit__kind--media"><span {{#tabColor}}data-media-color style="--media-nav-color:{{tabColor}}"{{/tabColor}}>{{tabLabel}}</span>{{#subKind}} · <span {{#subKindColor}}data-media-color style="--media-nav-color:{{subKindColor}}"{{/subKindColor}}>{{subKind}}</span>{{/subKind}}</span>
             {{/hasMediaBadges}}
@@ -41,9 +41,9 @@
                 {{#status}}<span class="search-status-chip{{#statusKind}} search-status-chip--{{statusKind}}{{/statusKind}}">{{status}}</span>{{/status}}
             </span>
             {{/hasMediaBadges}}
-            <strong class="search-hit__label" title="{{label}}">{{label}}</strong>
-            {{#snippet}}<span class="search-hit__snippet" title="{{#snippetTitle}}{{snippetTitle}}{{/snippetTitle}}{{^snippetTitle}}{{snippet}}{{/snippetTitle}}">{{snippet}}</span>{{/snippet}}
-        </span>
+            <strong class="search-hit__label artist-content-card-title" title="{{label}}">{{label}}</strong>
+            {{#snippet}}<span class="search-hit__snippet artist-content-meta" title="{{#snippetTitle}}{{snippetTitle}}{{/snippetTitle}}{{^snippetTitle}}{{snippet}}{{/snippetTitle}}">{{snippet}}</span>{{/snippet}}
+        </div>
         {{/hasDateParts}}
     </a>
 </li>
