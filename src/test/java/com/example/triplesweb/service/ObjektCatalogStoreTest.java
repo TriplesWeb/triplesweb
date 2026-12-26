@@ -51,18 +51,24 @@ class ObjektCatalogStoreTest {
         assertThat(repository.findAll()).extracting(ObjektCatalog::getArtist).containsExactly("triples");
     }
 
-    @Test void dailyEnrichmentFillsOnlyMissingBackImagesForChainCollections() {
+    @Test void dailyEnrichmentFillsOnlyMissingBackImagesRegardlessOfExternalId() {
         ObjektCatalog chain = row("chain", "Chain collection", "triples");
         chain.setExternalId("chain");
         chain.setFrontImage("/chain-front.jpg");
         repository.save(chain);
         ObjektCatalog existing = row("existing", "Existing collection", "triples");
-        existing.setExternalId("existing");
+        existing.setExternalId("existing-external-id");
         existing.setBackImage("/existing.jpg");
         repository.save(existing);
-        repository.save(row("legacy", "Legacy collection", "triples"));
+        ObjektCatalog legacy = row("legacy", "Legacy collection", "tripleS");
+        legacy.setExternalId("legacy-external-id");
+        legacy.setBackImage("   ");
+        repository.save(legacy);
+        ObjektCatalog otherArtist = row("other-artist", "Other artist collection", "artms");
+        otherArtist.setExternalId("other-artist-external-id");
+        repository.save(otherArtist);
 
-        var external = List.of(chain, existing, row("legacy", "Legacy collection", "triples")).stream()
+        var external = List.of(chain, existing, legacy, otherArtist).stream()
                 .map(item -> {
                     ObjektCatalog update = row("external-" + item.getSlug(), item.getCollectionId(), "triples");
                     update.setBackImage("/from-catalog.jpg");
@@ -71,19 +77,21 @@ class ObjektCatalogStoreTest {
 
         var catalog = new ObjektService("http://localhost", 3000, store, null);
         catalog.reloadStoredCatalog();
-        catalog.enrichChainBackImages(external);
+        catalog.enrichMissingBackImagesFromCatalog(external);
         assertThat(catalog.findByKey("chain")).containsEntry("backImage", "");
 
         ReflectionTestUtils.setField(catalog, "chainMints", true);
-        catalog.enrichChainBackImages(external);
+        catalog.enrichMissingBackImagesFromCatalog(external);
         assertThat(catalog.findByKey("chain")).containsEntry("backImage", "/from-catalog.jpg");
         assertThat(catalog.findByKey("chain")).containsEntry("frontImage", "/chain-front.jpg");
-        assertThat(store.fillMissingChainBackImages(external)).isZero();
+        assertThat(store.fillMissingBackImagesFromCatalog(external)).isZero();
         assertThat(repository.findAll()).filteredOn(item -> item.getSlug().equals("chain"))
                 .extracting(ObjektCatalog::getBackImage).containsExactly("/from-catalog.jpg");
         assertThat(repository.findAll()).filteredOn(item -> item.getSlug().equals("existing"))
                 .extracting(ObjektCatalog::getBackImage).containsExactly("/existing.jpg");
         assertThat(repository.findAll()).filteredOn(item -> item.getSlug().equals("legacy"))
+                .extracting(ObjektCatalog::getBackImage).containsExactly("/from-catalog.jpg");
+        assertThat(repository.findAll()).filteredOn(item -> item.getSlug().equals("other-artist"))
                 .extracting(ObjektCatalog::getBackImage).containsExactly((String) null);
     }
 
@@ -115,7 +123,7 @@ class ObjektCatalogStoreTest {
             var catalog = new ObjektService("http://127.0.0.1:" + server.getAddress().getPort(), 3000, store, null);
             ReflectionTestUtils.setField(catalog, "chainMints", true);
             catalog.reloadStoredCatalog();
-            catalog.enrichChainBackImages(catalog.fetchExternalCatalogForAudit());
+            catalog.enrichMissingBackImagesFromCatalog(catalog.fetchExternalCatalogForAudit());
 
             assertThat(catalog.findByKey("valid")).containsEntry("backImage", "/valid.jpg");
             assertThat(catalog.findByKey("long")).containsEntry("backImage", "");

@@ -32,10 +32,11 @@ public interface ObjektCatalogRepository extends JpaRepository<ObjektCatalog, Lo
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update ObjektCatalog c set c.backImage = :backImage
-            where c.collectionId = :collectionId and c.externalId = c.slug
-                and (c.backImage is null or c.backImage = '')
+            where c.collectionId = :collectionId and lower(c.artist) = 'triples'
+                and coalesce(trim(c.backImage), '') = ''
             """)
-    int fillMissingChainBackImage(@Param("collectionId") String collectionId, @Param("backImage") String backImage);
+    int fillMissingBackImageByCollectionId(@Param("collectionId") String collectionId,
+                                           @Param("backImage") String backImage);
 
     void deleteByArtistIgnoreCase(String artist);
 

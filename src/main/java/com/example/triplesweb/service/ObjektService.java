@@ -258,22 +258,20 @@ public class ObjektService {
         return List.copyOf(rows.values());
     }
 
-    void enrichChainBackImages(List<ObjektCatalog> externalCatalog) {
+    void enrichMissingBackImagesFromCatalog(List<ObjektCatalog> externalCatalog) {
         if (!chainMints) return;
         List<ObjektCatalog> missing = new ArrayList<>();
         for (ObjektCatalog row : externalCatalog) {
             String image = row.getBackImage();
             if (!isUsableCatalogBackImage(image)) continue;
             Map<String, Object> existing = findStoredByKey(row.getCollectionId());
-            // Newly discovered chain rows use the generated slug as their temporary external ID.
             if (existing != null && row.getCollectionId().equals(existing.get("collectionId"))
-                    && string(existing, "slug").equals(existing.get("id"))
                     && string(existing, "backImage").isBlank()) {
                 missing.add(row);
             }
         }
         if (!missing.isEmpty()) {
-            catalogStore.fillMissingChainBackImages(missing);
+            catalogStore.fillMissingBackImagesFromCatalog(missing);
             reloadStoredCatalog();
         }
     }
