@@ -59,75 +59,6 @@ class MediaCastSuggestionServiceTest {
                 .adminClassified(true).curatedTab(true).publishedOn(LocalDate.of(2025, 2, 3)).build();
     }
 
-    @Test
-    void recognizesTitlesAliasesHashtagsGroupsLabelsAndChannels() {
-        List<Artist> roster = artists.findAll();
-        Media row = video("examples001", "김나경과 린의 하루");
-        row.setDescription("HaYeon #서아");
-        var direct = service.suggest(row, "", "", roster);
-        assertThat(direct.names()).containsExactlyInAnyOrder("김나경", "린", "정하연", "서아");
-        assertThat(direct.confidence()).isEqualTo("high");
-        assertThat(direct.reasons()).anyMatch(s -> s.contains("제목")).anyMatch(s -> s.contains("설명"));
-        row.setDescription("");
-        row.setMediaTitle("채연이의 하루");
-        assertThat(service.suggest(row, "", "", roster).names()).containsExactly("김채연");
-        row.setMediaTitle("오늘");
-        assertThat(service.suggest(row, "13년 차 신인 김채연", "마법소녀 정하연", roster).names())
-                .containsExactly("김채연", "정하연");
-        row.setChannelId(MediaSubsection.HAYEON_CHANNEL);
-        assertThat(service.suggest(row, "", "", roster).names()).containsExactly("정하연");
-        row.setChannelId(MediaSubsection.CHAEYEON_CHANNEL);
-        assertThat(service.suggest(row, "", "", roster).names()).containsExactly("김채연");
-        row.setChannelId(null);
-        row.setMediaTitle("#AAA");
-        var aaa = service.suggest(row, "", "", roster);
-        assertThat(aaa.names()).containsExactlyInAnyOrder("정혜린", "김유연", "김나경", "공유빈");
-        assertThat(aaa.confidence()).isEqualTo("high");
-        assertThat(aaa.reasons()).anyMatch(s -> s.startsWith("유닛:"));
-        row.setMediaTitle("tripleS");
-        row.setPublishedOn(LocalDate.of(2022, 5, 17));
-        var group = service.suggest(row, "", "", roster);
-        assertThat(group.names()).containsExactly("윤서연", "정혜린");
-        assertThat(group.confidence()).isEqualTo("low");
-        row.setMediaTitle("김나경 #tripleS");
-        assertThat(service.suggest(row, "", "", roster).names()).containsExactly("김나경");
-        row.setPublishedOn(LocalDate.of(2025, 2, 3));
-        row.setMediaTitle("LOVElution 서연 X 혜린 케미 모음");
-        var named = service.suggest(row, "", "", roster);
-        assertThat(named.names()).containsExactlyInAnyOrder("윤서연", "정혜린");
-        assertThat(named.confidence()).isEqualTo("high");
-        assertThat(named.reasons()).noneMatch(s -> s.startsWith("유닛:") || s.startsWith("케미:"));
-        row.setMediaTitle("혜린이의 'Hip' The Floor #VisionaryVision");
-        assertThat(service.suggest(row, "", "", roster).names()).containsExactly("정혜린");
-        row.setMediaTitle("#유연 #지우 러브리챌린지 #EVOLution");
-        assertThat(service.suggest(row, "", "", roster).names()).containsExactlyInAnyOrder("김유연", "이지우");
-        row.setMediaTitle("#다현 무빙포카 LOVElution");
-        assertThat(service.suggest(row, "", "", roster).names()).containsExactly("서다현");
-        row.setMediaTitle("tripleS LOVElution Interview");
-        var unit = service.suggest(row, "", "", roster);
-        assertThat(unit.names()).containsExactlyInAnyOrder(
-                "윤서연", "정혜린", "공유빈", "카에데", "서다현", "니엔", "박소현", "신위");
-        assertThat(unit.confidence()).isEqualTo("high");
-        row.setMediaTitle("[안방1열 풀캠4K] 트리플에스 미소녀즈 'Christmas Alone' (tripleS msnz FullCam)");
-        row.setPublishedOn(LocalDate.of(2025, 11, 30));
-        var msnz = service.suggest(row, "", "", roster);
-        assertThat(msnz.reasons()).noneMatch(s -> s.startsWith("유닛:"));
-        assertThat(msnz.names()).hasSize(24);
-        assertThat(msnz.confidence()).isNotEqualTo("high");
-        row.setChannelId(MediaSubsection.NASEOJIYU_CHANNEL);
-        row.setMediaTitle("오늘");
-        var naseo = service.suggest(row, "", "", roster);
-        assertThat(naseo.names()).containsExactlyInAnyOrder("김나경", "윤서연", "이지우", "공유빈");
-        assertThat(naseo.confidence()).isEqualTo("medium");
-        row.setChannelId(null);
-        row.setMediaTitle("LOVElution EVOLution");
-        row.setPublishedOn(LocalDate.of(2025, 2, 3));
-        assertThat(service.suggest(row, "", "", roster).confidence()).isNotEqualTo("high");
-        row.setMediaTitle("LOVElution");
-        row.setPublishedOn(null);
-        assertThat(service.suggest(row, "", "", roster).confidence()).isNotEqualTo("high");
-    }
-
     private Cookie login() throws Exception {
         return mvc.perform(post("/api/about/members/admin/login").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"test-only\"}"))
@@ -249,13 +180,13 @@ class MediaCastSuggestionServiceTest {
                 .andExpect(jsonPath("$[4].reason").value("다른 곳에서 먼저 수정됨"))
                 .andExpect(jsonPath("$[5].applied").value(true))
                 .andExpect(jsonPath("$[6].reason").value("변경 없음"))
-                .andExpect(jsonPath("$[7].reason").value("유효한 멤버 없음"))
+                .andExpect(jsonPath("$[7].applied").value(true))
                 .andExpect(jsonPath("$[8].reason").value("영상을 찾을 수 없음"));
         var oversized = service.apply(List.of(new MediaCastSuggestionService.Selection("manual00005",
-                java.util.Collections.nCopies(25, "김유연"), List.of("김유연"))));
+                java.util.Collections.nCopies(25, "김유연"), List.of())));
         assertThat(oversized.get(0).reason()).contains("24명");
         assertThat(read("manual00005")).usingRecursiveComparison().ignoringFields("artists").isEqualTo(withCast);
-        assertThat(read("manual00005").getArtistNames()).isEqualTo("김유연");
+        assertThat(read("manual00005").getArtistNames()).isNullOrEmpty();
         mvc.perform(get(API + "/list").cookie(admin).param("q", "manual00001"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].state").value("saved"));
         assertThat(cache.revision()).isNotEqualTo(revision);

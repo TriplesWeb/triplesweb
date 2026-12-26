@@ -6,7 +6,6 @@ import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.media.MediaCatalogCache;
-import com.example.triplesweb.media.MediaCastNames;
 import com.example.triplesweb.media.MediaNavLabels;
 import com.example.triplesweb.media.MediaRecommendations;
 import com.example.triplesweb.media.MediaViewerProfile;
@@ -26,11 +25,9 @@ import com.example.triplesweb.service.ArtistSnapshotService;
 import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
 import com.example.triplesweb.service.MediaChannelSyncService;
-import com.example.triplesweb.service.MediaGroupCast;
 import com.example.triplesweb.service.MediaNavService;
 import com.example.triplesweb.service.MediaService;
 import com.example.triplesweb.service.MediaViewCountService;
-import com.example.triplesweb.service.MediaYoutubeCastService;
 import com.example.triplesweb.service.UnitService;
 import com.example.triplesweb.util.ImageUrls;
 import com.example.triplesweb.util.MediaOrdering;
@@ -91,7 +88,6 @@ public class MediaArchiveController {
 
     private final MediaService media;
     private final MediaViewCountService mediaViewCounts;
-    private final MediaYoutubeCastService youtubeCast;
     private final MediaChannelSyncService youtubeSync;
     private final ArtistRepository artistRepository;
     private final AlbumRepository albumRepository;
@@ -102,7 +98,6 @@ public class MediaArchiveController {
     private final UnitService unitService;
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
-    private final MediaGroupCast groupCast;
     private final MediaCatalogCache catalogCache;
     private final MediaNavService mediaNav;
     private final SocialMediaUploadFiles socialFiles;
@@ -161,7 +156,6 @@ public class MediaArchiveController {
         model.addAttribute("isSIGNAL", "signal".equals(tab));
         model.addAttribute("isBehind", "behind".equals(tab));
         model.addAttribute("isSecret", "secret".equals(tab));
-        model.addAttribute("isShorts", shortsTab);
         model.addAttribute("isMusic", "music".equals(tab));
         model.addAttribute("isFancam", "fancam".equals(tab));
         model.addAttribute("isContents", "contents".equals(tab));
@@ -230,10 +224,7 @@ public class MediaArchiveController {
                 else longForm.add(video);
             }
         }
-        MediaDto featured = null;
-        List<MediaDto> recommendations = List.of();
         List<MediaDto> archive = shortsOnly ? shortForm : longForm;
-        List<MediaDto> suggestions = List.of();
         int total = archive.size();
         int totalPages = Math.max(1, (int) Math.ceil(total / (double) pageSize));
         int requestedPage = Math.max(1, page);
@@ -264,13 +255,6 @@ public class MediaArchiveController {
         mediaViewCounts.apply(shown);
         attachMemberBadges(shown, artists);
         applyNavLabels(shown, navDefs);
-        model.addAttribute("featured", featured);
-        model.addAttribute("hasFeatured", featured != null);
-        model.addAttribute("recommendations", recommendations);
-        model.addAttribute("hasRecommendations", !recommendations.isEmpty());
-        model.addAttribute("recommendationCount", String.format("%02d", recommendations.size()));
-        model.addAttribute("suggestions", suggestions);
-        model.addAttribute("hasSuggestions", !suggestions.isEmpty());
         model.addAttribute("shorts", shorts);
         model.addAttribute("hasShorts", shortsOnly || !shorts.isEmpty());
         model.addAttribute("shortsPreview", all && !shortsOnly && !shorts.isEmpty());
@@ -279,7 +263,7 @@ public class MediaArchiveController {
             media.findOne(MediaTab.MV, edit).ifPresent(video ->
                     model.addAttribute("mediaEditVideoJson", catalogJson(List.of(video), true)));
         }
-        List<MediaDto> catalog = new ArrayList<>(visibleCatalog(featured, recommendations, suggestions, shorts, videos));
+        List<MediaDto> catalog = visibleCatalog(shorts, videos);
         String openVideoId = youtubeKey(openVideo);
         if (openVideoId != null && catalog.stream().noneMatch(item -> openVideoId.equals(item.getYoutubeId()))) {
             media.findOne(MediaTab.MV, openVideoId).ifPresent(found -> {
@@ -394,15 +378,27 @@ public class MediaArchiveController {
                 () -> pickVideos(true).stream().filter(video -> !video.isSocial()).toList());
     }
 
+    @GetMapping(value = "/api/media/official/videos/{youtubeId}", produces = "application/json")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> playlistVideo(@PathVariable String youtubeId) {
+        CacheControl noStore = CacheControl.noStore();
+        if (!validVideoId(youtubeId)) return ResponseEntity.badRequest().cacheControl(noStore).build();
+        return media.findOne(MediaTab.MV, youtubeId)
+                .map(video -> ResponseEntity.ok().cacheControl(noStore).body(fullCatalogRow(video)))
+                .orElseGet(() -> ResponseEntity.notFound().cacheControl(noStore).build());
+    }
+
     Map<String, Object> castEditRow(String youtubeId) {
-        return media.findOneForCastEdit(youtubeId).map(video -> {
-            List<MediaDto> single = List.of(video);
-            List<Artist> artists = loadArtists();
-            applyNavLabels(single, visibleTabs());
-            attachMemberBadges(single, artists);
-            MemberTextLinks.apply(video, MemberTextLinks.aliases(artists));
-            return catalogRow(video, true);
-        }).orElse(null);
+        return media.findOneForCastEdit(youtubeId).map(this::fullCatalogRow).orElse(null);
+    }
+
+    private Map<String, Object> fullCatalogRow(MediaDto video) {
+        List<MediaDto> single = List.of(video);
+        List<Artist> artists = loadArtists();
+        applyNavLabels(single, visibleTabs());
+        attachMemberBadges(single, artists);
+        MemberTextLinks.apply(video, MemberTextLinks.aliases(artists));
+        return catalogRow(video, true);
     }
 
     private String pickJson(boolean includeShorts) {
@@ -449,7 +445,7 @@ public class MediaArchiveController {
                                           @RequestParam(defaultValue = "") String playlist,
                                           HttpServletResponse response) {
         if (!history.isBlank() || !playlist.isBlank()) response.setHeader("Cache-Control", "private, no-store");
-        if (!RECOMMENDATION_ID.matcher(youtubeId).matches() && !SocialMediaLinks.isStorageKey(youtubeId)) return "[]";
+        if (!validVideoId(youtubeId)) return "[]";
         MediaDto anchor = media.findOne(MediaTab.from(tab), youtubeId).orElse(null);
         if (anchor == null) return "[]";
         List<MediaDto> candidates = media.allByTab(anchor.getTab()).stream()
@@ -467,44 +463,20 @@ public class MediaArchiveController {
         return catalogJson(chosen, true);
     }
 
-    private static final java.util.regex.Pattern RECOMMENDATION_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
+    private static final java.util.regex.Pattern YOUTUBE_VIDEO_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final int RECOMMENDATION_SIGNAL_LIMIT = 30;
+
+    private static boolean validVideoId(String id) {
+        return YOUTUBE_VIDEO_ID.matcher(id).matches() || SocialMediaLinks.isStorageKey(id);
+    }
 
     private static List<String> recommendationIds(String value) {
         Set<String> ids = new LinkedHashSet<>();
         for (String id : value.split(",")) {
-            if (RECOMMENDATION_ID.matcher(id).matches() || SocialMediaLinks.isStorageKey(id)) ids.add(id);
+            if (validVideoId(id)) ids.add(id);
             if (ids.size() == RECOMMENDATION_SIGNAL_LIMIT) break;
         }
         return List.copyOf(ids);
-    }
-
-    @GetMapping(value = {"/api/media/official/youtube-members", "/media/youtube-members.json"}, produces = "application/json")
-    @ResponseBody
-    public List<Map<String, Object>> youtubeMembers(@RequestParam String youtubeId,
-                                                    @RequestParam(defaultValue = "") String tab) {
-        if (!youtubeId.matches("[A-Za-z0-9_-]{11}")) return List.of();
-        MediaDto video = media.findOne(MediaTab.from(tab), youtubeId).orElse(null);
-        if (video == null) return List.of();
-
-        List<String> saved = splitNames(video.getArtistNames());
-        if (MemberPortraitOptions.coversFullLineup(saved)) return List.of();
-        String liveDescription = youtubeCast.description(video.getYoutubeId());
-        List<String> cast = new ArrayList<>(splitNames(expandedCast(video, liveDescription)));
-        Set<String> existing = new LinkedHashSet<>();
-        for (String name : cast) existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
-        for (String name : youtubeCast.findMembers(video.getYoutubeId())) {
-            if (existing.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)))) cast.add(name);
-        }
-        if (cast.size() == saved.size()) return List.of();
-        Set<String> savedKeys = new LinkedHashSet<>();
-        for (String name : saved) savedKeys.add(MediaOrdering.memberKey(MemberPortraitOptions.memberName(name)));
-        List<Map<String, Object>> badges = memberBadges(String.join(",", cast), artistRepository.findAll());
-        for (Map<String, Object> badge : badges) {
-            badge.put("inferred", !savedKeys.contains(
-                    MediaOrdering.memberKey(MemberPortraitOptions.memberName((String) badge.get("name")))));
-        }
-        return badges;
     }
 
     @GetMapping("/media/official/{youtubeId}")
@@ -945,11 +917,6 @@ public class MediaArchiveController {
         }
     }
 
-    /** 저장된 출연에 제목·설명·해시태그의 멤버, 케미, 유닛 구성원을 보탠다. */
-    private String expandedCast(MediaDto video, String extraDescription) {
-        return MediaCastNames.expand(video, extraDescription, groupCast::membersMentioned);
-    }
-
     private List<Map<String, Object>> memberBadges(String artistNames, List<Artist> artists) {
         List<String> names = splitNames(artistNames).stream()
                 .map(MemberPortraitOptions::memberName)
@@ -1052,14 +1019,9 @@ public class MediaArchiveController {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
-    private static List<MediaDto> visibleCatalog(MediaDto featured, List<MediaDto> recommendations,
-                                                 List<MediaDto> suggestions, List<MediaDto> shorts,
-                                                 List<MediaDto> videos) {
+    private static List<MediaDto> visibleCatalog(List<MediaDto> shorts, List<MediaDto> videos) {
         List<MediaDto> catalog = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
-        addCatalog(catalog, seen, featured);
-        addCatalog(catalog, seen, recommendations);
-        addCatalog(catalog, seen, suggestions);
         addCatalog(catalog, seen, shorts);
         addCatalog(catalog, seen, videos);
         return catalog;
@@ -1160,7 +1122,7 @@ public class MediaArchiveController {
     private static String youtubeKey(String raw) {
         if (raw == null) return null;
         String value = raw.trim();
-        return value.matches("[A-Za-z0-9_-]{11}") || SocialMediaLinks.isStorageKey(value) ? value : null;
+        return validVideoId(value) ? value : null;
     }
 
     private static List<String> splitNames(String names) {

@@ -111,19 +111,19 @@ class CacheInvalidationAndBoundsTest {
         });
 
         MediaGroupCast cast = new MediaGroupCast(chemistry, chemistryGroup, units);
-        cast.membersMentioned("AAA", "");
+        cast.detector(List.of());
         assertThat(unitLoads).hasValue(1);
 
         TransactionSynchronizationManager.initSynchronization();
         cast.invalidateAfterCommit();
         // 커밋 전 동시 읽기로 다시 채워졌더라도 커밋 후 다시 비워진다.
-        cast.membersMentioned("AAA", "");
+        cast.detector(List.of());
         assertThat(unitLoads).hasValue(2);
 
         for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
             sync.afterCommit();
         }
-        cast.membersMentioned("AAA", "");
+        cast.detector(List.of());
         assertThat(unitLoads).hasValue(3);
     }
 

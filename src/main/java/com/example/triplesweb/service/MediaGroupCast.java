@@ -5,18 +5,22 @@ import com.example.triplesweb.dto.ChemistryGroupDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.entity.UnitMember;
-import com.example.triplesweb.media.MediaGroupMentions;
+import com.example.triplesweb.media.MediaCastDetector;
 import com.example.triplesweb.repository.UnitRepository;
+import com.example.triplesweb.util.MediaOrdering;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 케미·유닛 이름을 구성 멤버로 바꿔 출연 표시에 보탠다. 저장된 출연 목록은 바꾸지 않는다.
+ * 출연 판별기가 읽는 케미·유닛 명단을 캐시한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -27,11 +31,17 @@ public class MediaGroupCast {
     private final ChemistryGroupService chemistryGroupService;
     private final UnitRepository unitRepository;
 
-    private volatile MediaGroupMentions.Prepared cached = MediaGroupMentions.Prepared.EMPTY;
+    private volatile List<MediaCastDetector.Group> cached = List.of();
     private volatile long cachedAt;
+    private final AtomicLong revision = new AtomicLong();
 
     public void invalidate() {
         cachedAt = 0L;
+        revision.incrementAndGet();
+    }
+
+    public long revision() {
+        return revision.get();
     }
 
     public void invalidateAfterCommit() {
@@ -45,35 +55,32 @@ public class MediaGroupCast {
         });
     }
 
-    public List<String> membersMentioned(String title, String description) {
-        return MediaGroupMentions.membersIn(title, description, prepared());
+    public MediaCastDetector detector(List<Artist> roster) {
+        return new MediaCastDetector(roster, groups());
     }
 
-    private MediaGroupMentions.Prepared prepared() {
-        long now = System.currentTimeMillis();
-        if (now - cachedAt < CACHE_MS) return cached;
+    private List<MediaCastDetector.Group> groups() {
+        if (System.currentTimeMillis() - cachedAt < CACHE_MS) return cached;
         synchronized (this) {
             if (System.currentTimeMillis() - cachedAt < CACHE_MS) return cached;
-            MediaGroupMentions.Prepared loaded = MediaGroupMentions.prepare(load());
-            cached = loaded;
+            cached = load();
             cachedAt = System.currentTimeMillis();
-            return loaded;
+            return cached;
         }
     }
 
-    private List<MediaGroupMentions.Group> load() {
-        List<MediaGroupMentions.Group> groups = new ArrayList<>();
+    private List<MediaCastDetector.Group> load() {
+        List<MediaCastDetector.Group> groups = new ArrayList<>();
         for (ChemistryDto chemistry : chemistryService.findAll()) {
             List<String> members = pairNames(chemistry.getMemberA(), chemistry.getMemberB());
-            groups.add(new MediaGroupMentions.Group(chemistry.getLabel(), members));
-            groups.add(new MediaGroupMentions.Group(chemistry.getLabelEn(), members));
+            groups.add(new MediaCastDetector.Group(chemistry.getLabel(),
+                    aliases(chemistry.getLabel(), chemistry.getLabelEn()), members, false, null));
         }
         for (ChemistryGroupDto group : chemistryGroupService.findAll()) {
             List<String> members = group.getMembers() == null ? List.of() : group.getMembers();
-            groups.add(new MediaGroupMentions.Group(group.getLabel(), members));
-            groups.add(new MediaGroupMentions.Group(group.getLabelEn(), members));
+            groups.add(new MediaCastDetector.Group(group.getLabel(), aliases(group.getLabel(), group.getLabelEn()),
+                    members, false, null));
         }
-        // 숨겨진 상위 유닛도 출연진 확장에 사용한다.
         for (Unit unit : unitRepository.findAllForUnitPage()) {
             List<String> members = new ArrayList<>();
             if (unit.getUnitMembers() != null) {
@@ -84,10 +91,14 @@ public class MediaGroupCast {
                     }
                 }
             }
-            groups.add(new MediaGroupMentions.Group(unit.getUnitName(), members));
-            groups.add(new MediaGroupMentions.Group(unit.getSmallName(), members));
+            groups.add(new MediaCastDetector.Group(unit.getUnitName(), aliases(unit.getUnitName(), unit.getSmallName()),
+                    members, true, MediaOrdering.parseDate(unit.getFormationDate())));
         }
         return List.copyOf(groups);
+    }
+
+    private static List<String> aliases(String... values) {
+        return Arrays.stream(values).filter(Objects::nonNull).distinct().toList();
     }
 
     private static List<String> pairNames(String first, String second) {

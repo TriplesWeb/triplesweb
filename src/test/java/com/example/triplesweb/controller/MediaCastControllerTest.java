@@ -94,6 +94,25 @@ class MediaCastControllerTest {
     }
 
     @Test
+    void previewsCastOnlyForAnAdministrator() throws Exception {
+        String url = "/api/media/official/cast-suggestions/preview";
+        String body = """
+                {"title":"S12 YeonJi 연지 | SecretBase season2","description":"tripleS / Aura / Pre-save",
+                 "tab":"secret","editing":true}
+                """;
+        mvc.perform(post(url).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(url).cookie(login()).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.names[0]").value("곽연지"))
+                .andExpect(jsonPath("$.names.length()").value(1))
+                .andExpect(jsonPath("$.confidence").value("high"));
+        mvc.perform(post("/api/media/official/youtube-members").cookie(login()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void listsFiltersAndLooksUpWithoutWritingCast() throws Exception {
         Cookie admin = login();
         Media suggested = media.save(video("ctrlcast001", "ctrlcast 김나경"));
@@ -101,6 +120,13 @@ class MediaCastControllerTest {
         Media saved = video("ctrlcast003", "ctrlcast 저장");
         saved.setArtists(Set.of(artists.findByName("김채연").orElseThrow()));
         media.save(saved);
+        Media review = video("ctrlcast006", "ctrlcast 김유연");
+        review.setArtists(Set.of(artists.findByName("김채연").orElseThrow()));
+        media.save(review);
+        Media lowOnly = video("ctrlcast007", "ctrlcast 산책");
+        lowOnly.setDescription("곽연지와 함께 산책했어요.");
+        lowOnly.setArtists(Set.of(artists.findByName("김채연").orElseThrow()));
+        media.save(lowOnly);
         removals.save(new MediaRemoval("ctrlcast004"));
         media.save(video("ctrlcast004", "ctrlcast 삭제"));
         cache.evict();
@@ -109,16 +135,30 @@ class MediaCastControllerTest {
                         .param("state", "wrong").param("sort", "wrong").param("from", "bad"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.pageSize").value(50)).andExpect(jsonPath("$.page").value(1))
-                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.total").value(5))
+                .andExpect(jsonPath("$.subsections").isEmpty())
                 .andExpect(jsonPath("$.items[?(@.youtubeId == 'ctrlcast001' && @.state == 'suggested' && @.confidence == 'high')]").isNotEmpty())
                 .andExpect(jsonPath("$.items[?(@.youtubeId == 'ctrlcast002' && @.state == 'unmatched' && @.confidence == '')]").isNotEmpty())
                 .andExpect(jsonPath("$.items[?(@.youtubeId == 'ctrlcast003' && @.state == 'saved' && @.confidence == '')]").isNotEmpty())
+                .andExpect(jsonPath("$.items[?(@.youtubeId == 'ctrlcast006' && @.state == 'review' && @.confidence == 'high')]").isNotEmpty())
+                .andExpect(jsonPath("$.items[?(@.youtubeId == 'ctrlcast007' && @.state == 'saved' && @.confidence == '')]").isNotEmpty())
                 .andExpect(jsonPath("$.items[?(@.youtubeId == 'ctrlcast004')]").isEmpty());
+        mvc.perform(get(API + "/list").cookie(admin).param("q", "ctrlcast")
+                        .param("state", "review").param("confidence", "medium")
+                        .param("tab", "external").param("from", "2025-02-03"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0))
+                .andExpect(jsonPath("$.modeCounts.all").value(5))
+                .andExpect(jsonPath("$.modeCounts.saved").value(2))
+                .andExpect(jsonPath("$.modeCounts.review").value(1))
+                .andExpect(jsonPath("$.modeCounts.suggested").value(1))
+                .andExpect(jsonPath("$.modeCounts.unmatched").value(1))
+                .andExpect(jsonPath("$.tabs.external").value(1))
+                .andExpect(jsonPath("$.subsections.guest").value(1));
         mvc.perform(get(API + "/ids").cookie(admin).param("q", "ctrlcast").param("confidence", "high"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].youtubeId").value("ctrlcast001"))
-                .andExpect(jsonPath("$[0].state").value("suggested"));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[?(@.youtubeId == 'ctrlcast001' && @.state == 'suggested')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.youtubeId == 'ctrlcast006' && @.state == 'review')]").isNotEmpty());
         Media multi = video("ctrlcast005", "ctrlcast 복수 속탭");
         multi.setSubsection("guest,hayeon");
         media.save(multi);

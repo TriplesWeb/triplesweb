@@ -3,7 +3,8 @@ package com.example.triplesweb.service;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelAudience;
 import com.example.triplesweb.infra.YoutubeDataApiClient.ChannelVideo;
-import com.example.triplesweb.media.MediaGroupMentions;
+import com.example.triplesweb.media.MediaCastDetector;
+import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.media.MediaHashtags;
 import com.example.triplesweb.media.MediaKeywordPlacement.Tab;
 import com.example.triplesweb.media.MediaSubsection;
@@ -49,18 +50,19 @@ class MediaClassificationDryRunTest {
         var allowed = Set.of(channels.get("MBCkpop").asText(), channels.get("KBSKpop").asText());
         var shorts = Set.copyOf(List.of(mapper.treeToValue(data.get("shorts"), String[].class)));
         var playlist = Set.copyOf(List.of(mapper.treeToValue(data.get("sources").get("MV"), String[].class)));
-        var groups = new ArrayList<MediaGroupMentions.Group>();
+        var groups = new ArrayList<MediaCastDetector.Group>();
         for (JsonNode group : data.get("groups")) {
-            groups.add(new MediaGroupMentions.Group(group.get("label").asText(),
-                    List.of(mapper.treeToValue(group.get("members"), String[].class))));
+            String label = group.get("label").asText();
+            groups.add(new MediaCastDetector.Group(label, List.of(label),
+                    List.of(mapper.treeToValue(group.get("members"), String[].class)), true, null));
         }
-        var units = MediaGroupMentions.prepare(groups);
         List<Artist> artists = MemberPortraitOptions.koreanOrder().stream().map(name -> {
             Artist artist = new Artist();
             artist.setName(name);
             return artist;
         }).toList();
         var names = MediaHashtags.externalMemberTags(artists);
+        var detector = new MediaCastDetector(artists, groups);
         Map<String, Object> output = new LinkedHashMap<>();
         for (JsonNode item : data.get("videos")) {
             var video = mapper.treeToValue(item, ChannelVideo.class);
@@ -73,12 +75,13 @@ class MediaClassificationDryRunTest {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("decision", decision);
             if (decision == MediaShortsPolicy.Decision.ACCEPTED) {
-                var groupMembers = MediaGroupMentions.membersIn(video.title(), video.description(), units);
-                var cast = MediaChannelSyncService.resolveCast(video, artists, groupMembers);
-                result.put("cast", cast.stream().map(Artist::getName).toList());
+                var evidence = detector.detect(video.title(), video.description(), channel, policy.officialChannel(channel),
+                        portrait, MediaOrdering.parseDate(video.publishedOn()));
+                List<String> cast = evidence.autoSave() ? evidence.names() : List.of();
+                result.put("cast", cast);
                 result.put("destination", rules.place(new MediaUploadPlacement.Upload(video.title(), video.description(),
                         channel, policy.officialChannel(channel), portrait, playlist.contains(video.id()),
-                        MediaChannelSyncService.placementCastSize(video, artists, cast, groupMembers))));
+                        cast.size(), cast.size() == 1 ? cast.get(0) : null)));
             }
             output.put(video.id(), result);
         }

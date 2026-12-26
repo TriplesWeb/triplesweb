@@ -1,10 +1,10 @@
-{{>partials/archive-unit-field}}
+{{$unitField}}{{>partials/archive-unit-field}}{{/unitField}}
 <div class="ar-field">출연 멤버
     <div class="member-portrait-picker"{{$pickerAttributes}}{{/pickerAttributes}} role="group" aria-label="출연 멤버">
         {{>partials/member-portrait-picker}}
     </div>
     <div class="ar-artist-editor" data-artist-tags>
-        <div class="ar-picker-meta"><span><span data-picker-count>0</span>명 선택{{$pickerSummary}}{{/pickerSummary}}</span><span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전체 선택</button><button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button></span></div>
+        <div class="ar-picker-meta"><span><span data-picker-count>0</span>명 선택{{$pickerSummary}}{{/pickerSummary}}</span>{{$pickerMetaActions}}<span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전체 선택</button><button type="button" class="ar-text-btn" data-picker-clear>전체 해제</button></span>{{/pickerMetaActions}}</div>
         <div class="ar-artist-chips" data-artist-chips aria-label="선택한 멤버"></div>
     </div>
     {{$artistInputs}}{{/artistInputs}}
