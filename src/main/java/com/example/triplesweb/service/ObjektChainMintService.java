@@ -276,7 +276,7 @@ public class ObjektChainMintService {
         if (!auditEnabled || !loaded) return;
         try {
             List<ObjektCatalog> externalCatalog = catalog.fetchExternalCatalogForAudit();
-            catalog.enrichChainBackImages(externalCatalog);
+            catalog.enrichMissingBackImagesFromCatalog(externalCatalog);
             Map<String, Long> external = market.fetchExternalMintCounts();
             Set<String> ambiguousSlugs = ambiguousExternalSlugs(externalCatalog);
             int missing = 0;
