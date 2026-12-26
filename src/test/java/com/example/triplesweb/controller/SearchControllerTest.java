@@ -95,7 +95,10 @@ class SearchControllerTest {
                 .andExpect(content().string(not(containsString("멤버 검색 결과"))))
                 .andExpect(content().string(containsString("search-tile--objekt")))
                 .andExpect(content().string(containsString("https://example.org/thumb.jpg")))
-                .andExpect(content().string(containsString("aria-hidden=\"true\">layers")));
+                .andExpect(content().string(containsString("aria-hidden=\"true\">smartphone")))
+                .andExpect(content().string(containsString("aria-hidden=\"true\">layers")))
+                .andExpect(content().string(not(containsString("search-tile__date"))))
+                .andExpect(content().string(not(containsString("search-video__play"))));
     }
 
     @Test

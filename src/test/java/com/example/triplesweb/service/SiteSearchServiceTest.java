@@ -919,12 +919,7 @@ class SiteSearchServiceTest {
     }
 
     @Test
-    void scheduleHitExposesCalendarPartsBirthdayPortraitAndPastFlag() {
-        var kaede = new Artist();
-        kaede.setArtistId(9L);
-        kaede.setName("카에데");
-        kaede.setProfileImage("/images/artist/bite/9.png");
-        when(artists.findAll()).thenReturn(List.of(kaede));
+    void scheduleHitExposesCalendarPartsAndPastFlagWithoutImages() {
         LocalDate today = calendar.today();
         var birthday = new SiteCalendarService.Item("birthday-9-2026", SiteCalendarService.Kind.BIRTHDAY,
                 today.plusDays(13), today.plusDays(13), "카에데 생일", "카에데", "#ffc935", "생일",
@@ -943,11 +938,12 @@ class SiteSearchServiceTest {
         assertThat(hits.get(0).getStatus()).isEqualTo("D-13");
         assertThat(hits.get(0).getStatusKind()).isEqualTo("upcoming");
         assertThat(hits.get(0).isPast()).isFalse();
-        assertThat(hits.get(0).getImageUrl()).isEqualTo("/images/artist/bite/9.png");
+        assertThat(hits).noneMatch(SiteSearchService.Hit::isHasImage);
 
         assertThat(hits.get(1).getStatus()).isEqualTo("지난 일정");
         assertThat(hits.get(1).getStatusKind()).isEqualTo("past");
         assertThat(hits.get(1).isPast()).isTrue();
+        org.mockito.Mockito.verifyNoInteractions(artists);
     }
 
     @Test

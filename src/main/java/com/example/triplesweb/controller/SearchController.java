@@ -63,7 +63,6 @@ public class SearchController {
         model.addAttribute("tabs", page.getTabs());
         model.addAttribute("memberResults", page.getMembers());
         model.addAttribute("unitResults", page.getUnits());
-        model.addAttribute("hasUnits", page.isHasUnits());
         model.addAttribute("hasMultipleUnits", page.isHasMultipleUnits());
         model.addAttribute("allHref", "/search?keyword=" + java.net.URLEncoder.encode(query, java.nio.charset.StandardCharsets.UTF_8));
         model.addAttribute("allActive", "all".equals(page.getActiveTab()));

@@ -82,6 +82,11 @@ async function main() {
             await page.getByText('멤버 검색 결과').waitFor();
             await page.getByText('바로가기').waitFor();
             assert.equal(await page.locator('[data-search-empty]').count(), 0);
+            assert.ok(await page.locator('.search-member-card').isVisible());
+            assert.equal(await page.locator('#search-schedule img, .search-tile--objekt .search-tile__art > :not(img)').count(), 0);
+            assert.ok((await page.locator('.search-tile__date, .search-video__duration').allTextContents())
+                .every(text => text.trim()));
+            assert.equal(await page.locator('.search-tile:not(.search-video) .search-video__play').count(), 0);
             await shot(page, 'search-results', width);
 
             await page.goto(origin + '/search-empty');

@@ -52,18 +52,20 @@
                 </div>
                 <div class="search-members__grid">
                     {{#memberResults}}
-                    <div class="search-member-card"><a href="{{{profileUrl}}}" class="search-member">
-                        <span class="search-member__avatar">
-                            {{#hasImage}}<img src="{{{profileImage}}}" {{#-first}}fetchpriority="high" {{/-first}}width="64" height="64" decoding="async" alt="{{name}}" referrerpolicy="no-referrer" data-no-placeholder="1" data-fallback-icon="person">{{/hasImage}}
-                            {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>{{/hasImage}}
-                        </span>
-                        <span class="search-member__text">
-                            <strong class="search-member__name">{{name}}</strong>
-                            {{#engName}}<span class="search-member__eng">{{engName}}</span>{{/engName}}
-                            <span class="search-member__go">프로필 보기 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
-                        </span>
-                    </a>
-                    <div class="search-chips">{{#links}}<a href="{{href}}">{{label}}</a>{{/links}}</div></div>
+                    <div class="search-member-card">
+                        <a href="{{{profileUrl}}}" class="search-member">
+                            <span class="search-member__avatar">
+                                {{#hasImage}}<img src="{{{profileImage}}}" {{#-first}}fetchpriority="high" {{/-first}}width="48" height="48" decoding="async" alt="" referrerpolicy="no-referrer" data-no-placeholder="1" data-fallback-icon="person">{{/hasImage}}
+                                {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>{{/hasImage}}
+                            </span>
+                            <span class="search-member__text">
+                                <strong class="search-member__name">{{name}}</strong>
+                                {{#engName}}<span class="search-member__eng">{{engName}}</span>{{/engName}}
+                            </span>
+                            <span class="sr-only">프로필 보기</span>
+                        </a>
+                        <div class="search-chips search-representative-links">{{#links}}<a href="{{href}}">{{label}}</a>{{/links}}</div>
+                    </div>
                     {{/memberResults}}
                 </div>
             </section>
@@ -76,38 +78,34 @@
                 </div>
                 <div class="search-units__list{{#hasMultipleUnits}} search-units__list--multi{{/hasMultipleUnits}}">
             {{/-first}}
-                    <article class="search-unit{{#largeRoster}} search-unit--large{{/largeRoster}}{{#mediumRoster}} search-unit--medium{{/mediumRoster}}">
+                    <article class="search-unit">
                         <div class="search-unit__aside">
                             <a class="search-unit__photo" href="{{href}}" tabindex="-1" aria-hidden="true">
-                                {{#hasImage}}<img src="{{image}}" {{#-first}}fetchpriority="high" {{/-first}}{{^-first}}loading="lazy" {{/-first}}width="220" height="220" decoding="async" referrerpolicy="no-referrer" alt="" data-no-placeholder="1" data-fallback-icon="groups">{{/hasImage}}
+                                {{#hasImage}}<img src="{{image}}" {{#-first}}fetchpriority="high" {{/-first}}{{^-first}}loading="lazy" {{/-first}}width="76" height="76" decoding="async" referrerpolicy="no-referrer" alt="" data-no-placeholder="1" data-fallback-icon="groups">{{/hasImage}}
                                 {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">groups</span>{{/hasImage}}
                             </a>
                             <a class="search-unit__meta" href="{{href}}">
                                 <strong class="search-unit__name">{{name}}</strong>
                                 {{#abbreviation}}<span class="search-unit__abbr">{{abbreviation}}</span>{{/abbreviation}}
                                 {{#date}}<span class="search-unit__date">{{date}}</span>{{/date}}
-                                <span class="search-unit__go">유닛 보기 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
                             </a>
                             {{#hasLinks}}
-                            <div class="search-chips search-unit-links">
+                            <div class="search-chips search-representative-links search-unit-links">
                                 {{#links}}<a href="{{href}}">{{label}}</a>{{/links}}
                             </div>
                             {{/hasLinks}}
                         </div>
-                        <div class="search-unit__roster">
-                            <h3 class="search-unit__roster-title">멤버 <span>{{memberCount}}명</span></h3>
-                            <ul class="search-unit-members">
-                                {{#members}}
-                                <li><a href="{{href}}" {{#color}}style="--member-color:{{color}}"{{/color}}>
-                                    <span class="search-unit-member__avatar">
-                                        {{#hasImage}}<img src="{{image}}" width="132" height="132" decoding="async" referrerpolicy="no-referrer" alt="" data-no-placeholder="1" data-fallback-icon="person">{{/hasImage}}
-                                        {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>{{/hasImage}}
-                                    </span>
-                                    <span class="search-unit-member__name">{{name}}</span>
-                                </a></li>
-                                {{/members}}
-                            </ul>
-                        </div>
+                        <ul class="search-unit-members" aria-label="소속 멤버">
+                            {{#members}}
+                            <li><a href="{{href}}" {{#color}}style="--member-color:{{color}}"{{/color}}>
+                                <span class="search-unit-member__avatar">
+                                    {{#hasImage}}<img src="{{image}}" width="42" height="42" decoding="async" referrerpolicy="no-referrer" alt="" data-no-placeholder="1" data-fallback-icon="person">{{/hasImage}}
+                                    {{^hasImage}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">person</span>{{/hasImage}}
+                                </span>
+                                <span class="search-unit-member__name">{{name}}</span>
+                            </a></li>
+                            {{/members}}
+                        </ul>
                     </article>
             {{#-last}}
                 </div>

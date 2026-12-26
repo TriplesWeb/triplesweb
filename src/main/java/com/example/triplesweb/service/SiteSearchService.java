@@ -375,11 +375,8 @@ public class SiteSearchService {
 
     public record UnitCard(String name, String abbreviation, String date, String image, String href,
                            List<UnitArtist> members, List<SiteNavigation.Link> links) {
-        public int getMemberCount() { return members.size(); }
         public boolean isHasImage() { return image != null && !image.isBlank() && !ImageUrls.PLACEHOLDER.equals(image); }
         public boolean isHasLinks() { return links != null && !links.isEmpty(); }
-        public boolean isLargeRoster() { return members.size() >= 12; }
-        public boolean isMediumRoster() { return members.size() >= 9 && members.size() < 12; }
     }
 
     public record UnitArtist(String name, String image, String href, String color) {
@@ -1298,8 +1295,6 @@ public class SiteSearchService {
         CalendarSearch source = calendarItems();
         LocalDate today = source.today();
         Set<String> recurring = new HashSet<>();
-        Map<String, Artist> portraits = new HashMap<>();
-        for (Artist artist : safeList(artists::findAll)) portraits.putIfAbsent(artist.getName(), artist);
         var hits = scheduleIndex(source).stream()
                 .filter(item -> !item.item().repeatYearly() || !item.item().start().isBefore(today))
                 .filter(item -> parsed.matches(item.fields()))
@@ -1309,24 +1304,23 @@ public class SiteSearchService {
                                 item.end().isBefore(today) ? item.end() : item.start()))))
                 .filter(item -> !item.repeatYearly() || recurring.add(item.id().substring(0, item.id().lastIndexOf('-'))))
                 .limit(INFO_SCHEDULE_LIMIT + 1)
-                .map(item -> scheduleHit(item, today, portraits)).toList();
+                .map(item -> scheduleHit(item, today)).toList();
         if (hits.isEmpty() && source.incomplete()) throw new IllegalStateException("일정 검색 자료 일부를 가져오지 못했습니다.");
         return hits;
     }
 
-    private static Hit scheduleHit(SiteCalendarService.Item item, LocalDate today, Map<String, Artist> portraits) {
+    private static Hit scheduleHit(SiteCalendarService.Item item, LocalDate today) {
         boolean past = today.isAfter(item.end());
         long days = ChronoUnit.DAYS.between(today, item.start());
         String status = past ? "지난 일정" : days > 0 ? "D-" + days : "오늘";
         String statusKind = past ? "past" : days > 0 ? "upcoming" : "today";
-        Artist birthday = item.kind() == SiteCalendarService.Kind.BIRTHDAY ? portraits.get(item.artistNames()) : null;
         String period = item.start().equals(item.end()) ? item.start().toString() : item.start() + " ~ " + item.end();
         String dateMonth = item.start().getMonthValue() + "월";
         String dateDay = String.valueOf(item.start().getDayOfMonth());
         String dateWeekday = item.start().format(DateTimeFormatter.ofPattern("E", Locale.KOREAN));
         String dateTile = item.start().format(DateTimeFormatter.ofPattern("M월 d일 E", Locale.KOREAN));
         return new Hit(item.title(), item.href(), item.categoryLabel(), period, false,
-                birthday == null ? "" : birthday.getDisplayProfileImage(), safeColor(item.color()), "",
+                "", safeColor(item.color()), "",
                 dateTile, dateMonth, dateDay, dateWeekday, status, statusKind, past, false,
                 "", "", "", "");
     }
@@ -1445,10 +1439,6 @@ public class SiteSearchService {
             return !members.isEmpty();
         }
 
-        public boolean isHasUnits() {
-            return !units.isEmpty();
-        }
-
         public boolean isHasMultipleUnits() {
             return units.size() >= 2;
         }
@@ -1560,6 +1550,7 @@ public class SiteSearchService {
                 case "media" -> "play_circle";
                 case "info" -> "campaign";
                 case "schedule" -> "calendar_month";
+                case "cosmo" -> "smartphone";
                 default -> "layers";
             };
         }

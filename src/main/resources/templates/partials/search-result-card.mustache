@@ -7,11 +7,6 @@
                 <strong class="search-cal__day">{{dateDay}}</strong>
                 <span class="search-cal__weekday">{{dateWeekday}}</span>
             </span>
-            {{#hasImage}}
-            <span class="search-schedule-face">
-                <img data-lazy-src="{{imageUrl}}" width="52" height="52" decoding="async" referrerpolicy="no-referrer" data-no-placeholder="1" data-fallback-icon="person" alt="">
-            </span>
-            {{/hasImage}}
         </span>
         <span class="search-tile__copy">
             <span class="search-tile__head">
@@ -27,9 +22,13 @@
         <span class="search-tile__art">
             {{#hasImage}}<img {{#-first}}src="{{imageUrl}}" {{/-first}}{{^-first}}data-lazy-src="{{imageUrl}}" {{/-first}}width="320" height="180" decoding="async" referrerpolicy="no-referrer" data-no-placeholder="1" data-fallback-icon="{{#fallbackIcon}}{{fallbackIcon}}{{/fallbackIcon}}{{^fallbackIcon}}{{icon}}{{/fallbackIcon}}" alt="">{{/hasImage}}
             {{^hasImage}}{{^dateTile}}<span class="material-symbols-outlined search-fallback-icon" aria-hidden="true">{{#fallbackIcon}}{{fallbackIcon}}{{/fallbackIcon}}{{^fallbackIcon}}{{icon}}{{/fallbackIcon}}</span>{{/dateTile}}{{/hasImage}}
+            {{^objekt}}
             {{#dateTile}}<span class="search-tile__date">{{dateTile}}</span>{{/dateTile}}
-            {{#video}}<span class="search-video__play material-symbols-outlined" aria-hidden="true">play_circle</span>{{/video}}
+            {{#video}}
+            <span class="search-video__play material-symbols-outlined" aria-hidden="true">play_circle</span>
             {{#duration}}<span class="search-video__duration">{{duration}}</span>{{/duration}}
+            {{/video}}
+            {{/objekt}}
         </span>
         {{/textCard}}
         <span class="search-tile__copy">

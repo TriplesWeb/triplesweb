@@ -4,6 +4,7 @@ import com.example.triplesweb.navigation.SiteNavigation;
 import com.example.triplesweb.service.SiteSearchService;
 import com.example.triplesweb.service.StaticAssetVersionService;
 import com.samskivert.mustache.Mustache;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 
@@ -127,12 +128,11 @@ class HomeSearchPagesFixtureTest {
 
         List<Map<String, Object>> realisticSchedules = List.of(
                 scheduleCard("2026 tripleS World Tour [ANDLESS] in Chicago", "/schedule/101", "공연",
-                        "12월", "26", "토", "오늘", "today", false, "2026-12-26", "", "#a7d5ff"),
+                        "12월", "26", "토", "오늘", "today", false, "2026-12-26", "#a7d5ff"),
                 scheduleCard("곽연지 생일", "/schedule?date=2027-01-08", "생일",
-                        "1월", "8", "금", "D-13", "upcoming", false, "2027-01-08",
-                        "/images/artist/bite/12.png", "#5974ff"),
+                        "1월", "8", "금", "D-13", "upcoming", false, "2027-01-08", "#5974ff"),
                 scheduleCard("2026 tripleS Fan-Con [Girls Never Stop]", "/schedule/88", "팬콘",
-                        "11월", "15", "일", "지난 일정", "past", true, "2026-11-15", "", "#9a9da7")
+                        "11월", "15", "일", "지난 일정", "past", true, "2026-11-15", "#9a9da7")
         );
 
         List<SiteSearchService.Hit> realisticInfo = List.of(
@@ -179,7 +179,7 @@ class HomeSearchPagesFixtureTest {
                 "/search?keyword=카에데&tab=info", "3", "3", false, false, false, false, "", realisticInfo, List.of());
         Map<String, Object> kaedeSchedule = sectionMap("schedule", "일정", "calendar_month",
                 "/search?keyword=카에데&tab=schedule", "3", "3", false, false, false, false, "", realisticSchedules, List.of());
-        Map<String, Object> kaedeCosmo = sectionMap("cosmo", "코스모", "layers",
+        Map<String, Object> kaedeCosmo = sectionMap("cosmo", "코스모", "smartphone",
                 "/search?keyword=카에데&tab=cosmo", "9", "9", false, false, true, false, "/cosmo/objekts?search=카에데",
                 List.of(
                         new SiteSearchService.Hit("카에데 301Z", "/cosmo/objekts/kaede301z", "오브젝트",
@@ -220,6 +220,12 @@ class HomeSearchPagesFixtureTest {
         String searchHtml = compiler.compile(Files.readString(Path.of("src/main/resources/templates/search.mustache"))).execute(search);
         assertThat(searchHtml).contains("카에데", "바로가기", "조회수 1,248,300 · 2026.12.26")
                 .doesNotContain("사이트 전체에서 검색 결과가 없습니다");
+        var rendered = Jsoup.parse(searchHtml);
+        assertThat(rendered.select(".search-tile__date, .search-video__duration"))
+                .allSatisfy(chip -> assertThat(chip.text()).isNotBlank());
+        assertThat(rendered.select(".search-tile:not(.search-video) .search-video__play, "
+                + ".search-tile--objekt .search-tile__art > :not(img), #search-schedule img")).isEmpty();
+        assertThat(rendered.select(".search-tile--objekt .search-tile__art > img")).hasSize(5);
         Files.writeString(output.resolve("search-results.html"), searchHtml);
 
         var searchTemplate = compiler.compile(Files.readString(Path.of("src/main/resources/templates/search.mustache")));
@@ -243,6 +249,16 @@ class HomeSearchPagesFixtureTest {
                         new SiteNavigation.Link("공식 미디어", "/media/official?q=Acid%20Angel%20from%20Asia"),
                         new SiteNavigation.Link("일정", "/schedule?date=2026-10-28")));
         writeUnitFixture(output, searchTemplate, search, "AAA", List.of(aaaUnit), realisticInfo);
+
+        // VV: 12명 유닛 (정혜린, 김유연, 김나경, 공유빈, 카에데, 코토네, 곽연지, 니엔, 박소현, 신위, 린, 지연)
+        SiteSearchService.UnitCard vvUnit = new SiteSearchService.UnitCard(
+                "Visionary Vision", "VV", "2024-06-18", "/images/archive/unit-folders/35.png", "/about/units?tab=unit-35",
+                roster(2, 5, 7, 8, 9, 11, 12, 13, 14, 15, 17, 24),
+                List.of(
+                        new SiteNavigation.Link("앨범", "/about/albums/15"),
+                        new SiteNavigation.Link("공식 미디어", "/media/official?q=Visionary%20Vision"),
+                        new SiteNavigation.Link("일정", "/schedule?date=2024-06-18")));
+        writeUnitFixture(output, searchTemplate, search, "VV", List.of(vvUnit), realisticInfo);
 
         // msnz: 4개 유닛 각 6명 (S1~S24 전원)
         List<SiteSearchService.UnitCard> msnzUnits = List.of(
@@ -347,7 +363,6 @@ class HomeSearchPagesFixtureTest {
         model.put("hasMembers", false);
         model.put("memberResults", List.of());
         model.put("unitResults", unitResults);
-        model.put("hasUnits", !unitResults.isEmpty());
         model.put("hasMultipleUnits", unitResults.size() >= 2);
         model.put("hasShortcuts", false);
         model.put("emptyLabels", null);
@@ -448,7 +463,7 @@ class HomeSearchPagesFixtureTest {
     private static Map<String, Object> scheduleCard(String label, String href, String kind,
                                                     String month, String day, String weekday,
                                                     String status, String statusKind, boolean past,
-                                                    String snippet, String imageUrl, String color) {
+                                                    String snippet, String color) {
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("label", label);
         card.put("href", href);
@@ -461,8 +476,6 @@ class HomeSearchPagesFixtureTest {
         card.put("statusKind", statusKind);
         card.put("past", past);
         card.put("snippet", snippet);
-        card.put("hasImage", imageUrl != null && !imageUrl.isEmpty());
-        card.put("imageUrl", imageUrl == null ? "" : imageUrl);
         card.put("color", color);
         return card;
     }
