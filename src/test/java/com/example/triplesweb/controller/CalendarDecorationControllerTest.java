@@ -21,8 +21,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(CalendarDecorationController.class)
+@org.springframework.context.annotation.Import({com.example.triplesweb.service.SiteCalendarService.class, com.example.triplesweb.config.ClockConfig.class})
 @AutoConfigureMockMvc(addFilters = false)
 class CalendarDecorationControllerTest {
+    @MockitoBean com.example.triplesweb.repository.ScheduleRepository schedules;
+    @MockitoBean com.example.triplesweb.service.ArtistSnapshotService artistSnapshot;
     @Autowired MockMvc mvc;
     @MockitoBean CalendarDecorationService decorations;
     @MockitoBean ArtistRepository artists;

@@ -39,7 +39,7 @@ class SearchControllerTest {
     }
 
     @Test
-    void keywordRendersAllSectionsWithoutTabs() throws Exception {
+    void keywordRendersSectionTabsAndEmptySummary() throws Exception {
         var hits = List.of(new SiteSearchService.Hit("HaYeon 323", "/cosmo/objekts/hayeoncc323", "오브젝트", "Cream02"));
         var empty = List.<SiteSearchService.Hit>of();
         var cosmo = new SiteSearchService.Tab("cosmo", "코스모",
@@ -63,15 +63,15 @@ class SearchControllerTest {
                 .andExpect(content().string(containsString("JiYeon")))
                 .andExpect(content().string(containsString("/about/members?tab=member-24")))
                 .andExpect(content().string(containsString("search-section")))
-                .andExpect(content().string(not(containsString("search-tabs"))))
+                .andExpect(content().string(containsString("search-tabs")))
                 .andExpect(content().string(containsString("HaYeon 323")))
-                .andExpect(content().string(containsString("/cosmo/objekts?search=323")))
+                .andExpect(content().string(containsString("/cosmo/objekts?search&#x3D;323")))
                 .andExpect(content().string(containsString("코스모에서 더 보기")))
                 .andExpect(content().string(containsString("더보기")))
                 .andExpect(content().string(containsString("미디어")))
                 .andExpect(content().string(containsString("정보")))
                 .andExpect(content().string(containsString("일정")))
-                .andExpect(content().string(containsString("이 분류에 없음")))
+                .andExpect(content().string(containsString("미디어 · 정보 · 일정에는 결과가 없습니다.")))
                 .andReturn().getResponse().getContentAsString();
         assertThat(body.indexOf("멤버 검색 결과")).isLessThan(body.indexOf("search-section"));
         assertThat(body.indexOf("지연")).isLessThan(body.indexOf("HaYeon 323"));
@@ -93,9 +93,12 @@ class SearchControllerTest {
         mvc.perform(get("/search").param("keyword", "지우"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("멤버 검색 결과"))))
-                .andExpect(content().string(containsString("class=\"search-objekt\"")))
+                .andExpect(content().string(containsString("search-tile--objekt")))
                 .andExpect(content().string(containsString("https://example.org/thumb.jpg")))
-                .andExpect(content().string(containsString("aria-hidden=\"true\">image")));
+                .andExpect(content().string(containsString("aria-hidden=\"true\">smartphone")))
+                .andExpect(content().string(containsString("artist-content-thumb--objekt")))
+                .andExpect(content().string(not(containsString("search-tile__date"))))
+                .andExpect(content().string(not(containsString("search-video__play"))));
     }
 
     @Test
@@ -152,5 +155,52 @@ class SearchControllerTest {
         mvc.perform(get("/search").param("keyword", "zz"))
                 .andExpect(content().string(containsString("hidden data-search-empty")))
                 .andExpect(content().string(containsString("사이트 전체에서 검색 결과가 없습니다.")));
+    }
+
+    @Test
+    void headerAlertsAvoidH2AndMoreButtonAndCompactCardsRenderInExpectedOrder() throws Exception {
+        var objektHit = new SiteSearchService.Hit("카에데 301Z", "/cosmo/objekts/k301z", "오브젝트", "Cream02 · Special",
+                true, "https://example.org/objekt.jpg");
+        var gravityHit = new SiteSearchService.Hit("카에데 그래비티", "/cosmo/gravity/257", "그래비티", "종료",
+                false, "https://resources.cosmo.fans/images/gravity-banners/banner.webp");
+        var tradeHit = new SiteSearchService.Hit("카에데 포카 교환 구합니다", "/cosmo/trade/10", "교환", "user01");
+        var cosmo = new SiteSearchService.Tab("cosmo", "코스모", "/search?keyword=%EC%B9%B4%EC%97%90%EB%8D%B0&tab=cosmo",
+                "/cosmo/objekts?search=%EC%B9%B4%EC%97%90%EB%8D%B0", List.of(objektHit, gravityHit, tradeHit), false);
+
+        var ytHit = new SiteSearchService.Hit("카에데 직캠", "/media/official/yt1", "MV", "조회수 100 · 2026.12.26",
+                false, "https://img.youtube.com/vi/yt1/hqdefault.jpg");
+        var photoHit = new SiteSearchService.Hit("카에데 사진", "/media/archive/all?type=image&q=%EC%B9%B4%EC%97%90%EB%8D%B0",
+                "사진", "전원", false, "/uploads/2026/photo.jpg?w=480");
+        var mediaTab = new SiteSearchService.Tab("media", "미디어", "/search?keyword=%EC%B9%B4%EC%97%90%EB%8D%B0&tab=media",
+                "/media/official?artist=%EC%B9%B4%EC%97%90%EB%8D%B0", List.of(ytHit), false);
+
+        when(search.searchInitial("카에데", null)).thenReturn(new SiteSearchService.Page("카에데", "all",
+                List.of(mediaTab, cosmo), List.of(), List.of(
+                        new SiteSearchService.UnitCard("msnz moon", "moon", "2025-11-24", "/images/u1.png",
+                                "/about/units?tab=unit-1", List.of(), List.of()),
+                        new SiteSearchService.UnitCard("msnz sun", "sun", "2025-11-24", "/images/u2.png",
+                                "/about/units?tab=unit-2", List.of(), List.of()))));
+
+        String html = mvc.perform(get("/search").param("keyword", "카에데"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("aria-labelledby=\"site-alerts-title\"")))
+                .andExpect(content().string(containsString("id=\"site-alerts-title\"")))
+                .andExpect(content().string(not(containsString("<h2>오늘의 알림</h2>"))))
+                .andExpect(content().string(containsString("search-units__list--multi")))
+                .andExpect(content().string(containsString("https://resources.cosmo.fans/images/gravity-banners/banner.webp")))
+                .andExpect(content().string(containsString("artist-content-card")))
+                .andExpect(content().string(containsString("title=\"카에데 포카 교환 구합니다\"")))
+                .andReturn().getResponse().getContentAsString();
+
+        int objektIdx = html.indexOf("search-tile--objekt");
+        int cosmoMoreIdx = html.indexOf("코스모에서 더 보기");
+        int cosmoExtraHeadingIdx = html.indexOf("id=\"search-title-cosmo-extra\"");
+        assertThat(objektIdx).isGreaterThan(0);
+        assertThat(cosmoMoreIdx).isPositive().isLessThan(objektIdx);
+        assertThat(cosmoExtraHeadingIdx).isGreaterThan(objektIdx);
+        assertThat(html).containsOnlyOnce("id=\"search-title-cosmo-extra\"");
+
+        assertThat(photoHit.getImageUrl()).isEqualTo("/uploads/2026/photo.jpg?w=480");
+        assertThat(tradeHit.isTextCard()).isTrue();
     }
 }

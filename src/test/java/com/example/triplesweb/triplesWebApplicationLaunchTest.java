@@ -55,7 +55,7 @@ class triplesWebApplicationLaunchTest {
                     "app.dotenv.path", directory.resolve("missing.env").toString(),
                     "spring.main.banner-mode", "off",
                     "spring.devtools.restart.enabled", "false"));
-            try (var context = application.run()) {
+            try (var context = application.run("--app.dotenv.enabled=true")) {
                 assertThat(context.getEnvironment().getDefaultProfiles()).contains("local");
                 assertThat(context.getEnvironment().getProperty("warmup.enabled")).isEqualTo("false");
             }

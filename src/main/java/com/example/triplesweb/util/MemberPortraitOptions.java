@@ -378,6 +378,11 @@ public final class MemberPortraitOptions {
         return false;
     }
 
+    public static String shortMemberName(String name) {
+        int index = KOREAN_ORDER.indexOf(name);
+        return index < 0 ? name : SHORT_KOREAN_ORDER.get(index);
+    }
+
     /** 구성 멤버별 번호, 영문 이름, 한글 전체 이름, 짧은 한글 이름을 검색에 쓴다. */
     public static Set<String> memberSearchTerms(String memberField) {
         Set<String> terms = new LinkedHashSet<>();

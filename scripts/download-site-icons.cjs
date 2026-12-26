@@ -12,7 +12,7 @@ const ICONS = [
   'event','expand_more','favorite','folder','format_list_bulleted','forum','graphic_eq','grid_view',
   'group','groups','home','image','inbox','layers','link','live_tv','local_fire_department','location_on','logout',
   'menu','movie','notes','person','person_off','person_search','photo_library','play_arrow',
-  'play_circle','refresh','restart_alt','search','search_off','send','shopping_bag','sort','videocam_off',
+  'play_circle','refresh','restart_alt','search','search_off','send','shopping_bag','smartphone','sort','videocam_off',
   'visibility'
 ];
 

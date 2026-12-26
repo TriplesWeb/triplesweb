@@ -1,15 +1,12 @@
 package com.example.triplesweb.controller;
 
 import com.example.triplesweb.dto.HomeAlbumHero;
-import com.example.triplesweb.dto.ScheduleForm;
 import com.example.triplesweb.entity.MediaType;
-import com.example.triplesweb.entity.Schedule;
-import com.example.triplesweb.repository.ScheduleRepository;
 import com.example.triplesweb.service.AlbumService;
 import com.example.triplesweb.service.ArchiveService;
-import com.example.triplesweb.service.ArtistSnapshotService;
+import com.example.triplesweb.service.SiteCalendarService;
+import com.example.triplesweb.service.HomeVideoSection;
 import com.example.triplesweb.util.ArchiveCardImages;
-import com.example.triplesweb.util.SchedulePresentation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,18 +15,16 @@ import org.springframework.ui.Model;
 import org.springframework.ui.ExtendedModelMap;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.GetMapping;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 
 @RequiredArgsConstructor
 @Controller
@@ -43,11 +38,11 @@ public class MainController {
     private static final DateTimeFormatter HOME_RANGE_DAY =
             DateTimeFormatter.ofPattern("M.d", Locale.KOREAN);
 
-    private final ScheduleRepository scheduleRepository;
     private final ArchiveService archiveService;
     private final AlbumService albumService;
-    private final ArtistSnapshotService artistSnapshot;
+    private final SiteCalendarService calendar;
     private final ObjectMapper objectMapper;
+    private final HomeVideoSection homeVideoSection;
     private volatile Map<String, Object> homeSnapshot;
 
     private record RecentPhoto(String description, String previewUrl) {}
@@ -67,31 +62,28 @@ public class MainController {
     @GetMapping("/")
     public String mainPage(Model model) {
         Map<String, Object> snapshot = homeSnapshot;
-        if (snapshot != null) {
+        if (snapshot != null && calendar.today().toString().equals(snapshot.get("homeScheduleToday"))) {
             model.addAllAttributes(snapshot);
         } else {
             populateHome(model);
         }
+        model.addAttribute("homeVideos", homeVideoSection.forVisit(calendar.today()));
         return "main";
     }
 
     private void populateHome(Model model) {
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = calendar.today();
         YearMonth month = YearMonth.from(today);
         LocalDate first = month.atDay(1);
-        var artists = artistSnapshot.findAll();
-        List<CalendarDot> monthSchedules = scheduleRepository.findOverlapping(first, first.plusMonths(1), null).stream()
-                .map(schedule -> SchedulePresentation.form(schedule, artists))
-                .map(form -> new CalendarDot(form.getStart(), form.getEnd(), form.getDisplayTitle(), form.getColor()))
-                .toList();
-
+        List<SiteCalendarService.Item> feed = calendar.feed(first, today.plusYears(1).plusDays(1));
         String schedulesJson = "[]";
         try {
-            schedulesJson = objectMapper.writeValueAsString(monthSchedules)
-                    .replace("<", "\\u003c")
-                    .replace("&", "\\u0026");
-        } catch (Exception ignored) {}
+            schedulesJson = objectMapper.writeValueAsString(feed)
+                    .replace("<", "\\u003c").replace("&", "\\u0026");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            log.warn("홈 일정 JSON 생성 실패 ({})", ex.getClass().getSimpleName());
+        }
 
         HomeAlbumHero homeAlbumHero = albumService.findLatestHomeHero();
         model.addAttribute("homeAlbumHero", homeAlbumHero);
@@ -106,58 +98,30 @@ public class MainController {
                 .getContent());
         model.addAttribute("schedulesJson", schedulesJson);
         model.addAttribute("homeScheduleMonth", month.toString());
-        List<LocalDate> upcomingStarts = scheduleRepository.findUpcomingStartDates(today, PageRequest.of(0, HOME_UPCOMING_LIMIT));
-        List<Map<String, String>> upcoming = upcomingStarts.isEmpty() ? List.of()
-                : upcomingSchedules(scheduleRepository.findOverlapping(today,
-                                upcomingStarts.get(upcomingStarts.size() - 1).plusDays(1), null).stream()
-                        .map(schedule -> SchedulePresentation.form(schedule, artists))
-                        .toList());
-        model.addAttribute("upcomingSchedules", upcoming);
+        model.addAttribute("homeScheduleMonthLabel", month.getYear() + "년 " + month.getMonthValue() + "월");
+        model.addAttribute("homeScheduleToday", today.toString());
+        var upcoming = feed.stream().filter(item -> !item.end().isBefore(today)).toList();
+        model.addAttribute("upcomingSchedules", upcoming.stream().limit(HOME_UPCOMING_LIMIT)
+                .map(item -> upcomingRow(item, today)).toList());
         model.addAttribute("hasUpcomingSchedules", !upcoming.isEmpty());
+        if (upcoming.size() > HOME_UPCOMING_LIMIT) {
+            model.addAttribute("moreUpcoming", upcoming.size() - HOME_UPCOMING_LIMIT);
+        }
         model.addAttribute("isHomePage", true);
-
     }
 
-    private record CalendarDot(LocalDate start, LocalDate end, String title, String color) {}
-
-    static List<Map<String, String>> upcomingSchedules(List<ScheduleForm> scheduleForms) {
-        LocalDate today = LocalDate.now();
-        return scheduleForms.stream()
-                .filter(Objects::nonNull)
-                .filter(form -> form.getStart() != null)
-                .filter(form -> {
-                    LocalDate last = form.getRawEnd() != null ? form.getRawEnd() : form.getStart();
-                    return !last.isBefore(today);
-                })
-                .sorted(Comparator.comparing(ScheduleForm::getStart)
-                        .thenComparing(form -> form.getDisplayTitle() == null ? "" : form.getDisplayTitle()))
-                .limit(HOME_UPCOMING_LIMIT)
-                .map(MainController::upcomingRow)
-                .toList();
-    }
-
-    private static Map<String, String> upcomingRow(ScheduleForm form) {
-        Map<String, String> row = new LinkedHashMap<>();
-        String title = form.getDisplayTitle() != null && !form.getDisplayTitle().isBlank()
-                ? form.getDisplayTitle()
-                : Objects.toString(form.getTitle(), "");
-        row.put("displayTitle", title);
-        row.put("href", "/schedule/" + form.getId());
-        row.put("dateLabel", dateLabel(form));
-        row.put("color", form.getColor() != null ? form.getColor() : "#00f5d4");
-        if (form.getCategoryLabel() != null && !form.getCategoryLabel().isBlank()) {
-            row.put("categoryLabel", form.getCategoryLabel());
-        }
-        return row;
-    }
-
-    private static String dateLabel(ScheduleForm form) {
-        LocalDate start = form.getStart();
-        LocalDate rawEnd = form.getRawEnd();
-        if (start == null) return "";
-        if (rawEnd != null && rawEnd.isAfter(start)) {
-            return start.format(HOME_RANGE_DAY) + "–" + rawEnd.format(HOME_RANGE_DAY);
-        }
-        return start.format(HOME_DAY);
+    private static Map<String, String> upcomingRow(SiteCalendarService.Item item, LocalDate today) {
+        long days = ChronoUnit.DAYS.between(today, item.start());
+        String date = item.start().equals(item.end()) ? item.start().format(HOME_DAY)
+                : item.start().format(HOME_RANGE_DAY) + "–" + item.end().format(HOME_RANGE_DAY);
+        String prefix = switch (item.kind()) {
+            case BIRTHDAY -> "🎂 ";
+            case UNIT -> "★ ";
+            case ANNIVERSARY -> "🎉 ";
+            default -> "";
+        };
+        return Map.of("displayTitle", prefix + item.title(), "href", item.href(),
+                "dateLabel", date, "color", item.color(), "categoryLabel", item.categoryLabel(),
+                "dayBadge", days <= 0 ? "오늘" : "D-" + days);
     }
 }

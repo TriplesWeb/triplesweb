@@ -1,5 +1,6 @@
 package com.example.triplesweb.controller;
 
+import com.example.triplesweb.service.SiteSearchService;
 import com.samskivert.mustache.Mustache;
 import com.example.triplesweb.navigation.SiteNavigation;
 import com.example.triplesweb.service.StaticAssetVersionService;
@@ -160,30 +161,18 @@ class MobilePageTemplatesTest {
                 "engName", "JiYeon",
                 "profileImage", "/images/no-image.png",
                 "profileUrl", "/about/members?tab=member-24")));
-        Map<String,Object> cosmoTab = new LinkedHashMap<>();
-        cosmoTab.put("id", "cosmo"); cosmoTab.put("label", "코스모");
-        cosmoTab.put("href", "/search?keyword=323&tab=cosmo"); cosmoTab.put("count", 1);
-        cosmoTab.put("hasHits", true); cosmoTab.put("active", true); cosmoTab.put("hasMore", true);
-        cosmoTab.put("moreHref", "/cosmo/objekts?search=323");
-        cosmoTab.put("hits", List.of(Map.of("label","HaYeon 323","href","/cosmo/objekts/hayeoncc323","kind","오브젝트","snippet","Cream02")));
-        Map<String,Object> mediaTab = new LinkedHashMap<>();
-        mediaTab.put("id", "media"); mediaTab.put("label", "미디어");
-        mediaTab.put("href", "/search?keyword=323&tab=media"); mediaTab.put("count", 0);
-        mediaTab.put("hasHits", false); mediaTab.put("active", false); mediaTab.put("hasMore", true);
-        mediaTab.put("moreHref", "/media/archive/image_archive?q=323"); mediaTab.put("hits", List.of());
-        Map<String,Object> infoTab = new LinkedHashMap<>();
-        infoTab.put("id", "info"); infoTab.put("label", "정보");
-        infoTab.put("href", "/search?keyword=323&tab=info"); infoTab.put("count", 0);
-        infoTab.put("hasHits", false); infoTab.put("active", false); infoTab.put("hasMore", true);
-        infoTab.put("moreHref", ""); infoTab.put("hits", List.of());
-        Map<String,Object> scheduleTab = new LinkedHashMap<>();
-        scheduleTab.put("id", "schedule"); scheduleTab.put("label", "일정");
-        scheduleTab.put("href", "/search?keyword=323&tab=schedule"); scheduleTab.put("count", 0);
-        scheduleTab.put("hasHits", false); scheduleTab.put("active", false); scheduleTab.put("hasMore", true);
-        scheduleTab.put("moreHref", "/schedule"); scheduleTab.put("hits", List.of());
-        searchPage.put("tabs", List.of(cosmoTab, mediaTab, infoTab, scheduleTab));
+        searchPage.put("hasKeyword", true);
+        searchPage.put("activeTab", "all");
+        searchPage.put("tabs", List.of(
+                new SiteSearchService.Tab("cosmo", "코스모", "/search?keyword=323&tab=cosmo",
+                        "/cosmo/objekts?search=323",
+                        List.of(new SiteSearchService.Hit("HaYeon 323", "/cosmo/objekts/hayeoncc323",
+                                "오브젝트", "Cream02", true, "")), false),
+                new SiteSearchService.Tab("media", "미디어", "/search?keyword=323&tab=media", "", List.of(), false),
+                new SiteSearchService.Tab("info", "정보", "/search?keyword=323&tab=info", "", List.of(), false),
+                new SiteSearchService.Tab("schedule", "일정", "/search?keyword=323&tab=schedule", "", List.of(), false)));
         String html=compiler.compile(Files.readString(root.resolve("search.mustache"))).execute(searchPage);
-        assertThat(html).contains("search-section").doesNotContain("search-tabs", "data-search-section=\"about\"").contains("지연").contains("HaYeon 323");
+        assertThat(html).contains("search-section").contains("search-tabs").doesNotContain("data-search-section=\"about\"").contains("지연").contains("HaYeon 323");
         Files.writeString(output.resolve("search-tabs.html"), html);
     }
 

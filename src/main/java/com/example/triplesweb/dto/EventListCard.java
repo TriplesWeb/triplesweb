@@ -2,6 +2,7 @@ package com.example.triplesweb.dto;
 
 import com.example.triplesweb.entity.Event;
 import com.example.triplesweb.entity.EventStop;
+import com.example.triplesweb.entity.EventStop.SetlistVariant;
 import com.example.triplesweb.util.ImageUrls;
 import lombok.Getter;
 import org.springframework.util.StringUtils;
@@ -10,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** 이벤트 목록 카드용. LONGTEXT eventInfo를 실어 오지 않는다. */
 @Getter
@@ -22,14 +24,26 @@ public class EventListCard {
     /** 지역 요약 (예: 부산 · 대구 · 광주) */
     private final String regionLabel;
     private final Long sectionId;
+    private final List<String> searchDetails;
+    private final List<StopDate> stopDates;
+
+    public record StopDate(Long id, String date, String region, String venue) {}
 
     public EventListCard(Event event) {
         this.eventId = event.getEventId() == null ? 0L : event.getEventId();
         this.eventName = event.getEventName() == null ? "" : event.getEventName();
         this.displayEventImage = ImageUrls.orPlaceholder(event.getEventImage());
         List<EventStop> ordered = event.getOrderedStops();
+        this.stopDates = ordered.stream()
+                .map(stop -> new StopDate(stop.getStopId(), stop.getEventDate(), stop.getRegion(), stop.getVenue())).toList();
         this.eventDate = periodLabel(ordered);
         this.regionLabel = regionLabel(ordered);
+        this.searchDetails = ordered.stream().flatMap(stop -> Stream.concat(
+                Stream.of(stop.getVenue(), stop.getRegion()),
+                stop.getSetlistRows().stream().filter(row -> !row.isSection())
+                        .flatMap(row -> row.getVariants().isEmpty() ? Stream.of(row.getTitle())
+                                : row.getVariants().stream().map(SetlistVariant::getTitle))))
+                .filter(StringUtils::hasText).distinct().toList();
         this.sectionId = event.getSection() != null ? event.getSection().getSectionId() : null;
     }
 

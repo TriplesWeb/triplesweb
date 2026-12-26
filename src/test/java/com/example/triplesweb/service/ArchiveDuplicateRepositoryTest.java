@@ -26,6 +26,7 @@ import static org.mockito.Mockito.when;
 @ActiveProfiles("test")
 class ArchiveDuplicateRepositoryTest {
     @Autowired ArchiveRepository archives;
+    @Autowired jakarta.persistence.EntityManager entityManager;
 
     @ParameterizedTest
     @NullAndEmptySource
@@ -54,6 +55,21 @@ class ArchiveDuplicateRepositoryTest {
         assertThat(single.getArtistNames()).isEqualTo("이지우");
         assertThatThrownBy(() -> service.save(file, "", MediaType.IMAGE, " 윤서연 ", day, "COSMO_ROOM", input))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("같은 멤버");
+    }
+
+    @org.junit.jupiter.api.Test
+    void siteSearchBindsLiteralPatternsAndMatchesAcrossArchiveFields() {
+        Archive photo = new Archive("101%_\\ 시카고", meta());
+        photo.setArtistNames("카에데");
+        archives.saveAndFlush(photo);
+        archives.saveAndFlush(new Archive("101ABx 시카고 카에데", meta()));
+        var service = new ArchiveService(archives, mock(FileStorageService.class), new ObjectMapper(), entityManager);
+        assertThat(service.searchLatestByType(MediaType.IMAGE, "카에데 101%_\\", 8))
+                .extracting(Archive::getId).containsExactly(photo.getId());
+        Archive marks = new Archive("###", meta());
+        archives.saveAndFlush(marks);
+        assertThat(service.searchLatestByType(MediaType.IMAGE, "###", 8))
+                .extracting(Archive::getId).containsExactly(marks.getId());
     }
 
     private static SavedMeta meta() {

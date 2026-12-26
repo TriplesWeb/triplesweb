@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 
 @WebMvcTest(SiteAlertsController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -36,6 +37,7 @@ class SiteAlertsControllerTest {
 
         mvc.perform(get("/api/site/alerts"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(containsString("\"catalogSig\":\"sig-9\"")))
                 .andExpect(content().string(containsString("\"dropWindow\":true")))
                 .andExpect(content().string(containsString("HaYeon 323")));

@@ -1851,7 +1851,7 @@ a.chem-highlight:hover {
     text-align: center;
     font-size: 0.72rem;
     font-weight: 700;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-family: inherit; font-variant-numeric: tabular-nums;
     color: #8a9a94;
 }
 
@@ -1888,7 +1888,7 @@ a.chem-highlight:hover {
     justify-content: center;
     font-size: 0.58rem;
     font-weight: 800;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-family: inherit; font-variant-numeric: tabular-nums;
     color: rgba(7, 8, 11, 0.88);
     text-shadow: 0 0 2px rgba(255, 255, 255, 0.45);
     pointer-events: none;
@@ -1993,7 +1993,7 @@ a.chem-highlight:hover {
     background: #0d0e12;
     color: var(--chem-white);
     padding: 0 0.55rem;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-family: inherit; font-variant-numeric: tabular-nums;
     font-size: 0.82rem;
 }
 

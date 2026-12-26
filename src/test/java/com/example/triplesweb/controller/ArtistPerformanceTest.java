@@ -57,7 +57,15 @@ class ArtistPerformanceTest {
   verifyNoInteractions(spotlight);
  }
  @Test void requestedFeedOnlyLoadsOneArtistAndUnknownIdIs404() throws Exception{
-  var list=givenArtists();mvc.perform(get("/about/members/1/feeds")).andExpect(status().isOk()).andExpect(content().string(containsString("member-activities")));
+  var list=givenArtists();
+  list.get(0).setMemberFeeds(List.of(Map.of("title", "공식 미디어", "description", "멤버가 출연한 영상이에요.",
+   "moreUrl", "/media/official", "hasItems", true, "items", List.of(Map.of(
+    "title", "트리플에스 공식 영상", "href", "/media/official/eznv4iznl_w", "hasImage", true,
+    "image", "/images/archive/folder-triples.png", "hasMeta", true, "meta", "뮤직비디오 · 2026-12-11")))));
+  var feed=mvc.perform(get("/about/members/1/feeds")).andExpect(status().isOk())
+   .andExpect(content().string(containsString("artist-content-section"))).andReturn();
+  Files.createDirectories(Path.of("build/perf-pages"));
+  Files.writeString(Path.of("build/perf-pages/member-feed.html"),feed.getResponse().getContentAsString());
   verify(spotlight).attach(List.of(list.get(0)));verify(artists,never()).findAllWithUnits();
   mvc.perform(get("/about/members/999/feeds")).andExpect(status().isNotFound());
  }

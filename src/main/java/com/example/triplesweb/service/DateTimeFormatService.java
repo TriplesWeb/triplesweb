@@ -11,7 +11,7 @@ import java.time.format.DateTimeFormatter;
  */
 @Service
 public class DateTimeFormatService {
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    public static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm").withZone(KST);
     private static final DateTimeFormatter FMT_LDT = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm");
 

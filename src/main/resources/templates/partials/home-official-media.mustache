@@ -1,0 +1,34 @@
+<section id="home-official-media" aria-labelledby="home-official-media-title" class="main-fade-up bg-surface-container-low/80 border border-outline-variant/40 rounded-2xl p-5 backdrop-blur-md shadow-xl">
+    <div class="flex items-center justify-between border-b border-outline-variant/30 pb-3 mb-4">
+        <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-primary-container text-xl" aria-hidden="true">movie</span>
+            <h3 id="home-official-media-title" class="text-base font-bold text-on-surface">공식 미디어</h3>
+        </div>
+        <a href="/media/official" class="text-xs text-on-surface-variant hover:text-primary-container flex items-center gap-0.5 transition-colors">
+            전체보기 <span class="material-symbols-outlined text-sm" aria-hidden="true">chevron_right</span>
+        </a>
+    </div>
+    {{#homeVideos}}
+    {{#tabs}}{{#-first}}<nav class="site-section-tabs mb-4" aria-label="공식 미디어 종류">{{/-first}}
+        <a class="site-section-tab" href="{{href}}">{{label}}</a>
+    {{#-last}}</nav>{{/-last}}{{/tabs}}
+    {{#hasCards}}
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {{#cards}}
+        <a href="/media/official/{{id}}" class="main-archive-card group block rounded-xl overflow-hidden border border-outline-variant/30 bg-black/30 no-underline">
+            <div class="relative overflow-hidden">
+                <img src="https://i.ytimg.com/vi/{{id}}/hqdefault.jpg" alt="" width="480" height="360"
+                     loading="lazy" decoding="async" class="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-105">
+                {{#duration}}<span class="home-video-duration">{{duration}}</span>{{/duration}}
+            </div>
+            <span class="block px-2.5 py-2">
+                <span class="block truncate text-xs font-medium text-on-surface">{{title}}</span>
+                <span class="home-video-meta block truncate text-xs text-on-surface-variant">{{tabLabel}} · <time datetime="{{date}}">{{date}}</time></span>
+            </span>
+        </a>
+        {{/cards}}
+    </div>
+    {{/hasCards}}
+    {{^hasCards}}<p class="py-6 text-center text-sm text-on-surface-variant/60">등록된 영상이 없습니다.</p>{{/hasCards}}
+    {{/homeVideos}}
+</section>

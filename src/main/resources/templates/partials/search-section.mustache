@@ -1,45 +1,59 @@
-<section class="search-section" data-search-section="{{id}}" aria-label="{{label}} 검색 결과"{{#deferred}} data-search-load="{{{loadHref}}}" aria-busy="true"{{/deferred}}>
-    <div class="search-section__head">
-        <h2>{{label}}</h2>
-        {{#hasHits}}<em>{{count}}</em>{{/hasHits}}
-    </div>
-    {{#deferred}}
-    <p class="search-section__empty" role="status">불러오는 중…</p>
-    <noscript><p class="search-more"><a href="{{{href}}}">{{label}} 결과 보기</a></p></noscript>
-    {{/deferred}}
-    {{^deferred}}
-    {{#hasHits}}
-    <ul class="search-hits">
-        {{#hits}}
-        <li class="{{#objekt}}search-hits__objekt{{/objekt}}{{^objekt}}search-hits__item{{/objekt}}">
-            {{#objekt}}
-            <a href="{{{href}}}" class="search-objekt">
-                <span class="search-objekt__image">
-                    {{#hasImage}}<img {{#-first}}src="{{imageUrl}}" fetchpriority="high" decoding="async"{{/-first}}{{^-first}}data-lazy-src="{{imageUrl}}" data-lazy-priority="low"{{/-first}} alt="">{{/hasImage}}
-                    {{^hasImage}}<span class="material-symbols-outlined" aria-hidden="true">image</span>{{/hasImage}}
-                </span>
-                <span class="search-objekt__body">
-                    <strong class="search-objekt__label">{{label}}</strong>
-                    {{#snippet}}<span class="search-objekt__snippet">{{snippet}}</span>{{/snippet}}
-                </span>
-            </a>
-            {{/objekt}}
-            {{^objekt}}
-            <a href="{{{href}}}" class="search-hit">
-                <span class="search-hit__kind">{{kind}}</span>
-                <strong class="search-hit__label">{{label}}</strong>
-                {{#snippet}}<p class="search-hit__snippet">{{snippet}}</p>{{/snippet}}
-            </a>
-            {{/objekt}}
-        </li>
-        {{/hits}}
-    </ul>
-    {{#hasMore}}
-    <p class="search-more"><a href="{{{moreHref}}}" aria-label="{{label}}에서 더 보기">→ 더보기</a></p>
-    {{/hasMore}}
-    {{/hasHits}}
-    {{^hasHits}}
-    <p class="search-section__empty">이 분류에 없음</p>
-    {{/hasHits}}
-    {{/deferred}}
-</section>
+<div id="search-{{id}}" class="search-section" data-search-section="{{id}}" aria-label="{{label}} 검색 결과"
+    data-search-tab-count="{{countLabel}}" {{#failed}}data-search-error{{/failed}}
+    {{#empty}}data-section-empty{{/empty}}{{#deferred}} data-search-load="{{{loadHref}}}" aria-busy="true"{{/deferred}}
+    {{^hasCards}}{{^deferred}}{{^failed}}hidden{{/failed}}{{/deferred}}{{/hasCards}}>
+    {{#showPrimary}}
+    <section class="artist-content-section" aria-labelledby="search-title-{{id}}">
+        <div class="artist-content-head">
+            <div>
+                <h2 class="artist-content-title" id="search-title-{{id}}">{{label}} {{>partials/search-section-count}}</h2>
+                <p class="artist-content-desc">{{description}}</p>
+            </div>
+            {{#hasCards}}{{>partials/search-section-more}}{{/hasCards}}
+        </div>
+        {{#deferred}}
+        <div class="search-skeleton" role="status"><span>불러오는 중…</span><i></i><i></i><i></i></div>
+        <noscript><a class="artist-content-more" href="{{href}}">{{label}} 결과 보기</a></noscript>
+        {{/deferred}}
+        {{#hasCards}}
+        {{^cosmo}}
+        {{#hits}}{{#-first}}<ul class="search-hits artist-content-grid{{#media}} search-videos{{/media}}">{{/-first}}
+            {{>partials/search-result-card}}
+        {{#-last}}</ul>{{/-last}}{{/hits}}
+        {{/cosmo}}
+        {{#cosmo}}
+        {{#objektHits}}{{#-first}}<ul class="search-hits artist-content-grid artist-content-grid--objekt">{{/-first}}
+            {{>partials/search-result-card}}
+        {{#-last}}</ul>{{/-last}}{{/objektHits}}
+        {{/cosmo}}
+        {{/hasCards}}
+        {{#failed}}<p class="search-section__empty" role="status">결과를 불러오지 못했습니다. <a href="{{href}}">다시 시도</a></p>{{/failed}}
+    </section>
+    {{/showPrimary}}
+    {{#hasOtherCosmoHits}}
+    <section class="artist-content-section" aria-labelledby="search-title-cosmo-extra">
+        <div class="artist-content-head">
+            <div>
+                <h2 class="artist-content-title" id="search-title-cosmo-extra">그래비티 · 교환 · 거래{{^showPrimary}} {{>partials/search-section-count}}{{/showPrimary}}</h2>
+                <p class="artist-content-desc">검색어와 관련된 투표와 거래 글이에요.</p>
+            </div>
+            {{^showPrimary}}{{>partials/search-section-more}}{{/showPrimary}}
+        </div>
+        <ul class="search-hits artist-content-grid search-cosmo-extra">
+            {{#otherCosmoHits}}{{>partials/search-result-card}}{{/otherCosmoHits}}
+        </ul>
+    </section>
+    {{/hasOtherCosmoHits}}
+    {{#hasExtra}}
+    <section class="artist-content-section" aria-labelledby="search-title-media-extra">
+        <div class="artist-content-head">
+            <div>
+                <h2 class="artist-content-title" id="search-title-media-extra">아카이브 · 릴스 · 틱톡{{^showPrimary}} {{>partials/search-section-count}}{{/showPrimary}}</h2>
+                <p class="artist-content-desc">검색어가 들어간 사진과 짧은 영상이에요.</p>
+            </div>
+            {{^showPrimary}}{{>partials/search-section-more}}{{/showPrimary}}
+        </div>
+        <ul class="search-hits artist-content-grid search-media-extra">{{#extra}}{{>partials/search-result-card}}{{/extra}}</ul>
+    </section>
+    {{/hasExtra}}
+</div>

@@ -345,7 +345,27 @@
     setHeaderSearchOpen(false);
   });
 
-  const ALERTS_CATALOG_KEY = "site-alerts-catalog-sig";
+  const ALERTS_READ_KEY = "site-alerts-read-ids";
+  const ALERTS_POLL_MS = 300000;
+  const ALERT_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+  const alertKinds = {
+    OBJEKT: ["오브젝트", "layers"], RELEASE: ["앨범 발매", "album"],
+    BIRTHDAY: ["생일", "favorite"], ANNIVERSARY: ["기념일", "calendar_today"],
+    CONCERT: ["콘서트", "graphic_eq"], FANMEETING: ["팬미팅", "groups"],
+    EVENT: ["행사", "event"]
+  };
+  function readStoredAlertIds() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ALERTS_READ_KEY));
+      if (Array.isArray(saved)) return new Set(saved.filter((id) => typeof id === "string"));
+    } catch (_) {}
+    return new Set();
+  }
+  let readAlertIds = readStoredAlertIds();
+  const openedUnread = new Set();
+  let lastAlertCheck = 0;
+  let midnightTimer;
+  let alertsRequest;
   const cosmoOpens = document.querySelectorAll("[data-cosmo-id-open]");
   const cosmoPanel = document.querySelector("[data-cosmo-id-panel]");
   const alertsOpens = document.querySelectorAll("[data-alerts-open]");
@@ -382,95 +402,199 @@
       setMobileMenuOpen(false);
       setHeaderSearchOpen(false);
       setCosmoIdOpen(false);
-      loadAlerts(true);
+    } else {
+      openedUnread.clear();
     }
     alertsPanel.hidden = !open;
     setExpanded(alertsOpens, open);
+    if (!open) return;
+    if (alertsCache) showAndReadAlerts();
+    if (alertsNeedRefresh()) loadAlerts();
   }
 
-  function markAlertsSeen(data) {
-    if (!data) return;
+  function alertsToday() {
+    const parts = new Intl.DateTimeFormat("en", {
+      timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date());
+    const part = (type) => parts.find((entry) => entry.type === type).value;
+    return part("year") + "-" + part("month") + "-" + part("day");
+  }
+
+  function alertsNeedRefresh() {
+    return alertsCache?.today !== alertsToday() || Date.now() - lastAlertCheck >= ALERTS_POLL_MS;
+  }
+
+  function formatAlertDate(isoDate) {
+    const match = typeof isoDate === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+    if (!match) return isoDate || "";
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const weekday = ALERT_WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] || "";
+    return month + "월 " + day + "일 " + weekday;
+  }
+
+  function pruneAlertIds(ids, today, currentIds) {
+    const prefix = today ? today + ":" : "";
+    const next = new Set();
+    for (const id of ids) {
+      if (/^\d{4}-\d{2}-\d{2}:/.test(id)) {
+        if (!prefix || id.startsWith(prefix)) next.add(id);
+      } else if (currentIds && currentIds.has(id)) {
+        next.add(id);
+      }
+    }
+    return next;
+  }
+
+  function syncAndSaveAlertIds(today, currentIds) {
+    const merged = readStoredAlertIds();
+    for (const id of readAlertIds) merged.add(id);
+    readAlertIds = pruneAlertIds(merged, today, currentIds);
+    try { localStorage.setItem(ALERTS_READ_KEY, JSON.stringify([...readAlertIds])); } catch (_) {}
+  }
+
+  function updateAlertBadges() {
+    const count = (alertsCache?.items || []).filter((item) => !readAlertIds.has(item.id)).length;
+    alertsBadges.forEach((badge) => { badge.hidden = count === 0; });
+    alertsOpens.forEach((button) => {
+      button.setAttribute("aria-label", count ? "알림, 새 알림 " + count + "개" : "알림");
+    });
+  }
+
+  function alertUrl(value, image) {
+    if (typeof value !== "string" || !value || /[\\\s]/.test(value)) return "";
     try {
-      if (data.catalogSig) localStorage.setItem(ALERTS_CATALOG_KEY, String(data.catalogSig));
+      const url = new URL(value, location.origin);
+      if (value.startsWith("/") && url.origin === location.origin) return url.pathname + url.search + url.hash;
+      if (image && url.protocol === "https:") {
+        const host = url.hostname.toLowerCase();
+        if (host === "resources.cosmo.fans" || host.endsWith(".cosmo.fans")
+            || host === "media.objekt.top" || host === "i.namu.wiki"
+            || host === "img.youtube.com" || host === "i.ytimg.com"
+            || host === "imagedelivery.net" || host.endsWith(".mzstatic.com")) {
+          return url.href;
+        }
+      }
     } catch (_) {}
-    alertsBadges.forEach((badge) => { badge.hidden = true; });
+    return "";
   }
 
-  function releasedObjekts(data) {
-    return data && Array.isArray(data.objekts) ? data.objekts.slice(0, 3) : [];
+  function alertText(tag, className, value) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.textContent = value || "";
+    return node;
   }
 
-  function hasUnreadAlerts(data) {
-    if (!data) return false;
-    if (!releasedObjekts(data).length) return false;
-    let seenSig = "";
-    try {
-      seenSig = localStorage.getItem(ALERTS_CATALOG_KEY) || "";
-    } catch (_) {}
-    return !!(data.catalogSig && String(data.catalogSig) !== seenSig);
+  function alertIcon(icon) {
+    const box = document.createElement("span");
+    box.className = "site-alerts-item__icon";
+    box.setAttribute("aria-hidden", "true");
+    box.append(alertText("span", "material-symbols-outlined", icon));
+    return box;
   }
 
-  function renderAlerts(data) {
-    if (!alertsPanel) return;
+  function showAndReadAlerts() {
+    if (!alertsCache || alertsPanel.hidden) return;
     const status = alertsPanel.querySelector("[data-alerts-status]");
     const body = alertsPanel.querySelector("[data-alerts-body]");
-    if (!body) return;
-    body.replaceChildren();
-    if (!data) {
-      if (status) {
-        status.hidden = false;
-        status.textContent = "알림을 불러오지 못했습니다.";
+    const date = alertsPanel.querySelector("[data-alerts-date]");
+    if (date) {
+      if (alertsCache.today) date.setAttribute("datetime", alertsCache.today);
+      date.textContent = formatAlertDate(alertsCache.today);
+    }
+    status.hidden = true;
+    const focusedId = document.activeElement?.dataset.alertId;
+    const stored = readStoredAlertIds();
+    for (const id of stored) readAlertIds.add(id);
+    const list = document.createElement("ul");
+    list.className = "site-alerts-list";
+    const currentIds = new Set(alertsCache.items.map((item) => item.id));
+    for (const item of alertsCache.items) {
+      if (!readAlertIds.has(item.id)) openedUnread.add(item.id);
+      readAlertIds.add(item.id);
+      const [label, icon] = alertKinds[item.type] || alertKinds.EVENT;
+      const row = document.createElement("li");
+      const href = alertUrl(item.href, false);
+      const card = document.createElement(href ? "a" : "div");
+      const isUnread = openedUnread.has(item.id);
+      card.className = "site-alerts-item" + (isUnread ? " is-unread" : "");
+      card.dataset.alertId = item.id;
+      if (href) card.href = href;
+      if (/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(item.color)) card.style.setProperty("--alert-color", item.color);
+      const imageUrl = alertUrl(item.imageUrl, true);
+      if (imageUrl) {
+        const image = document.createElement("img");
+        image.src = imageUrl;
+        image.width = 40;
+        image.height = 40;
+        image.decoding = "async";
+        image.referrerPolicy = "no-referrer";
+        image.dataset.noPlaceholder = "1";
+        image.alt = "";
+        image.addEventListener("error", () => image.replaceWith(alertIcon(icon)), { once: true });
+        card.append(image);
+      } else {
+        card.append(alertIcon(icon));
       }
-      return;
+      const copy = document.createElement("span");
+      copy.className = "site-alerts-item__copy";
+      const kindLine = document.createElement("small");
+      kindLine.className = "site-alerts-item__kind";
+      kindLine.append(alertText("span", "", label));
+      if (isUnread) {
+        const badge = document.createElement("span");
+        badge.className = "site-alerts-new";
+        const dot = document.createElement("span");
+        dot.className = "site-alerts-new__dot";
+        dot.setAttribute("aria-hidden", "true");
+        badge.append(dot, document.createTextNode("새 알림"));
+        kindLine.append(badge);
+      }
+      copy.append(kindLine, alertText("strong", "site-alerts-item__title", item.title));
+      if (item.detail) copy.append(alertText("span", "site-alerts-item__detail", item.detail));
+      card.append(copy);
+      row.append(card);
+      list.append(row);
     }
-    if (status) status.hidden = true;
-    const objekts = releasedObjekts(data);
-    if (objekts.length) {
-      const drop = document.createElement("a");
-      drop.className = "site-header-popover__drop";
-      drop.href = "/cosmo/objekts";
-      drop.textContent = "오브젝트 드롭시간입니다";
-      body.appendChild(drop);
-      const list = document.createElement("ul");
-      list.className = "site-header-popover__list";
-      objekts.forEach((item) => {
-        const li = document.createElement("li");
-        const link = document.createElement("a");
-        link.href = item && item.href ? String(item.href) : "/cosmo/objekts";
-        link.textContent = item && item.label ? String(item.label) : "오브젝트";
-        li.appendChild(link);
-        list.appendChild(li);
-      });
-      body.appendChild(list);
-    }
-    if (!objekts.length) {
-      const empty = document.createElement("p");
-      empty.className = "site-header-popover__empty";
-      empty.textContent = "새로 출시된 오브젝트가 없습니다.";
-      body.appendChild(empty);
-    }
+    body.replaceChildren(alertsCache.items.length ? list :
+      alertText("p", "site-header-popover__empty", "오늘 새 알림이 없습니다."));
+    if (focusedId) Array.from(list.querySelectorAll("a")).find((link) => link.dataset.alertId === focusedId)?.focus();
+    syncAndSaveAlertIds(alertsCache.today || alertsToday(), currentIds);
+    updateAlertBadges();
   }
 
-  function loadAlerts(markSeen) {
-    const apply = (data) => {
-      alertsCache = data;
-      alertsBadges.forEach((badge) => { badge.hidden = !hasUnreadAlerts(data); });
-      if (markSeen) {
-        renderAlerts(data);
-        markAlertsSeen(data);
-      }
-    };
-    if (alertsCache && markSeen) {
-      apply(alertsCache);
-      return;
-    }
-    fetch("/api/site/alerts", { headers: { Accept: "application/json" } })
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then(apply)
+  function loadAlerts() {
+    if (!alertsPanel || alertsRequest) return;
+    alertsRequest = fetch("/api/site/alerts", { cache: "no-store", headers: { Accept: "application/json" } })
+      .then((response) => {
+        if (!response.ok) throw new Error("alerts");
+        return response.json();
+      })
+      .then((data) => {
+        const items = Array.isArray(data.items) ? data.items.filter((item) => item && typeof item.id === "string") : [];
+        if (alertsCache?.today !== data.today) openedUnread.clear();
+        alertsCache = { ...data, items };
+        lastAlertCheck = Date.now();
+        const ids = new Set(items.map((item) => item.id));
+        syncAndSaveAlertIds(data.today || alertsToday(), ids);
+        updateAlertBadges();
+        showAndReadAlerts();
+        clearTimeout(midnightTimer);
+        if (Number.isFinite(data.nextRefreshMs) && data.nextRefreshMs >= 0) {
+          midnightTimer = setTimeout(() => {
+            if (!document.hidden) loadAlerts();
+          }, data.nextRefreshMs + 1000 + Math.random() * 4000);
+        }
+      })
       .catch(() => {
-        alertsBadges.forEach((badge) => { badge.hidden = true; });
-        if (markSeen) renderAlerts(null);
-      });
+        if (alertsCache || alertsPanel.hidden) return;
+        const status = alertsPanel.querySelector("[data-alerts-status]");
+        status.hidden = false;
+        status.textContent = "알림을 불러오지 못했습니다.";
+      })
+      .finally(() => { alertsRequest = null; });
   }
 
   if (cosmoPanel) {
@@ -520,5 +644,16 @@
     }
   });
 
-  loadAlerts(false);
+  if (alertsPanel) {
+    loadAlerts();
+    setInterval(() => { if (!document.hidden) loadAlerts(); }, ALERTS_POLL_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && alertsNeedRefresh()) loadAlerts();
+    });
+    window.addEventListener("storage", (event) => {
+      if (event.key !== ALERTS_READ_KEY && event.key !== null) return;
+      readAlertIds = readStoredAlertIds();
+      updateAlertBadges();
+    });
+  }
 })();

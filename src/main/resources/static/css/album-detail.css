@@ -41,10 +41,12 @@
 
 .album-track-num {
     width: 2.5rem;
+    font-variant-numeric: tabular-nums;
 }
 
 .album-track-dur {
     width: 3.25rem;
+    font-variant-numeric: tabular-nums;
 }
 
 .album-track-title-col {

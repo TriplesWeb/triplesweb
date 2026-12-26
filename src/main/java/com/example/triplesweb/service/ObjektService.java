@@ -432,6 +432,7 @@ public class ObjektService {
                     + "kind=" + encode(number));
             row.put("collectionId", first(item, "collectionId", "slug"));
             row.put("createdAt", createdAt == null ? "" : createdAt);
+            row.put("imageUrl", first(item, "thumbnailImage", "frontImage"));
             return row;
         }
     }

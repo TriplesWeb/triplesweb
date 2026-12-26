@@ -17,6 +17,7 @@ const urls={
    const posts=[], pageErrors=[];
    const decorations = [], decorationPosts = [];
    const scheduleUpdates = new Map(), scheduleRanges = [];
+   let modalEvents = [];
    const decorationDate = new Date().toISOString().slice(0, 8) + '10';
   page.on('pageerror',error=>pageErrors.push(error.message));
   await page.context().addCookies([{name:'XSRF-TOKEN',value:'fixture-csrf',domain:'filters.test',path:'/'}]);
@@ -69,7 +70,11 @@ const urls={
     const name=url.pathname.slice('/fixture/'.length);
     if(name==='native')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/season-filters.css"><script defer src="/js/season-filters.js"></script></head><body style="margin:16px;background:#101216;color:white"><form><div class="tr-facets"><div class="objekt-filter"><select data-season aria-label="시즌 필터"><option value="">전체</option><option>Atom01</option><option>Binary01</option></select></div></div><button type="reset">초기화</button><output></output></form><script>document.querySelector("select").addEventListener("change",event=>document.querySelector("output").textContent=event.target.value);</script></body></html>'});
     const file=name==='schedule'?path.join(base,'build/filter-pages/schedule.html'):path.join(base,'build/mobile-pages','cosmo_'+name+'.mustache.html');
-    return route.fulfill({contentType:'text/html',body:fs.readFileSync(file,'utf8')});
+    let body = fs.readFileSync(file, 'utf8');
+    if (name === 'schedule' && modalEvents.length) {
+     body = body.replace(/const injectedEvents = \[.*\];/, 'const injectedEvents = ' + JSON.stringify(modalEvents) + ';');
+    }
+    return route.fulfill({contentType:'text/html',body});
    }
    const file=path.resolve(staticRoot,'.'+url.pathname);
    if(file.startsWith(staticRoot+path.sep)&&fs.existsSync(file)&&fs.statSync(file).isFile())
@@ -159,6 +164,31 @@ const urls={
   }
   await purple.waitFor();
   assert.equal(await purple.evaluate(el=>getComputedStyle(el).borderTopColor),'rgb(167, 139, 250)');
+  const artifactDir = process.env.DESIGN308_ARTIFACTS;
+  async function closeButton(id) {
+   const button = page.locator('#' + id).getByRole('button', { name: '\uB2EB\uAE30', exact: true });
+   assert.equal(await button.count(), 1);
+   assert.equal(await button.textContent(), '\u00D7');
+   const box = await button.boundingBox();
+   assert.ok(box.width >= 44 && box.height >= 44);
+   return button;
+  }
+  await page.locator('[onclick="showAddModal()"]').click();
+  await page.locator('#addScheduleModal .ar-dialog-backdrop').click({ position: { x: 4, y: 4 }, force: true });
+  assert.equal(await page.locator('#addScheduleModal').isVisible(), true, 'add modal backdrop click must not close');
+  await page.setViewportSize({ width: 1280, height: 520 });
+  const addPanel = page.locator('#addScheduleModal .ar-dialog-panel');
+  assert.equal(await addPanel.evaluate(el => el.scrollHeight > el.clientHeight), true);
+  await addPanel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const addClose = await closeButton('addScheduleModal');
+  assert.ok(Math.abs((await addClose.boundingBox()).y - (await addPanel.boundingBox()).y) < 14, 'add modal close stays visible on scroll');
+  await addPanel.evaluate(el => { el.scrollTop = 0; });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.keyboard.press('Escape');
+  await page.locator('#addScheduleModal').waitFor({ state: 'hidden' });
+  await page.locator('[onclick="showAddModal()"]').click();
+  await (await closeButton('addScheduleModal')).click();
+  await page.locator('#addScheduleModal').waitFor({ state: 'hidden' });
   await page.locator('[onclick="showAddModal()"]').click();
   await page.locator('#titleInput').fill('새 기념일');
   const day=new Date().toISOString().slice(0,10);
@@ -197,6 +227,26 @@ const urls={
   await openEvent('🎂 새 기념일');
   await page.locator('#editBtn').click();
   await page.locator('#editTitleInput').waitFor({state:'visible'});
+  await page.locator('#editScheduleModal .ar-dialog-backdrop').click({ position: { x: 4, y: 4 }, force: true });
+  assert.equal(await page.locator('#editScheduleModal').isVisible(), true, 'edit modal backdrop click must not close');
+  await page.setViewportSize({ width: 1280, height: 520 });
+  const editPanel = page.locator('#editScheduleModal .ar-dialog-panel');
+  assert.equal(await editPanel.evaluate(el => el.scrollHeight > el.clientHeight), true);
+  await editPanel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const editClose = await closeButton('editScheduleModal');
+  assert.ok(Math.abs((await editClose.boundingBox()).y - (await editPanel.boundingBox()).y) < 14, 'edit modal close stays visible on scroll');
+  await editPanel.evaluate(el => { el.scrollTop = 0; });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.keyboard.press('Escape');
+  await page.locator('#editScheduleModal').waitFor({ state: 'hidden' });
+  await openEvent('🎂 새 기념일');
+  await page.locator('#editBtn').click();
+  await page.locator('#editTitleInput').waitFor({state:'visible'});
+  await (await closeButton('editScheduleModal')).click();
+  await page.locator('#editScheduleModal').waitFor({ state: 'hidden' });
+  await openEvent('🎂 새 기념일');
+  await page.locator('#editBtn').click();
+
   assert.equal(await page.locator('#editTitleInput').inputValue(),'새 기념일');
   assert.equal(await page.locator('#editScheduleDescription').inputValue(),'데뷔 무대 안내');
   assert.equal(await page.locator('#editScheduleCategory').inputValue(),'ANNIVERSARY');
@@ -211,7 +261,8 @@ const urls={
   await page.locator('#dayScheduleModal.is-open').waitFor();
   assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(),'새 음원 발매');
   assert.equal(await page.locator('#dayScheduleDetail .schedule-category-label').textContent(),'발매');
-  assert.equal(await page.locator('#dayScheduleList .day-schedule-pick').count() > 0, true);
+  assert.equal(await page.locator('#dayScheduleList .day-schedule-pick:visible').count() > 0, true);
+  await closeButton('dayScheduleModal');
   await page.locator('#dayScheduleModal button[data-site-dismiss=modal]').first().click();
   // 실제 등록으로 FullCalendar가 긴 제목의 높이와 배치를 다시 계산하게 한다.
   // 매월 1일에는 오늘(day)의 기본 일정들과 겹쳐 +more 팝오버로 접히므로, 1일 실행 시 2일을 사용한다.
@@ -290,6 +341,94 @@ const urls={
    const range=scheduleRanges.at(-1);
    assert.match(range.start,/^\d{4}-\d{2}-\d{2}$/);
    assert.ok((Date.parse(range.end)-Date.parse(range.start))/86400000<=42);
+  await page.goto('https://filters.test/fixture/schedule');
+  const currentCells = page.locator('.fc-daygrid-day:not(.fc-day-other)');
+  await currentCells.first().waitFor();
+  const dates = await currentCells.evaluateAll(cells => cells
+   .filter(cell => !cell.querySelector('.fc-event, .fc-more-link')).slice(0, 3).map(cell => cell.dataset.date));
+  assert.equal(dates.length, 3);
+  const testImage = '/images/dialog-test.svg';
+  await page.route('**/dialog-test.svg', route => route.fulfill({
+   contentType: 'image/svg+xml',
+   body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600"><rect width="1200" height="600" fill="#52897e"/></svg>'
+  }));
+  const modalEntry = (id, start, title, description) => ({
+   id, title, start, category: 'OTHER', categoryLabel: '\uC77C\uC815', color: '#7dd3fc',
+   imageUrl: testImage, description
+  });
+  modalEvents = [
+   modalEntry('301', dates[1], 'One event'),
+   modalEntry('302', dates[2], 'First event', ('Schedule details. '.repeat(100) + '\n').repeat(10)),
+   modalEntry('303', dates[2], 'Second event')
+  ];
+  await page.reload();
+  await page.locator('.fc-event').filter({ hasText: 'One event' }).first().waitFor();
+  const dayDialog = page.locator('#dayScheduleModal .site-modal-dialog');
+  const dayList = page.locator('#dayScheduleList');
+  async function openDate(date) {
+   await page.locator('.fc-daygrid-day[data-date="' + date + '"] .fc-daygrid-day-frame').click({ position: { x: 3, y: 5 } });
+   await dayDialog.waitFor();
+  }
+  for (const [count, width] of [416, 576, 960].entries()) {
+   await openDate(dates[count]);
+   const close = await closeButton('dayScheduleModal');
+   const box = await dayDialog.boundingBox();
+   assert.ok(Math.abs(box.width - width) <= 2, 'dialog width for ' + count + ' events');
+   assert.equal(await dayList.isVisible(), count > 1);
+   assert.equal(await dayList.locator('.day-schedule-pick').count(), count > 1 ? count : 0);
+   if (count === 0) assert.ok(box.height < 210);
+   if (count === 1) {
+    const body = await page.locator('#dayScheduleModal .site-modal-body').boundingBox();
+    const detail = await page.locator('#dayScheduleDetail').boundingBox();
+    assert.ok(body.height - detail.height <= 32, 'single event body fits its detail');
+    assert.ok(box.height - body.height <= 68, 'single event panel fits its header and body');
+    assert.equal(await page.locator('#dayScheduleDetail .pick-edit:visible, #dayScheduleDetail .pick-delete:visible').count(), 2);
+    assert.equal(new URL(page.url()).pathname, '/schedule/301');
+    assert.match(await page.locator('#deleteForm').getAttribute('action'), /\/schedule\/301\/delete$/);
+   }
+   if (count === 2) {
+    assert.equal(await dayDialog.evaluate(el => el.scrollHeight > el.clientHeight), true);
+    await dayDialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(Math.abs((await close.boundingBox()).y - box.y) < 14);
+    await dayDialog.evaluate(el => { el.scrollTop = 0; });
+    await dayList.locator('.pick-open').first().focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(), 'Second event');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await page.locator('#dayScheduleDetail .day-detail-title').textContent(), 'First event');
+   }
+   if (artifactDir) await dayDialog.screenshot({ path: path.join(artifactDir, 'modal-1280-' + count + '.png') });
+   await page.mouse.click(4, 4);
+   assert.equal(await dayDialog.isVisible(), true, 'day modal backdrop click must not close (count=' + count + ')');
+   if (count === 1) {
+    await page.locator('#editBtn').click();
+    await page.locator('#editTitleInput').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#editTitleInput').inputValue(), 'One event');
+    await page.keyboard.press('Escape');
+    await page.locator('#editScheduleModal').waitFor({ state: 'hidden' });
+    await openDate(dates[1]);
+    await page.keyboard.press('Escape');
+    await dayDialog.waitFor({ state: 'hidden' });
+    assert.equal(new URL(page.url()).pathname, '/schedule');
+   } else if (count === 0) {
+    await page.keyboard.press('Escape');
+    await dayDialog.waitFor({ state: 'hidden' });
+   } else {
+    await close.click();
+    await dayDialog.waitFor({ state: 'hidden' });
+   }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDate(dates[2]);
+  const detail = page.locator('#dayScheduleDetail');
+  assert.ok((await detail.boundingBox()).y >= (await dayList.boundingBox()).y + (await dayList.boundingBox()).height);
+  const image = detail.locator('.day-detail-image');
+  await image.evaluate(el => el.decode());
+  const imageBox = await image.boundingBox();
+  const detailBox = await detail.boundingBox();
+  assert.ok(imageBox.x >= detailBox.x && imageBox.x + imageBox.width <= detailBox.x + detailBox.width);
+  assert.equal(await dayDialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  if (artifactDir) await dayDialog.screenshot({ path: path.join(artifactDir, 'modal-390-2.png') });
   console.log('통과: 시즌 버튼 색상·다중/단일 선택·동기화·동적 옵션·초기화·키보드·모바일 / 실제 FullCalendar·SiteUi 일정 분류·멤버색·케이크·CSRF·저장 후 수정');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1);});

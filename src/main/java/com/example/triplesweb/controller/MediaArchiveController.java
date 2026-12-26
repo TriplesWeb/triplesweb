@@ -7,6 +7,7 @@ import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.media.MediaCatalogCache;
 import com.example.triplesweb.media.MediaCastNames;
+import com.example.triplesweb.media.MediaNavLabels;
 import com.example.triplesweb.media.MediaRecommendations;
 import com.example.triplesweb.media.MediaViewerProfile;
 import com.example.triplesweb.media.MediaSignalEra;
@@ -1304,82 +1305,11 @@ public class MediaArchiveController {
     }
 
     private static void applyNavLabels(List<MediaDto> videos, List<MediaNavService.TabDef> defs) {
-        for (MediaDto video : videos) {
-            MediaNavService.TabDef def = null;
-            for (MediaNavService.TabDef candidate : defs) {
-                if (candidate.key().equals(video.getTab())) def = candidate;
-            }
-            boolean builtin = false;
-            for (MediaTab candidate : MediaTab.values()) {
-                if (candidate.getKey().equals(video.getTab())) builtin = true;
-            }
-            if (!builtin) {
-                video.setDisplayTab(def == null ? "미분류" : def.label());
-            } else if (def != null) {
-                String original = defaultLabel(video.getTab());
-                if (original != null && !original.equals(def.label())) video.setDisplayTab(def.label());
-            }
-            video.setTabColor(def == null ? null : def.color());
-            video.setSubsectionColor(null);
-            List<String> chosen = chosenSubKeys(video, defs);
-            if (!chosen.isEmpty() && def != null) {
-                List<String> labels = new ArrayList<>();
-                for (String key : chosen) {
-                    for (MediaNavService.SubDef sub : def.subsections()) {
-                        if (!sub.key().equals(key)) continue;
-                        labels.add(sub.label());
-                        if (video.getSubsectionColor() == null) video.setSubsectionColor(sub.color());
-                    }
-                }
-                video.setDisplaySubsection(String.join(" · ", labels));
-                video.setAppliedSubsection(String.join(",", chosen));
-                continue;
-            }
-            String key = resolvedSubKey(video, defs);
-            String navLabel = null;
-            if (def != null && key != null && !key.isBlank()) {
-                for (MediaNavService.SubDef sub : def.subsections()) {
-                    if (sub.key().equals(key)) {
-                        navLabel = sub.label();
-                        video.setSubsectionColor(sub.color());
-                    }
-                }
-            }
-            video.setDisplaySubsection(navLabel == null ? "" : navLabel);
-            video.setAppliedSubsection(key);
-        }
-    }
-
-    /** 관리자가 쉼표로 저장한 속탭 중 이 탭에 아직 있는 키. 없거나 전체면 빈 목록이다. */
-    private static List<String> chosenSubKeys(MediaDto video, List<MediaNavService.TabDef> defs) {
-        String stored = video.getSubsection();
-        if (stored == null || stored.isBlank()) return List.of();
-        MediaNavService.TabDef def = null;
-        for (MediaNavService.TabDef candidate : defs) {
-            if (candidate.key().equals(video.getTab())) def = candidate;
-        }
-        if (def == null) return List.of();
-        List<String> keys = new ArrayList<>();
-        for (String piece : stored.split(",")) {
-            String key = piece.trim();
-            if (key.isEmpty()) continue;
-            for (MediaNavService.SubDef sub : def.subsections()) {
-                if (sub.key().equals(key) && !keys.contains(key)) keys.add(key);
-            }
-        }
-        return keys;
+        MediaNavLabels.apply(videos, defs);
     }
 
     private static boolean matchesActiveSub(MediaDto video, Set<String> activeSubs, List<MediaNavService.TabDef> defs) {
-        if (explicitlyWhole(video)) return false;
-        List<String> chosen = chosenSubKeys(video, defs);
-        if (!chosen.isEmpty()) {
-            for (String key : chosen) {
-                if (activeSubs.contains(key)) return true;
-            }
-            return false;
-        }
-        return activeSubs.contains(resolvedSubKey(video, defs));
+        return MediaNavLabels.matchesActiveSub(video, activeSubs, defs);
     }
 
     String catalogSubsection(MediaDto video) {
@@ -1388,66 +1318,7 @@ public class MediaArchiveController {
         MediaNavService.NavState state = mediaNav.state();
         List<MediaNavService.TabDef> tabs = state == null || !state.ready()
                 ? MediaNavService.defaults() : state.tabs();
-        return resolvedSubKey(video, tabs);
-    }
-
-    private static String defaultLabel(String key) {
-        for (MediaNavService.TabDef def : MediaNavService.defaults()) {
-            if (def.key().equals(key)) return def.label();
-        }
-        return null;
-    }
-
-    private static String defaultSubLabel(String tab, String key) {
-        for (MediaNavService.TabDef def : MediaNavService.defaults()) {
-            if (!def.key().equals(tab)) continue;
-            for (MediaNavService.SubDef sub : def.subsections()) {
-                if (sub.key().equals(key)) return sub.label();
-            }
-        }
-        return null;
-    }
-
-    /** 기준에 맞는 속탭이 있으면 그 키. 없으면 기타 속탭. 전체를 저장한 영상은 비운다. */
-    private static String resolvedSubKey(MediaDto video, List<MediaNavService.TabDef> defs) {
-        if (explicitlyWhole(video)) return "";
-        MediaNavService.TabDef def = null;
-        for (MediaNavService.TabDef candidate : defs) {
-            if (candidate.key().equals(video.getTab())) def = candidate;
-        }
-        if (def == null || def.subsections().isEmpty()) return "";
-        String key = subsectionKey(video);
-        if (key != null && !key.isBlank()) {
-            for (MediaNavService.SubDef sub : def.subsections()) {
-                if (sub.key().equals(key)) return sub.key();
-            }
-        }
-        String misc = miscSubKey(def);
-        return misc == null ? "" : misc;
-    }
-
-    private static String miscSubKey(MediaNavService.TabDef def) {
-        String labeled = null;
-        for (MediaNavService.SubDef sub : def.subsections()) {
-            if ("other".equals(sub.key())) return sub.key();
-            if (labeled == null && sub.label() != null && "기타".equals(sub.label().trim())) labeled = sub.key();
-        }
-        return labeled;
-    }
-
-    private static boolean explicitlyWhole(MediaDto video) {
-        String stored = video.getSubsection();
-        return stored != null && stored.isEmpty();
-    }
-
-    private static String subsectionKey(MediaDto video) {
-        String stored = video.getSubsection();
-        if (stored != null && stored.isEmpty()) return "";
-        if (stored != null && !stored.isBlank() && !"all".equalsIgnoreCase(stored)) return stored.trim();
-        String key = MediaSubsection.automaticKey(
-                video.getTab(), video.getTitle(), video.getChannelId(),
-                MediaOrdering.parseDate(video.getPublishedOn()));
-        return key == null ? "" : key;
+        return MediaNavLabels.resolvedSubKey(video, tabs);
     }
 
     private List<Map<String, Object>> safeUnitOptions() {

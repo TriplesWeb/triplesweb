@@ -78,6 +78,22 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
             """)
     List<AlbumVideoRef> findAlbumLinksByTracks(@Param("ids") Collection<String> ids);
 
+    @Query("""
+            select a.albumId as albumId, a.albumName as albumName, a.releaseDate as releaseDate,
+                   a.albumImage as albumImage, t.title as trackTitle
+            from Album a left join a.tracks t
+            order by a.releaseDate, a.albumId, t.trackNum, t.trackId
+            """)
+    List<SearchTrack> findSearchTracks();
+
+    interface SearchTrack {
+        Long getAlbumId();
+        String getAlbumName();
+        String getReleaseDate();
+        String getTrackTitle();
+        String getAlbumImage();
+    }
+
     interface AlbumVideoRef {
         String getYoutubeId();
         Long getAlbumId();

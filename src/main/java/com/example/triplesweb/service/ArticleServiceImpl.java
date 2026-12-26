@@ -2,6 +2,9 @@ package com.example.triplesweb.service;
 
 import com.example.triplesweb.entity.Article;
 import com.example.triplesweb.repository.ArticleRepository;
+import com.example.triplesweb.util.SearchQuery;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -11,6 +14,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,6 +33,8 @@ public class ArticleServiceImpl implements ArticleService {
     private final ArticleRepository articleRepository;
     private final ArticleFileService articleFileService;
     private final ConcurrentHashMap<String, CachedSearch> searchCache = new ConcurrentHashMap<>();
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private record CachedSearch(List<Article> items, long expiresAt) {}
 
@@ -131,6 +137,39 @@ public class ArticleServiceImpl implements ArticleService {
         }
         searchCache.put(cacheKey, new CachedSearch(loaded, now + SEARCH_CACHE_TTL_MS));
         return loaded;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Article> searchTitlesByTokens(String category, String keyword, int limit) {
+        if (category == null || category.isBlank() || keyword == null || keyword.isBlank() || limit <= 0) {
+            return List.of();
+        }
+        SearchQuery search = SearchQuery.of(keyword);
+        if (search.raw().isEmpty()) return List.of();
+        var clauses = new ArrayList<String>();
+        if (search.usableTokens()) {
+            for (int i = 0; i < search.tokens().size(); i++) {
+                clauses.add("lower(a.title) like :token" + i + " escape :escape");
+            }
+        }
+        var parts = new ArrayList<String>();
+        parts.add("locate(lower(:phrase), lower(a.title)) > 0");
+        if (!clauses.isEmpty()) parts.add("(" + String.join(" and ", clauses) + ")");
+        if (search.tokens().isEmpty() || search.reduced()) parts.add("locate(lower(:raw), lower(a.title)) > 0");
+        var query = entityManager.createQuery("""
+                select a from Article a
+                where lower(trim(a.category)) = lower(trim(:category)) and (
+                """ + String.join(" or ", parts) + """
+                ) order by a.id desc
+                """, Article.class);
+        query.setParameter("category", category.trim()).setParameter("phrase", keyword.strip());
+        if (!clauses.isEmpty()) query.setParameter("escape", '\\');
+        if (search.tokens().isEmpty() || search.reduced()) query.setParameter("raw", search.raw());
+        for (int i = 0; i < search.tokens().size() && search.usableTokens(); i++) {
+            query.setParameter("token" + i, SearchQuery.likePattern(search.tokens().get(i)));
+        }
+        return query.setMaxResults(Math.min(limit, 100)).getResultList();
     }
 
     @Override

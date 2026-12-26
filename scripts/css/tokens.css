@@ -54,7 +54,7 @@
   --color-outline-variant: #2d313e;
   --color-error: #f87171;
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-mono: var(--font-sans);
   --font-display: "Pretendard Variable", Pretendard, sans-serif;
   --shadow-card: 0 18px 50px rgba(0, 0, 0, 0.22);
 }

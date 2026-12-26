@@ -5,13 +5,13 @@ import com.example.triplesweb.entity.Schedule;
 import com.example.triplesweb.entity.ScheduleCategory;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.util.SchedulePresentation;
-import java.util.Map;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.ScheduleRepository;
 import com.example.triplesweb.service.AboutAdminAuth;
 import com.example.triplesweb.service.ArtistSnapshotService;
 import com.example.triplesweb.service.ChemistryGroupService;
 import com.example.triplesweb.service.ChemistryService;
+import com.example.triplesweb.service.DateTimeFormatService;
 import com.example.triplesweb.service.ScheduleService;
 import com.example.triplesweb.service.UnitService;
 import com.example.triplesweb.util.MemberPortraitOptions;
@@ -27,10 +27,12 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Controller
 public class ScheduleController {
@@ -43,6 +45,7 @@ public class ScheduleController {
     private final UnitService unitService;
     private final ChemistryService chemistryService;
     private final ChemistryGroupService chemistryGroupService;
+    private final Clock clock;
 
     public ScheduleController(ScheduleService scheduleService,
                               ScheduleRepository scheduleRepository,
@@ -52,7 +55,7 @@ public class ScheduleController {
                               ObjectMapper objectMapper,
                               UnitService unitService,
                               ChemistryService chemistryService,
-                              ChemistryGroupService chemistryGroupService) {
+                              ChemistryGroupService chemistryGroupService, Clock clock) {
         this.scheduleService = scheduleService;
         this.scheduleRepository = scheduleRepository;
         this.artistRepository = artistRepository;
@@ -62,6 +65,7 @@ public class ScheduleController {
         this.unitService = unitService;
         this.chemistryService = chemistryService;
         this.chemistryGroupService = chemistryGroupService;
+        this.clock = clock;
     }
 
     @GetMapping("/schedule")
@@ -72,7 +76,7 @@ public class ScheduleController {
                                    HttpSession session,
                                    Model model) throws Exception {
         LocalDate requestedDate = focus == null ? date : scheduleRepository.findStartById(focus).orElse(date);
-        LocalDate initialDate = requestedDate == null ? LocalDate.now() : requestedDate;
+        LocalDate initialDate = requestedDate == null ? LocalDate.now(clock.withZone(DateTimeFormatService.KST)) : requestedDate;
         LocalDate first = initialDate.withDayOfMonth(1);
         LocalDate start = first.minusDays(6);
         LocalDate end = first.plusMonths(1).plusDays(6);

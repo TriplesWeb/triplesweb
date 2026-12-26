@@ -819,8 +819,8 @@
 .album-track-row .track-num,
 .album-track-row .track-duration {
     text-align: center;
+    font-family: inherit;
     font-variant-numeric: tabular-nums;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
     font-size: 0.8rem;
 }
 

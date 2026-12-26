@@ -9,6 +9,8 @@
     --site-ui-accent: #8decd9;
 }
 
+code, kbd, samp, pre, input, button, select, textarea { font-family: inherit; }
+
 body.site-modal-open { overflow: hidden; }
 
 .media-card,

@@ -366,6 +366,8 @@ flowchart LR
 | 상세 | GET `/schedule/{id}` |
 | 추가·수정·삭제 | ADMIN (`@PreAuthorize`) |
 
+`GET /api/schedule/feed?start=YYYY-MM-DD&end=YYYY-MM-DD`는 등록 일정, 멤버 생일과 유닛·기념일을 반환한다. 조회 종료일은 제외하며 각 항목의 종료일은 포함한다.
+
 ### 흐름
 
 ```mermaid
@@ -382,7 +384,7 @@ flowchart LR
 | 종류 | 이름 |
 |------|------|
 | Entity | `Schedule` (`title`, `start`, `end`) |
-| Service | `ScheduleService` |
+| Service | `ScheduleService`, `SiteCalendarService` |
 | Controller | `ScheduleController`, (조회) `MainController` |
 | DTO | `ScheduleForm` |
 | 뷰 | `schedule.mustache` |
@@ -453,7 +455,7 @@ flowchart TB
 |------|------|
 | 최근 글 | `free` / `notice` 카테고리 일부 |
 | 인기글 | `ArticleService.findPopularArticles` |
-| 일정 위젯 | Schedule 목록 → JSON |
+| 일정 위젯 | 한국 시간 현재 월과 다가오는 일정. 넓은 화면은 목록을 두 열로 두고, 날짜를 선택하면 해당 날짜의 전체 제목을 표시 |
 | 로그인 표시 | 세션의 level·points |
 
 ### 흐름
@@ -490,6 +492,10 @@ flowchart LR
   Requests[HTTP] --> Sec[SecurityConfig]
   Sec --> Controllers
 ```
+
+### 사이트 통합 검색
+
+`/search`는 검색어 토큰을 여러 필드에 걸쳐 모두 대조한다. 구두점만 남거나 기호가 빠진 질의는 원문 부분 일치도 함께 본다. 앨범 수록곡, 행사 장소·셋리스트, 등록 일정 전체와 다음 생일·기념일을 검색하며 공개 메뉴 바로가기를 제공한다. 영상·수록곡·공연·자동완성 후보는 정규화한 읽기 전용 색인을 재사용하고, 원본 목록의 제목·출연·탭이 바뀌면 다시 만든다. 헤더의 `/api/search/suggest`는 5분마다 갱신하는 메모리 스냅샷에서 최대 8개를 반환한다.
 
 ---
 
