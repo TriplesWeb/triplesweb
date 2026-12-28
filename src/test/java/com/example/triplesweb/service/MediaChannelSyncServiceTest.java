@@ -104,6 +104,7 @@ class MediaChannelSyncServiceTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Media>> saved = ArgumentCaptor.forClass(List.class);
         verify(mediaRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).allSatisfy(video -> assertThat(video.getUnitIds()).isEmpty());
         assertThat(saved.getValue()).extracting(Media::getYoutubeId, Media::getTab)
                 .containsExactly(tuple(fresh, "shorts"));
     }

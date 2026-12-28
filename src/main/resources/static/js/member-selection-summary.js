@@ -73,6 +73,15 @@
     return catalog.find((entry) => sameMemberSet(entry.members, selected) && entry.name) || null;
   }
 
+  function namesForUnitIds(unitIds) {
+    if (!Array.isArray(unitIds) || !unitIds.length) return [];
+    const selected = new Set(unitIds.filter(id => id != null && id !== '').map(String));
+    if (!selected.size) return [];
+    return [...new Set(parseJson('memberUnitRoster')
+      .filter(unit => unit?.unitId != null && selected.has(String(unit.unitId)))
+      .map(unit => unit.name).filter(Boolean))];
+  }
+
   function matchingUnits(names) {
     const matches = unitEntries().filter((unit) => sameMemberSet(unit.members, names));
     return [...new Set(matches.map((unit) => unit.name))];
@@ -283,6 +292,7 @@
     EMPTY_LABEL,
     describe,
     matchingUnits,
+    namesForUnitIds,
     paintToggle,
     paintArtistMeta,
     bindPager

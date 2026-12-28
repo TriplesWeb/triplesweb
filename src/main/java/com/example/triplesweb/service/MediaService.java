@@ -16,6 +16,8 @@ import com.example.triplesweb.media.MediaTabClassifier;
 import com.example.triplesweb.repository.MediaRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.repository.ArtistRepository;
+import com.example.triplesweb.repository.UnitRepository;
+import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.util.ISODuration;
 import com.example.triplesweb.util.MediaOrdering;
 import com.example.triplesweb.util.YoutubeIdExtractor;
@@ -52,6 +54,8 @@ public class MediaService {
     private MediaRemovalRepository removals;
     @Autowired
     private SocialMediaUploadFiles socialFiles;
+    @Autowired
+    private UnitRepository unitRepository;
 
     @Transactional(readOnly = true)
     public List<MediaDto> pageByTab(String tab, int page, int size) {
@@ -62,13 +66,13 @@ public class MediaService {
     }
     @Transactional(readOnly = true)
     public Optional<MediaDto> findOne(MediaTab tab, String youtubeId) {
-        return findOne(tab, youtubeId, this::toDto);
+        return findOne(tab, youtubeId, this::toDetailDto);
     }
 
     @Transactional(readOnly = true)
     public Optional<MediaDto> findOneForCastEdit(String youtubeId) {
         return findOne(MediaTab.MV, youtubeId, entity -> {
-            MediaDto video = toDto(entity);
+            MediaDto video = toDetailDto(entity);
             String stored = entity.getDescription();
             video.setDescription(stored != null && stored.startsWith(ADMIN_DESCRIPTION)
                     ? visibleDescription(stored) : stored);
@@ -100,7 +104,7 @@ public class MediaService {
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<MediaDto> allByTab(String tab) {
-        if (Arrays.stream(MediaTab.values()).noneMatch(value -> value.getKey().equals(tab))) return loadTab(tab);
+        if (tab == null || tab.isBlank()) return List.of();
         List<MediaDto> all = cachedAll();
         return indexCatalog(all).byTab().getOrDefault(tab, List.of());
     }
@@ -147,13 +151,6 @@ public class MediaService {
         return copyAll(source);
     }
 
-    private List<MediaDto> loadTab(String tab) {
-        List<Media> candidates = MediaTab.BEHIND.getKey().equals(tab)
-                ? mediaRepository.findAllWithArtistsByTabs(List.of(MediaTab.MV.getKey(), tab))
-                : mediaRepository.findAllWithArtistsByTab(tab);
-        return candidates.stream().map(this::toDto)
-                .filter(video -> tab.equals(video.getTab())).toList();
-    }
     @Transactional(readOnly = true)
     public int totalByTab(String tab) {
         return usesAdjustedTabs(tab) ? allByTab(tab).size() : (int) mediaRepository.countByTab(tab);
@@ -214,6 +211,16 @@ public class MediaService {
             if (!video.isSocial() && !video.isAdminClassified()) localCatalog.applyTabOverride(video);
             video.setTab(visibleTab(video.getTab(), video.getTitle(), video.isAdminClassified() || video.getSubsection() != null));
         }
+        Map<Long, Set<Long>> unitIdsByMedia = new HashMap<>();
+        for (Object[] row : mediaRepository.findCatalogUnitIds()) {
+            long mediaId = ((Number) row[0]).longValue();
+            long unitId = ((Number) row[1]).longValue();
+            unitIdsByMedia.computeIfAbsent(mediaId, id -> new LinkedHashSet<>()).add(unitId);
+        }
+        unitIdsByMedia.forEach((id, unitIds) -> {
+            MediaDto video = byId.get(id);
+            if (video != null) video.setUnitIds(Collections.unmodifiableSet(unitIds));
+        });
         applyAdminDescriptions(byId.values());
         List<MediaDto> merged = localCatalog.appendMissing(List.copyOf(byId.values()));
         Set<String> removed = removals.findRemovedYoutubeIds();
@@ -296,6 +303,7 @@ public class MediaService {
                 .duration(source.getDuration())
                 .description(source.getDescription())
                 .artistNames(source.getArtistNames())
+                .unitIds(source.getUnitIds())
                 .publishedOn(source.getPublishedOn())
                 .addFirst(source.isAddFirst())
                 .build();
@@ -335,6 +343,7 @@ public class MediaService {
         entity.setSortOrder(addFirst ? mediaRepository.minSortOrder(storedTab) - 1
                 : mediaRepository.maxSortOrder(storedTab) + 1);
         replaceArtists(entity, artistNames);
+        if (dto.getUnitIds() != null && !dto.getUnitIds().isEmpty()) assignUnitIds(entity, dto.getUnitIds());
         removals.deleteById(removalKey(ytId));
         mediaRepository.save(entity);
         evictCatalog();
@@ -370,6 +379,7 @@ public class MediaService {
                 .sortOrder(addFirst ? mediaRepository.minSortOrder(chosen) - 1 : mediaRepository.maxSortOrder(chosen) + 1)
                 .build();
         replaceArtists(row, artistNames);
+        if (dto.getUnitIds() != null && !dto.getUnitIds().isEmpty()) assignUnitIds(row, dto.getUnitIds());
         try {
             mediaRepository.saveAndFlush(row);
         } catch (DataIntegrityViolationException ex) {
@@ -545,7 +555,7 @@ public class MediaService {
         // 추가 폼은 컨트롤러에서 이미 보강했다. 누락된 통계 때문에 같은 조회를 반복하지 않는다.
         if (YoutubeIdExtractor.missingTitle(title)) title = (String) makeYoutubeInfo(ytId).get("title");
         if (YoutubeIdExtractor.missingTitle(title) || title.length() > 255) return;
-        MediaDto dto=MediaDto.builder().youtubeId(ytId).title(title).duration(dur).views(views).viewCountFmt(NumberFormat.getInstance().format(views)).description(description).artistNames(artistNames==null?"":artistNames).publishedOn(publishedOn).subsection(form.getSubsection()).build();
+        MediaDto dto=MediaDto.builder().youtubeId(ytId).title(title).duration(dur).views(views).viewCountFmt(NumberFormat.getInstance().format(views)).description(description).artistNames(artistNames==null?"":artistNames).publishedOn(publishedOn).subsection(form.getSubsection()).unitIds(form.getUnitIds()).build();
         addMedia(tab,dto,form.isAddFirst(),artistNames);
     }
     private Set<Artist> resolveArtists(String names) {
@@ -569,8 +579,17 @@ public class MediaService {
             media.setArtists(next);
             return;
         }
+        if (sameArtists(current, next)) return;
         current.clear();
         current.addAll(next);
+    }
+
+    private static boolean sameArtists(Set<Artist> current, Set<Artist> next) {
+        if (current.size() != next.size()) return false;
+        if (current.equals(next)) return true;
+        Set<Long> currentIds = current.stream().map(Artist::getArtistId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> nextIds = next.stream().map(Artist::getArtistId).filter(Objects::nonNull).collect(Collectors.toSet());
+        return currentIds.size() == current.size() && currentIds.equals(nextIds);
     }
 
     /**
@@ -636,6 +655,36 @@ public class MediaService {
         return result;
     }
 
+    private MediaDto toDetailDto(Media media) {
+        MediaDto dto = toDto(media);
+        Set<Long> unitIds = media.getUnitIds();
+        if (unitIds == null || unitIds.isEmpty()) {
+            dto.setUnitIds(Set.of());
+        } else {
+            Set<Long> sorted = unitIds.stream().filter(Objects::nonNull).sorted()
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            dto.setUnitIds(Collections.unmodifiableSet(sorted));
+        }
+        return dto;
+    }
+
+    private void assignUnitIds(Media media, Set<Long> requested) {
+        if (requested == null) return;
+        Set<Long> candidate = requested.stream().filter(id -> id != null && id > 0)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> valid = candidate.isEmpty() ? Set.of() : unitRepository.findAllById(candidate).stream()
+                .map(Unit::getUnitId).sorted().collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> current = media.getUnitIds();
+        if (current == null) {
+            media.setUnitIds(new LinkedHashSet<>(valid));
+            return;
+        }
+        if (!current.equals(valid)) {
+            current.clear();
+            current.addAll(valid);
+        }
+    }
+
     private MediaDto toDto(Media m) {
         long views=m.getViewCount()!=null?m.getViewCount():0L;
         MediaDto dto = MediaDto.builder().id(m.getId()).tab(m.getTab()).youtubeId(m.getYoutubeId()).channelId(m.getChannelId())
@@ -698,6 +747,13 @@ public class MediaService {
 
     public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames,
                                  String tab, String subsection, String title, String duration, String sourceUrl) {
+        return updateDetails(youtubeId, description, publishedOn, artistNames, tab, subsection, title,
+                duration, sourceUrl, null);
+    }
+
+    public boolean updateDetails(String youtubeId, String description, String publishedOn, String artistNames,
+                                 String tab, String subsection, String title, String duration, String sourceUrl,
+                                 Set<Long> unitIds) {
         if (youtubeId == null || youtubeId.isBlank()) return false;
         Optional<Media> existing = mediaRepository.findByYoutubeIdIgnoreCase(youtubeId.trim());
         if (existing.isEmpty()) return false;
@@ -724,6 +780,7 @@ public class MediaService {
             }
             else if (!Objects.equals(previousTab, media.getTab())) media.setSubsection("");
             replaceArtists(media, artistNames);
+            assignUnitIds(media, unitIds);
             evictCatalog();
             return true;
         }
@@ -738,6 +795,7 @@ public class MediaService {
             media.setAdminClassified(true);
         }
         media.setSubsection(adminSubsection(media.getTab(), subsection));
+        assignUnitIds(media, unitIds);
         evictCatalog();
         return true;
     }

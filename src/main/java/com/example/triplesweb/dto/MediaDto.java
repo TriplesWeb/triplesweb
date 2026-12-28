@@ -12,6 +12,7 @@ import lombok.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
 public class MediaDto {
@@ -43,6 +44,7 @@ public class MediaDto {
     private String duration;
     private String description;
     private String artistNames;
+    @Builder.Default private Set<Long> unitIds = Set.of();
     /** 유튜브 공개일. yyyy-MM-dd */
     private String publishedOn;
     @Builder.Default private List<Map<String, Object>> memberBadges = new ArrayList<>();

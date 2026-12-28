@@ -642,18 +642,9 @@
                 </div>
                 <span class="ar-field-hint" id="mediaAddStatus" role="status"></span>
                 {{<partials/archive-admin-fields}}
-                    {{$unitField}}
-                    <div class="ar-field">빠른 선택
-                        <div class="unit-checks media-cast-quick" role="group" aria-label="빠른 선택" data-unit-checks>
-                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-all>전원</button>
-                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-clear>모두 해제</button>
-                            {{>partials/unit-checkbox-chips}}
-                        </div>
-                    </div>
-                    {{/unitField}}
                     {{$pickerAttributes}} id="media-add-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
-                    {{$pickerMetaActions}}{{/pickerMetaActions}}
+                    {{$pickerMetaActions}}<span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전원</button><button type="button" class="ar-text-btn" data-picker-clear>모두 해제</button></span>{{/pickerMetaActions}}
                     {{$artistInputs}}
                         <div id="mediaAddMembers" data-artist-inputs></div>
                         <details class="media-edit-member-suggestions" data-edit-member-suggestions hidden>
@@ -714,6 +705,7 @@
                 </label>
                 {{<partials/archive-admin-fields}}
                     {{$pickerAttributes}} id="media-social-picker"{{/pickerAttributes}}
+                    {{$pickerMetaActions}}<span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전원</button><button type="button" class="ar-text-btn" data-picker-clear>모두 해제</button></span>{{/pickerMetaActions}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
                     {{$artistInputs}}<div data-artist-inputs></div>{{/artistInputs}}
                     {{$descriptionField}}{{/descriptionField}}
@@ -790,18 +782,9 @@
                     </span>
                 </div>
                 {{<partials/archive-admin-fields}}
-                    {{$unitField}}
-                    <div class="ar-field">빠른 선택
-                        <div class="unit-checks media-cast-quick" role="group" aria-label="빠른 선택" data-unit-checks>
-                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-all>전원</button>
-                            <button type="button" class="unit-chip media-cast-quick-btn" data-picker-clear>모두 해제</button>
-                            {{>partials/unit-checkbox-chips}}
-                        </div>
-                    </div>
-                    {{/unitField}}
                     {{$pickerAttributes}} id="media-edit-picker"{{/pickerAttributes}}
                     {{$pickerSummary}}<span data-picker-summary hidden></span>{{/pickerSummary}}
-                    {{$pickerMetaActions}}{{/pickerMetaActions}}
+                    {{$pickerMetaActions}}<span class="ar-picker-meta-actions"><button type="button" class="ar-text-btn" data-picker-all>전원</button><button type="button" class="ar-text-btn" data-picker-clear>모두 해제</button></span>{{/pickerMetaActions}}
                     {{$artistInputs}}
                         <div id="mediaEditMembers" data-artist-inputs></div>
                         <details class="media-edit-member-suggestions" data-edit-member-suggestions hidden>

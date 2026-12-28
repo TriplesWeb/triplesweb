@@ -52,6 +52,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
@@ -288,8 +289,6 @@ public class MediaArchiveController {
         List<ChemistryDto> chemistries = resultsPartial ? List.of() : safeChemistries();
         List<ChemistryGroupDto> chemistryGroups = resultsPartial ? List.of() : safeChemistryGroups();
         model.addAttribute("unitCheckboxOptions", unitOptions);
-        model.addAttribute("unitFieldHint",
-                "유닛을 고르면 소속 멤버 전원이 선택됩니다. 그 상태에서 해당 유닛의 멤버 한 명을 누르면 그 멤버만 선택됩니다.");
         model.addAttribute("chemistryNamesJson", MemberSetCatalogJson.chemistry(chemistries, chemistryGroups));
         model.addAttribute("unitRosterJson", MemberSetCatalogJson.units(unitOptions));
         model.addAttribute("openMediaAdd", add != null && (add.equals("1") || add.equalsIgnoreCase("true")));
@@ -530,6 +529,27 @@ public class MediaArchiveController {
         return "redirect:/media/official?tab=" + key + "&add=1";
     }
 
+    @InitBinder({"form", "mediaDto"})
+    void bindMediaForm(WebDataBinder binder) {
+        binder.setDisallowedFields("unitIds*");
+    }
+
+    private static Set<Long> parseUnitIds(HttpServletRequest request) {
+        String[] values = request.getParameterValues("unitIds");
+        if (values == null) return null;
+        Set<Long> ids = new LinkedHashSet<>();
+        for (String value : values) {
+            if (value == null) continue;
+            try {
+                long id = Long.parseLong(value.strip());
+                if (id > 0) ids.add(id);
+            } catch (NumberFormatException ignored) {
+                // Accept valid IDs alongside malformed values.
+            }
+        }
+        return ids;
+    }
+
     @PostMapping({"/media/official/new", "/media_new"})
     public Object createNewMedia(@ModelAttribute("form") MediaDto form,
                                  BindingResult binding,
@@ -609,6 +629,7 @@ public class MediaArchiveController {
             return "redirect:/media/official?tab=" + tab + "&add=1";
         }
 
+        if (request.getRequestURI().endsWith("/media/official/new")) form.setUnitIds(parseUnitIds(request));
         media.registerMedia(tab, form, String.join(",", selectedArtists));
         if (wantsAjax(request)) return org.springframework.http.ResponseEntity.noContent().build();
         return "redirect:" + (isMediaListLocation(returnTo) ? returnTo : "/media/official?tab=" + tab);
@@ -659,6 +680,7 @@ public class MediaArchiveController {
             form.setVideoUrl(videoUrl);
             form.setCoverUrl(coverUrl);
             form.setAddFirst(true);
+            form.setUnitIds(parseUnitIds(request));
             media.registerMedia(tab, form, String.join(",", names));
             registered = true;
             return ResponseEntity.noContent().build();
@@ -743,9 +765,13 @@ public class MediaArchiveController {
         aboutAdminAuth.requireAdmin(request, session);
         String names = artistNames == null ? "" : String.join(",", artistNames);
         String id = writeYoutubeId(youtubeId, legacyYoutubeId);
+        Set<Long> unitIds = youtubeId == null ? null : parseUnitIds(request);
         if (SocialMediaLinks.isStorageKey(id)) {
             try {
-                if (!media.updateDetails(id, description, publishedOn, names, tab, subsection, title, duration, sourceUrl)) {
+                boolean updated = unitIds == null
+                        ? media.updateDetails(id, description, publishedOn, names, tab, subsection, title, duration, sourceUrl)
+                        : media.updateDetails(id, description, publishedOn, names, tab, subsection, title, duration, sourceUrl, unitIds);
+                if (!updated) {
                     return socialWriteError(HttpStatus.NOT_FOUND, "수정할 영상을 찾을 수 없습니다.", request);
                 }
                 return socialWriteSuccess(returnTo, request);
@@ -762,9 +788,14 @@ public class MediaArchiveController {
         if (title != null && title.length() > 255) {
             return invalidMedia(LONG_TITLE);
         }
-        boolean updated = title == null
-                ? media.updateDetails(id, description, publishedOn, names, tab, subsection)
-                : media.updateDetails(id, description, publishedOn, names, tab, subsection, title);
+        boolean updated;
+        if (unitIds != null) {
+            updated = media.updateDetails(id, description, publishedOn, names, tab, subsection, title, null, null, unitIds);
+        } else {
+            updated = title == null
+                    ? media.updateDetails(id, description, publishedOn, names, tab, subsection)
+                    : media.updateDetails(id, description, publishedOn, names, tab, subsection, title);
+        }
         if (wantsAjax(request)) {
             return updated ? org.springframework.http.ResponseEntity.noContent().build()
                     : org.springframework.http.ResponseEntity.status(404).body("수정할 영상을 찾을 수 없습니다.");
@@ -1074,6 +1105,7 @@ public class MediaArchiveController {
         row.put("views", video.getViews() == null && !video.isSocial() ? Long.valueOf(0) : video.getViews());
         row.put("viewCountFmt", video.getViewCountFmt() == null ? "" : video.getViewCountFmt());
         row.put("artistNames", video.getArtistNames() == null ? "" : video.getArtistNames());
+        row.put("unitIds", video.getUnitIds() == null ? Set.of() : video.getUnitIds());
         row.put("memberBadges", video.getMemberBadges() == null ? List.of() : video.getMemberBadges());
         row.put("linkedHeading", video.getLinkedHeading() == null ? "" : video.getLinkedHeading());
         row.put("linkedDescription", video.getLinkedDescription() == null ? "" : video.getLinkedDescription());

@@ -183,7 +183,7 @@
 
   /**
    * @param {ParentNode} root
-   * @param {{ onChange?: (values: string[], button: HTMLButtonElement) => void, multi?: boolean, selectOnly?: (value: string) => boolean }} opts
+   * @param {{ onChange?: (values: string[], button: HTMLButtonElement) => void, multi?: boolean }} opts
    */
   function bindMultiSelect(root, opts) {
     const options = opts || {};
@@ -199,9 +199,8 @@
       const btn = e.target.closest(".mpp-item");
       if (!btn || !picker.contains(btn)) return;
       e.preventDefault();
-      const selectOnly = options.selectOnly?.(btn.dataset.value || btn.dataset.name || "");
-      const willActive = selectOnly || !btn.classList.contains("is-active");
-      if (selectOnly || !multi) {
+      const willActive = !btn.classList.contains("is-active");
+      if (!multi) {
         picker.querySelectorAll(".mpp-item.is-active").forEach((other) => {
           if (other !== btn) setActive(other, false);
         });

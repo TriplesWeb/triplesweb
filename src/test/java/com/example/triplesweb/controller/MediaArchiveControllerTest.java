@@ -135,6 +135,7 @@ class MediaArchiveControllerTest {
         video.setSubsection("teaser");
         video.setDescription("윤서연 출연");
         video.setArtistNames("윤서연");
+        video.setUnitIds(java.util.Set.of(7L));
         video.setViews(1234L);
         video.setViewCountFmt("1,234");
         Artist artist = new Artist();
@@ -153,6 +154,7 @@ class MediaArchiveControllerTest {
                 .andExpect(jsonPath("$.subsection").value("teaser"))
                 .andExpect(jsonPath("$.viewCountFmt").value("1,234"))
                 .andExpect(jsonPath("$.artistNames").value("윤서연"))
+                .andExpect(jsonPath("$.unitIds[0]").value(7))
                 .andExpect(jsonPath("$.memberBadges[0].name").value("윤서연"))
                 .andExpect(jsonPath("$.linkedDescription", containsString("/about/members/1")));
         verify(media).findOne(MediaTab.MV, id);
@@ -440,7 +442,7 @@ class MediaArchiveControllerTest {
                 .contains("앵콜")
                 .contains("encore")
                 .contains("단체");
-        assertThat(html).contains("해당 유닛의 멤버 한 명을 누르면 그 멤버만 선택됩니다.");
+        assertThat(html).contains("소속 유닛", "직접 고른 출연 멤버는 유지됩니다.");
     }
 
     private static final String SOCIAL_VIDEO = "/uploads/videos/media-social/2026-12-21/" + "a".repeat(32) + ".webm";
@@ -478,14 +480,15 @@ class MediaArchiveControllerTest {
                         .param("coverUrl", "/uploads/images/evil.jpg").param("providerPostId", "injected")
                         .param("views", "99").param("tab", " shorts ").param("subsection", "challenge")
                         .param("description", "이 설명은 저장하지 않음")
-                        .param("artistNames", "코토네"))
+                        .param("artistNames", "코토네").param("unitIds", "7", "bad", ""))
                 .andExpect(status().isNoContent());
         verify(media).registerMedia(org.mockito.ArgumentMatchers.eq("shorts"),
                 org.mockito.ArgumentMatchers.argThat(form -> form.getYoutubeId().matches("ig:[a-f0-9]{20}")
                         && form.isSocial() && form.isAddFirst() && url.equals(form.getSourceUrl())
                         && SOCIAL_VIDEO.equals(form.getVideoUrl()) && SOCIAL_COVER.equals(form.getCoverUrl())
                         && form.getViews() == null && "shorts".equals(form.getTab())
-                        && form.getDescription() == null && "challenge".equals(form.getSubsection())),
+                        && form.getDescription() == null && "challenge".equals(form.getSubsection())
+                        && form.getUnitIds().equals(java.util.Set.of(7L))),
                 org.mockito.ArgumentMatchers.eq("코토네"));
         mvc.perform(post("/media/official/new").param("provider", "TIKTOK"))
                 .andExpect(status().isBadRequest()).andExpect(content().string(
@@ -676,7 +679,7 @@ class MediaArchiveControllerTest {
         mvc.perform(post("/media/official/new").param("youtubeId", id).param("title", "경로 주입")
                         .param("tab", "behind").param("videoUrl", "/uploads/videos/evil.mp4")
                         .param("coverUrl", "/uploads/images/evil.jpg").param("providerPostId", "injected")
-                        .param("sourceUrl", "https://evil.test/x")
+                        .param("sourceUrl", "https://evil.test/x").param("unitIds", "7", "bad", "7")
                         .header("X-Requested-With", "XMLHttpRequest"))
                 .andExpect(status().isNoContent());
         var forms = org.mockito.ArgumentCaptor.forClass(MediaDto.class);
@@ -690,6 +693,7 @@ class MediaArchiveControllerTest {
         assertThat(injected.getCoverUrl()).isNull();
         assertThat(injected.getProviderPostId()).isNull();
         assertThat(injected.getSourceUrl()).isNull();
+        assertThat(injected.getUnitIds()).containsExactly(7L);
         when(media.updateDetails(id, null, null, "", "behind", null, "새 제목")).thenReturn(true);
         mvc.perform(post("/media/official/" + id + "/edit").param("title", url).param("tab", "behind")
                         .header("X-Requested-With", "XMLHttpRequest"))
@@ -712,6 +716,19 @@ class MediaArchiveControllerTest {
         mvc.perform(post("/media/official/new").param("youtubeId", youtubeId).param("tab", "external")
                         .param("title", "테스트 영상").param("returnTo", returnTo))
                 .andExpect(redirectedUrl(returnTo));
+    }
+
+    @Test
+    void editPassesExplicitEmptyUnitsAndIgnoresMalformedValues() throws Exception {
+        String id = "HwTZTz9j2e0";
+        when(media.updateDetails(id, null, null, "", "all", null, null, null, null, java.util.Set.of())).thenReturn(true);
+        when(media.updateDetails(id, null, null, "", "all", null, null, null, null, java.util.Set.of(7L))).thenReturn(true);
+        mvc.perform(post("/media/official/{youtubeId}/edit", id).param("unitIds", "")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/media/official/{youtubeId}/edit", id).param("unitIds", "invalid", "7", "-1")
+                        .header("X-Requested-With", "XMLHttpRequest"))
+                .andExpect(status().isNoContent());
     }
 
     @Test

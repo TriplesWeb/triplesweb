@@ -1574,17 +1574,24 @@
         if (!fresh || fresh === video) return video;
         return fresh;
     }
+    function formArtistNames(form, picker) {
+        const picked = MemberPortraitPicker.selectedValues(picker);
+        if (form !== mediaEditForm || !preservedEditArtists.length) return picked;
+        return [...picked, ...preservedEditArtists.filter(name => !picked.includes(name))];
+    }
     function rememberCast(form) {
         const id = form?.elements?.namedItem('youtubeId')?.value;
         if (!id) return;
         const picker = form.querySelector('.member-portrait-picker');
         if (!picker || !window.MemberPortraitPicker) return;
-        const names = MemberPortraitPicker.selectedValues(picker);
-        const rows = [byId.get(id), recommendations.get(id), currentVideo];
+        const names = formArtistNames(form, picker);
+        const unitIds = window.UnitCheckboxGroup?.selectedIds(form.querySelector('[data-unit-checks]')) || [];
+        const rows = [byId.get(id), recommendations.get(id), currentVideo, watchRow];
         for (const row of new Set(rows)) {
             if (row?.youtubeId !== id) continue;
             const badges = new Map((row.memberBadges || []).map(badge => [badge.name, badge]));
             row.artistNames = names.join(',');
+            row.unitIds = unitIds;
             row.memberBadges = names.map(name => badges.get(name) || { name });
         }
     }
@@ -1959,6 +1966,7 @@
     function openVideo(trigger) {
         const id = trigger.getAttribute('data-ytid');
         if (!ytModal || !modalPlayback || !id) return;
+        cancelPendingEdit();
         pauseWatch();
         if (isSocialKey(id)) modalRecord.cancel();
         else if (modalPlayback.id !== id) {
@@ -2066,10 +2074,6 @@
             unit.hidden = true;
             unit.replaceChildren();
         }
-        if (!badges.length) {
-            cast.hidden = !document.body.classList.contains('site-admin-enabled');
-            return;
-        }
         badges.forEach((badge) => {
             const chip = document.createElement(badge.artistId ? 'a' : 'span');
             chip.className = 'unit-member-chip';
@@ -2098,7 +2102,10 @@
         });
         if (unit) {
             const names = badges.map((badge) => badge.name);
-            const units = window.MemberSelectionSummary?.matchingUnits(names) || [];
+            const summary = window.MemberSelectionSummary;
+            const units = (video.unitIds?.length
+                ? summary?.namesForUnitIds(video.unitIds)
+                : summary?.matchingUnits(names)) || [];
             for (const name of units) {
                 const badge = document.createElement('span');
                 badge.className = 'ar-unit-badge';
@@ -2107,7 +2114,7 @@
             }
             unit.hidden = !units.length;
         }
-        cast.hidden = false;
+        cast.hidden = !badges.length && (!unit || unit.hidden) && !document.body.classList.contains('site-admin-enabled');
     }
 
     function showModal(modal) {
@@ -2131,6 +2138,7 @@
 
     function openArDialog(dialog) {
         if (!dialog || !dialog.hidden) return;
+        if (dialog !== editModal) cancelPendingEdit();
         dialogTriggers.set(dialog, document.activeElement);
         if (dialog.parentElement !== document.body) document.body.appendChild(dialog);
         dialog.hidden = false;
@@ -2250,6 +2258,8 @@
         }
         if (dialog.id === 'mediaEditModal') {
             editInfoRequest?.abort();
+            preservedEditArtists = [];
+            matchLegacyEditUnits = false;
             formSuggestions.get(mediaEditForm)?.reset();
         }
         dialog.querySelector('.media-sub-multi__trigger[aria-expanded=true]')?.click();
@@ -2979,35 +2989,82 @@
             if (summary) picker.before(summary);
             root.querySelector('[data-artist-chips]')?.setAttribute('data-show-all-names', '');
         }
+        const group = window.UnitCheckboxGroup;
+        const values = () => formArtistNames(root, picker);
         const paint = () => {
             window.MemberSelectionSummary?.paintArtistMeta(root);
-            window.UnitCheckboxGroup?.syncFromMembers(unitChecks, MemberPortraitPicker.selectedValues(picker));
+            syncFormUnits(root, values());
             formSuggestions.get(root)?.paint();
         };
-        const changed = () => {
+        const touch = () => {
+            if (root === mediaEditForm) matchLegacyEditUnits = false;
             const suggestions = formSuggestions.get(root);
             if (suggestions) suggestions.touched = true;
-            paint();
         };
         MemberPortraitPicker.bindMultiSelect(picker, {
-            multi: true, onChange: changed,
-            selectOnly(name) {
-                const checked = [...(unitChecks?.querySelectorAll('input:checked') || [])];
-                const group = window.UnitCheckboxGroup;
-                if (!group || !checked.some(unit => group.parseMembers(unit).includes(name))) return false;
-                group.setChecks(unitChecks, []);
-                return true;
+            multi: true,
+            onChange() {
+                group?.markMembersEdited(unitChecks);
+                touch();
+                paint();
             }
         });
-        window.UnitCheckboxGroup?.bindMemberHelper(unitChecks, {
-            getMembers: () => MemberPortraitPicker.selectedValues(picker),
-            applyMembers: (names) => {
+        root.querySelector('[data-picker-clear]')?.addEventListener('click', (event) => {
+            // Clear both controls before repainting. The shared handler only clears members.
+            event.preventDefault();
+            event.stopPropagation();
+            if (root === mediaEditForm) preservedEditArtists = [];
+            MemberPortraitPicker.clear(picker);
+            group?.setChecks(unitChecks, []);
+            touch();
+            paint();
+        });
+        group?.bindMemberHelper(unitChecks, {
+            getMembers: values,
+            applyMembers(names) {
                 MemberPortraitPicker.setValues(picker, names);
-                changed();
+                touch();
+                paint();
             },
-            replaceOutsiders: true
+            onChange: touch
+        });
+        const syncPublishedOn = (event) => {
+            if (event.target.name !== 'publishedOn') return;
+            if (root === mediaEditForm && matchLegacyEditUnits) restoreEditUnits(values());
+            else syncFormUnits(root, values());
+        };
+        root.addEventListener('input', syncPublishedOn);
+        root.addEventListener('change', syncPublishedOn);
+        root.addEventListener('formdata', ({ formData }) => {
+            if (root === mediaEditForm && preservedEditArtists.length) {
+                const existing = new Set(formData.getAll('artistNames'));
+                for (const name of preservedEditArtists) {
+                    if (!existing.has(name)) formData.append('artistNames', name);
+                }
+            }
+            formData.delete('unitIds');
+            const ids = group?.selectedIds(unitChecks) || [];
+            for (const id of ids.length ? ids : ['']) formData.append('unitIds', id);
         });
         paint();
+    }
+
+    function syncFormUnits(form, names) {
+        window.UnitCheckboxGroup?.syncFromMembers(form.querySelector('[data-unit-checks]'), names, {
+            registeredOn: form.elements.namedItem('publishedOn')?.value
+        });
+    }
+
+    function restoreEditUnits(names, storedIds) {
+        const unitChecks = mediaEditForm.querySelector('[data-unit-checks]');
+        const group = window.UnitCheckboxGroup;
+        group?.setChecks(unitChecks, []);
+        syncFormUnits(mediaEditForm, names);
+        const ids = storedIds?.length ? storedIds : group?.selectedIds(unitChecks);
+        if (ids?.length) {
+            group?.selectManual(unitChecks, ids);
+            group?.markMembersEdited(unitChecks);
+        }
     }
 
     function syncEditMembers() {
@@ -3018,6 +3075,8 @@
     const mediaEditForm = document.getElementById('mediaEditForm');
     const editTitle = document.getElementById('mediaEditTitle');
     let editInfoRequest;
+    let matchLegacyEditUnits = false;
+    let preservedEditArtists = [];
     const formSuggestions = new Map();
 
     function bindFormSuggestions(form, editing) {
@@ -3041,7 +3100,7 @@
         function setMembers(selection) {
             MemberPortraitPicker.setValues(picker, selection);
             window.MemberSelectionSummary?.paintArtistMeta(form);
-            window.UnitCheckboxGroup?.syncFromMembers(form.querySelector('[data-unit-checks]'), selection);
+            syncFormUnits(form, formArtistNames(form, picker));
             paint();
         }
 
@@ -3068,6 +3127,8 @@
                 button.append(mark, label);
                 button.addEventListener('click', () => {
                     state.touched = true;
+                    if (editing) matchLegacyEditUnits = false;
+                    window.UnitCheckboxGroup?.markMembersEdited(form.querySelector('[data-unit-checks]'));
                     const current = values();
                     setMembers(current.includes(name) ? current.filter(value => value !== name) : [...current, name]);
                 });
@@ -3197,10 +3258,37 @@
         };
     }
 
+    let editDetailsRequest;
+
+    function cancelPendingEdit() {
+        editDetailsRequest?.abort();
+        editDetailsRequest = null;
+    }
+
+    async function openLatestEdit(video, focusMembers = false, fresh = false) {
+        if (!editModal || !video?.youtubeId) return;
+        cancelPendingEdit();
+        const request = new AbortController();
+        editDetailsRequest = request;
+        let latest;
+        try {
+            latest = await fetchVideoDetails(video.youtubeId, request.signal);
+        } catch (_) {
+            // Keep the catalog data available if the connection failed.
+        }
+        if (editDetailsRequest !== request) return;
+        editDetailsRequest = null;
+        if (latest === null) {
+            window.SiteFeedback?.alert('삭제되었거나 찾을 수 없는 영상입니다.');
+            return;
+        }
+        openEdit(latest || (fresh ? video : latestVideo(video)), fresh, focusMembers);
+    }
+
     function openEdit(video, fresh = false, focusMembers = false) {
         if (!editModal || !video?.youtubeId || video.incomplete) return;
+        cancelPendingEdit();
         pauseWatch();
-        if (!fresh) video = latestVideo(video);
         formSuggestions.get(mediaEditForm)?.reset();
         rememberPlace();
         if (!fresh) currentVideo = video;
@@ -3249,12 +3337,15 @@
         editInfoRequest?.abort();
         if (editTitle) editTitle.value = editTitle.defaultValue = video.title || '';
         const names = String(video.artistNames || '').split(',').map((name) => name.trim()).filter(Boolean);
-        window.UnitCheckboxGroup?.setChecks(editModal.querySelector('[data-unit-checks]'), []);
+        const available = new Set([...(editPicker?.querySelectorAll('.mpp-item') || [])]
+            .map(item => item.dataset.value || item.dataset.name).filter(Boolean));
+        preservedEditArtists = names.filter(name => !available.has(name));
         if (window.MemberPortraitPicker && editPicker) {
             MemberPortraitPicker.setValues(editPicker, names);
             syncEditMembers();
         }
-        window.UnitCheckboxGroup?.syncFromMembers(editModal.querySelector('[data-unit-checks]'), names);
+        matchLegacyEditUnits = !video.unitIds?.length;
+        restoreEditUnits(names, video.unitIds);
         openArDialog(editModal);
         formSuggestions.get(mediaEditForm)?.schedule();
         if (focusMembers && editPicker) {
@@ -3719,16 +3810,16 @@
 
     document.getElementById('ytModalEdit')?.addEventListener('click', () => {
         if (!currentVideo || currentVideo.incomplete || !editModal) return;
-        const video = latestVideo(currentVideo);
+        const video = currentVideo;
         window.SiteUi?.modal(ytModal).hide();
-        openEdit(video, false, false);
+        openLatestEdit(video);
     });
 
     document.getElementById('ytModalCastEdit')?.addEventListener('click', () => {
         if (!currentVideo || currentVideo.incomplete || !editModal) return;
-        const video = latestVideo(currentVideo);
+        const video = currentVideo;
         window.SiteUi?.modal(ytModal).hide();
-        openEdit(video, false, true);
+        openLatestEdit(video, true);
     });
 
     document.addEventListener('click', (event) => {
@@ -3754,7 +3845,7 @@
         const watchAction = event.target.closest('#mediaWatchStart, #mediaWatchSave, #mediaWatchEdit');
         if (watchAction && watchRow) {
             if (watchAction.id === 'mediaWatchStart') startWatch();
-            else if (watchAction.id === 'mediaWatchEdit' && !watchAction.disabled) openEdit(watchRow, true);
+            else if (watchAction.id === 'mediaWatchEdit' && !watchAction.disabled) openLatestEdit(watchRow, false, true);
             else if (watchAction.id === 'mediaWatchSave') {
                 if (watchAction.getAttribute('aria-pressed') === 'true') removePlaylist(watchRow.youtubeId);
                 else savePlaylistAdditions([watchRow]);
@@ -3777,7 +3868,7 @@
         if (edit) {
             event.preventDefault();
             event.stopPropagation();
-            openEdit(videoFrom(edit));
+            openLatestEdit(videoFrom(edit));
             return;
         }
         const add = event.target.closest('[data-playlist-add]');
@@ -3931,7 +4022,7 @@
             formSuggestions.get(input.form)?.schedule(data);
             if (data.publishedOn) {
                 setField('mediaAddDate', data.publishedOn);
-                document.getElementById('mediaAddDate')?.dispatchEvent(new Event('input'));
+                document.getElementById('mediaAddDate')?.dispatchEvent(new Event('input', { bubbles: true }));
             }
             const thumb = document.getElementById('mediaAddThumb');
             if (thumb) {
@@ -3996,7 +4087,7 @@
             window.MemberSelectionSummary?.paintArtistMeta(form);
         }
         window.UnitCheckboxGroup?.setChecks(form.querySelector('[data-unit-checks]'), []);
-        document.getElementById('mediaAddDate')?.dispatchEvent(new Event('input'));
+        document.getElementById('mediaAddDate')?.dispatchEvent(new Event('input', { bubbles: true }));
         syncSubsectionField(form, preserveSection ? previousSubsection : '');
     }
 
@@ -4153,6 +4244,7 @@
     window.MediaSocialUpload?.bind({
         authorize: authHeaders,
         resetClassification(form) {
+            window.UnitCheckboxGroup?.setChecks(form.querySelector('[data-unit-checks]'), []);
             syncSubsectionField(form, '');
         },
         open(dialog, form) {
@@ -4162,8 +4254,7 @@
         close: closeArDialog,
         status: formStatus,
         async saved() {
-            const current = form?.elements.namedItem('tab')?.value
-                || new URLSearchParams(location.search).get('tab') || 'all';
+            const current = new URLSearchParams(location.search).get('tab') || 'all';
             if (current === 'shorts' || current === 'all') await refreshSavedMedia?.();
             else location.assign('/media/official?tab=shorts');
         }
@@ -4223,6 +4314,7 @@
             if (response.ok) {
                 rememberCast(form);
                 const adding = form.id === 'mediaAddForm';
+                const savedId = adding ? null : body.get('youtubeId');
                 const dialog = form.closest('.ar-dialog');
                 const additionScroll = adding ? placeScroll : null;
                 holdPlace = true;
@@ -4232,7 +4324,6 @@
                     document.getElementById('mediaAddUrl')
                         ?.focus({ preventScroll: true });
                 } else if (!adding) {
-                    const savedId = body.get('youtubeId');
                     if (savedId) recommendations.delete(savedId);
                     recommendationKey = null;
                     editKindSaved = true;
@@ -4244,6 +4335,11 @@
                 try {
                     await refreshSavedMedia?.();
                     if (!adding && currentVideo && ytModal.classList.contains('is-open')) paintModalMembers(currentVideo);
+                    if (!adding && watchRow && watchRow.youtubeId === savedId) {
+                        const refreshed = byId.get(savedId);
+                        if (refreshed) watchRow = refreshed;
+                        paintWatchDetails();
+                    }
                 } catch (_) {
                     window.SiteFeedback?.alert('저장했습니다. 목록을 새로 고치지 못했습니다.');
                 } finally {
@@ -4443,6 +4539,6 @@
     const initialEdit = document.getElementById('mediaEditVideo');
     if (initialEdit) {
         const [video] = JSON.parse(initialEdit.textContent);
-        if (video) openEdit(video);
+        if (video) openLatestEdit(video);
     }
 })();

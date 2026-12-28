@@ -54,6 +54,7 @@ async function verify(browser, width) {
       assert.equal(request.headers()['x-xsrf-token'], 'test-csrf');
       assert.doesNotMatch(request.postData(), /name="description"/);
       assert.match(request.postData(), /김유연/);
+      assert.match(request.postData(), /name="unitIds"\r\n\r\n\r\n/);
       edited = true;
       return route.fulfill({ status: 200, body: '' });
     }
@@ -118,15 +119,20 @@ async function verify(browser, width) {
   await page.goto('https://media.test/media/official?unitCast=1');
   await page.locator('[data-media-edit][data-ytid="manual00001"]').click();
   const automatic = page.locator('#mediaEditModal');
+  await automatic.waitFor();
   const automaticUnit = automatic.locator('input[data-members*="김나경"][data-members*="정혜린"]').first();
   assert.equal(await automaticUnit.isChecked(), true);
-  await automatic.locator('.mpp-item[data-value="김나경"]').press('Enter');
+  await automatic.locator('#mediaEditDate').fill('2022-09-24');
   assert.equal(await automaticUnit.isChecked(), false);
+  await automatic.locator('#mediaEditDate').fill('2025-02-03');
+  assert.equal(await automaticUnit.isChecked(), true);
+  await automatic.locator('.mpp-item[data-value="김나경"]').press('Enter');
+  assert.equal(await automaticUnit.isChecked(), true);
   if (width === 390) {
     await automatic.locator('.ar-picker-meta').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(dir, 'cast-single-selection-390.png') });
   }
-  assert.deepEqual(await automatic.locator('input[name=artistNames]').evaluateAll(items => items.map(item => item.value)), ['김나경']);
+  assert.deepEqual(await automatic.locator('input[name=artistNames]').evaluateAll(items => items.map(item => item.value)), ['정혜린', '김유연', '공유빈']);
 
   await page.goto('https://media.test/media/official');
   const unitNames = ['정혜린', '김유연', '김나경', '공유빈'];
@@ -135,24 +141,63 @@ async function verify(browser, width) {
     await (mode === 'Add' ? page.locator('#mediaAddOpen') : editTrigger).click();
     const dialog = page.locator('#media' + mode + 'Modal');
     const unit = dialog.locator('input[data-members*="김나경"][data-members*="정혜린"]').first();
+    await dialog.getByRole('button', { name: '모두 해제' }).click();
     assert.equal(await unit.isChecked(), false);
     await unit.locator('..').click();
     const selected = () => dialog.locator('input[name=artistNames]').evaluateAll(items => items.map(item => item.value));
     assert.deepEqual(await selected(), unitNames);
-    await dialog.locator('.mpp-item[data-value="정혜린"]').click();
-    assert.equal(await unit.isChecked(), false);
-    assert.deepEqual(await selected(), ['정혜린']);
-    assert.equal(await dialog.locator('[data-picker-count]').textContent(), '1');
-    await dialog.locator('.mpp-item[data-value="김유연"]').click();
-    assert.deepEqual(await selected(), ['정혜린', '김유연']);
-    await unit.evaluate(el => el.closest('[data-unit-checks]').scrollIntoView({ block: 'start' }));
-    await page.keyboard.press('Escape');
-    if (mode === 'Edit') {
-      await editTrigger.click();
-      assert.equal(await unit.isChecked(), false);
-      assert.deepEqual(await selected(), ['김나경']);
-      await page.keyboard.press('Escape');
+    if (width === 320) {
+      const [allBtn, clearBtn] = [
+        dialog.getByRole('button', { name: '전원' }),
+        dialog.getByRole('button', { name: '모두 해제' })
+      ];
+      const [allBox, clearBox, allLines, clearLines] = await Promise.all([
+        allBtn.boundingBox(),
+        clearBtn.boundingBox(),
+        allBtn.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        }),
+        clearBtn.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        })
+      ]);
+      assert.equal(allLines, 1, '320px에서 전원 버튼이 줄바꿈되면 안 됩니다');
+      assert.equal(clearLines, 1, '320px에서 모두 해제 버튼이 줄바꿈되면 안 됩니다');
+      assert.ok(allBox && clearBox && Math.abs(allBox.y - clearBox.y) < 4, '320px에서 전원·모두 해제 버튼은 같은 줄에 있어야 합니다');
     }
+    await dialog.locator('.mpp-item[data-value="정혜린"]').click();
+    assert.equal(await unit.isChecked(), true);
+    assert.deepEqual(await selected(), unitNames.slice(1));
+    assert.equal(await dialog.locator('[data-picker-count]').textContent(), '3');
+    await dialog.locator('.mpp-item[data-value="이지우"]').click();
+    assert.deepEqual((await selected()).sort(), [...unitNames.slice(1), '이지우'].sort());
+    assert.equal(await unit.isChecked(), true);
+    for (const captureWidth of width === 390 ? [320, 390, 1440] : []) {
+      if (!process.env.MEDIA_UNIT_ARTIFACT_DIR) break;
+      await page.setViewportSize({ width: captureWidth, height: 900 });
+      await dialog.locator('[data-unit-checks]').evaluate(checks => {
+        checks.closest('.ar-field').scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
+      assert.equal(await dialog.locator('.ar-dialog-body').evaluate(body => body.scrollWidth <= body.clientWidth), true);
+      if (captureWidth === 320) continue;
+      await dialog.locator('.ar-dialog-panel').screenshot({
+        path: path.join(process.env.MEDIA_UNIT_ARTIFACT_DIR, 'media-' + mode.toLowerCase() + '-' + captureWidth + '.png')
+      });
+    }
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
+    await unit.locator('..').click();
+    assert.equal(await unit.isChecked(), false);
+    assert.equal((await selected()).length, 4);
+    await page.keyboard.press('Escape');
+    await (mode === 'Add' ? page.locator('#mediaAddOpen') : editTrigger).click();
+    await dialog.waitFor();
+    assert.equal(await unit.isChecked(), false);
+    assert.deepEqual(await selected(), mode === 'Edit' ? ['김나경'] : []);
+    await page.keyboard.press('Escape');
   }
   const trigger = page.getByRole('button', { name: '멤버 다중 수정', exact: true });
   await trigger.click();

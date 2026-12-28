@@ -2339,34 +2339,17 @@ html[data-theme="light"] .media-tab-bar > .media-subtabs {
     object-fit: contain;
 }
 
-.media-cast-quick {
-    display: flex;
+:is(#mediaAddModal, #mediaEditModal, #mediaSocialModal) .ar-picker-meta {
     flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-    max-height: none;
-    overflow: visible;
+    row-gap: 0.35rem;
 }
 
-.media-cast-quick .unit-chip,
-.media-cast-quick .media-cast-quick-btn {
-    flex: 0 0 auto;
-    width: auto;
+:is(#mediaAddModal, #mediaEditModal, #mediaSocialModal) .ar-picker-meta-actions {
+    flex-shrink: 0;
+}
+
+:is(#mediaAddModal, #mediaEditModal, #mediaSocialModal) .ar-picker-meta-actions .ar-text-btn {
     white-space: nowrap;
-}
-
-.media-cast-quick .media-cast-quick-btn {
-    min-height: 2rem;
-    padding: 0.35rem 0.7rem;
-    border-color: rgba(0, 245, 212, 0.42);
-    background: rgba(0, 245, 212, 0.08);
-    color: #a7f3df;
-}
-
-.media-cast-quick .media-cast-quick-btn:hover {
-    border-color: #00f5d4;
-    background: rgba(0, 245, 212, 0.16);
-    color: #d7fff3;
 }
 
 .media-edit-member-suggestions {

@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 
 const source = readFileSync(resolve(__dirname, '../../src/main/resources/static/js/unit-checkbox-group.js'), 'utf8');
 
-function setup(initialMembers = [], options = {}) {
+function setup(initialMembers = []) {
   class Checkbox {
     constructor(value, members, formationDate = '') {
       Object.assign(this, { value, type: 'checkbox', checked: false, dataset: { members, formationDate } });
@@ -36,8 +36,7 @@ function setup(initialMembers = [], options = {}) {
     applyMembers: names => {
       members = Array.from(names);
       sync();
-    },
-    replaceOutsiders: options.replaceOutsiders === true
+    }
   });
   return {
     root,
@@ -105,61 +104,45 @@ test('restoring an edit keeps saved units and suppresses inferred units for the 
   assert.deepEqual(form.checked(), []);
 });
 
-test('a unit with an outsider replaces the cast and drops the other units', () => {
-  const form = setup(['이지우'], { replaceOutsiders: true });
-  form.toggle(0, true);
-  assert.deepEqual(form.checked(), ['7']);
-  assert.deepEqual(form.members(), ['윤서연', '정혜린']);
-});
-
-test('members already inside the unit are kept and the unit roster is added', () => {
-  const form = setup(['정혜린'], { replaceOutsiders: true });
-  form.toggle(0, true);
-  assert.deepEqual(form.checked(), ['7']);
-  assert.deepEqual(form.members(), ['윤서연', '정혜린']);
-});
-
-test('media keeps a partial unit until its last member is removed', () => {
-  const form = setup([], { replaceOutsiders: true });
+test('media fills the unit from an empty picker and after clearing both selections', () => {
+  const form = setup();
   form.toggle(0, true);
   assert.deepEqual(form.members(), ['윤서연', '정혜린']);
-  form.selectMembers(['윤서연']);
-  assert.deepEqual(form.checked(), ['7']);
-  assert.deepEqual(form.members(), ['윤서연']);
+  form.groups.markMembersEdited(form.root);
   form.selectMembers([]);
-  assert.deepEqual(form.checked(), []);
-});
-
-test('media infers only exact matches and drops units for outsiders and new edits', () => {
-  const form = setup([], { replaceOutsiders: true });
-  form.selectMembers(['정혜린']);
-  assert.deepEqual(form.checked(), []);
-  form.selectMembers(['정혜린', '이지우']);
-  assert.deepEqual(form.checked(), ['8']);
-  form.selectMembers(['정혜린', '김유연']);
-  assert.deepEqual(form.checked(), []);
-  form.toggle(0, true);
-  form.selectMembers(['정혜린']);
   form.groups.setChecks(form.root, []);
-  form.sync();
-  assert.deepEqual(form.checked(), []);
+  form.toggle(1, true);
+  assert.deepEqual(form.members(), ['정혜린', '이지우']);
 });
 
-test('media tracks the union, removes empty units and never restores excluded members', () => {
-  const form = setup([], { replaceOutsiders: true });
+test('media keeps the picked unit when a member is removed', () => {
+  const form = setup();
   form.toggle(0, true);
-  form.toggle(1, true);
-  assert.deepEqual(form.checked(), ['7', '8']);
-  form.selectMembers(['윤서연', '이지우']);
-  assert.deepEqual(form.checked(), ['7', '8']);
-  form.toggle(0, false);
-  assert.deepEqual(form.members(), ['이지우']);
-  form.toggle(0, true);
+  form.groups.markMembersEdited(form.root);
   form.selectMembers(['윤서연']);
   assert.deepEqual(form.checked(), ['7']);
-  form.toggle(0, false);
+});
+
+test('media keeps the picked unit and members when an outsider is added', () => {
+  const form = setup();
+  form.toggle(0, true);
+  form.groups.markMembersEdited(form.root);
+  form.selectMembers(['윤서연', '정혜린', '김유연']);
+  assert.deepEqual(form.checked(), ['7']);
+  form.toggle(1, true);
+  assert.deepEqual(form.members(), ['윤서연', '정혜린', '김유연']);
+});
+
+test('media requires a direct toggle to remove a picked unit after deleting every member', () => {
+  const form = setup();
+  form.toggle(0, true);
+  form.groups.markMembersEdited(form.root);
+  form.selectMembers([]);
+  assert.deepEqual(form.checked(), ['7']);
+  form.toggle(1, true);
   assert.deepEqual(form.members(), []);
-  assert.deepEqual(form.checked(), []);
+  form.toggle(0, false);
+  assert.deepEqual(form.checked(), ['8']);
 });
 
 test('artist editing can still restore an array of unit checkboxes with setChecks', () => {

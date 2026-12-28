@@ -294,14 +294,17 @@ async function verifySavedCastAndSuggestions(browser, artifactDir) {
   const id = 'urV3scLEcLA';
   const rows = [{
     youtubeId: id, tab: 'shorts', title: 'S12 YeonJi 연지 | SecretBase season2', artistNames: saved,
-    memberBadges: [{ name: saved, hasSymbol: true, image: '/symbol.png', artistId: 12 }]
+    unitIds: [7], memberBadges: [{ name: saved, hasSymbol: true, image: '/symbol.png', artistId: 12 }]
   }];
-  const picker = mode => '<div class="unit-checks media-cast-quick" data-unit-checks>' +
-    '<button type="button" class="unit-chip media-cast-quick-btn" data-picker-all>전원</button>' +
-    '<button type="button" class="unit-chip media-cast-quick-btn" data-picker-clear>모두 해제</button>' +
-    '</div><div class="member-portrait-picker" id="media-' + mode + '-picker">' + names.map(name =>
+  const picker = mode => '<div class="ar-field">소속 유닛<div class="unit-checks" data-unit-checks>' +
+    '<label class="unit-chip"><input type="checkbox" name="unitIds" value="7" data-members="' + first + ',' + second +
+    '" data-formation-date="2025-01-01"><span>Acid Angel from Asia</span></label></div></div>' +
+    '<div class="ar-picker-meta"><span data-picker-count></span><span class="ar-picker-meta-actions">' +
+    '<button type="button" class="ar-text-btn" data-picker-all>전원</button>' +
+    '<button type="button" class="ar-text-btn" data-picker-clear>모두 해제</button></span></div>' +
+    '<div class="member-portrait-picker" id="media-' + mode + '-picker">' + names.map(name =>
     '<button type="button" class="mpp-item" data-value="' + name + '">' + name + '</button>').join('') +
-    '</div><div data-artist-tags><span data-picker-count></span><div data-artist-chips></div></div>' +
+    '</div><div data-artist-tags><div data-artist-chips></div></div>' +
     '<div data-artist-inputs></div>' + suggestionMarkup;
   const fixture = html
     .replaceAll(JSON.stringify(videos), JSON.stringify(rows))
@@ -313,12 +316,15 @@ async function verifySavedCastAndSuggestions(browser, artifactDir) {
     .replace('<form id="mediaEditForm" method="post">', '<form class="ar-dialog-panel" id="mediaEditForm" method="post">' +
       '<div class="ar-dialog-body"><input name="title" id="mediaEditTitle">' + picker('edit') + '</div>')
     .replace('<input id="mediaAddTitle" name="title" value="외부 영상">',
-      '<input id="mediaAddTitle" name="title"><input id="mediaAddUrl" name="youtubeId">' + picker('add'))
+      '<input id="mediaAddTitle" name="title"><input id="mediaAddUrl" name="youtubeId">' +
+      '<input id="mediaAddDate" type="date" name="publishedOn"><p data-media-status hidden></p>' + picker('add'))
     .replace('<script>' + read('js/media-page.js'), '<script>' + read('js/member-portrait-picker.js') +
-      '</script><script>' + read('js/media-page.js'));
+      '</script><script>' + read('js/unit-checkbox-group.js') + '</script><script>' + read('js/media-page.js'));
   const saves = [];
   const lookups = [];
   let admin = false;
+  let detail = { ...rows[0], unitIds: [7, 88], description: '' };
+  let detailGate = null;
   let suggestedNames = [first, second];
   const edit = page.locator('#mediaEditModal');
   const add = page.locator('#mediaAddModal');
@@ -333,14 +339,30 @@ async function verifySavedCastAndSuggestions(browser, artifactDir) {
         lookups.push(request.postDataJSON());
         return route.fulfill({ json: { names: suggestedNames, reasons: ['제목에 "유빈"'], confidence: 'high' } });
       }
+      if (url.pathname === '/api/media/official/videos/' + id) {
+        if (detailGate) await detailGate;
+        return route.fulfill(detail ? { json: detail } : { status: 404 });
+      }
       if (request.method() === 'POST') {
-        saves.push(Array.from(request.postDataBuffer().toString('utf8').matchAll(/name="artistNames"\r\n\r\n([^\r\n]+)/g),
-          match => match[1]));
+        const body = request.postDataBuffer().toString('utf8');
+        const fields = name => Array.from(body.matchAll(new RegExp('name="' + name + '"\r\n\r\n([^\r\n]*)', 'g')),
+          match => match[1]);
+        const artists = fields('artistNames');
+        const units = fields('unitIds');
+        saves.push({ artists, units });
+        if (url.pathname.endsWith('/edit')) {
+          detail = { ...detail, artistNames: artists.join(','), unitIds: units.filter(Boolean).map(Number),
+            memberBadges: artists.map(name => ({ name })) };
+        }
         return route.fulfill({ status: 204 });
       }
-      if (url.pathname === '/media/official') return route.fulfill({
-        contentType: 'text/html', body: admin ? fixture : fixture.replace(' media-page site-admin-enabled"', ' media-page"')
-      });
+      if (url.pathname === '/media/official') {
+        const currentFixture = fixture.replaceAll(JSON.stringify(rows), JSON.stringify([detail]));
+        return route.fulfill({
+          contentType: 'text/html',
+          body: admin ? currentFixture : currentFixture.replace(' media-page site-admin-enabled"', ' media-page"')
+        });
+      }
       return route.fulfill({ json: [] });
     });
     await page.goto('https://saved-cast.test/media/official?tab=shorts');
@@ -357,6 +379,7 @@ async function verifySavedCastAndSuggestions(browser, artifactDir) {
     await chips.first().waitFor();
     assert.equal(await chips.count(), 1);
     assert.equal(await chips.first().getAttribute('title'), saved);
+    await page.locator('#ytModalUnit').getByText('Acid Angel from Asia').waitFor();
     assert.deepEqual(lookups, []);
     await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
     await page.locator('#ytModal').waitFor({ state: 'hidden' });
@@ -373,6 +396,8 @@ async function verifySavedCastAndSuggestions(browser, artifactDir) {
     await suggestions.waitFor();
     assert.equal(await suggestions.evaluate(el => el.open), true);
     assert.deepEqual(await selected(edit), [saved]);
+    assert.equal(await edit.getByRole('checkbox', { name: 'Acid Angel from Asia' }).isChecked(), true);
+    assert.deepEqual(await edit.locator('form').evaluate(form => new FormData(form).getAll('unitIds')), ['7', '88']);
     assert.equal(lookups.length, 1);
     const firstBtn = suggestions.getByRole('button', { name: first });
     assert.ok((await firstBtn.boundingBox()).height >= 44);
@@ -393,20 +418,94 @@ async function verifySavedCastAndSuggestions(browser, artifactDir) {
     assert.deepEqual(await selected(edit), []);
     await edit.getByRole('button', { name: '저장' }).click();
     await edit.waitFor({ state: 'hidden' });
-    assert.deepEqual(saves[0], []);
+    assert.deepEqual(saves[0], { artists: [], units: [''] });
 
     await page.locator('#mediaAddOpen').click();
+    await add.locator('#mediaAddDate').fill('2024-12-31');
     await add.locator('#mediaAddTitle').fill('유빈 하연');
     const addSuggestions = add.locator('[data-edit-member-suggestions]');
     await addSuggestions.waitFor();
     assert.deepEqual(await selected(add), [first, second]);
     assert.equal(await addSuggestions.evaluate(el => el.open), false);
+    const addUnit = add.getByRole('checkbox', { name: 'Acid Angel from Asia' });
+    assert.equal(await addUnit.isChecked(), false);
+    await add.locator('#mediaAddDate').fill('2025-01-01');
+    await add.locator('[data-unit-checks] input:checked').waitFor();
     await add.getByRole('button', { name: '모두 해제' }).click();
     assert.equal(await addSuggestions.evaluate(el => el.open), true);
     const updated = page.waitForResponse(response => response.url().endsWith('/cast-suggestions/preview'));
     await add.locator('#mediaAddTitle').fill('다른 제목');
     await (await updated).finished();
     assert.deepEqual(await selected(add), []);
+    await addUnit.check();
+    assert.deepEqual(await selected(add), [first, second]);
+    await add.locator('[data-artist-chips]').getByRole('button', { name: first + ' 선택 해제' }).click();
+    assert.equal(await addUnit.isChecked(), true);
+    await add.locator('#mediaAddUrl').fill(id);
+    await page.evaluate(() => { window.SiteFeedback.confirm = async () => true; });
+    await add.getByRole('button', { name: '저장' }).click();
+    await add.getByText('영상을 등록했습니다.').waitFor();
+    assert.deepEqual(saves[1], { artists: [second], units: ['7'] });
+    await page.keyboard.press('Escape');
+    await add.waitFor({ state: 'hidden' });
+
+    // Unit-only video with empty cast still renders unit badge in player modal after save.
+    await openPlayer();
+    await page.locator('#ytModalEdit').click();
+    await edit.waitFor();
+    await edit.getByRole('button', { name: '모두 해제' }).click();
+    await edit.getByRole('checkbox', { name: 'Acid Angel from Asia' }).check();
+    await edit.locator('.mpp-item[data-value="' + first + '"]').click();
+    await edit.locator('.mpp-item[data-value="' + second + '"]').click();
+    assert.deepEqual(await selected(edit), []);
+    assert.equal(await edit.getByRole('checkbox', { name: 'Acid Angel from Asia' }).isChecked(), true);
+    await edit.getByRole('button', { name: '저장' }).click();
+    await edit.waitFor({ state: 'hidden' });
+    assert.deepEqual(saves[2], { artists: [], units: ['7'] });
+    admin = false;
+    await page.evaluate(() => window.SiteAdmin.refresh());
+    await page.waitForFunction(() => !document.body.classList.contains('site-admin-enabled'));
+    await openPlayer();
+    await page.locator('#ytModalCast').waitFor({ state: 'visible' });
+    assert.equal(await chips.count(), 0);
+    await page.locator('#ytModalUnit').getByText('Acid Angel from Asia').waitFor();
+    await page.evaluate(() => window.SiteUi.modal(document.getElementById('ytModal')).hide());
+    await page.locator('#ytModal').waitFor({ state: 'hidden' });
+    admin = true;
+    await page.evaluate(() => window.SiteAdmin.refresh());
+    await page.locator('body.site-admin-enabled').waitFor();
+
+    // Unlisted artist name is preserved when saving without clearing cast.
+    detail = { ...rows[0], artistNames: saved + ',목록밖멤버', unitIds: [7, 88], description: '' };
+    await openPlayer();
+    await page.locator('#ytModalEdit').click();
+    await edit.waitFor();
+    await edit.getByRole('button', { name: '저장' }).click();
+    await edit.waitFor({ state: 'hidden' });
+    assert.deepEqual(saves[3], { artists: [saved, '목록밖멤버'], units: ['7', '88'] });
+
+    // Opening another modal while fetchVideoDetails is pending cancels the stale edit open.
+    let releaseDetail;
+    detailGate = new Promise(resolve => { releaseDetail = resolve; });
+    await openPlayer();
+    await page.locator('#ytModalEdit').click();
+    await page.locator('#mediaAddOpen').click();
+    await add.waitFor();
+    releaseDetail();
+    detailGate = null;
+    await page.waitForTimeout(100);
+    assert.equal(await edit.isHidden(), true);
+    assert.equal(await add.isVisible(), true);
+    await page.keyboard.press('Escape');
+    await add.waitFor({ state: 'hidden' });
+
+    // A video deleted in the meantime reports itself instead of opening an empty edit form.
+    detail = null;
+    await page.evaluate(() => { window.SiteFeedback.alert = message => { window.editAlert = message; }; });
+    await openPlayer();
+    await page.locator('#ytModalEdit').click();
+    await page.waitForFunction(() => window.editAlert === '삭제되었거나 찾을 수 없는 영상입니다.');
+    assert.equal(await edit.isHidden(), true);
   } finally {
     await page.close();
   }
@@ -2108,9 +2207,10 @@ async function verifySocialMedia(browser, artifactDir) {
       template.indexOf('<div class="ar-dialog" id="mediaEditModal"'))
     .replace(/\{\{#_csrf\}\}[\s\S]*?\{\{\/_csrf\}\}/g, '')
     .replace(/\{\{<partials\/archive-admin-fields\}\}[\s\S]*?\{\{\/partials\/archive-admin-fields\}\}/g,
-      '<div data-unit-checks><label><input type="checkbox" value="unit" data-members="김유연,김나경">유닛</label>' +
-      '<label><input type="checkbox" value="unit2" data-members="김나경,공유빈">두 번째 유닛</label></div>' +
+      '<div data-unit-checks><label><input type="checkbox" name="unitIds" value="7" data-members="김유연,김나경">유닛</label>' +
+      '<label><input type="checkbox" name="unitIds" value="8" data-members="김나경,공유빈">두 번째 유닛</label></div>' +
       '<span><span data-picker-count>0</span>명 선택</span>' +
+      '<button type="button" data-picker-all>전원</button><button type="button" data-picker-clear>모두 해제</button>' +
       memberPicker('media-social-picker'));
   let shortsChoices = choices.shorts;
   function fixture(tab) {
@@ -2322,28 +2422,30 @@ async function verifySocialMedia(browser, artifactDir) {
       fields.map(field => field.getAttribute('name') || field.id)),
           ['provider', 'title', 'publishedOn', 'mediaSocialSub', 'media-social-picker', 'video', 'cover', 'sourceUrl']);
     const member = social.getByRole('button', { name: '김유연' });
-    await member.click();
-    assert.deepEqual(await artists(), ['김유연']);
-    await member.click();
-    assert.deepEqual(await artists(), []);
-    await social.getByRole('checkbox', { name: '유닛', exact: true }).check();
+    const unit = social.getByRole('checkbox', { name: '유닛', exact: true });
+    const secondUnit = social.getByRole('checkbox', { name: '두 번째 유닛' });
+    await unit.check();
     assert.deepEqual(await artists(), ['김나경', '김유연']);
-    await social.getByRole('checkbox', { name: '두 번째 유닛' }).check();
+    await secondUnit.check();
     assert.deepEqual(await artists(), ['공유빈', '김나경', '김유연']);
     await member.press('Space');
-    assert.deepEqual(await artists(), ['김유연']);
-    assert.equal(await social.locator('[data-unit-checks] input:checked').count(), 0);
-    assert.equal(await social.locator('[data-picker-count]').textContent(), '1');
+    assert.deepEqual(await artists(), ['공유빈', '김나경']);
+    assert.equal(await unit.isChecked(), true);
+    assert.equal(await secondUnit.isChecked(), true);
+    assert.equal(await social.locator('[data-picker-count]').textContent(), '2');
     await social.getByRole('button', { name: '정혜린' }).click();
-    assert.deepEqual(await artists(), ['김유연', '정혜린']);
+    assert.deepEqual(await artists(), ['공유빈', '김나경', '정혜린']);
     await page.setViewportSize({ width: 320, height: 844 });
-    await social.getByRole('checkbox', { name: '유닛', exact: true }).check();
-    await social.getByRole('button', { name: '정혜린' }).click();
-    assert.deepEqual(await artists(), ['김나경', '김유연', '정혜린']);
-    await social.getByRole('checkbox', { name: '유닛', exact: true }).check();
-    await member.click();
-    assert.deepEqual(await artists(), ['김유연']);
-    assert.equal(await social.locator('[data-unit-checks] input:checked').count(), 0);
+    await unit.uncheck();
+    assert.deepEqual(await artists(), ['공유빈', '김나경', '정혜린']);
+    await social.getByRole('button', { name: '전원' }).click();
+    assert.equal((await artists()).length, 4);
+    assert.equal(await secondUnit.isChecked(), true);
+    await social.getByRole('button', { name: '모두 해제' }).click();
+    assert.deepEqual(await artists(), []);
+    assert.deepEqual(await social.evaluate(form => new FormData(form).getAll('unitIds')), ['']);
+    await unit.check();
+    assert.deepEqual(await artists(), ['김나경', '김유연']);
     await page.setViewportSize({ width: 390, height: 844 });
     await social.getByRole('button', { name: '취소' }).click();
     assert.equal(await tab.inputValue(), 'shorts');
@@ -2390,6 +2492,7 @@ async function verifySocialMedia(browser, artifactDir) {
       '/media/official/tt:a123456/edit', '/media/official/tt:a123456/delete',
       '/media/official/social/upload', '/media/official/social/upload'
     ]);
+    assert.match(writes[2].body, /name="unitIds"\r\n\r\n7\r\n/);
     assert.match(writes[2].body, /name="provider"\r\n\r\nTIKTOK/);
     assert.match(writes[0].body, /name="tab"\r\n\r\nshorts/);
     assert.match(writes[0].body, /name="subsection"\r\n\r\nchallenge/);

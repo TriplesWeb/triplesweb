@@ -49,6 +49,9 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
             """)
     List<Object[]> findCatalogRows();
 
+    @Query(value = "SELECT media_id, unit_id FROM media_unit ORDER BY media_id, unit_id", nativeQuery = true)
+    List<Object[]> findCatalogUnitIds();
+
     boolean existsByTabAndProviderPostIdIsNotNull(String tab);
 
     @Query("select distinct m.subsection from Media m where m.tab = :tab and m.providerPostId is not null")
@@ -61,10 +64,6 @@ public interface MediaRepository extends JpaRepository<Media, Long> {
     @EntityGraph(attributePaths = "artists")
     @Query("select distinct m from Media m where m.tab = :tab order by m.sortOrder asc, m.id asc")
     List<Media> findAllWithArtistsByTab(@Param("tab") String tab);
-
-    @EntityGraph(attributePaths = "artists")
-    @Query("select distinct m from Media m where m.tab in :tabs order by m.sortOrder asc, m.id asc")
-    List<Media> findAllWithArtistsByTabs(@Param("tabs") Collection<String> tabs);
 
     @Query("select m.youtubeId from Media m where m.providerPostId is null order by m.id asc")
     List<String> findAllYoutubeIds();

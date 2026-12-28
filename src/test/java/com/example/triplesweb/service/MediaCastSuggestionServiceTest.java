@@ -185,13 +185,13 @@ class MediaCastSuggestionServiceTest {
         var oversized = service.apply(List.of(new MediaCastSuggestionService.Selection("manual00005",
                 java.util.Collections.nCopies(25, "김유연"), List.of())));
         assertThat(oversized.get(0).reason()).contains("24명");
-        assertThat(read("manual00005")).usingRecursiveComparison().ignoringFields("artists").isEqualTo(withCast);
+        assertThat(read("manual00005")).usingRecursiveComparison().ignoringFields("artists", "unitIds").isEqualTo(withCast);
         assertThat(read("manual00005").getArtistNames()).isNullOrEmpty();
         mvc.perform(get(API + "/list").cookie(admin).param("q", "manual00001"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].state").value("saved"));
         assertThat(cache.revision()).isNotEqualTo(revision);
         Media stored = read("manual00001");
-        assertThat(stored).usingRecursiveComparison().ignoringFields("artists").isEqualTo(empty);
+        assertThat(stored).usingRecursiveComparison().ignoringFields("artists", "unitIds").isEqualTo(empty);
         assertThat(stored.getMediaTitle()).isEqualTo(empty.getMediaTitle());
         assertThat(stored.getDescription()).isEqualTo(empty.getDescription());
         assertThat(stored.getTab()).isEqualTo(empty.getTab());

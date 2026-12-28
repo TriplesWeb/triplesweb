@@ -97,7 +97,7 @@ class MediaInsertOnlyTest {
         assertThat(sync.syncLatest().inserted()).isZero();
         assertOriginals();
         assertThat(media.findByYoutubeIdIgnoreCase("ig:Abc").orElseThrow())
-                .usingRecursiveComparison().ignoringFields("artists").isEqualTo(social);
+                .usingRecursiveComparison().ignoringFields("artists", "unitIds").isEqualTo(social);
         assertThat(media.findAllWithArtistsByTab("shorts")).filteredOn(Media::isSocial)
                 .singleElement().satisfies(item -> assertThat(item.getArtists()).isEmpty());
         assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder("existing001", "existing002", "newVideo001",
