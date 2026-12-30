@@ -1,13 +1,11 @@
 package com.example.triplesweb.service;
 
 import com.example.triplesweb.infra.YoutubeDataApiClient;
-import com.example.triplesweb.media.MediaHashtags;
 import org.springframework.stereotype.Service;
 import org.springframework.util.ConcurrentLruCache;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 
 @Service
 public class MediaYoutubeCastService {
@@ -25,10 +23,6 @@ public class MediaYoutubeCastService {
     public String description(String youtubeId) {
         if (youtubeId == null || youtubeId.isBlank() || !youtube.hasApiKey()) return "";
         return descriptions.get(new Lookup(youtubeId, Instant.now().truncatedTo(ChronoUnit.HOURS)));
-    }
-
-    public List<String> findMembers(String youtubeId) {
-        return MediaHashtags.taggedTripleSMembers(null, description(youtubeId));
     }
 
     private String fetchDescription(Lookup lookup) {

@@ -2,6 +2,7 @@ package com.example.triplesweb.service;
 
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
+import com.example.triplesweb.entity.Unit;
 import com.example.triplesweb.infra.YoutubeDataApiClient;
 import com.example.triplesweb.infra.YoutubeOembedClient;
 import com.example.triplesweb.media.LocalMediaCatalog;
@@ -31,6 +32,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -85,6 +87,8 @@ class MediaSocialServiceTest {
     void registersInShortsAndKeepsTheExistingEndpointKey(MediaProvider provider) {
         MediaDto form = form(provider);
         form.setDescription("업로드 설명");
+        long unitId = unitId(false);
+        form.setUnitIds(Set.of(unitId, Long.MAX_VALUE));
         service.registerMedia("shorts", form, "");
         String key = form.getYoutubeId();
         var row = media.findByYoutubeIdIgnoreCase(key).orElseThrow();
@@ -115,6 +119,7 @@ class MediaSocialServiceTest {
 
         MediaDto detail = service.findOne(MediaTab.SHORTS, key).orElseThrow();
         assertThat(detail.isSocial()).isTrue();
+        assertThat(detail.getUnitIds()).containsExactly(unitId);
         assertThat(detail.getViews()).isNull();
         assertThat(detail.getProviderLabel()).isEqualTo(provider.getLabel());
         assertThat(detail.getSourceUrl()).isEqualTo(form.getSourceUrl());
@@ -126,10 +131,13 @@ class MediaSocialServiceTest {
         assertThat(detail.getSubsection()).isEqualTo("challenge");
         assertThat(detail.getArtistNames()).isEqualTo(artist.getName());
         assertThat(service.catalogByYoutubeId(List.of(key)).get(key)).satisfies(catalog -> {
+            assertThat(catalog.getUnitIds()).containsExactly(unitId);
             assertThat(catalog.getVideoUrl()).isEqualTo(form.getVideoUrl());
             assertThat(catalog.getCoverUrl()).isEqualTo(form.getCoverUrl());
         });
         assertThat(service.remove(key)).isTrue();
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_unit WHERE media_id = ?", Long.class, row.getId())).isZero();
         assertThat(service.remove(key)).isFalse();
         assertThat(removals.existsById(key)).isFalse();
         verifyNoInteractions(youtube, oembed);
@@ -370,6 +378,70 @@ class MediaSocialServiceTest {
         service.registerMedia("shorts", form(MediaProvider.TIKTOK), "");
         service.registerMedia("shorts", form(MediaProvider.TIKTOK), "");
         assertThat(media.count()).isEqualTo(2);
+    }
+
+    @Test
+    void savesYoutubeUnitsIndependentlyAndDistinguishesAnOmittedEditFromAnEmptyEdit() {
+        long visible = unitId(true);
+        long hidden = unitId(false);
+        var artist = artist();
+        String id = "unitVideo01";
+        var form = MediaDto.builder().youtubeId(id).title("영상").duration("3:15").views(30L)
+                .publishedOn("2026-12-20").subsection("teaser").unitIds(Set.of(visible, hidden, Long.MAX_VALUE)).build();
+        service.registerMedia("mv", form, artist.getName());
+        em.flush();
+        em.clear();
+
+        assertThat(service.findOneForCastEdit(id).orElseThrow().getUnitIds()).containsExactlyInAnyOrder(visible, hidden);
+        assertThat(service.updateDetails(id, null, form.getPublishedOn(), artist.getName(), "mv", "teaser")).isTrue();
+        assertThat(service.findOne(MediaTab.MV, id).orElseThrow().getUnitIds()).containsExactlyInAnyOrder(visible, hidden);
+        assertThat(service.updateDetails(id, null, form.getPublishedOn(), artist.getName(), "mv", "teaser",
+                null, null, null, Set.of(hidden, Long.MAX_VALUE))).isTrue();
+        em.flush();
+        em.clear();
+        cache.evict();
+        var dto = service.detach(List.of(service.catalogByYoutubeId(List.of(id)).get(id))).get(0);
+        assertThat(dto.getUnitIds()).containsExactly(hidden);
+        assertThat(dto.getTab()).isEqualTo("mv");
+        assertThat(dto.getSubsection()).isEqualTo("teaser");
+        assertThat(dto.getArtistNames()).isEqualTo(artist.getName());
+
+        assertThat(service.updateDetails(id, null, form.getPublishedOn(), artist.getName(), "mv", "teaser",
+                null, null, null, Set.of())).isTrue();
+        em.flush();
+        em.clear();
+        assertThat(service.findOneForCastEdit(id).orElseThrow().getUnitIds()).isEmpty();
+    }
+
+    @Test
+    void allByTabIncludesSavedUnitIdsForCustomTabsAndDetailReturnsSortedIds() {
+        long second = unitId(true);
+        long first = unitId(false);
+        long low = Math.min(first, second);
+        long high = Math.max(first, second);
+        String id = "customTab01";
+        var saved = com.example.triplesweb.entity.Media.builder()
+                .youtubeId(id).tab("custom_stage").mediaTitle("커스텀 탭 영상").mediaDur("2:10")
+                .adminClassified(true).publishedOn(LocalDate.of(2026, 12, 20))
+                .unitIds(new java.util.LinkedHashSet<>(List.of(high, low))).build();
+        media.saveAndFlush(saved);
+        em.clear();
+        cache.evict();
+
+        assertThat(service.allByTab("custom_stage")).singleElement().satisfies(dto -> {
+            assertThat(dto.getYoutubeId()).isEqualTo(id);
+            assertThat(dto.getUnitIds()).containsExactly(low, high);
+        });
+        assertThat(service.findOne(MediaTab.MV, id).orElseThrow().getUnitIds()).containsExactly(low, high);
+    }
+
+    private long unitId(boolean visible) {
+        Unit unit = new Unit();
+        unit.setUnitName(visible ? "공개 유닛" : "숨김 유닛");
+        unit.setFormationDate("2026-12-20");
+        unit.setVisible(visible);
+        em.persist(unit);
+        return unit.getUnitId();
     }
 
     private Artist artist() {

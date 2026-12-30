@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
 )
 @Getter
 @Setter
-@ToString(exclude = "artists")
+@ToString
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -110,7 +110,15 @@ public class Media {
             inverseJoinColumns = @JoinColumn(name = "artist_id")
     )
     @Builder.Default
+    @ToString.Exclude
     private Set<Artist> artists = new LinkedHashSet<>();
+
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "media_unit", joinColumns = @JoinColumn(name = "media_id"))
+    @Column(name = "unit_id", nullable = false)
+    @ToString.Exclude
+    @Builder.Default
+    private Set<Long> unitIds = new LinkedHashSet<>();
 
     @Transient
     public String getArtistNames() {

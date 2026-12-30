@@ -50,6 +50,16 @@ class MediaUploadPlacementTest {
     }
 
     @Test
+    void usesDetectedSoloForAnActiveMemberSubsectionWhenTitleHasNoDestination() {
+        var placement = new MediaUploadPlacement(
+                List.of(new Tab("fancam", "직캠", List.of(new Sub("yeonji", "곽연지")))),
+                List.of(), LocalDate.of(2026, 12, 20));
+        var upload = new MediaUploadPlacement.Upload("현장 직캠", "#tripleS #연지", "channel",
+                false, false, false, 1, "곽연지");
+        assertThat(placement.place(upload).subsection()).isEqualTo("yeonji");
+    }
+
+    @Test
     void destinyOfThePrettyGirlPreservesFormatPriorityAndFallbacks() {
         String title = "운명의 미소녀 촬영 Behind | SIGNAL 261027";
         assertThat(rules.place(new Upload(title, "", "x", true, true, false, 1)))

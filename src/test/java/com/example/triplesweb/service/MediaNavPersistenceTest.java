@@ -409,7 +409,7 @@ class MediaNavPersistenceTest {
             assertThat(row.getSubsection()).as("%s subsection", row.getYoutubeId())
                     .isEqualTo(destination == null ? previous.getSubsection() : destination.subsection());
             assertThat(row.getVersion()).isEqualTo(previous.getVersion() + (destination == null ? 0 : 1));
-            assertThat(row).usingRecursiveComparison().ignoringFields("tab", "subsection", "version", "artists")
+            assertThat(row).usingRecursiveComparison().ignoringFields("tab", "subsection", "version", "artists", "unitIds")
                     .isEqualTo(previous);
             assertThat(row.getArtists()).extracting(Artist::getArtistId)
                     .containsExactlyInAnyOrderElementsOf(previous.getArtists().stream().map(Artist::getArtistId).toList());

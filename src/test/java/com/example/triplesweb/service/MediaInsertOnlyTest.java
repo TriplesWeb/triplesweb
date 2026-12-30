@@ -97,7 +97,7 @@ class MediaInsertOnlyTest {
         assertThat(sync.syncLatest().inserted()).isZero();
         assertOriginals();
         assertThat(media.findByYoutubeIdIgnoreCase("ig:Abc").orElseThrow())
-                .usingRecursiveComparison().ignoringFields("artists").isEqualTo(social);
+                .usingRecursiveComparison().ignoringFields("artists", "unitIds").isEqualTo(social);
         assertThat(media.findAllWithArtistsByTab("shorts")).filteredOn(Media::isSocial)
                 .singleElement().satisfies(item -> assertThat(item.getArtists()).isEmpty());
         assertThat(media.findAllYoutubeIds()).containsExactlyInAnyOrder("existing001", "existing002", "newVideo001",
@@ -108,7 +108,7 @@ class MediaInsertOnlyTest {
                 .containsExactlyInAnyOrder("시즌4", "시즌5", "시즌5");
         var added = media.findAllWithArtistsByTab("mv").get(0);
         assertThat(added.getArtists()).extracting(Artist::getName)
-                .containsExactlyInAnyOrder("윤서연", "정하연", "서아", "정혜린", "김유연", "김나경", "공유빈");
+                .containsExactly("윤서연");
         assertThat(label("mv", added.getSubsection())).isEqualTo("뮤비");
         assertThat(catalog.listAll()).filteredOn(v -> "newVideo001".equals(v.getYoutubeId()))
                 .extracting(v -> v.getTab()).containsExactly("mv");

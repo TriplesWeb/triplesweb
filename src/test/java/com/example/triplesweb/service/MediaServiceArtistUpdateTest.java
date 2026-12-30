@@ -3,10 +3,14 @@ package com.example.triplesweb.service;
 import com.example.triplesweb.dto.MediaDto;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.entity.Media;
+import com.example.triplesweb.entity.Unit;
+import com.example.triplesweb.media.LocalMediaCatalog;
 import com.example.triplesweb.media.MediaCatalogCache;
+import com.example.triplesweb.media.MediaTab;
 import com.example.triplesweb.repository.ArtistRepository;
 import com.example.triplesweb.repository.MediaRemovalRepository;
 import com.example.triplesweb.repository.MediaRepository;
+import com.example.triplesweb.repository.UnitRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -124,6 +128,70 @@ class MediaServiceArtistUpdateTest {
         verify(mediaRepository).save(argThat(row -> row.getYoutubeId().equals(youtubeId)
                 && row.getTab().equals("shorts") && row.isAdminClassified()
                 && row.getMediaTitle().equals("직접 등록한 영상") && row.getDescription().endsWith("직접 입력한 설명")));
+    }
+
+    @Test
+    void findOneExposesOnlyAdminDescriptionAndBlocksHiddenOrRemovedVideos() {
+        LocalMediaCatalog catalog = mock(LocalMediaCatalog.class);
+        MediaRemovalRepository removals = mock(MediaRemovalRepository.class);
+        MediaService service = new MediaService(mediaRepository, artistRepository, null, null, catalog, new MediaCatalogCache());
+        ReflectionTestUtils.setField(service, "removals", removals);
+
+        Media rawYoutube = Media.builder().youtubeId("rawdesc0001").tab("mv").mediaTitle("원본 설명 영상")
+                .description("비공개 유튜브 원본 설명").build();
+        when(mediaRepository.findByTabAndYoutubeIdIgnoreCase("mv", "rawdesc0001")).thenReturn(Optional.of(rawYoutube));
+        assertThat(service.findOne(MediaTab.MV, "rawdesc0001")).get()
+                .extracting(MediaDto::getDescription).isEqualTo("");
+
+        Media adminNote = Media.builder().youtubeId("admdesc0001").tab("mv").mediaTitle("공개 설명 영상")
+                .description("\u200b관리자가 적은 공개 설명").build();
+        when(mediaRepository.findByTabAndYoutubeIdIgnoreCase("mv", "admdesc0001")).thenReturn(Optional.of(adminNote));
+        assertThat(service.findOne(MediaTab.MV, "admdesc0001")).get()
+                .extracting(MediaDto::getDescription).isEqualTo("관리자가 적은 공개 설명");
+
+        when(catalog.isHidden("hidden00001")).thenReturn(true);
+        assertThat(service.findOne(MediaTab.MV, "hidden00001")).isEmpty();
+
+        Media removedRow = Media.builder().youtubeId("removed0001").tab("mv").mediaTitle("삭제 이력 영상").build();
+        when(removals.existsById("removed0001")).thenReturn(true);
+        when(mediaRepository.findByTabAndYoutubeIdIgnoreCase("mv", "removed0001")).thenReturn(Optional.of(removedRow));
+        assertThat(service.findOne(MediaTab.MV, "removed0001")).isEmpty();
+    }
+
+    @Test
+    void updatingOnlyUnitsLeavesTheSavedArtistCollectionUntouched() {
+        Artist chaeyeon = artist(4L, "김채연");
+        UnitRepository units = mock(UnitRepository.class);
+        ReflectionTestUtils.setField(media, "unitRepository", units);
+        Unit unit = new Unit();
+        unit.setUnitId(7L);
+        when(units.findAllById(Set.of(7L))).thenReturn(java.util.List.of(unit));
+        var mutations = new java.util.concurrent.atomic.AtomicInteger();
+        Set<Artist> cast = new LinkedHashSet<>(Set.of(chaeyeon)) {
+            @Override
+            public void clear() {
+                mutations.incrementAndGet();
+                super.clear();
+            }
+
+            @Override
+            public boolean addAll(java.util.Collection<? extends Artist> values) {
+                mutations.incrementAndGet();
+                return super.addAll(values);
+            }
+        };
+        Media row = Media.builder().youtubeId("unitonly001").tab("mv").mediaTitle("영상")
+                .artists(cast).unitIds(new LinkedHashSet<>()).build();
+        when(mediaRepository.findByYoutubeIdIgnoreCase("unitonly001")).thenReturn(Optional.of(row));
+        when(artistRepository.findByName("김채연")).thenReturn(Optional.of(chaeyeon));
+        mutations.set(0);
+
+        assertThat(media.updateDetails("unitonly001", null, null, "김채연", "mv", null,
+                null, null, null, Set.of(7L))).isTrue();
+
+        assertThat(mutations.get()).isZero();
+        assertThat(row.getArtists()).containsExactly(chaeyeon);
+        assertThat(row.getUnitIds()).containsExactly(7L);
     }
 
     private static Artist artist(long id, String name) {

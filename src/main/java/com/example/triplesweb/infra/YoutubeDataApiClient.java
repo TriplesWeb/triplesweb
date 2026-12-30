@@ -369,9 +369,8 @@ public class YoutubeDataApiClient {
             if (response == null || response.getItems() == null) continue;
             for (var item : response.getItems()) {
                 if (item == null || item.getSnippet() == null || !batch.contains(item.getId())) continue;
-                var snippet = item.getSnippet();
-                String tags = snippet.getTags() == null ? "" : String.join(" #", snippet.getTags());
-                snippets.put(item.getId(), String.join("\n", snippet.getTitle(), snippet.getDescription(), "#" + tags));
+                String description = item.getSnippet().getDescription();
+                snippets.put(item.getId(), description == null ? "" : description);
             }
         }
         return snippets;

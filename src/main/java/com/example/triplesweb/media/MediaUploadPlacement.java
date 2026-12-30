@@ -4,6 +4,7 @@ import com.example.triplesweb.media.MediaKeywordPlacement.Destination;
 import com.example.triplesweb.media.MediaKeywordPlacement.Sub;
 import com.example.triplesweb.media.MediaKeywordPlacement.Tab;
 import com.example.triplesweb.util.MediaOrdering;
+import com.example.triplesweb.util.MemberPortraitOptions;
 
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -15,7 +16,12 @@ import java.util.regex.Pattern;
 /** 통과한 신규 유튜브 영상 전용. 관리자 탭 삭제 시 기존 영상 이동은 MediaNavRelocation이 담당한다. */
 public final class MediaUploadPlacement {
     public record Upload(String title, String description, String channelId, boolean official,
-                         boolean shorts, boolean mvPlaylist, int castSize) {}
+                         boolean shorts, boolean mvPlaylist, int castSize, String soloMember) {
+        public Upload(String title, String description, String channelId, boolean official,
+                      boolean shorts, boolean mvPlaylist, int castSize) {
+            this(title, description, channelId, official, shorts, mvPlaylist, castSize, null);
+        }
+    }
 
     private static final Pattern AWARD = Pattern.compile(
             "(?i)awards|(?<![a-z])aaa\\s*20\\d{2}(?!\\d)|어워즈|kgma|페스티벌|festival|가요대축제|가요대제전|festa"
@@ -119,6 +125,18 @@ public final class MediaUploadPlacement {
     }
 
     public Destination place(Upload video) {
+        Destination destination = placeByTitleAndSource(video);
+        if (destination.tab() == null || destination.subsection() != null || destination.newSubsectionLabel() != null
+                || video.castSize() != 1 || video.soloMember() == null) return destination;
+        int member = MemberPortraitOptions.memberIndex(video.soloMember());
+        if (member >= 24) return destination;
+        return tabs.stream().filter(tab -> tab.key().equals(destination.tab()))
+                .flatMap(tab -> tab.subsections().stream())
+                .filter(sub -> MemberPortraitOptions.memberIndex(sub.label()) == member)
+                .findFirst().map(sub -> Destination.of(destination.tab(), sub.key())).orElse(destination);
+    }
+
+    private Destination placeByTitleAndSource(Upload video) {
         String raw = video.title() == null ? "" : video.title();
         String title = fold(raw);
         if (video.shorts()) return shortDestination(video, raw);

@@ -161,7 +161,7 @@ class YoutubeDataApiClientTest {
         }
         var found = client.castSnippets(ids);
         assertThat(found).hasSize(20);
-        assertThat(found.get(ids.get(0))).contains("촬영", "오늘", "#김나경", "#하연");
+        assertThat(found.get(ids.get(0))).isEqualTo("오늘");
         server.verify();
     }
 
@@ -211,7 +211,7 @@ class YoutubeDataApiClientTest {
     }
 
     @Test
-    void resolvesAndCachesOnlyExactMemberHashtagsFromTheDescription() {
+    void fetchesAndCachesDescriptionForAdminCastPreview() {
         server.expect(requestTo(containsString("id=abcdefghijk")))
                 .andRespond(withSuccess("""
                         {"items":[{"id":"abcdefghijk","snippet":{
@@ -221,8 +221,8 @@ class YoutubeDataApiClientTest {
                         """, MediaType.APPLICATION_JSON));
 
         MediaYoutubeCastService cast = new MediaYoutubeCastService(client);
-        assertThat(cast.findMembers("abcdefghijk")).containsExactly("정하연", "윤서연");
-        assertThat(cast.findMembers("abcdefghijk")).containsExactly("정하연", "윤서연");
+        assertThat(cast.description("abcdefghijk")).isEqualTo("#tripleS #HaYeon #정하연 #서연 #지우팬");
+        assertThat(cast.description("abcdefghijk")).isEqualTo("#tripleS #HaYeon #정하연 #서연 #지우팬");
         server.verify();
     }
 

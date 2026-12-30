@@ -77,6 +77,24 @@ class MigrationCreateTableGuardTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM youtube_quota_state", Integer.class)).isZero();
     }
 
+    @Test
+    void mediaUnitMigrationLeavesExistingRowsAndCascadesOnMediaDeletion() {
+        var source = new DriverManagerDataSource(
+                "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+        JdbcTemplate jdbc = new JdbcTemplate(source);
+        jdbc.execute("CREATE TABLE media (id BIGINT PRIMARY KEY, tab VARCHAR(32))");
+        jdbc.update("INSERT INTO media VALUES (1, 'mv')");
+        var migration = new ResourceDatabasePopulator(new ClassPathResource(
+                "db/migration/V202612281200__media_unit.sql"));
+        migration.execute(source);
+        migration.execute(source);
+        assertThat(jdbc.queryForObject("SELECT tab FROM media WHERE id = 1", String.class)).isEqualTo("mv");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_unit", Long.class)).isZero();
+        jdbc.update("INSERT INTO media_unit VALUES (1, 7)");
+        jdbc.update("DELETE FROM media WHERE id = 1");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_unit", Long.class)).isZero();
+    }
+
     private static void migrate(DriverManagerDataSource source) {
         new ResourceDatabasePopulator(new ClassPathResource(
                 "db/migration/V202612201200__youtube_quota_state.sql")).execute(source);

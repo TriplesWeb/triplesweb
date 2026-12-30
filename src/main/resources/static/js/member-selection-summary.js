@@ -73,6 +73,15 @@
     return catalog.find((entry) => sameMemberSet(entry.members, selected) && entry.name) || null;
   }
 
+  function namesForUnitIds(unitIds) {
+    if (!Array.isArray(unitIds) || !unitIds.length) return [];
+    const selected = new Set(unitIds.filter(id => id != null && id !== '').map(String));
+    if (!selected.size) return [];
+    return [...new Set(parseJson('memberUnitRoster')
+      .filter(unit => unit?.unitId != null && selected.has(String(unit.unitId)))
+      .map(unit => unit.name).filter(Boolean))];
+  }
+
   function matchingUnits(names) {
     const matches = unitEntries().filter((unit) => sameMemberSet(unit.members, names));
     return [...new Set(matches.map((unit) => unit.name))];
@@ -118,13 +127,14 @@
     if (count) count.textContent = String(names.length);
     const label = root.querySelector('[data-picker-summary]');
     if (label) {
-      label.textContent = names.length === 0 ? '' : summary.label;
-      label.hidden = names.length === 0;
+      const show = names.length > 0 && summary.kind !== 'count';
+      label.textContent = show ? ' · ' + summary.label : '';
+      label.hidden = !show;
     }
     const chips = root.querySelector('[data-artist-chips]');
     if (chips) {
       chips.replaceChildren();
-      if (summary.kind === 'group') {
+      if (summary.kind === 'group' && !chips.hasAttribute('data-show-all-names')) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'ar-group-content';
@@ -282,6 +292,7 @@
     EMPTY_LABEL,
     describe,
     matchingUnits,
+    namesForUnitIds,
     paintToggle,
     paintArtistMeta,
     bindPager

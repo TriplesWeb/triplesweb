@@ -37,7 +37,7 @@
 
     // The YouTube embed must use enablejsapi=1. Set the default once per
     // player; subsequent changes from the built-in volume control are preserved.
-    function attachYouTube(iframe) {
+    function attachYouTube(iframe, onStateChange) {
         if (!iframe || !iframe.src) return Promise.reject(new Error('YouTube iframe이 없습니다.'));
         return loadYouTubeApi().then(() => new Promise((resolve, reject) => {
             if (iframe.isConnected === false) {
@@ -46,6 +46,7 @@
             }
             new window.YT.Player(iframe, {
                 events: {
+                    ...(typeof onStateChange === 'function' && { onStateChange }),
                     onReady(event) {
                         applyDefaultVolume(event.target);
                         resolve(event.target);
