@@ -7,10 +7,13 @@ import com.example.triplesweb.entity.ArticleObjekt;
 import com.example.triplesweb.entity.MediaType;
 import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.service.*;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -18,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.LongStream;
@@ -35,6 +39,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Import({MustacheConfig.class, ArticleUploadPolicy.class})
 class GroupOrdersControllerTest {
+    private static final String ARTICLE_HTML = """
+            <p class="temporary"><strong>보존할 본문</strong>
+            <a href="javascript&colon;void(0)">링크 문구</a>
+            <img src="/uploads/sample.jpg" onerror="void(0)"></p><script>void(0)</script>
+            """;
+
     @Autowired MockMvc mvc;
     @MockitoBean ArticleService articles;
     @MockitoBean ArticleFileServiceImpl files;
@@ -46,6 +56,91 @@ class GroupOrdersControllerTest {
     private Article article(String category) {
         Article a=new Article(); a.setId(5L); a.setTitle("글"); a.setContent("<p>내용</p>"); a.setCategory(category);
         return a;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trade", "sell"})
+    void storedArticleRendersSanitizedWithoutMutatingEntity(String category) throws Exception {
+        Article stored = article(category);
+        LocalDateTime createdAt = LocalDateTime.of(2026, 12, 20, 12, 30);
+        stored.setFormattedCreatedAt(createdAt);
+        stored.setFiles(List.of(ArticleFile.builder()
+                .id(10L)
+                .article(stored)
+                .file(SavedMeta.builder().originalName("sample.jpg").savedName("images/sample.jpg")
+                        .mediaType(MediaType.IMAGE).size(12L).build())
+                .build()));
+        stored.setContent(ARTICLE_HTML);
+        when(dates.formatKst(createdAt)).thenReturn("2026-12-20 12:30");
+        String path = "/cosmo/" + category;
+        if (category.equals("trade")) {
+            when(articles.findRecentByCategory("trade", 10)).thenReturn(List.of(stored));
+        } else {
+            ArticleObjekt have = new ArticleObjekt();
+            have.setSide("HAVE");
+            when(links.groupByArticleId(List.of(5L))).thenReturn(Map.of(5L, List.of(have)));
+            when(articles.findCategoryBatchBefore("sell", "writer", "", Long.MAX_VALUE, 100))
+                    .thenReturn(List.of(stored));
+        }
+        when(articles.showWithFiles(5L)).thenReturn(stored);
+
+        var list = mvc.perform(get(path)).andExpect(status().isOk()).andReturn();
+        assertSanitizedArticle(Jsoup.parse(list.getResponse().getContentAsString()).selectFirst(".market-feed-desc"));
+
+        var edit = mvc.perform(get(path + "/5/edit"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("files", hasSize(1)))
+                .andExpect(model().attribute("formattedDate", is("2026-12-20 12:30")))
+                .andReturn();
+        assertSanitizedArticle(Jsoup.parse(edit.getResponse().getContentAsString()).selectFirst("#content"));
+        assertThat(edit.getModelAndView().getModel().get("article")).isNotSameAs(stored);
+        assertThat(stored.getContent()).isEqualTo(ARTICLE_HTML);
+        assertThat(stored.getFiles()).hasSize(1);
+        mvc.perform(get(path + "/5")).andExpect(redirectedUrl(path));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trade", "sell"})
+    void savesOnlySanitizedArticleAndRendersSanitizedRejectedEdit(String category) throws Exception {
+        Article stored = article(category);
+        stored.setContent(ARTICLE_HTML);
+        when(articles.showWithFiles(5L)).thenReturn(stored);
+        when(articles.create(any())).thenReturn(stored);
+        when(articles.updateWithFiles(eq(5L), anyString(), anyString(), any(), any(), any())).thenReturn(stored);
+        String path = "/cosmo/" + category;
+
+        mvc.perform(multipart(path + "/new")
+                        .param("title", "새 글").param("content", ARTICLE_HTML)
+                        .param("selectedObjektIds", "have-uuid")
+                        .param("selectedHaveObjektIds", "have-uuid").param("selectedWantObjektIds", "want-uuid"))
+                .andExpect(redirectedUrl(path));
+        var draft = ArgumentCaptor.forClass(Article.class);
+        verify(articles).create(draft.capture());
+        assertSanitizedArticle(Jsoup.parseBodyFragment(draft.getValue().getContent()).body());
+
+        mvc.perform(multipart(path + "/5/edit")
+                        .param("title", "수정한 글").param("content", ARTICLE_HTML)
+                        .param("selectedObjektIds", "have-uuid")
+                        .param("selectedHaveObjektIds", "have-uuid").param("selectedWantObjektIds", "want-uuid"))
+                .andExpect(redirectedUrl(path));
+        var savedHtml = ArgumentCaptor.forClass(String.class);
+        verify(articles).updateWithFiles(eq(5L), eq("수정한 글"), savedHtml.capture(), any(), any(), any());
+        assertSanitizedArticle(Jsoup.parseBodyFragment(savedHtml.getValue()).body());
+
+        var rejected = mvc.perform(multipart(path + "/5/edit")
+                        .param("title", "거절된 수정").param("content", ARTICLE_HTML))
+                .andExpect(status().isOk()).andExpect(view().name("article/article_edit")).andReturn();
+        assertSanitizedArticle(Jsoup.parse(rejected.getResponse().getContentAsString()).selectFirst("#content"));
+        verify(articles, times(1)).updateWithFiles(anyLong(), anyString(), anyString(), any(), any(), any());
+        assertThat(stored.getContent()).isEqualTo(ARTICLE_HTML);
+    }
+
+    private void assertSanitizedArticle(Element container) {
+        assertThat(container).isNotNull();
+        assertThat(container.select("p > strong").text()).isEqualTo("보존할 본문");
+        assertThat(container.select("p").text()).contains("링크 문구");
+        assertThat(container.select("p > img").attr("src")).isEqualTo("/uploads/sample.jpg");
+        assertThat(container.select("a, script, [onerror], p[class]")).isEmpty();
     }
 
     @ParameterizedTest

@@ -465,7 +465,7 @@ public class ArticleController {
             if (marketBoard) {
                 String cleaned = ArticleHtmlCleaner.clean(
                         art.getContent() == null ? "" : art.getContent());
-                boolean hasDesc = ArticleHtmlCleaner.hasVisibleContent(cleaned);
+                boolean hasDesc = ArticleHtmlCleaner.hasVisibleCleanedContent(cleaned);
                 dto.setContent(hasDesc ? cleaned : "");
                 dto.setHasMarketDescription(hasDesc);
                 List<ArticleObjekt> links = linkedByArticle.getOrDefault(art.getId(), List.of());
@@ -526,10 +526,10 @@ public class ArticleController {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
         // 교환/거래는 피드에서 바로 보고, 글 상세 페이지는 쓰지 않는다.
         if (isObjektBoard(category)) return "redirect:" + boardPath(category);
-        Article article = articleService.showWithFiles(id);
+        Article stored = articleService.showWithFiles(id);
+        if (stored == null) return "redirect:" + boardPath(category);
 
-        if (article == null) return "redirect:" + boardPath(category);
-
+        Article article = articleForDisplay(stored);
         model.addAttribute("article", article);
         List<ArticleObjekt> linkedObjekts = articleObjektService.findForArticle(id);
         List<Artist> artists = artistSnapshot.findAll();
@@ -562,7 +562,8 @@ public class ArticleController {
         String title = article.getTitle() == null ? "" : article.getTitle().trim();
         String defaultMarketTitle = isTradeBoard(category) ? "교환" : (isSellBoard(category) ? "거래" : "");
         model.addAttribute("showMarketTitle", marketBoard && !title.isEmpty() && !title.equals(defaultMarketTitle));
-        model.addAttribute("hasMarketDescription", marketBoard && ArticleHtmlCleaner.hasVisibleContent(article.getContent()));
+        model.addAttribute("hasMarketDescription",
+                marketBoard && ArticleHtmlCleaner.hasVisibleCleanedContent(article.getContent()));
         model.addAttribute("categoryName", getCategoryName(category));
         model.addAttribute("isOwner", true); // 로그인 제거: 누구나 수정/삭제 가능
         model.addAttribute("isLoggedIn", true);
@@ -586,17 +587,11 @@ public class ArticleController {
         Article article = articleService.showWithFiles(id);
         if (article == null) return "redirect:" + boardPath(category);
 
-        model.addAttribute("article", article);
+        prepareEditModel(articleForDisplay(article), model, null);
         model.addAttribute("category", category);
         model.addAttribute("categoryName", getCategoryName(category));
         addCategoryFlags(model, category);
         addObjektOptionsForArticle(model, category, id);
-
-        List<ArticleFileDto> fileDtos = toFileDtos(article);
-
-        ArticleViewDto view = ArticleViewMapper.toView(article, fileDtos, dateTimeFormatService);
-        model.addAttribute("formattedDate", view.getFormattedDate());
-        model.addAttribute("files", fileDtos);
 
         return "article/article_edit";
     }
@@ -718,6 +713,13 @@ public class ArticleController {
         } catch (RuntimeException ex) {
             return "redirect:" + boardPath(category) + "/" + id + "?notice=delete-failed";
         }
+    }
+
+    private Article articleForDisplay(Article stored) {
+        Article display = new Article();
+        BeanUtils.copyProperties(stored, display);
+        display.setContent(ArticleHtmlCleaner.clean(stored.getContent()));
+        return display;
     }
 
     private Article editDraft(Article existing, Article incoming) {
