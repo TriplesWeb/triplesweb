@@ -4,6 +4,7 @@ import com.example.triplesweb.entity.Article;
 import com.example.triplesweb.entity.ArticleFile;
 import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.repository.ArticleRepository;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -23,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@link ArticleService} 구현체. 게시글 CRUD와 카테고리별 최신 조회를 수행한다.
  */
 @Service
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @Slf4j
 public class ArticleServiceImpl implements ArticleService {
 
@@ -33,15 +36,6 @@ public class ArticleServiceImpl implements ArticleService {
     private final ArticleFileService articleFileService;
     private final PlatformTransactionManager transactionManager;
     private final ConcurrentHashMap<String, CachedSearch> searchCache = new ConcurrentHashMap<>();
-
-    @Autowired
-    public ArticleServiceImpl(ArticleRepository articleRepository,
-                              ArticleFileService articleFileService,
-                              PlatformTransactionManager transactionManager) {
-        this.articleRepository = articleRepository;
-        this.articleFileService = articleFileService;
-        this.transactionManager = transactionManager;
-    }
 
     ArticleServiceImpl(ArticleRepository articleRepository, ArticleFileService articleFileService) {
         this(articleRepository, articleFileService, null);
