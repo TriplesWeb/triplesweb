@@ -409,6 +409,7 @@ Spring Boot start
 | `ArticleService` / `Impl`     | `ArticleRepository`  |
 | `ArticleFileService` | `ArticleFileRepository`, `FileStorageService` |
 | `CommentService`              | `CommentRepository`, `ArticleRepository`      |
+| `PublicArticlePhotos` | 교환·거래 공개 사진 처리 및 미사용 파일 정리 |
 | `FileStorageService` / `Impl` | 로컬 디스크 (`uploads/`)                           |
 | `ArchiveService`              | `ArchiveRepository`, `FileStorageService`     |
 | `MediaService`                | JSON 파일 (`media.catalog.path`)                |

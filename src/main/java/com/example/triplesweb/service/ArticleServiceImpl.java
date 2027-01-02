@@ -6,6 +6,7 @@ import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.repository.ArticleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Jsoup;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -175,9 +177,16 @@ public class ArticleServiceImpl implements ArticleService {
     private DeletedArticle deleteInCurrentTransaction(Long id, boolean deferOnActiveSync) {
         return articleRepository.findById(id)
                 .map(a -> {
-                    var paths = a.getFiles().stream().map(ArticleFile::getFile)
+                    var legacyPaths = a.getFiles().stream().map(ArticleFile::getFile)
                             .filter(Objects::nonNull).map(SavedMeta::getUrl)
                             .filter(ArticleFileService::isLegacyAttachmentPath).distinct().toList();
+                    var paths = new ArrayList<>(legacyPaths);
+                    if (a.getContent() != null) {
+                        for (var image : Jsoup.parseBodyFragment(a.getContent()).select("img[src]")) {
+                            String src = image.attr("src");
+                            if (PublicArticlePhotos.isPhotoPath(src)) paths.add(src);
+                        }
+                    }
                     articleRepository.delete(a);
                     if (deferOnActiveSync && !paths.isEmpty()) {
                         if (TransactionSynchronizationManager.isSynchronizationActive()) {

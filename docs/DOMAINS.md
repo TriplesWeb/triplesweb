@@ -106,7 +106,7 @@ Service 없이 Controller → Repository. 가입·프로필은 규칙이 있어 
 |------|------|
 | 글 CRUD | `/article/{category}` — 목록·작성·상세·수정·삭제 |
 | 카테고리 | `trade`(교환), `sell`(거래), `group-orders`(분철) |
-| 첨부파일 | 업로드 API + 본문 HTML에서 미디어 추출해 `ArticleFile` 연결 |
+| 첨부파일 | 교환·거래 사진 API `PublicArticlePhotoController` + 본문 HTML 참조 |
 | 댓글 | REST `/api/articles/{id}/comments` — 목록/작성/수정/삭제 |
 | 검색 | 제목·내용·작성자 부분 일치 (`/search`) |
 | 내 글·내 댓글 | 마이페이지 연계 조회 |

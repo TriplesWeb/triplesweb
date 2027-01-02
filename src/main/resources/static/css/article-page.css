@@ -335,3 +335,11 @@ button.market-feed-thumb:focus-visible{outline:2px solid #8decd9;outline-offset:
 }
 
 .objekt-picker-market-filter .objekt-workspace-search{flex:1 1 16rem}
+
+.article-page [data-article-photo-upload] #previewArea[hidden]{display:none}
+.article-page [data-article-photo-upload] .preview-item{max-width:min(100%,8rem);min-height:3rem}
+.article-page .content-media:has([data-photo-remove]){min-height:3rem;max-width:min(100%,28rem)}
+.article-page .content-media:has([data-photo-remove]) img{max-height:14rem}
+.article-page .article-photo-status{white-space:pre-line;overflow-wrap:anywhere}
+.article-page [data-article-photo-upload] input:focus-visible + .file-chooser-btn,
+.article-page [data-photo-remove]:focus-visible{outline:2px solid #8decd9;outline-offset:3px}

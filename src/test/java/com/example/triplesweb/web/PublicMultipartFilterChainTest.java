@@ -121,6 +121,8 @@ class PublicMultipartFilterChainTest {
         var newForm = mvc.perform(get("/cosmo/sell/new")).andExpect(status().isOk()).andReturn();
         var create = Jsoup.parse(newForm.getResponse().getContentAsString()).selectFirst("#articleForm");
         assertThat(create.attr("enctype")).isEmpty();
+        assertThat(create.selectFirst("[data-article-photo-upload]").attr("data-endpoint"))
+                .isEqualTo("/api/cosmo/sell/files");
         assertThat(create.selectFirst("input[name=_csrf]")).isNotNull();
         mvc.perform(post(create.attr("action")).with(csrf())
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -327,7 +329,98 @@ class PublicMultipartFilterChainTest {
     }
 
     @Test
-    void adminPassesMultipartFilterAndNeitherUploadRouteHasAHandler() throws Exception {
+    void anonymousPhotoRoutesRequireCsrfAndAcceptExactlyOneFile() throws Exception {
+        var jpegOutput = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "JPEG", jpegOutput);
+        byte[] jpegBytes = jpegOutput.toByteArray();
+        var photo = new org.springframework.mock.web.MockPart("file", "image.jpg", jpegBytes);
+        for (String path : List.of("/api/cosmo/trade/files", "/api/cosmo/sell/files")) {
+            var builder = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                    .part(photo).content(jpegBytes);
+            mvc.perform(builder).andExpect(status().isForbidden());
+            mvc.perform(builder.with(csrf()))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.matchesPattern(
+                            "/uploads/images/article-public/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9a-f]{32}[.]jpg")));
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(path)
+                            .part(photo, new org.springframework.mock.web.MockPart("extra", new byte[]{1}))
+                            .content(jpegBytes).with(csrf()))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"));
+        }
+        var pngOutput = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "PNG", pngOutput);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/cosmo/trade/files")
+                        .part(new org.springframework.mock.web.MockPart("file", "image.png", pngOutput.toByteArray()))
+                        .content(pngOutput.toByteArray()).with(csrf()))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string("읽을 수 있는 사진을 선택해 주세요."));
+        mvc.perform(post("/api/cosmo/trade/files").contentType("multipart/form-data; boundary=x"))
+                .andExpect(status().isLengthRequired());
+        mvc.perform(post("/api/cosmo/trade/files")
+                        .contentType("multipart/form-data; boundary=x")
+                        .header("Content-Length", "10")
+                        .header("Transfer-Encoding", "chunked")
+                        .content("0123456789"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/cosmo/trade/files/").contentType("multipart/form-data; boundary=x").content("x"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/cosmo/trade/new")
+                        .header("X-Forwarded-Prefix", "/api/cosmo/trade/files")
+                        .contentType("multipart/form-data; boundary=x").content("x"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void uploadedPublicPhotoSurvivesSaveAndRendersInListAndEditWithLegacyImage() throws Exception {
+        var jpegOutput = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4, 4, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "JPEG", jpegOutput);
+        byte[] jpegBytes = jpegOutput.toByteArray();
+        var uploadResult = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart("/api/cosmo/trade/files")
+                        .part(new org.springframework.mock.web.MockPart("file", "photo.jpg", jpegBytes))
+                        .content(jpegBytes).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn();
+        String body = uploadResult.getResponse().getContentAsString();
+        String photoUrl = body.replaceAll(".*\"url\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+        String legacyUrl = "/uploads/images/trade/legacy-existing.jpg";
+        String marker = "photo-check-" + UUID.randomUUID();
+
+        mvc.perform(post("/cosmo/trade/new").with(csrf())
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("title", marker)
+                        .param("content", "<p>" + marker + "</p><img src='" + photoUrl + "' alt='첨부 사진'><img src='" + legacyUrl + "'>")
+                        .param("selectedHaveObjektIds", "have-example")
+                        .param("selectedWantObjektIds", "want-example"))
+                .andExpect(redirectedUrl("/cosmo/trade"));
+
+        long id = articleRows.findByCategoryOrderByDisplayIdDesc("trade").stream()
+                .filter(a -> a.getContent() != null && a.getContent().contains(marker))
+                .findFirst().orElseThrow().getId();
+
+        var listPage = mvc.perform(get("/cosmo/trade").param("limit", "100")).andExpect(status().isOk()).andReturn();
+        var listDoc = Jsoup.parse(listPage.getResponse().getContentAsString());
+        assertThat(listDoc.select(".market-feed-desc.detail-content img[src='" + photoUrl + "']")).isNotEmpty();
+
+        var editPage = mvc.perform(get("/cosmo/trade/" + id + "/edit")).andExpect(status().isOk()).andReturn();
+        String editHtml = editPage.getResponse().getContentAsString();
+        var editDoc = Jsoup.parse(editHtml);
+        assertThat(editDoc.select("#content img[src='" + photoUrl + "']")).isNotEmpty();
+        assertThat(editDoc.select("#content img[src='" + legacyUrl + "']")).isNotEmpty();
+        assertThat(editDoc.select("script[src*='/js/article-photo-upload.js?v=']")).isNotEmpty();
+
+        var newPage = mvc.perform(get("/cosmo/trade/new")).andExpect(status().isOk()).andReturn();
+        assertThat(Jsoup.parse(newPage.getResponse().getContentAsString())
+                .select("script[src*='/js/article-photo-upload.js?v=']")).isNotEmpty();
+    }
+
+    @Test
+    void removedLegacyUploadRemainsUnavailableToAdminsAndVisitors() throws Exception {
         verifyAdminSession(sessions);
     }
 
@@ -337,16 +430,27 @@ class PublicMultipartFilterChainTest {
         repository.save(session);
         String id = Base64.getEncoder().encodeToString(session.getId().getBytes(StandardCharsets.UTF_8));
         try {
-            for (String path : List.of("/api/cosmo/trade/files", "/api/article/sell/uploadFile")) {
-                mvc.perform(post(path).cookie(new Cookie(sessionCookie, id)).contentType("multipart/form-data"))
-                        .andExpect(status().isForbidden());
-                mvc.perform(post(path).with(csrf()).cookie(new Cookie(sessionCookie, id)).contentType("multipart/form-data"))
-                        .andExpect(status().isNotFound());
-                mvc.perform(post(path).with(csrf()).contentType("multipart/form-data"))
-                        .andExpect(status().isForbidden());
-            }
+            String path = "/api/article/sell/uploadFile";
+            mvc.perform(post(path).with(csrf()).cookie(new Cookie(sessionCookie, id)).contentType("multipart/form-data"))
+                    .andExpect(status().isNotFound());
+            mvc.perform(post(path).with(csrf()).contentType("multipart/form-data"))
+                    .andExpect(status().isForbidden());
         } finally {
             repository.deleteById(session.getId());
         }
+    }
+
+    @Test
+    void deletingArticleRemovesOnlyPublicPhotosWithNoOtherReference() throws Exception {
+        String relative = "images/article-public/2026-12-29/";
+        String unused = relative + "2".repeat(32) + ".jpg";
+        String shared = relative + "3".repeat(32) + ".jpg";
+        var unusedFile = makeFile(unused);
+        var sharedFile = makeFile(shared);
+        var deleting = seed("<img src='/uploads/" + unused + "'><img src='/uploads/" + shared + "'>");
+        seed("<img src='/uploads/" + shared + "'>");
+        articles.delete(deleting.getId());
+        assertThat(unusedFile).doesNotExist();
+        assertThat(sharedFile).exists();
     }
 }

@@ -21,6 +21,7 @@ import com.example.triplesweb.util.MemberPortraitOptions;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.http.HttpStatus;
 import org.springframework.ui.Model;
@@ -42,6 +43,8 @@ import java.util.stream.Collectors;
 @Controller
 @RequiredArgsConstructor
 public class ArticleController {
+    @Value("${upload.public.enabled:true}")
+    private boolean publicUploadEnabled;
 
     private final ArticleService articleService;
     private final DateTimeFormatService dateTimeFormatService;
@@ -916,6 +919,7 @@ public class ArticleController {
 
     private void addCategoryFlags(Model model, String category) {
         model.addAttribute("isMarketBoard", isObjektBoard(category));
+        model.addAttribute("showPhotoUpload", publicUploadEnabled && isObjektBoard(category));
         model.addAttribute("isTrade", isTradeBoard(category));
         model.addAttribute("isSell", isSellBoard(category));
         model.addAttribute("boardBase", boardPath(category));

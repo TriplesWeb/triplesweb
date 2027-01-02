@@ -48,6 +48,7 @@
                     </div>
                     <input type="hidden" name="content" id="hiddenContent">
                 </div>
+                {{>article/photo_upload}}
                 <div class="article-compose-actions">
                     <button type="submit" class="btn btn-primary">
                         {{#isTrade}}교환 수정{{/isTrade}}
@@ -76,17 +77,9 @@
                     </div>
                     <input type="hidden" name="content" id="hiddenContent">
                 </div>
-                <div class="space-y-2">
-                    <label class="form-label block font-label-md text-label-md text-on-surface-variant font-medium">첨부 파일 (이미지 또는 영상)</label>
-                    <div class="file-chooser-row relative">
-                        <input type="file" id="fileInput" name="__fileChooser" multiple accept="image/*,video/*" />
-                        <label for="fileInput" class="file-chooser-btn">파일 선택</label>
-                        <span id="uploadFileNames" class="upload-file-names" aria-live="polite" hidden></span>
-                    </div>
-                </div>
-                <div class="space-y-2">
-                    <label class="form-label block font-label-md text-label-md text-on-surface-variant font-medium">미리보기</label>
-                    <div id="previewArea" class="flex flex-wrap gap-3 p-3 bg-surface-container-lowest/40 border border-outline-variant/30 rounded-xl min-h-[80px]"></div>
+                <div class="space-y-2" id="legacyPreviewArea" hidden>
+                    <p class="form-label block font-label-md text-label-md text-on-surface-variant font-medium">미리보기</p>
+                    <div class="flex flex-wrap gap-3 p-3 bg-surface-container-lowest/40 border border-outline-variant/30 rounded-xl min-h-[80px]"></div>
                 </div>
                 <div class="flex items-center gap-3 pt-4">
                     <button type="submit" class="btn btn-primary flex-1">수정하기</button>
@@ -106,6 +99,7 @@
 <script src="{{#asset}}/js/site-ui.js{{/asset}}"></script>
 <script src="/js/article-content.js"></script>
 <script src="{{#asset}}/js/article-editor-media.js{{/asset}}"></script>
+{{#showPhotoUpload}}<script src="{{#asset}}/js/article-photo-upload.js{{/asset}}" defer></script>{{/showPhotoUpload}}
 <script src="{{#asset}}/js/objekt-dropdown-core.js{{/asset}}"></script>
 <script src="{{#asset}}/js/objekt-kind-combo.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
@@ -134,22 +128,6 @@
             return i >= 0 ? url.substring(i + '/uploads/'.length) : null;
         } catch { return null; }
     }
-    function toUploadsUrl(url) {
-        let u = (url || '').trim().replace(/^"(.*)"$/, '$1');
-        if (/^https?:\/\//i.test(u)) {
-            const i = u.indexOf('/uploads/');
-            return i >= 0 ? u.substring(i) : u;
-        }
-        if (u.startsWith('/uploads/')) return u;
-        if (u.startsWith('/')) return u;
-        return '/uploads/' + u.replace(/^\/+/, '');
-    }
-    function isVideoType(mimeOrUrl) {
-        if (!mimeOrUrl) return false;
-        if (typeof mimeOrUrl === 'string' && mimeOrUrl.includes('/')) return mimeOrUrl.startsWith('video');
-        const u = String(mimeOrUrl).toLowerCase();
-        return /\.(mp4|mov|m4v|avi|mkv|webm)(\?|#|$)/.test(u);
-    }
     function basenamePath(p) {
         if (!p) return '';
         const s = String(p).replace(/\\/g, '/');
@@ -162,33 +140,11 @@
 
     /* -------------------- main -------------------- */
     document.addEventListener('DOMContentLoaded', () => {
-        const category = document.getElementById('editorRoot')?.dataset.category || 'category';
-        const UPLOAD_ENDPOINT = `/api/cosmo/${category}/files`;
-
         const editForm      = document.getElementById('editForm');
         const contentDiv    = document.getElementById('content');
         const hiddenContent = document.getElementById('hiddenContent');
-        const fileInput     = document.getElementById('fileInput');
-        const previewArea   = document.getElementById('previewArea');
-        const fileNamesEl   = document.getElementById('uploadFileNames');
-
+        const previewArea = document.querySelector('#legacyPreviewArea > div');
         const editorMedia = window.ArticleEditorMedia;
-        editorMedia?.bindSelectionMemory(contentDiv, document.querySelector('.file-chooser-row'));
-        function placeCaretIn(node) { editorMedia?.placeCaretIn(node, true); }
-        function refreshFileNames() {
-            if (!previewArea) return;
-            const names = [...previewArea.querySelectorAll('.preview-item')]
-                .map((item) => item.dataset.fileName || item.dataset.key || '')
-                .filter(Boolean);
-            if (!fileNamesEl) return;
-            if (names.length) {
-                fileNamesEl.textContent = names.join(', ');
-                fileNamesEl.hidden = false;
-            } else {
-                fileNamesEl.textContent = '';
-                fileNamesEl.hidden = true;
-            }
-        }
         function selectMedia(key) {
             if (!key) return;
             contentDiv.querySelectorAll('.content-media').forEach((el) => el.classList.toggle('is-selected', el.dataset.key === key));
@@ -224,15 +180,6 @@
                 }
             }
             return null;
-        }
-
-        const buildHeaders = () => (window.SiteUi && window.SiteUi.csrfHeaders)
-            ? window.SiteUi.csrfHeaders()
-            : {};
-        let uploadsInFlight = 0;
-        const submitBtn = editForm.querySelector('button[type="submit"], input[type="submit"]');
-        function setUploadBusy(busy) {
-            if (submitBtn) submitBtn.disabled = busy;
         }
 
         let syncingPreview = false;
@@ -280,74 +227,22 @@
                     hid.value = fileId;
                     editForm.appendChild(hid);
                 }
-            } else if (saved) {
-                const base = basenamePath(saved);
-                editForm.querySelectorAll('input[name="uploadedFiles"]').forEach(up => {
-                    const v = up.value || '';
-                    if (v === saved || v === base || basenamePath(v) === base) up.remove();
-                });
             }
             clearEditorCaret();
-            refreshFileNames();
         }
 
         document.body.addEventListener('mousedown', (e) => {
             const btn = e.target.closest('.remove-btn');
-            if (!btn) return;
+            if (!btn || btn.hasAttribute('data-photo-remove')) return;
             e.preventDefault();
             e.stopPropagation();
         });
         document.body.addEventListener('click', (e) => {
             const btn = e.target.closest('.remove-btn');
-            if (!btn) return;
+            if (!btn || btn.hasAttribute('data-photo-remove')) return;
             e.preventDefault();
             e.stopPropagation();
             deleteMediaFromButton(btn);
-        });
-
-        fileInput?.addEventListener('change', async (e) => {
-            const files = Array.from(e.target.files || []);
-            uploadsInFlight += 1;
-            setUploadBusy(true);
-            try {
-                for (const f of files) {
-                    try {
-                        const fd = new FormData();
-                        fd.append('file', f);
-                        const res = await fetch(UPLOAD_ENDPOINT, {
-                            method: 'POST', body: fd, headers: buildHeaders(), credentials: 'same-origin'
-                        });
-                        if (!res.ok) {
-                            const txt = await res.text().catch(() => String(res.status));
-                            throw new Error(`HTTP ${res.status} - ${txt.substring(0, 200)}`);
-                        }
-                        const ct = res.headers.get('content-type') || '';
-                        const payload = ct.includes('application/json') ? await res.json() : { url: await res.text() };
-                        const rawUrl = payload.url || payload.path || payload.location || payload.href;
-                        if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.includes('/')) {
-                            throw new Error('업로드 응답에 올바른 url이 없습니다.');
-                        }
-                        const url = toUploadsUrl(rawUrl);
-                        const { saved } = insertMedia(url, f.type, f.name);
-                        if (!saved || !saved.includes('/')) {
-                            throw new Error('업로드 경로를 해석하지 못했습니다.');
-                        }
-
-                        const hi = document.createElement('input');
-                        hi.type = 'hidden';
-                        hi.name = 'uploadedFiles';
-                        hi.value = saved;
-                        editForm.appendChild(hi);
-                    } catch (err) {
-                        console.error(err);
-                        window.SiteFeedback.alert('업로드 실패: ' + (err.message || err));
-                    }
-                }
-            } finally {
-                uploadsInFlight = Math.max(0, uploadsInFlight - 1);
-                setUploadBusy(uploadsInFlight > 0);
-                if (fileInput) fileInput.value = '';
-            }
         });
 
         function articleFingerprint(html) {
@@ -367,10 +262,6 @@
         window.beforeSubmit = function(form) {
             const marketBoard = form.dataset.marketBoard === 'true';
             showFormError('');
-            if (uploadsInFlight > 0) {
-                showFormError('파일 업로드가 끝날 때까지 기다려 주세요.');
-                return false;
-            }
             const cleaned = window.ArticleContent?.cleanEditorHtml(contentDiv.innerHTML) || contentDiv.innerHTML.trim();
             hiddenContent.value = cleaned;
 
@@ -392,12 +283,10 @@
                 ? window.ArticleObjektPicker.fingerprint()
                 : [...form.querySelectorAll('input[name="selectedObjektIds"], input[name="selectedHaveObjektIds"], input[name="selectedWantObjektIds"]')]
                     .map((input) => (input.dataset.side ? input.dataset.side[0].toUpperCase() + ':' : '') + input.value).sort().join('\n');
-            const changedFiles = (form.querySelector('#fileInput')?.files?.length || 0) > 0
-                || form.querySelector('input[name="uploadedFiles"], input[name="deletedFiles"]');
             if ((!marketBoard ? title === initialTitle : true)
                     && articleFingerprint(cleaned) === initialFingerprint
                     && objekts === initialObjekts
-                    && !changedFiles) {
+                    && !form.querySelector('input[name="deletedFiles"]')) {
                 showFormError('게시글을 수정해주세요.');
                 return false;
             }
@@ -434,7 +323,7 @@
                 contentDiv.querySelectorAll('img, video').forEach(el => {
                     const src = el.currentSrc || el.src || el.querySelector('source')?.src || '';
                     const saved = savedFromUrl(src);
-                    if (!saved) return;
+                    if (!saved || window.ArticlePhotoUpload?.isPhotoPath(src)) return;
 
                     let wrapper = el.closest('.content-media');
                     if (!wrapper) {
@@ -501,7 +390,7 @@
             } finally {
                 syncingPreview = false;
             }
-            refreshFileNames();
+            previewArea.parentElement.hidden = !previewArea.childElementCount;
         }
 
         function removeMediaEverywhere(saved) {
@@ -532,45 +421,6 @@
             syncPreviewFromContent();
         }
 
-        function insertMedia(url, mimeOrType, fileName) {
-            const mediaUrl = toUploadsUrl(url);
-            const saved = savedFromUrl(mediaUrl) || (mediaUrl.split('/uploads/')[1] || '');
-
-            syncingPreview = true;
-            try {
-                const wrapper = document.createElement('div');
-                wrapper.className = 'content-media';
-                wrapper.dataset.key = saved;
-                wrapper.dataset.fileName = fileName || basenamePath(saved);
-
-                let media;
-                const treatAsVideo = isVideoType(mimeOrType || mediaUrl);
-                if (treatAsVideo) {
-                    media = document.createElement('video');
-                    media.controls = true;
-                    const src = document.createElement('source');
-                    src.src = mediaUrl;
-                    src.type = (typeof mimeOrType === 'string' && mimeOrType.includes('/')) ? mimeOrType : '';
-                    media.appendChild(src);
-                } else {
-                    media = document.createElement('img');
-                    media.src = mediaUrl;
-                }
-                media.dataset.savedName = saved;
-                wrapper.appendChild(media);
-                attachRemoveBtn(wrapper, saved, null);
-                wrapper.addEventListener('click', (event) => {
-                    if (event.target.closest('.remove-btn')) return;
-                    selectMedia(saved);
-                });
-                editorMedia?.placeMediaInEditor(contentDiv, wrapper);
-                contentDiv.focus({ preventScroll: true });
-            } finally {
-                syncingPreview = false;
-            }
-            syncPreviewFromContent();
-            return { saved };
-        }
     });
 </script>
 {{>layout/page-end}}

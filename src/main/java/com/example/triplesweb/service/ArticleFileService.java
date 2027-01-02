@@ -45,7 +45,8 @@ public class ArticleFileService {
     public void deleteUnreferenced(List<String> urls) {
         if (urls == null || urls.isEmpty()) return;
         Set<String> candidates = new LinkedHashSet<>();
-        urls.stream().filter(ArticleFileService::isLegacyAttachmentPath).forEach(candidates::add);
+        urls.stream().filter(url -> isLegacyAttachmentPath(url) || PublicArticlePhotos.isPhotoPath(url))
+                .forEach(candidates::add);
         if (candidates.isEmpty()) return;
 
         for (String url : candidates) {
@@ -63,7 +64,15 @@ public class ArticleFileService {
         }
     }
 
-    private boolean isReferenced(String stem) {
+    void deleteCheckedPhotos(List<String> urls) throws IOException {
+        for (String url : urls) {
+            if (PublicArticlePhotos.isPhotoPath(url) && isSafePhysicalAttachment(url)) {
+                storage.deleteFile(url);
+            }
+        }
+    }
+
+    boolean isReferenced(String stem) {
         if (TransactionSynchronizationManager.isActualTransactionActive() && transactionManager != null) {
             var tx = new TransactionTemplate(transactionManager);
             tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);

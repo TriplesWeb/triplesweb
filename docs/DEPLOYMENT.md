@@ -61,9 +61,11 @@ CI 설정만 수정된 PR을 머지하면 `main` push의 즉시 운영 배포는
 
 ## 공개 업로드 제한
 
-비관리자의 멀티파트 요청은 모든 경로에서 본문을 읽기 전에 403으로 거절합니다. 교환·거래 글의 작성·수정·삭제는 로그인 없이 이용할 수 있습니다. 글쓰기 POST는 IP별로 기본 10분 고정 창(`article.write.rate-window`)에 60회(`article.write.requests-per-window`)까지 허용합니다. 한도 초과 시 429와 `Retry-After`를 반환합니다. IPv6는 /64 단위로 집계하며 IPv4는 주소별로 집계합니다. 추적 한도(`article.write.max-tracked-clients`) 기본값은 4,096개이며, 가득 차면 가장 오래된 창을 제거합니다.
+교환·거래의 `POST /api/cosmo/trade/files`와 `POST /api/cosmo/sell/files`에서 로그인 없이 사진을 첨부할 수 있습니다. 다른 비관리자 멀티파트 요청은 본문을 읽기 전에 403으로 거절합니다. 공개 사진 요청에는 CSRF 토큰과 단일 Content-Length가 필요하며 chunked 전송은 거절합니다. 요청은 6MB, 사진은 5MB까지 받습니다. 브라우저는 사진을 긴 변 최대 2048px JPEG로 변환해 보내고, 서버는 가로·세로 각 2048px 이하의 JPEG만 검사(SOS 스캔 30개 이하)한 뒤 위치 정보 등의 메타데이터를 제거하고 다시 인코딩해 `uploads/images/article-public/`에 저장합니다. 동시 처리 한도는 2건(최대 2초 대기 후 503)이고 저장 공간 한도는 2GB입니다.
 
-프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰도록 설정합니다. 글쓰기 제한은 `X-Forwarded-For`를 IP 판별에서 제외합니다.
+비관리자의 사진 요청은 IP별 10분에 20회까지, 글쓰기 요청은 별도로 기본 10분에 60회까지 허용합니다. 한도 초과 시 429와 `Retry-After`를 반환합니다. IPv6는 /64, IPv4는 개별 주소로 집계합니다. 프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰게 설정합니다. `X-Forwarded-For`는 IP 판별에 사용하지 않습니다.
+
+`PUBLIC_UPLOAD_ENABLED=false`를 설정한 뒤 앱 컨테이너를 다시 생성해 기동하면 관리자도 두 사진 주소를 이용할 수 없고 작성·수정 화면에서 첨부 칸이 사라집니다. 기존 사진은 볼 수 있습니다. 6시간마다 24시간이 지난 미사용 사진을 정리하며 이 작업은 업로드를 꺼도 계속됩니다. 원격 업로드 동기화가 활성화된 인스턴스는 정리 작업을 건너뜁니다.
 
 ## 운영 배포 추가 최적화
 

@@ -1,0 +1,12 @@
+{{#showPhotoUpload}}
+<div class="space-y-2" data-article-photo-upload data-endpoint="/api/cosmo/{{category}}/files">
+    <p class="form-label block font-label-md text-label-md text-on-surface-variant font-medium" id="articlePhotoLabel">사진 첨부 (선택)</p>
+    <p id="articlePhotoHelp" class="text-sm text-on-surface-variant">JPG·PNG 등 사진만 올릴 수 있습니다. 사진의 위치 정보는 지워집니다.</p>
+    <div class="file-chooser-row relative">
+        <input type="file" id="fileInput" multiple accept="image/*" aria-labelledby="articlePhotoLabel articlePhotoChoose" aria-describedby="articlePhotoHelp">
+        <label for="fileInput" class="file-chooser-btn" id="articlePhotoChoose">사진 선택</label>
+    </div>
+    <p data-photo-status class="article-photo-status text-sm text-error" role="status" hidden></p>
+    <div id="previewArea" class="flex flex-wrap gap-3 p-3 bg-surface-container-lowest/40 border border-outline-variant/30 rounded-xl" aria-label="사진 미리보기" role="group" hidden></div>
+</div>
+{{/showPhotoUpload}}
