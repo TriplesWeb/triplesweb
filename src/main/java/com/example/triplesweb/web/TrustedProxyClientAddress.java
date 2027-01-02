@@ -37,7 +37,7 @@ public final class TrustedProxyClientAddress {
         return remoteAddress;
     }
 
-    private static InetAddress parseIp(String value) {
+    static InetAddress parseIp(String value) {
         if (value == null) return null;
         int lastColon = value.lastIndexOf(':');
         if (lastColon >= 0 && !value.matches("[0-9a-fA-F:.]+")) return null;

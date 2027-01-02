@@ -118,18 +118,11 @@ sequenceDiagram
   actor U as User
   participant C as ArticleController
   participant AS as ArticleService
-  participant AFS as ArticleFileService
-  participant FS as FileStorage
   participant DB as MariaDB
   U->>C: POST /article/{category}/new
   C->>C: 세션·notice면 ADMIN
   C->>AS: create(article)
   AS->>DB: Article
-  opt 파일
-    C->>AFS: upload / attach
-    AFS->>FS: ./uploads
-    AFS->>DB: ArticleFile
-  end
   C-->>U: redirect 상세
 ```
 
@@ -140,7 +133,6 @@ flowchart TB
   subgraph entry [진입점]
     AC[ArticleController]
     CAC[CommentApiController]
-    AUC[ArticleUploadController]
     PAC[PopularArticleController]
     SC[SearchController]
     MyP[MyPostController]
@@ -153,10 +145,9 @@ flowchart TB
     FS[FileStorageService]
   end
   AC --> AS
-  AC --> AFS
+  AS --> AFS
   AC --> CS
   CAC --> CS
-  AUC --> FS
   PAC -.->|Must: 통일 권장| AS
   SC --> AR[(ArticleRepository)]
   MyP --> AR
@@ -172,8 +163,8 @@ flowchart TB
 | 종류 | 이름 |
 |------|------|
 | Entity | `Article`, `ArticleFile`, `Comment` |
-| Service | `ArticleService`(+Impl), `ArticleFileService`(+Impl), `CommentService`, `DateTimeFormatService` |
-| Controller | `ArticleController`, `CommentApiController`, `ArticleUploadController`, `PopularArticleController`, `SearchController`, `MyPostController`, `MyCommentController` |
+| Service | `ArticleService`(+Impl), `ArticleFileService`, `CommentService`, `DateTimeFormatService` |
+| Controller | `ArticleController`, `CommentApiController`, `PopularArticleController`, `SearchController`, `MyPostController`, `MyCommentController` |
 | 뷰 | `templates/article/*`, `templates/comment/*` |
 
 ### 레이어 메모

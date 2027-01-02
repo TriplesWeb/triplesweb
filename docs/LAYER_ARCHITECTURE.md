@@ -94,7 +94,6 @@ MVC의 M은 “모델/데이터”이지 “반드시 `*Service` 클래스”가
 | `MyPostController` | Repo 직접 | **Optional** | 유지 가능 |
 | `MyCommentController` | Repo 직접 | **Optional** | 유지 가능 |
 | `TriplesController` | Repo 직접 (순수 읽기) | **Optional** | **유지해도 됨** |
-| `ArticleUploadController` | FileStorage만 | **OK** | 인프라. 게시글 첨부와 맞출 거면 ArticleFileService |
 | `MediaResolveController` | Infra 직접 | **Optional** | 얇은 래핑 Service는 선택 |
 | `ObjektController` | 스텁 | **N/A** | 구현 시 복잡도 보고 결정 |
 

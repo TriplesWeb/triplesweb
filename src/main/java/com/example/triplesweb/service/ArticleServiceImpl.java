@@ -1,26 +1,29 @@
 package com.example.triplesweb.service;
 
 import com.example.triplesweb.entity.Article;
+import com.example.triplesweb.entity.ArticleFile;
+import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.repository.ArticleRepository;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.multipart.MultipartFile;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * {@link ArticleService} 구현체. 게시글 CRUD와 카테고리별 최신 조회를 수행한다.
  */
 @Service
-@RequiredArgsConstructor
-@Transactional
+@Slf4j
 public class ArticleServiceImpl implements ArticleService {
 
     private static final long SEARCH_CACHE_TTL_MS = 60_000L;
@@ -28,9 +31,24 @@ public class ArticleServiceImpl implements ArticleService {
 
     private final ArticleRepository articleRepository;
     private final ArticleFileService articleFileService;
+    private final PlatformTransactionManager transactionManager;
     private final ConcurrentHashMap<String, CachedSearch> searchCache = new ConcurrentHashMap<>();
 
+    @Autowired
+    public ArticleServiceImpl(ArticleRepository articleRepository,
+                              ArticleFileService articleFileService,
+                              PlatformTransactionManager transactionManager) {
+        this.articleRepository = articleRepository;
+        this.articleFileService = articleFileService;
+        this.transactionManager = transactionManager;
+    }
+
+    ArticleServiceImpl(ArticleRepository articleRepository, ArticleFileService articleFileService) {
+        this(articleRepository, articleFileService, null);
+    }
+
     private record CachedSearch(List<Article> items, long expiresAt) {}
+    private record DeletedArticle(Article article, List<String> paths) {}
 
     private void invalidateSearchCache() {
         searchCache.clear();
@@ -44,6 +62,7 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     @Override
+    @Transactional
     public Article create(Article article) {
         Long maxDisplayId = articleRepository.findMaxDisplayIdByCategory(article.getCategory());
         long nextDisplayId = (maxDisplayId == null) ? 1L : maxDisplayId + 1;
@@ -54,6 +73,7 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     @Override
+    @Transactional
     public Article update(Article article) {
         if (article == null || article.getId() == null) {
             throw new IllegalArgumentException("수정할 게시글이 없습니다.");
@@ -64,24 +84,12 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     @Override
-    public Article updateWithFiles(Long id, String title, String content,
-                                   List<MultipartFile> multipartFiles,
-                                   List<String> uploadedFiles,
-                                   List<Long> deletedFileIds) throws IOException {
-        Article article = articleRepository.findByIdWithFiles(id)
+    @Transactional
+    public Article update(Long id, String title, String content) {
+        Article article = articleRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("수정할 게시글이 없습니다."));
         article.setTitle(title);
         article.setContent(content);
-        articleFileService.unlinkFiles(article, deletedFileIds);
-        if (multipartFiles != null) {
-            for (MultipartFile mf : multipartFiles) {
-                if (mf != null && !mf.isEmpty()) {
-                    articleFileService.uploadFile(mf, article);
-                }
-            }
-        }
-        articleFileService.attachUploadedFiles(uploadedFiles, article);
-        articleFileService.extractAndSaveFilesFromContent(article);
         Article saved = articleRepository.save(article);
         invalidateSearchCache();
         return saved;
@@ -156,12 +164,50 @@ public class ArticleServiceImpl implements ArticleService {
 
     @Override
     public Article delete(Long id) {
+        if (TransactionSynchronizationManager.isActualTransactionActive() || transactionManager == null) {
+            DeletedArticle deleted = deleteInCurrentTransaction(id, true);
+            return deleted == null ? null : deleted.article();
+        }
+        // DB 커밋과 커넥션 반환이 끝난 뒤 파일 참조 확인·삭제를 수행해 커넥션 풀 대기를 피한다.
+        DeletedArticle deleted = new TransactionTemplate(transactionManager)
+                .execute(status -> deleteInCurrentTransaction(id, false));
+        if (deleted == null) return null;
+        if (!deleted.paths().isEmpty()) {
+            deleteUnreferencedSafely(id, deleted.paths());
+        }
+        return deleted.article();
+    }
+
+    private DeletedArticle deleteInCurrentTransaction(Long id, boolean deferOnActiveSync) {
         return articleRepository.findById(id)
                 .map(a -> {
+                    var paths = a.getFiles().stream().map(ArticleFile::getFile)
+                            .filter(Objects::nonNull).map(SavedMeta::getUrl)
+                            .filter(ArticleFileService::isLegacyAttachmentPath).distinct().toList();
                     articleRepository.delete(a);
+                    if (deferOnActiveSync && !paths.isEmpty()) {
+                        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                                @Override
+                                public void afterCommit() {
+                                    deleteUnreferencedSafely(id, paths);
+                                }
+                            });
+                        } else {
+                            deleteUnreferencedSafely(id, paths);
+                        }
+                    }
                     invalidateSearchCache();
-                    return a;
+                    return new DeletedArticle(a, paths);
                 })
                 .orElse(null);
+    }
+
+    private void deleteUnreferencedSafely(Long id, List<String> paths) {
+        try {
+            articleFileService.deleteUnreferenced(paths);
+        } catch (RuntimeException ex) {
+            log.warn("게시글 {}의 첨부 파일을 확인하지 못했습니다.", id, ex);
+        }
     }
 }

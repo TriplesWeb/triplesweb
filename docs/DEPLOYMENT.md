@@ -61,11 +61,9 @@ CI 설정만 수정된 PR을 머지하면 `main` push의 즉시 운영 배포는
 
 ## 공개 업로드 제한
 
-비관리자의 모든 멀티파트 요청은 본문을 읽기 전에 제한합니다. 요청 크기 기본값은 `upload.public.max-request-size=110MB`입니다. IP별로 `upload.public.rate-window=10m` 동안 60회(`upload.public.requests-per-window`), 합계 1GB(`upload.public.max-bytes-per-window`)를 허용합니다. 한도 내에서 처리에 넘긴 요청의 전체 크기를 합산합니다. IP 추적 한도 기본값은 `upload.public.max-tracked-clients=4096`이며, 한도에 차면 기존 창이 만료될 때까지 새 IP에 429를 반환합니다.
+비관리자의 멀티파트 요청은 모든 경로에서 본문을 읽기 전에 403으로 거절합니다. 교환·거래 글의 작성·수정·삭제는 로그인 없이 이용할 수 있습니다. 글쓰기 POST는 IP별로 기본 10분 고정 창(`article.write.rate-window`)에 60회(`article.write.requests-per-window`)까지 허용합니다. 한도 초과 시 429와 `Retry-After`를 반환합니다. IPv6는 /64 단위로 집계하며 IPv4는 주소별로 집계합니다. 추적 한도(`article.write.max-tracked-clients`) 기본값은 4,096개이며, 가득 차면 가장 오래된 창을 제거합니다.
 
-프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰게 설정합니다. 업로드 제한은 `X-Forwarded-For`를 IP 판별에 사용하지 않습니다.
-
-교환·거래 게시판과 첨부 API는 로그인 없이 이용할 수 있습니다. 허용 형식은 JPG, JPEG, JFIF, PNG, GIF, WebP, BMP, HEIC, HEIF, AVIF, MP4, MOV, M4V, AVI, MKV, WebM입니다. 첨부 파일당 기본 한도는 `upload.public.max-image-size=20MB`와 `upload.public.max-video-size=100MB`입니다.
+프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰도록 설정합니다. 글쓰기 제한은 `X-Forwarded-For`를 IP 판별에서 제외합니다.
 
 ## 운영 배포 추가 최적화
 

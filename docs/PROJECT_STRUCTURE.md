@@ -108,7 +108,6 @@ com.example.triplesweb/
 │   ├── MyPostController.java
 │   ├── MyCommentController.java
 │   ├── ArticleController.java         # 게시판 CRUD
-│   ├── ArticleUploadController.java   # 게시글 파일 업로드 API
 │   ├── PopularArticleController.java
 │   ├── CommentApiController.java      # 댓글 REST
 │   ├── SearchController.java
@@ -122,7 +121,7 @@ com.example.triplesweb/
 │
 ├── service/
 │   ├── ArticleService.java / ArticleServiceImpl.java
-│   ├── ArticleFileService.java / ArticleFileServiceImpl.java
+│   ├── ArticleFileService.java
 │   ├── CommentService.java
 │   ├── FileStorageService.java / FileStorageServiceImpl.java
 │   ├── ArchiveService.java
@@ -155,7 +154,7 @@ com.example.triplesweb/
 ├── view/         CsrfModelAdvice, GlobalModelAdvice
 ├── infra/        YoutubeDataApiClient, YoutubeOembedClient
 ├── media/        MediaTab, FileStorageException
-└── util/         YoutubeIdExtractor, ShopCategory, TrackInfo, HtmlMediaParser, ISODuration
+└── util/         YoutubeIdExtractor, ShopCategory, TrackInfo, ISODuration
 ```
 
 ### 3.3 모듈별 Controller → Service → Repository → Entity
@@ -182,9 +181,8 @@ flowchart TB
 
 | 모듈          | Controller                 | Service                                                                                         | Repository                                                            | Entity / 저장소                            | 패턴                          |
 | ----------- | -------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------- | --------------------------- |
-| 게시판         | `ArticleController`        | `ArticleService`(+Impl), `ArticleFileService`(+Impl), `CommentService`, `DateTimeFormatService` | `ArticleRepository`, `ArticleFileRepository` | `Article`, `ArticleFile` | **정상**                      |
+| 게시판         | `ArticleController`        | `ArticleService`(+Impl), `ArticleFileService`, `CommentService`, `DateTimeFormatService` | `ArticleRepository`, `ArticleFileRepository` | `Article`, `ArticleFile` | **정상**                      |
 | 댓글 API      | `CommentApiController`     | `CommentService`                                                                                | `CommentRepository`, `ArticleRepository`                              | `Comment`, `Article`                    | **정상**                      |
-| 파일 업로드 API  | `ArticleUploadController`  | `FileStorageService`                                                                            | —                                                                     | `./uploads`                             | Service만 (DB 없음)            |
 | 아카이브        | `ArchiveController`        | `ArchiveService` (+ `FileStorageService`)                                                       | `ArchiveRepository`                                                   | `Archive` (+ embed `SavedMeta`)         | **정상**                      |
 | 공식 미디어      | `MediaArchiveController`   | `MediaService`                                                                                  | —                                                                     | `videos.json`                           | Service → JSON              |
 | 미디어 resolve | `MediaResolveController`   | —                                                                                               | —                                                                     | YouTube (`infra`)                       | **[직접]** Controller → Infra |
@@ -206,7 +204,7 @@ flowchart TB
 ```mermaid
 flowchart LR
   AC[ArticleController] --> AS[ArticleServiceImpl]
-  AC --> AFS[ArticleFileServiceImpl]
+  AS --> AFS[ArticleFileService]
   AC --> CS[CommentService]
   AS --> AR[ArticleRepository]
   AFS --> AFR[ArticleFileRepository]
@@ -319,7 +317,6 @@ flowchart LR
 | `/info/goods/**`                     | `ShopController`           | 샵                    |
 | `/search`                      | `SearchController`         | 검색                   |
 | `/api/articles/.../comments`   | `CommentApiController`     | 댓글 REST              |
-| `/api/cosmo/{trade\|sell}/files`  | `ArticleUploadController`  | 게시글 파일 업로드           |
 | `/api/media/official/resolve`           | `MediaResolveController`   | YouTube 메타 해석        |
 
 
@@ -378,7 +375,6 @@ templates/
 브라우저 POST /article/{category}/new
   → ArticleController (세션 userId, notice면 ADMIN 체크)
   → ArticleServiceImpl 저장
-  → (선택) ArticleFileService / FileStorageService → ./uploads
   → redirect /article/{category}/{id}
 ```
 
@@ -411,7 +407,7 @@ Spring Boot start
 | Service                       | 주요 Repository / 외부                            |
 | ----------------------------- | --------------------------------------------- |
 | `ArticleService` / `Impl`     | `ArticleRepository`  |
-| `ArticleFileService` / `Impl` | `ArticleFileRepository`, `FileStorageService` |
+| `ArticleFileService` | `ArticleFileRepository`, `FileStorageService` |
 | `CommentService`              | `CommentRepository`, `ArticleRepository`      |
 | `FileStorageService` / `Impl` | 로컬 디스크 (`uploads/`)                           |
 | `ArchiveService`              | `ArchiveRepository`, `FileStorageService`     |
@@ -642,19 +638,12 @@ sequenceDiagram
   actor User
   participant Ctrl as ArticleController
   participant Svc as ArticleService
-  participant File as ArticleFileService
-  participant FS as FileStorageService
   participant DB as MariaDB
 
   User->>Ctrl: POST /article/{category}/new
   Ctrl->>Ctrl: 세션 userId / notice면 ADMIN 체크
   Ctrl->>Svc: save(article)
   Svc->>DB: INSERT Article
-  opt 첨부파일
-    Ctrl->>File: 파일 연결
-    File->>FS: 저장 → ./uploads
-    File->>DB: INSERT ArticleFile
-  end
   Ctrl-->>User: 302 → /article/{category}/{id}
 ```
 

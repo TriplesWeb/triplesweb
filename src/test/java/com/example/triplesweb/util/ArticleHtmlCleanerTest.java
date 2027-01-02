@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -141,7 +140,6 @@ class ArticleHtmlCleanerTest {
                 .containsExactlyInAnyOrder("src", "type");
         assertEquals("video/mp4", body.selectFirst("source").attr("type"));
         assertFalse(body.select("source").get(1).hasAttr("type"));
-        assertEquals(Set.of("/uploads/picture.jpg", "/uploads/clip.mp4"), HtmlMediaParser.extractUploadUrls(cleaned));
         assertEquals(cleaned, ArticleHtmlCleaner.clean(cleaned));
         assertEquals("1 < 2 & 3\n", ArticleHtmlCleaner.fingerprint("1 < 2 & 3"));
     }
@@ -191,8 +189,6 @@ class ArticleHtmlCleanerTest {
                 body.select("img").get(1).attr("src"));
         assertEquals("https://cdn.example.test/video%201%7Ca.mp4?k=%5B2%5D",
                 body.selectFirst("video > source").attr("src"));
-        assertEquals(Set.of("/uploads/images/photo%20%5B1%5D.jpg?v=a%7Cb"),
-                HtmlMediaParser.extractUploadUrls(cleaned));
         assertEquals(cleaned, ArticleHtmlCleaner.clean(cleaned));
     }
 

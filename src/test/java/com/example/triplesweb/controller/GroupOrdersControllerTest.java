@@ -11,14 +11,12 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import java.time.LocalDateTime;
@@ -27,8 +25,8 @@ import java.util.Map;
 import java.util.stream.LongStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
@@ -37,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = ArticleController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import({MustacheConfig.class, ArticleUploadPolicy.class})
+@Import(MustacheConfig.class)
 class GroupOrdersControllerTest {
     private static final String ARTICLE_HTML = """
             <p class="temporary"><strong>보존할 본문</strong>
@@ -47,7 +45,6 @@ class GroupOrdersControllerTest {
 
     @Autowired MockMvc mvc;
     @MockitoBean ArticleService articles;
-    @MockitoBean ArticleFileServiceImpl files;
     @MockitoBean DateTimeFormatService dates;
     @MockitoBean ArticleObjektService links;
     @MockitoBean ObjektService objekts;
@@ -106,10 +103,10 @@ class GroupOrdersControllerTest {
         stored.setContent(ARTICLE_HTML);
         when(articles.showWithFiles(5L)).thenReturn(stored);
         when(articles.create(any())).thenReturn(stored);
-        when(articles.updateWithFiles(eq(5L), anyString(), anyString(), any(), any(), any())).thenReturn(stored);
+        when(articles.update(eq(5L), anyString(), anyString())).thenReturn(stored);
         String path = "/cosmo/" + category;
 
-        mvc.perform(multipart(path + "/new")
+        mvc.perform(post(path + "/new")
                         .param("title", "새 글").param("content", ARTICLE_HTML)
                         .param("selectedObjektIds", "have-uuid")
                         .param("selectedHaveObjektIds", "have-uuid").param("selectedWantObjektIds", "want-uuid"))
@@ -118,20 +115,20 @@ class GroupOrdersControllerTest {
         verify(articles).create(draft.capture());
         assertSanitizedArticle(Jsoup.parseBodyFragment(draft.getValue().getContent()).body());
 
-        mvc.perform(multipart(path + "/5/edit")
+        mvc.perform(post(path + "/5/edit")
                         .param("title", "수정한 글").param("content", ARTICLE_HTML)
                         .param("selectedObjektIds", "have-uuid")
                         .param("selectedHaveObjektIds", "have-uuid").param("selectedWantObjektIds", "want-uuid"))
                 .andExpect(redirectedUrl(path));
         var savedHtml = ArgumentCaptor.forClass(String.class);
-        verify(articles).updateWithFiles(eq(5L), eq("수정한 글"), savedHtml.capture(), any(), any(), any());
+        verify(articles).update(eq(5L), eq("수정한 글"), savedHtml.capture());
         assertSanitizedArticle(Jsoup.parseBodyFragment(savedHtml.getValue()).body());
 
-        var rejected = mvc.perform(multipart(path + "/5/edit")
+        var rejected = mvc.perform(post(path + "/5/edit")
                         .param("title", "거절된 수정").param("content", ARTICLE_HTML))
                 .andExpect(status().isOk()).andExpect(view().name("article/article_edit")).andReturn();
         assertSanitizedArticle(Jsoup.parse(rejected.getResponse().getContentAsString()).selectFirst("#content"));
-        verify(articles, times(1)).updateWithFiles(anyLong(), anyString(), anyString(), any(), any(), any());
+        verify(articles, times(1)).update(anyLong(), anyString(), anyString());
         assertThat(stored.getContent()).isEqualTo(ARTICLE_HTML);
     }
 
@@ -144,61 +141,17 @@ class GroupOrdersControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({
-            "trade,new,extra.svg,1,415,지원하지 않는 파일 형식",
-            "sell,new,extra.mp4,104857601,413,영상 파일의 크기 한도",
-            "trade,5/edit,extra.html,1,415,지원하지 않는 파일 형식",
-            "sell,5/edit,extra.jpg,20971521,413,이미지 파일의 크기 한도"
-    })
-    void invalidFormUploadsKeepInputAndSaveNothing(
-            String category, String action, String filename, long size, int statusCode, String message) throws Exception {
-        boolean editing = action.endsWith("/edit");
-        var original = article(category);
-        if (editing) {
-            original.setFiles(List.of(ArticleFile.builder()
-                    .id(10L)
-                    .article(original)
-                    .file(SavedMeta.builder().originalName("existing.jpg").savedName("images/existing.jpg")
-                            .mediaType(MediaType.IMAGE).size(12L).build())
-                    .build()));
-            when(articles.showWithFiles(5L)).thenReturn(original);
-        }
-        var bad = new MockMultipartFile("uploadFiles", filename, null, new byte[]{1}) {
-            @Override public long getSize() { return size; }
-        };
-        var result = mvc.perform(multipart("/cosmo/" + category + "/" + action)
-                        .file(new MockMultipartFile("uploadFiles", "valid.JPG", null, new byte[]{1}))
-                        .file(bad).param("title", "입력한 제목").param("content", "<p>입력한 내용</p>"))
-                .andExpect(status().is(statusCode))
-                .andExpect(view().name(editing ? "article/article_edit" : "article/article_new"))
-                .andExpect(content().string(containsString(message)))
-                .andExpect(model().attribute(editing ? "article" : "articleForm", hasProperty("title", is("입력한 제목"))));
-        if (editing) {
-            result.andExpect(content().string(containsString("입력한 내용")))
-                    .andExpect(model().attribute("files", hasSize(1)));
-            verify(articles).showWithFiles(5L);
-        } else {
-            result.andExpect(content().string(not(containsString("입력한 내용"))));
-        }
-        verifyNoMoreInteractions(articles);
-        verifyNoInteractions(files);
-        assertThat(original.getTitle()).isEqualTo("글");
-        assertThat(original.getContent()).isEqualTo("<p>내용</p>");
-    }
-
-    @ParameterizedTest
     @ValueSource(strings = {"trade", "sell"})
     void rejectedCreateDoesNotEchoSubmittedHtml(String category) throws Exception {
         String payload = "<script>alert('xss')</script><img src=x onerror=alert(1)>";
-        var bad = new MockMultipartFile("uploadFiles", "bad.svg", null, new byte[]{1});
-        mvc.perform(multipart("/cosmo/" + category + "/new")
-                        .file(bad).param("title", "입력한 제목").param("content", payload))
-                .andExpect(status().isUnsupportedMediaType())
+        mvc.perform(post("/cosmo/" + category + "/new")
+                        .param("title", "입력한 제목").param("content", payload))
+                .andExpect(status().isOk())
                 .andExpect(view().name("article/article_new"))
                 .andExpect(model().attribute("articleForm", hasProperty("title", is("입력한 제목"))))
                 .andExpect(content().string(not(containsString("<script>alert('xss')</script>"))))
                 .andExpect(content().string(not(containsString("onerror=alert(1)"))));
-        verifyNoInteractions(articles, files);
+        verifyNoInteractions(articles);
     }
 
     @Test void marketTabsKeepTradeAndSellWithoutGroupOrders() throws Exception {
@@ -452,7 +405,7 @@ class GroupOrdersControllerTest {
         sell.setContent("<p>내용</p>");
         sell.setCategory("sell");
         when(articles.create(any())).thenReturn(sell);
-        mvc.perform(multipart("/cosmo/sell/new")
+        mvc.perform(post("/cosmo/sell/new")
                 .param("title", "구매")
                 .param("content", "<p>내용</p>")
                 .param("selectedObjektIds", "want-uuid")
@@ -460,7 +413,7 @@ class GroupOrdersControllerTest {
             .andExpect(redirectedUrl("/cosmo/sell"));
         verify(links).attachSelected(any(Article.class), eq(List.of()), eq(List.of("want-uuid")));
 
-        mvc.perform(multipart("/cosmo/sell/new")
+        mvc.perform(post("/cosmo/sell/new")
                 .param("title", "판매")
                 .param("content", "<p>내용</p>")
                 .param("selectedObjektIds", "have-uuid")
@@ -474,7 +427,7 @@ class GroupOrdersControllerTest {
             .andExpect(content().string(containsString("id=\"objektSellPreview\"")))
             .andExpect(content().string(containsString("구매 오브젝트")));
 
-        mvc.perform(multipart("/cosmo/sell/new")
+        mvc.perform(post("/cosmo/sell/new")
                 .param("title", "빈 거래")
                 .param("content", "<p>내용</p>")
                 .param("sellListingSide", "have"))
@@ -493,7 +446,7 @@ class GroupOrdersControllerTest {
         trade.setContent("<p>내용</p>");
         trade.setCategory("trade");
         when(articles.create(any())).thenReturn(trade);
-        mvc.perform(multipart("/cosmo/trade/new")
+        mvc.perform(post("/cosmo/trade/new")
                 .param("title", "교환")
                 .param("content", "<p>내용</p>")
                 .param("selectedHaveObjektIds", "have-uuid")
@@ -501,7 +454,7 @@ class GroupOrdersControllerTest {
             .andExpect(redirectedUrl("/cosmo/trade"));
         verify(links).attachSelected(any(Article.class), eq(List.of("have-uuid")), eq(List.of("want-uuid")));
 
-        mvc.perform(multipart("/cosmo/trade/new")
+        mvc.perform(post("/cosmo/trade/new")
                 .param("title", "교환")
                 .param("content", "<p>내용</p>")
                 .param("selectedHaveObjektIds", "have-uuid"))
@@ -510,7 +463,7 @@ class GroupOrdersControllerTest {
         verify(articles, times(1)).create(any());
 
         // 마켓은 제목·본문 없이 Have/Want만으로 등록 가능
-        mvc.perform(multipart("/cosmo/trade/new")
+        mvc.perform(post("/cosmo/trade/new")
                 .param("title", "")
                 .param("content", "")
                 .param("selectedHaveObjektIds", "have-uuid")
