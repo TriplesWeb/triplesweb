@@ -59,6 +59,12 @@ CI 설정만 수정된 PR을 머지하면 `main` push의 즉시 운영 배포는
 - 배포 시 전체 uploads `chown -R`/`chmod -R`, `rsync --delete`, 무조건적인 `docker image prune` 제거
 - Pi에서는 pull 재시도 및 배포 잠금을 사용하고 다운로드·시작 시간을 기록
 
+## 공개 업로드 제한
+
+비관리자의 멀티파트 요청은 모든 경로에서 본문을 읽기 전에 403으로 거절합니다. 교환·거래 글의 작성·수정·삭제는 로그인 없이 이용할 수 있습니다. 글쓰기 POST는 IP별로 기본 10분 고정 창(`article.write.rate-window`)에 60회(`article.write.requests-per-window`)까지 허용합니다. 한도 초과 시 429와 `Retry-After`를 반환합니다. IPv6는 /64 단위로 집계하며 IPv4는 주소별로 집계합니다. 추적 한도(`article.write.max-tracked-clients`) 기본값은 4,096개이며, 가득 차면 가장 오래된 창을 제거합니다.
+
+프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰도록 설정합니다. 글쓰기 제한은 `X-Forwarded-For`를 IP 판별에서 제외합니다.
+
 ## 운영 배포 추가 최적화
 
 - 사전점검에서 기존 개발 앱 중지(최초 1회), 운영 SHA/readiness 확인을 **한 번의 Pi SSH 접속**으로 검사

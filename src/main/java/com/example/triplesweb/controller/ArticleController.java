@@ -8,7 +8,6 @@ import com.example.triplesweb.entity.Article;
 import com.example.triplesweb.entity.ArticleObjekt;
 import com.example.triplesweb.entity.Artist;
 import com.example.triplesweb.service.ArtistSnapshotService;
-import com.example.triplesweb.service.ArticleFileServiceImpl;
 import com.example.triplesweb.service.ArticleService;
 import com.example.triplesweb.service.ArticleObjektService;
 import com.example.triplesweb.service.ObjektService;
@@ -21,16 +20,15 @@ import com.example.triplesweb.util.ObjektSeasonCodes;
 import com.example.triplesweb.util.MemberPortraitOptions;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Controller;
 import org.springframework.http.HttpStatus;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -46,7 +44,6 @@ import java.util.stream.Collectors;
 public class ArticleController {
 
     private final ArticleService articleService;
-    private final ArticleFileServiceImpl articleFileService;
     private final DateTimeFormatService dateTimeFormatService;
     private final ArticleObjektService articleObjektService;
     private final ObjektService objektService;
@@ -80,8 +77,8 @@ public class ArticleController {
     }
 
     @InitBinder("article")
-    public void disallowFilesBinding(WebDataBinder binder) {
-        binder.setDisallowedFields("files");
+    public void bindArticleEditFields(WebDataBinder binder) {
+        binder.setAllowedFields("title", "content");
     }
 
     /** 작성 폼 */
@@ -124,12 +121,10 @@ public class ArticleController {
                                 @Valid @ModelAttribute("articleForm") ArticleForm form,
                                 BindingResult bindingResult,
                                 Model model,
-                                @RequestParam(value = "uploadFiles", required = false) List<MultipartFile> files,
-                                @RequestParam(value = "uploadedFiles", required = false) List<String> uploadedFiles,
                                 @RequestParam(value = "selectedObjektIds", required = false) List<String> selectedObjektIds,
                                 @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
                                 @RequestParam(value = "selectedWantObjektIds", required = false) List<String> selectedWantObjektIds,
-                                @RequestParam(value = "sellListingSide", required = false) String sellListingSide) throws IOException {
+                                @RequestParam(value = "sellListingSide", required = false) String sellListingSide) {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
 
         String cleanedContent = ArticleHtmlCleaner.clean(form.getContent());
@@ -168,23 +163,12 @@ public class ArticleController {
             if (isObjektBoard(category)) {
                 articleObjektService.attachSelected(savedArticle, haveKeys, wantKeys);
             }
-            if (files != null) {
-                for (MultipartFile mf : files) {
-                    if (mf != null && !mf.isEmpty()) {
-                        articleFileService.uploadFile(mf, savedArticle);
-                    }
-                }
-            }
-            if (uploadedFiles != null && !uploadedFiles.isEmpty()) {
-                articleFileService.attachUploadedFiles(uploadedFiles, savedArticle);
-            }
-            articleFileService.extractAndSaveFilesFromContent(savedArticle);
             if (isObjektBoard(category)) return "redirect:" + boardPath(category);
             return "redirect:" + boardPath(category) + "/" + savedArticle.getId();
-        } catch (RuntimeException | IOException ex) {
+        } catch (RuntimeException ex) {
             model.addAttribute("category", category);
             model.addAttribute("categoryName", getCategoryName(category));
-            model.addAttribute("errorMessage", "글을 저장하지 못했습니다. 첨부 파일과 내용을 확인한 뒤 다시 시도해 주세요.");
+            model.addAttribute("errorMessage", "글을 저장하지 못했습니다. 내용을 확인한 뒤 다시 시도해 주세요.");
             model.addAttribute("articleForm", form);
             addCategoryFlags(model, category);
             addObjektOptions(model, category, haveKeys, wantKeys, sellListingSide);
@@ -457,7 +441,7 @@ public class ArticleController {
             if (marketBoard) {
                 String cleaned = ArticleHtmlCleaner.clean(
                         art.getContent() == null ? "" : art.getContent());
-                boolean hasDesc = ArticleHtmlCleaner.hasVisibleContent(cleaned);
+                boolean hasDesc = ArticleHtmlCleaner.hasVisibleCleanedContent(cleaned);
                 dto.setContent(hasDesc ? cleaned : "");
                 dto.setHasMarketDescription(hasDesc);
                 List<ArticleObjekt> links = linkedByArticle.getOrDefault(art.getId(), List.of());
@@ -518,10 +502,10 @@ public class ArticleController {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
         // 교환/거래는 피드에서 바로 보고, 글 상세 페이지는 쓰지 않는다.
         if (isObjektBoard(category)) return "redirect:" + boardPath(category);
-        Article article = articleService.showWithFiles(id);
+        Article stored = articleService.showWithFiles(id);
+        if (stored == null) return "redirect:" + boardPath(category);
 
-        if (article == null) return "redirect:" + boardPath(category);
-
+        Article article = articleForDisplay(stored);
         model.addAttribute("article", article);
         List<ArticleObjekt> linkedObjekts = articleObjektService.findForArticle(id);
         List<Artist> artists = artistSnapshot.findAll();
@@ -554,7 +538,8 @@ public class ArticleController {
         String title = article.getTitle() == null ? "" : article.getTitle().trim();
         String defaultMarketTitle = isTradeBoard(category) ? "교환" : (isSellBoard(category) ? "거래" : "");
         model.addAttribute("showMarketTitle", marketBoard && !title.isEmpty() && !title.equals(defaultMarketTitle));
-        model.addAttribute("hasMarketDescription", marketBoard && ArticleHtmlCleaner.hasVisibleContent(article.getContent()));
+        model.addAttribute("hasMarketDescription",
+                marketBoard && ArticleHtmlCleaner.hasVisibleCleanedContent(article.getContent()));
         model.addAttribute("categoryName", getCategoryName(category));
         model.addAttribute("isOwner", true); // 로그인 제거: 누구나 수정/삭제 가능
         model.addAttribute("isLoggedIn", true);
@@ -578,17 +563,11 @@ public class ArticleController {
         Article article = articleService.showWithFiles(id);
         if (article == null) return "redirect:" + boardPath(category);
 
-        model.addAttribute("article", article);
+        prepareEditModel(articleForDisplay(article), model, null);
         model.addAttribute("category", category);
         model.addAttribute("categoryName", getCategoryName(category));
         addCategoryFlags(model, category);
         addObjektOptionsForArticle(model, category, id);
-
-        List<ArticleFileDto> fileDtos = toFileDtos(article);
-
-        ArticleViewDto view = ArticleViewMapper.toView(article, fileDtos, dateTimeFormatService);
-        model.addAttribute("formattedDate", view.getFormattedDate());
-        model.addAttribute("files", fileDtos);
 
         return "article/article_edit";
     }
@@ -598,14 +577,11 @@ public class ArticleController {
     public String updateArticle(@PathVariable("category") String category,
                                 @PathVariable("id") Long id,
                                 @ModelAttribute("article") Article newarticle,
-                                @RequestParam(value = "uploadFiles", required = false) List<MultipartFile> files,
-                                @RequestParam(value = "uploadedFiles", required = false) List<String> uploadedFiles,
-                                @RequestParam(value = "deletedFiles", required = false) List<Long> deletedFiles,
                                 @RequestParam(value = "selectedObjektIds", required = false) List<String> selectedObjektIds,
                                 @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
                                 @RequestParam(value = "selectedWantObjektIds", required = false) List<String> selectedWantObjektIds,
                                 @RequestParam(value = "sellListingSide", required = false) String sellListingSide,
-                                Model model) throws IOException {
+                                Model model) {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
 
         Article article = articleService.showWithFiles(id);
@@ -616,12 +592,9 @@ public class ArticleController {
                 category, selectedObjektIds, selectedHaveObjektIds, selectedWantObjektIds, sellListingSide);
         List<String> haveKeys = sides.have();
         List<String> wantKeys = sides.want();
-        String validationError = validateArticleUpdate(article, newarticle, category, files, uploadedFiles, deletedFiles, haveKeys, wantKeys);
+        String validationError = validateArticleUpdate(article, newarticle, category, haveKeys, wantKeys);
         if (validationError != null) {
-            // 사용자가 입력한 값을 유지해 재표시
-            article.setTitle(newarticle.getTitle());
-            article.setContent(newarticle.getContent());
-            prepareEditModel(article, model, validationError);
+            prepareEditModel(editDraft(article, newarticle), model, validationError);
             model.addAttribute("category", category);
             model.addAttribute("categoryName", getCategoryName(category));
             addCategoryFlags(model, category);
@@ -635,25 +608,20 @@ public class ArticleController {
             if (title.isEmpty() && marketBoard) {
                 title = isTradeBoard(category) ? "교환" : "거래";
             }
-            Article saved = articleService.updateWithFiles(
+            Article saved = articleService.update(
                     id,
                     title,
                     newarticle.getContent() == null || newarticle.getContent().isBlank()
                             ? ""
-                            : newarticle.getContent(),
-                    files,
-                    uploadedFiles,
-                    deletedFiles);
+                            : newarticle.getContent());
 
             if (marketBoard) {
                 articleObjektService.replaceSelected(saved, haveKeys, wantKeys);
                 return "redirect:" + boardPath(category);
             }
             return "redirect:" + boardPath(category) + "/" + id;
-        } catch (RuntimeException | IOException ex) {
-            article.setTitle(newarticle.getTitle());
-            article.setContent(newarticle.getContent());
-            prepareEditModel(article, model, "글을 수정하지 못했습니다. 첨부 파일과 내용을 확인한 뒤 다시 시도해 주세요.");
+        } catch (RuntimeException ex) {
+            prepareEditModel(editDraft(article, newarticle), model, "글을 수정하지 못했습니다. 내용을 확인한 뒤 다시 시도해 주세요.");
             model.addAttribute("category", category);
             model.addAttribute("categoryName", getCategoryName(category));
             addCategoryFlags(model, category);
@@ -704,13 +672,26 @@ public class ArticleController {
         if (article == null) return "redirect:" + boardPath(category);
 
         try {
-            List<Long> fileIds = articleFileService.findFileIdsByArticleId(id);
-            fileIds.forEach(articleFileService::deleteFileById);
             articleService.delete(id);
             return "redirect:" + boardPath(category);
         } catch (RuntimeException ex) {
             return "redirect:" + boardPath(category) + "/" + id + "?notice=delete-failed";
         }
+    }
+
+    private Article articleForDisplay(Article stored) {
+        Article display = new Article();
+        BeanUtils.copyProperties(stored, display);
+        display.setContent(ArticleHtmlCleaner.clean(stored.getContent()));
+        return display;
+    }
+
+    private Article editDraft(Article existing, Article incoming) {
+        Article draft = new Article();
+        BeanUtils.copyProperties(existing, draft);
+        draft.setTitle(incoming.getTitle());
+        draft.setContent(incoming.getContent());
+        return draft;
     }
 
     private void prepareEditModel(Article article,
@@ -752,9 +733,6 @@ public class ArticleController {
     private String validateArticleUpdate(Article existing,
                                          Article incoming,
                                          String category,
-                                         List<MultipartFile> files,
-                                         List<String> uploadedFiles,
-                                         List<Long> deletedFiles,
                                          List<String> haveKeys,
                                          List<String> wantKeys) {
         String invalid = validateTitleAndContent(
@@ -766,20 +744,11 @@ public class ArticleController {
                 && existing.getTitle().trim().equals(incoming.getTitle().trim())
                 && ArticleHtmlCleaner.fingerprint(existing.getContent())
                 .equals(ArticleHtmlCleaner.fingerprint(incoming.getContent()));
-        if (!sameText || hasFileChanges(files, uploadedFiles, deletedFiles)) return null;
+        if (!sameText) return null;
         if (isObjektBoard(category) && !sameObjektSelection(existing.getId(), category, haveKeys, wantKeys)) {
             return null;
         }
         return "게시글을 수정해주세요.";
-    }
-
-    private static boolean hasFileChanges(List<MultipartFile> files,
-                                          List<String> uploadedFiles,
-                                          List<Long> deletedFiles) {
-        boolean uploaded = files != null && files.stream().anyMatch(file -> file != null && !file.isEmpty());
-        return uploaded
-                || (uploadedFiles != null && uploadedFiles.stream().anyMatch(name -> name != null && !name.isBlank()))
-                || (deletedFiles != null && !deletedFiles.isEmpty());
     }
 
     private boolean sameObjektSelection(Long articleId,

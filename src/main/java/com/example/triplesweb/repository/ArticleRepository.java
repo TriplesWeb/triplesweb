@@ -55,6 +55,8 @@ public interface ArticleRepository extends JpaRepository<Article,Long> {
     @Query("SELECT MAX(a.displayId) FROM Article a WHERE a.category = :category")
     Long findMaxDisplayIdByCategory(@Param("category") String category);
 
+    boolean existsByContentContainingIgnoreCase(String content);
+
     List<Article> findByCategoryOrderByDisplayIdDesc(String category);
 
 }

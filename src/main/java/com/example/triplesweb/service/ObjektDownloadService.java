@@ -1,11 +1,10 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.web.TrustedProxyClientAddress;
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
 import jakarta.servlet.ServletOutputStream;
-import jakarta.servlet.ServletRequest;
-import jakarta.servlet.ServletRequestWrapper;
 import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,9 +20,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -32,10 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -63,8 +57,7 @@ public class ObjektDownloadService {
     private final int requestLimit;
     private final long windowNanos;
     private final long timeoutMillis;
-    private final List<Cidr> trustedProxies;
-    private final String clientIpHeader;
+    private final TrustedProxyClientAddress clientAddresses;
     private final Map<String, Window> windows = new HashMap<>();
 
     @Autowired
@@ -90,9 +83,7 @@ public class ObjektDownloadService {
         this.requestLimit = requestLimit;
         this.windowNanos = window.toNanos();
         this.timeoutMillis = timeout.toMillis();
-        this.trustedProxies = trustedProxyCidrs.isBlank() ? List.of()
-                : Arrays.stream(trustedProxyCidrs.split(",", -1)).map(Cidr::parse).toList();
-        this.clientIpHeader = clientIpHeader;
+        this.clientAddresses = new TrustedProxyClientAddress(trustedProxyCidrs, clientIpHeader);
     }
 
     public void write(String source, String name, String face, HttpServletRequest request, HttpServletResponse response) {
@@ -113,59 +104,7 @@ public class ObjektDownloadService {
     }
 
     String clientAddress(HttpServletRequest request) {
-        // Check the connection peer and headers before ForwardedHeaderFilter can rewrite them.
-        ServletRequest peer = request;
-        while (peer instanceof ServletRequestWrapper wrapper) peer = wrapper.getRequest();
-        String remoteAddress = peer.getRemoteAddr();
-        InetAddress remoteIp = parseIp(remoteAddress);
-        if (remoteIp != null && trustedProxies.stream().anyMatch(cidr -> cidr.contains(remoteIp))
-                && peer instanceof HttpServletRequest original) {
-            var values = Collections.list(original.getHeaders(clientIpHeader));
-            if (values.size() == 1) {
-                InetAddress clientIp = parseIp(values.get(0));
-                if (clientIp != null) return clientIp.getHostAddress();
-            }
-        }
-        return remoteAddress;
-    }
-
-    private static InetAddress parseIp(String value) {
-        if (value == null) return null;
-        int lastColon = value.lastIndexOf(':');
-        if (lastColon >= 0 && !value.matches("[0-9a-fA-F:.]+")) return null;
-        if (lastColon < 0 || value.indexOf('.') >= 0) {
-            String ipv4 = value.substring(lastColon + 1);
-            if (!ipv4.matches("(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}")) return null;
-        }
-        try {
-            // The syntax check above limits getByName to numeric literals.
-            return InetAddress.getByName(value);
-        } catch (UnknownHostException invalidAddress) {
-            return null;
-        }
-    }
-
-    private record Cidr(byte[] address, int prefix) {
-        static Cidr parse(String value) {
-            String[] parts = value.strip().split("/", -1);
-            InetAddress ip = parseIp(parts[0]);
-            if (parts.length == 2 && ip != null && parts[1].matches("[0-9]{1,3}")) {
-                byte[] address = ip.getAddress();
-                int prefix = Integer.parseInt(parts[1]);
-                if (prefix <= address.length * Byte.SIZE) return new Cidr(address, prefix);
-            }
-            throw new IllegalArgumentException("Invalid objekt.download.trusted-proxy-cidrs entry: " + value);
-        }
-
-        boolean contains(InetAddress ip) {
-            byte[] candidate = ip.getAddress();
-            if (candidate.length != address.length) return false;
-            int bytes = prefix / Byte.SIZE;
-            if (!Arrays.equals(address, 0, bytes, candidate, 0, bytes)) return false;
-            int bits = prefix % Byte.SIZE;
-            int shift = Byte.SIZE - bits;
-            return bits == 0 || (address[bytes] >> shift) == (candidate[bytes] >> shift);
-        }
+        return clientAddresses.clientAddress(request);
     }
 
     synchronized void checkRate(String address, long now) {

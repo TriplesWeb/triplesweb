@@ -2,19 +2,32 @@ package com.example.triplesweb.controller;
 
 import com.example.triplesweb.config.MustacheConfig;
 import com.example.triplesweb.entity.Article;
+import com.example.triplesweb.entity.ArticleFile;
 import com.example.triplesweb.entity.ArticleObjekt;
+import com.example.triplesweb.entity.MediaType;
+import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.service.*;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.LongStream;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.hasProperty;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -24,9 +37,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Import(MustacheConfig.class)
 class GroupOrdersControllerTest {
+    private static final String ARTICLE_HTML = """
+            <p class="temporary"><strong>보존할 본문</strong>
+            <a href="javascript&colon;void(0)">링크 문구</a>
+            <img src="/uploads/sample.jpg" onerror="void(0)"></p><script>void(0)</script>
+            """;
+
     @Autowired MockMvc mvc;
     @MockitoBean ArticleService articles;
-    @MockitoBean ArticleFileServiceImpl files;
     @MockitoBean DateTimeFormatService dates;
     @MockitoBean ArticleObjektService links;
     @MockitoBean ObjektService objekts;
@@ -35,6 +53,105 @@ class GroupOrdersControllerTest {
     private Article article(String category) {
         Article a=new Article(); a.setId(5L); a.setTitle("글"); a.setContent("<p>내용</p>"); a.setCategory(category);
         return a;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trade", "sell"})
+    void storedArticleRendersSanitizedWithoutMutatingEntity(String category) throws Exception {
+        Article stored = article(category);
+        LocalDateTime createdAt = LocalDateTime.of(2026, 12, 20, 12, 30);
+        stored.setFormattedCreatedAt(createdAt);
+        stored.setFiles(List.of(ArticleFile.builder()
+                .id(10L)
+                .article(stored)
+                .file(SavedMeta.builder().originalName("sample.jpg").savedName("images/sample.jpg")
+                        .mediaType(MediaType.IMAGE).size(12L).build())
+                .build()));
+        stored.setContent(ARTICLE_HTML);
+        when(dates.formatKst(createdAt)).thenReturn("2026-12-20 12:30");
+        String path = "/cosmo/" + category;
+        if (category.equals("trade")) {
+            when(articles.findRecentByCategory("trade", 10)).thenReturn(List.of(stored));
+        } else {
+            ArticleObjekt have = new ArticleObjekt();
+            have.setSide("HAVE");
+            when(links.groupByArticleId(List.of(5L))).thenReturn(Map.of(5L, List.of(have)));
+            when(articles.findCategoryBatchBefore("sell", "writer", "", Long.MAX_VALUE, 100))
+                    .thenReturn(List.of(stored));
+        }
+        when(articles.showWithFiles(5L)).thenReturn(stored);
+
+        var list = mvc.perform(get(path)).andExpect(status().isOk()).andReturn();
+        assertSanitizedArticle(Jsoup.parse(list.getResponse().getContentAsString()).selectFirst(".market-feed-desc"));
+
+        var edit = mvc.perform(get(path + "/5/edit"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("files", hasSize(1)))
+                .andExpect(model().attribute("formattedDate", is("2026-12-20 12:30")))
+                .andReturn();
+        assertSanitizedArticle(Jsoup.parse(edit.getResponse().getContentAsString()).selectFirst("#content"));
+        assertThat(edit.getModelAndView().getModel().get("article")).isNotSameAs(stored);
+        assertThat(stored.getContent()).isEqualTo(ARTICLE_HTML);
+        assertThat(stored.getFiles()).hasSize(1);
+        mvc.perform(get(path + "/5")).andExpect(redirectedUrl(path));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trade", "sell"})
+    void savesOnlySanitizedArticleAndRendersSanitizedRejectedEdit(String category) throws Exception {
+        Article stored = article(category);
+        stored.setContent(ARTICLE_HTML);
+        when(articles.showWithFiles(5L)).thenReturn(stored);
+        when(articles.create(any())).thenReturn(stored);
+        when(articles.update(eq(5L), anyString(), anyString())).thenReturn(stored);
+        String path = "/cosmo/" + category;
+
+        mvc.perform(post(path + "/new")
+                        .param("title", "새 글").param("content", ARTICLE_HTML)
+                        .param("selectedObjektIds", "have-uuid")
+                        .param("selectedHaveObjektIds", "have-uuid").param("selectedWantObjektIds", "want-uuid"))
+                .andExpect(redirectedUrl(path));
+        var draft = ArgumentCaptor.forClass(Article.class);
+        verify(articles).create(draft.capture());
+        assertSanitizedArticle(Jsoup.parseBodyFragment(draft.getValue().getContent()).body());
+
+        mvc.perform(post(path + "/5/edit")
+                        .param("title", "수정한 글").param("content", ARTICLE_HTML)
+                        .param("selectedObjektIds", "have-uuid")
+                        .param("selectedHaveObjektIds", "have-uuid").param("selectedWantObjektIds", "want-uuid"))
+                .andExpect(redirectedUrl(path));
+        var savedHtml = ArgumentCaptor.forClass(String.class);
+        verify(articles).update(eq(5L), eq("수정한 글"), savedHtml.capture());
+        assertSanitizedArticle(Jsoup.parseBodyFragment(savedHtml.getValue()).body());
+
+        var rejected = mvc.perform(post(path + "/5/edit")
+                        .param("title", "거절된 수정").param("content", ARTICLE_HTML))
+                .andExpect(status().isOk()).andExpect(view().name("article/article_edit")).andReturn();
+        assertSanitizedArticle(Jsoup.parse(rejected.getResponse().getContentAsString()).selectFirst("#content"));
+        verify(articles, times(1)).update(anyLong(), anyString(), anyString());
+        assertThat(stored.getContent()).isEqualTo(ARTICLE_HTML);
+    }
+
+    private void assertSanitizedArticle(Element container) {
+        assertThat(container).isNotNull();
+        assertThat(container.select("p > strong").text()).isEqualTo("보존할 본문");
+        assertThat(container.select("p").text()).contains("링크 문구");
+        assertThat(container.select("p > img").attr("src")).isEqualTo("/uploads/sample.jpg");
+        assertThat(container.select("a, script, [onerror], p[class]")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trade", "sell"})
+    void rejectedCreateDoesNotEchoSubmittedHtml(String category) throws Exception {
+        String payload = "<script>alert('xss')</script><img src=x onerror=alert(1)>";
+        mvc.perform(post("/cosmo/" + category + "/new")
+                        .param("title", "입력한 제목").param("content", payload))
+                .andExpect(status().isOk())
+                .andExpect(view().name("article/article_new"))
+                .andExpect(model().attribute("articleForm", hasProperty("title", is("입력한 제목"))))
+                .andExpect(content().string(not(containsString("<script>alert('xss')</script>"))))
+                .andExpect(content().string(not(containsString("onerror=alert(1)"))));
+        verifyNoInteractions(articles);
     }
 
     @Test void marketTabsKeepTradeAndSellWithoutGroupOrders() throws Exception {
@@ -288,7 +405,7 @@ class GroupOrdersControllerTest {
         sell.setContent("<p>내용</p>");
         sell.setCategory("sell");
         when(articles.create(any())).thenReturn(sell);
-        mvc.perform(multipart("/cosmo/sell/new")
+        mvc.perform(post("/cosmo/sell/new")
                 .param("title", "구매")
                 .param("content", "<p>내용</p>")
                 .param("selectedObjektIds", "want-uuid")
@@ -296,7 +413,7 @@ class GroupOrdersControllerTest {
             .andExpect(redirectedUrl("/cosmo/sell"));
         verify(links).attachSelected(any(Article.class), eq(List.of()), eq(List.of("want-uuid")));
 
-        mvc.perform(multipart("/cosmo/sell/new")
+        mvc.perform(post("/cosmo/sell/new")
                 .param("title", "판매")
                 .param("content", "<p>내용</p>")
                 .param("selectedObjektIds", "have-uuid")
@@ -310,7 +427,7 @@ class GroupOrdersControllerTest {
             .andExpect(content().string(containsString("id=\"objektSellPreview\"")))
             .andExpect(content().string(containsString("구매 오브젝트")));
 
-        mvc.perform(multipart("/cosmo/sell/new")
+        mvc.perform(post("/cosmo/sell/new")
                 .param("title", "빈 거래")
                 .param("content", "<p>내용</p>")
                 .param("sellListingSide", "have"))
@@ -329,7 +446,7 @@ class GroupOrdersControllerTest {
         trade.setContent("<p>내용</p>");
         trade.setCategory("trade");
         when(articles.create(any())).thenReturn(trade);
-        mvc.perform(multipart("/cosmo/trade/new")
+        mvc.perform(post("/cosmo/trade/new")
                 .param("title", "교환")
                 .param("content", "<p>내용</p>")
                 .param("selectedHaveObjektIds", "have-uuid")
@@ -337,7 +454,7 @@ class GroupOrdersControllerTest {
             .andExpect(redirectedUrl("/cosmo/trade"));
         verify(links).attachSelected(any(Article.class), eq(List.of("have-uuid")), eq(List.of("want-uuid")));
 
-        mvc.perform(multipart("/cosmo/trade/new")
+        mvc.perform(post("/cosmo/trade/new")
                 .param("title", "교환")
                 .param("content", "<p>내용</p>")
                 .param("selectedHaveObjektIds", "have-uuid"))
@@ -346,7 +463,7 @@ class GroupOrdersControllerTest {
         verify(articles, times(1)).create(any());
 
         // 마켓은 제목·본문 없이 Have/Want만으로 등록 가능
-        mvc.perform(multipart("/cosmo/trade/new")
+        mvc.perform(post("/cosmo/trade/new")
                 .param("title", "")
                 .param("content", "")
                 .param("selectedHaveObjektIds", "have-uuid")

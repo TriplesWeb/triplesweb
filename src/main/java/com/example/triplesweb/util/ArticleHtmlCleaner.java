@@ -1,122 +1,297 @@
 package com.example.triplesweb.util;
 
-import org.springframework.util.StringUtils;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.safety.Cleaner;
+import org.jsoup.safety.Safelist;
+import org.jsoup.select.NodeFilter;
+import org.jsoup.select.NodeVisitor;
 
-import java.util.regex.Matcher;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.StringJoiner;
 import java.util.regex.Pattern;
 
-/**
- * 게시글 에디터 HTML을 상세 페이지에 안전한 형태로 정리한다.
- * 삭제 버튼·래퍼 등 편집 전용 마크업을 제거하고, 미디어 URL을 상대 경로로 정규화한다.
- */
+/** 게시글 에디터 HTML에서 표시할 수 있는 서식과 미디어만 남긴다. */
 public final class ArticleHtmlCleaner {
 
-    private static final Pattern REMOVE_BTN = Pattern.compile(
-            "(?is)<(?:span|button)[^>]*class\\s*=\\s*['\"][^'\"]*remove-btn[^'\"]*['\"][^>]*>.*?</(?:span|button)>");
-    private static final Pattern CONTENT_MEDIA_OPEN = Pattern.compile(
-            "(?is)<div[^>]*class\\s*=\\s*['\"][^'\"]*content-media[^'\"]*['\"][^>]*>");
-    private static final Pattern SRC_ATTR = Pattern.compile(
-            "(?i)(\\bsrc\\s*=\\s*)(['\"])([^'\"]+)\\2");
+    private static final Safelist ALLOWED_HTML = Safelist.none()
+            .addTags("p", "div", "br", "span", "b", "strong", "i", "em", "u", "s", "strike", "sub", "sup",
+                    "blockquote", "ul", "ol", "li", "pre", "code", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
+                    "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "a", "img", "video", "source")
+            .addAttributes("th", "colspan", "rowspan")
+            .addAttributes("td", "colspan", "rowspan")
+            .addAttributes("a", "href")
+            .addProtocols("a", "href", "http", "https")
+            .preserveRelativeLinks(true)
+            .addEnforcedAttribute("a", "target", "_blank")
+            .addEnforcedAttribute("a", "rel", "noopener noreferrer nofollow ugc")
+            .addAttributes("img", "src", "alt", "width", "height")
+            .addAttributes("video", "src", "width", "height")
+            .addEnforcedAttribute("video", "controls", "controls")
+            .addAttributes("source", "src", "type");
+
+    private static final String DISCARD_SUBTREE =
+            ".remove-btn, script, style, template, noscript, iframe, object, embed, applet, svg, math, noembed, noframes, xmp, title, head";
+    private static final Pattern DECIMAL = Pattern.compile("[0-9]+");
+    private static final Pattern RASTER_DATA = Pattern.compile(
+            "data:image/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+={0,2}", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VIDEO_TYPE = Pattern.compile("video/[a-z0-9!#$&^_.+-]+", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PERCENT_ESCAPE = Pattern.compile("%[0-9a-fA-F]{2}");
+    private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+
+    private record ParsedAddress(String value, URI uri) {}
 
     private ArticleHtmlCleaner() {}
 
     /** 텍스트와 미디어 주소만 남겨, 같은 글인지 비교할 때 편집기 마크업 차이를 무시한다. */
     public static String fingerprint(String html) {
         String cleaned = clean(html);
-        String text = cleaned.replaceAll("(?is)<[^>]*>", " ")
-                .replace("&nbsp;", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-        Matcher media = SRC_ATTR.matcher(cleaned);
-        StringBuilder sources = new StringBuilder();
-        while (media.find()) {
-            if (!sources.isEmpty()) sources.append('|');
-            sources.append(media.group(3));
-        }
-        return text + "\n" + sources;
+        if (cleaned.isEmpty()) return "\n";
+        return fingerprintBody(Jsoup.parseBodyFragment(cleaned).body());
     }
 
     public static boolean hasVisibleContent(String html) {
-        String finger = fingerprint(html);
-        int split = finger.indexOf('\n');
-        String text = split < 0 ? finger : finger.substring(0, split);
-        String sources = split < 0 ? "" : finger.substring(split + 1);
-        return !text.isBlank() || !sources.isBlank();
+        return !fingerprint(html).isBlank();
+    }
+
+    /** 이미 {@link #clean(String)}을 거친 HTML에 표시할 글자나 미디어가 있는지 확인한다. */
+    public static boolean hasVisibleCleanedContent(String cleanedHtml) {
+        if (cleanedHtml == null || cleanedHtml.isBlank()) return false;
+        return !fingerprintBody(Jsoup.parseBodyFragment(cleanedHtml).body()).isBlank();
+    }
+
+    private static String fingerprintBody(Element body) {
+        StringBuilder text = new StringBuilder();
+        StringJoiner sources = new StringJoiner("|");
+        body.traverse(new NodeVisitor() {
+            @Override
+            public void head(Node node, int depth) {
+                if (node instanceof TextNode words) {
+                    text.append(words.getWholeText());
+                } else if (node instanceof Element element) {
+                    text.append(' ');
+                    if (element.hasAttr("src")) sources.add(element.attr("src"));
+                }
+            }
+
+            @Override
+            public void tail(Node node, int depth) {
+                if (node instanceof Element) text.append(' ');
+            }
+        });
+        return text.toString().replace('\u00a0', ' ').replaceAll("\\s+", " ").trim() + "\n" + sources;
     }
 
     public static String clean(String html) {
-        if (!StringUtils.hasText(html)) return "";
+        if (html == null || html.isBlank()) return "";
 
-        String out = REMOVE_BTN.matcher(html).replaceAll("");
-        // content-media 래퍼만 벗겨 내고 안쪽 미디어/텍스트는 유지
-        out = unwrapSimpleDiv(out, CONTENT_MEDIA_OPEN);
-        out = normalizeUploadSrc(out);
-        return out.trim();
+        // 깨진 표처럼 파싱할 때 위치가 보정되는 마크업도 다시 정제했을 때 같은 결과를 돌려준다.
+        String current = html;
+        for (int pass = 0; pass < 4; pass++) {
+            String cleaned = cleanFragment(current);
+            if (cleaned.equals(current) || cleaned.isBlank()) return cleaned.isBlank() ? "" : cleaned;
+            current = cleaned;
+        }
+
+        // 파싱 결과가 계속 달라지는 입력에서는 정제된 문서의 글자만 보존한다.
+        String text = Jsoup.parseBodyFragment(current).body().wholeText();
+        if (text.isBlank()) return "";
+        Document plain = Document.createShell("");
+        plain.outputSettings().prettyPrint(false);
+        plain.body().appendChild(new TextNode(text));
+        String cleaned = new Cleaner(ALLOWED_HTML).clean(plain).body().html().trim();
+        return cleaned.isBlank() ? "" : cleaned;
     }
 
-    private static String unwrapSimpleDiv(String html, Pattern openTag) {
-        StringBuilder sb = new StringBuilder(html.length());
-        Matcher m = openTag.matcher(html);
-        int last = 0;
-        while (m.find()) {
-            sb.append(html, last, m.start());
-            int contentStart = m.end();
-            int depth = 1;
-            int i = contentStart;
-            while (i < html.length() && depth > 0) {
-                int nextOpen = indexOfIgnoreCase(html, "<div", i);
-                int nextClose = indexOfIgnoreCase(html, "</div>", i);
-                if (nextClose < 0) {
-                    sb.append(html, contentStart, html.length());
-                    return sb.toString();
-                }
-                if (nextOpen >= 0 && nextOpen < nextClose) {
-                    depth++;
-                    i = nextOpen + 4;
-                } else {
-                    depth--;
-                    if (depth == 0) {
-                        sb.append(html, contentStart, nextClose);
-                        last = nextClose + 6;
-                        break;
-                    }
-                    i = nextClose + 6;
-                }
-            }
-            if (depth != 0) {
-                sb.append(html, contentStart, html.length());
-                return sb.toString();
+    private static String cleanFragment(String html) {
+        var document = Jsoup.parseBodyFragment(html);
+        document.outputSettings().prettyPrint(false);
+        document.select(DISCARD_SUBTREE).remove();
+        Element body = document.body();
+
+        // 링크와 미디어의 위치 및 값은 속성 이름만 검사하는 Safelist에 앞서 검증한다.
+        for (Element element : body.select("*")) {
+            if (element == body) continue;
+            if (element.hasClass("content-media") || !ALLOWED_HTML.isSafeTag(element.normalName())) {
+                element.unwrap();
             }
         }
-        sb.append(html, last, html.length());
-        return sb.toString();
-    }
+        body.select("a").forEach(link -> {
+            ParsedAddress parsed = parseAddress(link.attr("href").strip());
+            if (parsed != null && isHttp(parsed.uri())) link.attr("href", parsed.value());
+            else link.unwrap();
+        });
+        body.select("img").forEach(image -> {
+            if (!validateMediaSrc(image, true)) image.remove();
+        });
+        body.select("source").forEach(source -> {
+            if (!source.parent().normalName().equals("video") || !validateMediaSrc(source, false)) {
+                source.remove();
+            } else if (!VIDEO_TYPE.matcher(source.attr("type")).matches()) {
+                source.removeAttr("type");
+            }
+        });
+        body.select("video").forEach(video -> {
+            if (!validateMediaSrc(video, false)
+                    && video.children().stream().noneMatch(child -> child.normalName().equals("source"))) {
+                video.remove();
+            }
+        });
 
-    private static int indexOfIgnoreCase(String haystack, String needle, int from) {
-        return haystack.toLowerCase().indexOf(needle.toLowerCase(), from);
-    }
-
-    private static String normalizeUploadSrc(String html) {
-        Matcher m = SRC_ATTR.matcher(html);
-        StringBuffer sb = new StringBuffer();
-        while (m.find()) {
-            String prefix = m.group(1);
-            String quote = m.group(2);
-            String src = m.group(3).trim();
-            String normalized = toRelativeUploadUrl(src);
-            m.appendReplacement(sb, Matcher.quoteReplacement(prefix + quote + normalized + quote));
+        body.select("img, video").forEach(element -> retainNumbers(element, "width", "height"));
+        body.select("td, th").forEach(element -> retainNumbers(element, "colspan", "rowspan"));
+        body.filter((node, depth) -> (node instanceof Element || node instanceof TextNode)
+                ? NodeFilter.FilterResult.CONTINUE
+                : NodeFilter.FilterResult.REMOVE);
+        for (Element pre : body.select("pre")) {
+            // HTML 파서가 여는 pre 태그 직후의 첫 줄바꿈 하나를 소비한다.
+            if (pre.firstChild() instanceof TextNode text && text.getWholeText().startsWith("\n")) {
+                text.text("\n" + text.getWholeText());
+            }
         }
-        m.appendTail(sb);
-        return sb.toString();
+        return new Cleaner(ALLOWED_HTML).clean(document).body().html().trim();
     }
 
-    static String toRelativeUploadUrl(String src) {
-        if (!StringUtils.hasText(src)) return src;
-        String s = src.trim();
-        int idx = s.indexOf("/uploads/");
-        if (idx >= 0) {
-            return s.substring(idx);
+    private static void retainNumbers(Element element, String... attributes) {
+        for (String attribute : attributes) {
+            if (!DECIMAL.matcher(element.attr(attribute)).matches()) element.removeAttr(attribute);
         }
-        return s;
+    }
+
+    private static boolean validateMediaSrc(Element element, boolean image) {
+        String src = element.attr("src").strip();
+        if (image && RASTER_DATA.matcher(src).matches()) {
+            element.attr("src", src);
+            return true;
+        }
+        ParsedAddress parsed = parseAddress(src);
+        if (parsed != null && isHttp(parsed.uri())) {
+            URI address = parsed.uri();
+            String path = address.getRawPath();
+            int uploadStart = path.indexOf("/uploads/");
+            if (uploadStart >= 0) {
+                // URL 접두부만 떼어 내고 쿼리와 프래그먼트는 보존한다.
+                String relative = path.substring(uploadStart)
+                        + (address.getRawQuery() == null ? "" : "?" + address.getRawQuery())
+                        + (address.getRawFragment() == null ? "" : "#" + address.getRawFragment());
+                parsed = parseAddress(relative);
+            }
+        }
+
+        if (parsed != null && (isHttp(parsed.uri()) || isLocalMedia(parsed.uri(), image))) {
+            element.attr("src", parsed.value());
+            return true;
+        }
+        element.removeAttr("src");
+        return false;
+    }
+
+    private static ParsedAddress parseAddress(String value) {
+        if (value.isEmpty() || value.startsWith("//") || value.indexOf('\\') >= 0
+                || value.codePoints().anyMatch(Character::isISOControl)) return null;
+        int schemeEnd = httpSchemePrefixLength(value);
+        String candidate = schemeEnd > 0 ? encodeHttpRest(value, schemeEnd) : value;
+        try {
+            URI address = new URI(candidate);
+            String rawPath = address.getRawPath();
+            if (rawPath != null && (rawPath.contains("/uploads/") || rawPath.startsWith("/images/"))
+                    && !isSafeMediaPath(address.getPath())) return null;
+            return new ParsedAddress(candidate, address);
+        } catch (URISyntaxException ex) {
+            return null;
+        }
+    }
+
+    private static int httpSchemePrefixLength(String value) {
+        if (value.regionMatches(true, 0, "http://", 0, 7)) return 7;
+        if (value.regionMatches(true, 0, "https://", 0, 8)) return 8;
+        return -1;
+    }
+
+    private static String encodeHttpRest(String value, int schemeEnd) {
+        int restStart = -1;
+        for (int i = schemeEnd; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '/' || ch == '?' || ch == '#') {
+                restStart = i;
+                break;
+            }
+        }
+        if (restStart < 0) return value;
+
+        StringBuilder out = null;
+        boolean inFragment = false;
+        for (int i = restStart; i < value.length(); ) {
+            int cp = value.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            boolean shouldEncode = false;
+            if (cp == '#') {
+                if (inFragment) shouldEncode = true;
+                else inFragment = true;
+            } else if (isEncodableHttpChar(cp)) {
+                shouldEncode = true;
+            }
+            if (shouldEncode) {
+                if (out == null) {
+                    out = new StringBuilder(value.length() + 16);
+                    out.append(value, 0, i);
+                }
+                appendPercentEncoded(out, value, i, i + charCount);
+            } else if (out != null) {
+                out.appendCodePoint(cp);
+            }
+            i += charCount;
+        }
+        return out == null ? value : out.toString();
+    }
+
+    private static boolean isEncodableHttpChar(int cp) {
+        return switch (cp) {
+            case ' ', '"', '<', '>', '[', ']', '^', '`', '{', '|', '}' -> true;
+            default -> Character.isSpaceChar(cp);
+        };
+    }
+
+    private static void appendPercentEncoded(StringBuilder out, String value, int start, int end) {
+        byte[] bytes = value.substring(start, end).getBytes(StandardCharsets.UTF_8);
+        for (byte b : bytes) {
+            out.append('%')
+                    .append(HEX[(b >>> 4) & 0x0F])
+                    .append(HEX[b & 0x0F]);
+        }
+    }
+
+    private static boolean isHttp(URI address) {
+        if (address == null || address.getRawAuthority() == null || address.getScheme() == null) return false;
+        String scheme = address.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) return false;
+        return address.getHost() != null || hasNonEmptyAuthorityHost(address.getRawAuthority());
+    }
+
+    private static boolean hasNonEmptyAuthorityHost(String rawAuthority) {
+        int at = rawAuthority.lastIndexOf('@');
+        String hostPort = at >= 0 ? rawAuthority.substring(at + 1) : rawAuthority;
+        if (hostPort.isEmpty()) return false;
+        String host = hostPort.startsWith("[") ? hostPort : hostPort.split(":", 2)[0];
+        return !host.isEmpty();
+    }
+
+    private static boolean isLocalMedia(URI address, boolean image) {
+        if (address == null || address.isAbsolute() || address.getRawAuthority() != null) return false;
+        String rawPath = address.getRawPath();
+        return rawPath.startsWith("/uploads/") && rawPath.length() > "/uploads/".length()
+                || image && rawPath.startsWith("/images/") && rawPath.length() > "/images/".length();
+    }
+
+    private static boolean isSafeMediaPath(String path) {
+        // 디코딩 후에도 이스케이프가 남으면 다음 디코딩에서 경로가 달라질 수 있다.
+        return !path.contains("..") && path.indexOf('\\') < 0
+                && !PERCENT_ESCAPE.matcher(path).find() && path.codePoints().noneMatch(Character::isISOControl);
     }
 }
