@@ -38,6 +38,54 @@ const captureDir=process.env.SEARCH308_SCREENSHOTS;
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),args:['--no-sandbox']});
  try{
   const page=await browser.newPage(); const errors=[]; const suggestionQueries=[]; page.on('pageerror',e=>errors.push(e.message));
+  await page.clock.install({time:new Date('2026-12-26T12:00:00Z')});
+  await page.addInitScript(()=>{
+   window.alertsSettled=0;
+   const fetch=window.fetch.bind(window);
+   function markAlertsSettled(){
+    // JSON 처리가 끝난 뒤의 태스크에서 화면 갱신과 finally까지 확인한다.
+    const {port1,port2}=new MessageChannel();
+    port1.onmessage=()=>{
+     window.alertsSettled++;
+     port1.close();
+     port2.close();
+    };
+    port2.postMessage(null);
+   }
+   window.fetch=(...args)=>{
+    const request=fetch(...args);
+    if(args[0]!=='/api/site/alerts') return request;
+    return request.then(response=>{
+     if(!response.ok){
+      markAlertsSettled();
+      return response;
+     }
+     const json=response.json.bind(response);
+     response.json=()=>{
+      const body=json();
+      body.then(markAlertsSettled,markAlertsSettled);
+      return body;
+     };
+     return response;
+    },error=>{
+     markAlertsSettled();
+     throw error;
+    });
+   };
+  });
+  async function waitForAlertsSettled(count){
+   await page.waitForFunction(expected=>window.alertsSettled>=expected,count);
+   assert.equal(await page.evaluate(()=>window.alertsSettled),count);
+  }
+  const isAlertsResponse=response=>new URL(response.url()).pathname==='/api/site/alerts';
+  async function refreshAlerts(status,trigger){
+   const settled=await page.evaluate(()=>window.alertsSettled);
+   await Promise.all([
+    page.waitForResponse(response=>isAlertsResponse(response)&&response.status()===status),
+    trigger()
+   ]);
+   await waitForAlertsSettled(settled+1);
+  }
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url()); if(url.origin!=='https://header.test')return route.abort();
    if(url.pathname==='/api/search/suggest'){
@@ -121,6 +169,7 @@ const captureDir=process.env.SEARCH308_SCREENSHOTS;
     assert.equal(await page.locator('#mobile-menu .mobile-shortcut').count(),0,`전체 메뉴에 원형 바로가기 없음 ${width}`);
     await barAlerts.click();
     await page.locator('#site-alerts-title').waitFor({state:'visible'});
+    await page.getByText(alertsWithDrops.items[0].title,{exact:true}).waitFor();
     assert.equal(await page.locator('#site-alerts-title').textContent(),'오늘의 알림');
     assert.equal(await page.locator('[data-alerts-panel]').getAttribute('aria-labelledby'),'site-alerts-title');
     assert.equal(await page.locator('[data-alerts-panel] h2').count(),0,'알림 패널 제목은 h2를 쓰지 않는다');
@@ -295,6 +344,7 @@ const captureDir=process.env.SEARCH308_SCREENSHOTS;
   alertsPayload=emptyAlerts;
   await page.setViewportSize({width:390,height:900});
   await page.goto('https://header.test/',{waitUntil:'load'});
+  await waitForAlertsSettled(1);
   await page.evaluate(()=>localStorage.removeItem('site-alerts-read-ids'));
   await page.locator('.header-alerts-wrap [data-alerts-open]').click();
   await page.locator('[data-alerts-panel] [data-alerts-body]').waitFor();
@@ -302,31 +352,13 @@ const captureDir=process.env.SEARCH308_SCREENSHOTS;
   assert.equal(await page.getByText('오늘 새 알림이 없습니다.').isVisible(),true);
   assert.equal(await page.locator('.site-header-popover__title').filter({hasText:'알림'}).count(),0);
   assert.equal(await page.locator('[data-alerts-panel] a[href*="/article/notice"]').count(),0);
-  await page.clock.install({time:new Date('2026-12-26T14:50:00Z')});
   await page.evaluate(()=>localStorage.removeItem('site-alerts-read-ids'));
-  await page.addInitScript(()=>{
-   const fetch=window.fetch.bind(window);
-   window.fetch=(...args)=>{
-    const request=fetch(...args);
-    if(args[0]==='/api/site/alerts'){
-     request.then(response=>{
-      if(response.status!==503) return;
-      // 다음 브라우저 태스크에서 fetch의 catch와 finally가 끝났음을 표시한다.
-      const {port1,port2}=new MessageChannel();
-      port1.onmessage=()=>{
-       window.alertsFailureSettled=true;
-       port1.close();
-       port2.close();
-      };
-      port2.postMessage(null);
-     },()=>{});
-    }
-    return request;
-   };
-  });
-  const isAlertsResponse=response=>new URL(response.url()).pathname==='/api/site/alerts';
+  // 이전 문서를 내린 뒤에 다음 응답 데이터를 설정한다.
+  await page.goto('about:blank');
+  await page.clock.pauseAt(new Date('2026-12-26T14:50:25Z'));
   alertsPayload={...richAlerts,nextRefreshMs:600000};
   await page.goto('https://header.test/');
+  await waitForAlertsSettled(1);
   const bell=page.locator('.header-alerts-wrap [data-alerts-open]');
   await page.waitForFunction(()=>document.querySelector('[data-alerts-open]').getAttribute('aria-label')==='알림, 새 알림 5개');
 
@@ -357,16 +389,14 @@ const captureDir=process.env.SEARCH308_SCREENSHOTS;
   await page.keyboard.press('Escape');
 
   // 2) 한 자료(앨범)가 잠깐 누락되어도 오늘 날짜 읽음 id는 지워지지 않는다.
-  alertsPayload={...richAlerts,nextRefreshMs:300000,items:richAlerts.items.filter(i=>i.type!=='RELEASE')};
+  // 다음 자정 예약이 5분 주기 폴링보다 먼저 실행되도록 한다.
+  alertsPayload={...richAlerts,nextRefreshMs:280000,items:richAlerts.items.filter(i=>i.type!=='RELEASE')};
   await page.evaluate(()=>{
    const fromOtherTab=JSON.parse(localStorage.getItem('site-alerts-read-ids')||'[]');
    fromOtherTab.push('2026-12-26:EVENT:other-tab','2026-12-25:EVENT:expired');
    localStorage.setItem('site-alerts-read-ids',JSON.stringify(fromOtherTab));
   });
-  await Promise.all([
-   page.waitForResponse(response=>isAlertsResponse(response)&&response.ok()),
-   page.clock.fastForward(300001)
-  ]);
+  await refreshAlerts(200,()=>page.clock.fastForward(300001));
   // 응답 적용으로 어제 읽음이 정리될 때까지 기다린다.
   await page.waitForFunction(()=>{
    const ids=JSON.parse(localStorage.getItem('site-alerts-read-ids'));
@@ -381,21 +411,14 @@ const captureDir=process.env.SEARCH308_SCREENSHOTS;
    {id:'2026-12-27:RELEASE:1',type:'RELEASE',title:'자정 앨범',detail:'새 앨범 발매',href:'/about/albums/1',imageUrl:'',color:'#a24870'}
   ]};
   failAlertsOnce=true;
-  await Promise.all([
-   page.waitForResponse(response=>isAlertsResponse(response)&&response.status()===503),
-   page.clock.fastForward(306000)
-  ]);
-  await page.waitForFunction(()=>window.alertsFailureSettled===true);
+  await refreshAlerts(503,()=>page.clock.fastForward(286000));
   assert.equal(failedAlertsRequests,1,'자정 예약 요청은 한 번만 503으로 실패한다');
   // 자정 예약 요청이 503으로 실패한 뒤, 화면 복귀(visibilitychange)에서 날짜 변화로 즉시 재시도한다.
   const requestsBeforeVisible=alertsRequests;
-  await Promise.all([
-   page.waitForResponse(response=>isAlertsResponse(response)&&response.ok()),
-   page.evaluate(()=>{
+  await refreshAlerts(200,()=>page.evaluate(()=>{
     Object.defineProperty(document,'hidden',{configurable:true,value:false});
     document.dispatchEvent(new Event('visibilitychange'));
-   })
-  ]);
+  }));
   await page.waitForFunction(()=>document.querySelector('[data-alerts-open]').getAttribute('aria-label')==='알림, 새 알림 1개');
   assert.equal(alertsRequests,requestsBeforeVisible+1,'화면에 한 번 복귀하면 알림을 한 번 재조회한다');
   await bell.click();
@@ -409,11 +432,13 @@ const captureDir=process.env.SEARCH308_SCREENSHOTS;
   alertsPayload={today:'2026-12-28',nextRefreshMs:86400000,items:[
    {id:'2026-12-28:OBJEKT:drop1',type:'OBJEKT',title:'숨김 후 자정 드롭',detail:'새 오브젝트 출시',href:'/cosmo/objekts',imageUrl:'',color:'#795ac8'}
   ]};
+  const requestsBeforeHidden=alertsRequests;
   await page.clock.fastForward(86405000);
-  await page.evaluate(()=>{
+  assert.equal(alertsRequests,requestsBeforeHidden,'화면이 숨겨진 동안 알림을 조회하지 않는다');
+  await refreshAlerts(200,()=>page.evaluate(()=>{
    Object.defineProperty(document,'hidden',{configurable:true,value:false});
    document.dispatchEvent(new Event('visibilitychange'));
-  });
+  }));
   await page.waitForFunction(()=>document.querySelector('[data-alerts-open]').getAttribute('aria-label')==='알림, 새 알림 1개');
   await bell.click();
   await page.getByText('숨김 후 자정 드롭',{exact:true}).waitFor();

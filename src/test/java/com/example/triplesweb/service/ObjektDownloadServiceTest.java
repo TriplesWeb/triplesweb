@@ -152,7 +152,12 @@ class ObjektDownloadServiceTest {
         Tomcat.addServlet(container, "download", new HttpServlet() {
             @Override
             protected void doGet(HttpServletRequest request, HttpServletResponse response) {
-                service.write(IMAGE, "Card", "back", request, response);
+                try {
+                    service.write(IMAGE, "Card", "back", request, response);
+                } catch (ResponseStatusException failure) {
+                    // Standalone Tomcat has no Spring exception resolver.
+                    response.setStatus(failure.getStatusCode().value());
+                }
             }
         }).setAsyncSupported(true);
         container.addServletMappingDecoded("/cosmo/objekts/card/download/front", "download");
@@ -178,28 +183,42 @@ class ObjektDownloadServiceTest {
                 }
                 @Override public void close() { closed.countDown(); }
             });
+            // The client can receive the response before the server releases the transfer slot.
+            long slotDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
             var timedOut = browser.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            while (timedOut.statusCode() == 503 && System.nanoTime() < slotDeadline) {
+                TimeUnit.MILLISECONDS.sleep(10);
+                timedOut = browser.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            }
             assertThat(timedOut.statusCode()).isEqualTo(502);
             assertThat(closed.getCount()).isZero();
 
             byte[] large = new byte[8 * 1024 * 1024];
             fixture.returnMedia(200, "video/mp4", large.length, large);
-            try (var slowClient = new Socket()) {
-                slowClient.setReceiveBufferSize(1024);
-                slowClient.connect(new InetSocketAddress("127.0.0.1", tomcat.getConnector().getLocalPort()));
-                slowClient.setSoTimeout(5000);
-                slowClient.getOutputStream().write(("GET " + request.uri().getPath()
-                        + " HTTP/1.1\r\nHost: localhost\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-                var stream = new BufferedInputStream(slowClient.getInputStream());
-                var head = new ByteArrayOutputStream();
-                while (!head.toString(StandardCharsets.US_ASCII).endsWith("\r\n\r\n")) {
-                    int value = stream.read();
-                    if (value == -1) throw new EOFException("Missing download headers");
-                    head.write(value);
+            slotDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (true) {
+                try (var slowClient = new Socket()) {
+                    slowClient.setReceiveBufferSize(1024);
+                    slowClient.connect(new InetSocketAddress("127.0.0.1", tomcat.getConnector().getLocalPort()));
+                    slowClient.setSoTimeout(5000);
+                    slowClient.getOutputStream().write(("GET " + request.uri().getPath()
+                            + " HTTP/1.1\r\nHost: localhost\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    var stream = new BufferedInputStream(slowClient.getInputStream());
+                    var head = new ByteArrayOutputStream();
+                    while (!head.toString(StandardCharsets.US_ASCII).endsWith("\r\n\r\n")) {
+                        int value = stream.read();
+                        if (value == -1) throw new EOFException("Missing download headers");
+                        head.write(value);
+                    }
+                    var headers = head.toString(StandardCharsets.US_ASCII);
+                    if (!headers.startsWith("HTTP/1.1 503 ") || System.nanoTime() >= slotDeadline) {
+                        assertThat(headers).startsWith("HTTP/1.1 200");
+                        Thread.sleep(3000);
+                        assertThat(stream.readNBytes(large.length).length).isLessThan(large.length);
+                        break;
+                    }
                 }
-                assertThat(head.toString(StandardCharsets.US_ASCII)).startsWith("HTTP/1.1 200");
-                Thread.sleep(3000);
-                assertThat(stream.readNBytes(large.length).length).isLessThan(large.length);
+                TimeUnit.MILLISECONDS.sleep(10);
             }
         } finally {
             tomcat.stop();
