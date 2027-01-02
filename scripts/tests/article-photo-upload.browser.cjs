@@ -216,7 +216,7 @@ async function verifyList(page, origin, width) {
     await waitForServer(server);
     let browser;
     try {
-        browser = await chromium.launch({ executablePath: process.env.ARTICLE_PHOTO_BROWSER });
+        browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
         const page = await browser.newPage();
         const dataUrl = await page.evaluate(() => {
             const canvas = document.createElement('canvas');
