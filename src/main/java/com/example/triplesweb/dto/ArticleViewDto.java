@@ -13,6 +13,7 @@ import java.util.Map;
 @NoArgsConstructor
 public class ArticleViewDto {
     private Long id;
+    private boolean owned;
     private String title;
     private Long displayId;
     private String content;

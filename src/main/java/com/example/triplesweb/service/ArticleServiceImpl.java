@@ -9,6 +9,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.example.triplesweb.util.ArticleHtmlCleaner;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -21,9 +22,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * {@link ArticleService} 구현체. 게시글 CRUD와 카테고리별 최신 조회를 수행한다.
@@ -48,7 +52,7 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     private record CachedSearch(List<Article> items, long expiresAt) {}
-    private record DeletedArticle(Article article, List<String> paths) {}
+    private record CleanupResult<T>(T value, List<String> paths) {}
 
     private void invalidateSearchCache() {
         searchCache.clear();
@@ -84,15 +88,74 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     @Override
-    @Transactional
     public Article update(Long id, String title, String content) {
-        Article article = articleRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("수정할 게시글이 없습니다."));
-        article.setTitle(title);
-        article.setContent(content);
-        Article saved = articleRepository.save(article);
-        invalidateSearchCache();
-        return saved;
+        return update(id, title, content, null);
+    }
+
+    @Override
+    public Article update(Long id, String title, String content, Consumer<Article> inTransaction) {
+        return runWithCleanup(id, () -> {
+            Article article = articleRepository.findForUpdate(id)
+                    .orElseThrow(() -> new IllegalArgumentException("수정할 게시글이 없습니다."));
+            var removed = new LinkedHashSet<>(ArticleHtmlCleaner.mediaSources(article.getContent()));
+            removed.removeAll(ArticleHtmlCleaner.mediaSources(content));
+            article.setTitle(title);
+            article.setContent(content);
+            Article saved = articleRepository.save(article);
+            if (inTransaction != null) inTransaction.accept(saved);
+            invalidateSearchCache();
+            return new CleanupResult<>(saved, removed.stream().filter(ArticleFileService::isManagedPath).toList());
+        });
+    }
+
+    @Override
+    public boolean removeMedia(Long id, String category, String src) {
+        return Boolean.TRUE.equals(runWithCleanup(id, () -> {
+            Article article = articleRepository.findForUpdate(id).orElse(null);
+            if (article == null || !category.equalsIgnoreCase(article.getCategory())) {
+                return new CleanupResult<>(false, List.of());
+            }
+            String original = article.getContent();
+            String updated = ArticleHtmlCleaner.filterMedia(ArticleHtmlCleaner.clean(original),
+                    (value, image) -> !src.equals(value));
+            if (updated == null) return new CleanupResult<>(false, List.of());
+            article.setContent(updated);
+            articleRepository.save(article);
+            // Use the stored URLs for cleanup so external addresses are never treated as local files.
+            var removed = new LinkedHashSet<>(ArticleHtmlCleaner.mediaSources(original));
+            removed.removeAll(ArticleHtmlCleaner.mediaSources(updated));
+            invalidateSearchCache();
+            return new CleanupResult<>(true, removed.stream().filter(ArticleFileService::isManagedPath).toList());
+        }));
+    }
+
+    private <T> T runWithCleanup(Long id, Supplier<CleanupResult<T>> work) {
+        if (TransactionSynchronizationManager.isActualTransactionActive() || transactionManager == null) {
+            CleanupResult<T> result = work.get();
+            afterCommitCleanup(id, result.paths());
+            return result.value();
+        }
+        // DB 커밋과 커넥션 반환이 끝난 뒤 파일 참조 확인·삭제를 수행해 커넥션 풀 대기를 피한다.
+        CleanupResult<T> result = new TransactionTemplate(transactionManager).execute(status -> work.get());
+        if (result == null) return null;
+        if (!result.paths().isEmpty()) {
+            deleteUnreferencedSafely(id, result.paths());
+        }
+        return result.value();
+    }
+
+    private void afterCommitCleanup(Long id, List<String> paths) {
+        if (paths.isEmpty()) return;
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteUnreferencedSafely(id, paths);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deleteUnreferencedSafely(id, paths);
+            }
+        });
     }
 
     @Override
@@ -197,43 +260,23 @@ public class ArticleServiceImpl implements ArticleService {
 
     @Override
     public Article delete(Long id) {
-        if (TransactionSynchronizationManager.isActualTransactionActive() || transactionManager == null) {
-            DeletedArticle deleted = deleteInCurrentTransaction(id, true);
-            return deleted == null ? null : deleted.article();
-        }
-        // DB 커밋과 커넥션 반환이 끝난 뒤 파일 참조 확인·삭제를 수행해 커넥션 풀 대기를 피한다.
-        DeletedArticle deleted = new TransactionTemplate(transactionManager)
-                .execute(status -> deleteInCurrentTransaction(id, false));
-        if (deleted == null) return null;
-        if (!deleted.paths().isEmpty()) {
-            deleteUnreferencedSafely(id, deleted.paths());
-        }
-        return deleted.article();
+        return runWithCleanup(id, () -> deleteInCurrentTransaction(id));
     }
 
-    private DeletedArticle deleteInCurrentTransaction(Long id, boolean deferOnActiveSync) {
-        return articleRepository.findById(id)
+    private CleanupResult<Article> deleteInCurrentTransaction(Long id) {
+        return articleRepository.findForUpdate(id)
                 .map(a -> {
-                    var paths = a.getFiles().stream().map(ArticleFile::getFile)
+                    var legacyPaths = a.getFiles().stream().map(ArticleFile::getFile)
                             .filter(Objects::nonNull).map(SavedMeta::getUrl)
                             .filter(ArticleFileService::isLegacyAttachmentPath).distinct().toList();
+                    var paths = new ArrayList<>(legacyPaths);
+                    ArticleHtmlCleaner.mediaSources(a.getContent()).stream()
+                            .filter(ArticleFileService::isManagedPath).forEach(paths::add);
                     articleRepository.delete(a);
-                    if (deferOnActiveSync && !paths.isEmpty()) {
-                        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                                @Override
-                                public void afterCommit() {
-                                    deleteUnreferencedSafely(id, paths);
-                                }
-                            });
-                        } else {
-                            deleteUnreferencedSafely(id, paths);
-                        }
-                    }
                     invalidateSearchCache();
-                    return new DeletedArticle(a, paths);
+                    return new CleanupResult<>(a, paths);
                 })
-                .orElse(null);
+                .orElseGet(() -> new CleanupResult<>(null, List.of()));
     }
 
     private void deleteUnreferencedSafely(Long id, List<String> paths) {

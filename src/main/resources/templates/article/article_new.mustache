@@ -31,7 +31,7 @@
         {{/errorMessage}}
             <p id="formInlineError" class="mb-4 text-sm text-error font-medium" hidden role="alert"></p>
 
-            <form id="articleForm" data-confirm="이 글을 등록하시겠습니까?" action="{{boardBase}}/new" method="post" onsubmit="return beforeSubmit(this)" class="space-y-5" data-market-board="{{#isMarketBoard}}true{{/isMarketBoard}}{{^isMarketBoard}}false{{/isMarketBoard}}">
+            <form id="articleForm" data-confirm="이 글을 등록하시겠습니까?" action="{{boardBase}}/new" method="post" onsubmit="return beforeSubmit(this)" class="space-y-5" data-editor-admin="{{#editorAdmin}}true{{/editorAdmin}}{{^editorAdmin}}false{{/editorAdmin}}" data-market-board="{{#isMarketBoard}}true{{/isMarketBoard}}{{^isMarketBoard}}false{{/isMarketBoard}}">
                 {{#isMarketBoard}}
                 {{>article/objekt_picker}}
                 <div class="space-y-2">
@@ -41,6 +41,8 @@
                     <div id="content" contenteditable="true" class="w-full min-h-[5.5rem] p-4 bg-surface-container-lowest/70 border border-outline-variant/60 rounded-xl font-body-md text-body-md text-on-surface focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-all" aria-multiline="true"></div>
                     <input type="hidden" name="content" id="hiddenContent" />
                 </div>
+                {{>article/photo_upload}}
+                {{>article/video_upload}}
                 <div class="article-compose-actions">
                     <button type="submit" class="btn btn-primary">
                         {{#isTrade}}교환 올리기{{/isTrade}}
@@ -71,18 +73,6 @@
                     <div id="content" contenteditable="true" class="w-full p-4 bg-surface-container-lowest/70 border border-outline-variant/60 rounded-xl font-body-md text-body-md text-on-surface focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-all" aria-multiline="true"></div>
                     <input type="hidden" name="content" id="hiddenContent" />
                 </div>
-                <div class="space-y-2">
-                    <label class="form-label block font-label-md text-label-md text-on-surface-variant font-medium">첨부 파일 (이미지 또는 영상)</label>
-                    <div class="file-chooser-row relative">
-                        <input type="file" name="__fileChooser" id="fileInput" multiple accept="image/*,video/*" />
-                        <label for="fileInput" class="file-chooser-btn">파일 선택</label>
-                        <span id="uploadFileNames" class="upload-file-names" aria-live="polite" hidden></span>
-                    </div>
-                </div>
-                <div class="space-y-2">
-                    <label class="form-label block font-label-md text-label-md text-on-surface-variant font-medium">미리보기</label>
-                    <div id="previewArea" class="flex flex-wrap gap-3 p-3 bg-surface-container-lowest/40 border border-outline-variant/30 rounded-xl min-h-[80px]"> </div>
-                </div>
                 <div class="flex items-center gap-3 pt-4">
                     <button type="submit" class="btn btn-primary flex-1">작성하기</button>
                 </div>
@@ -98,6 +88,7 @@
 <script src="{{#asset}}/js/site-ui.js{{/asset}}"></script>
 <script src="/js/article-content.js"></script>
 <script src="{{#asset}}/js/article-editor-media.js{{/asset}}"></script>
+{{#showPhotoUpload}}<script src="{{#asset}}/js/article-photo-upload.js{{/asset}}" defer></script>{{/showPhotoUpload}}
 <script src="{{#asset}}/js/objekt-dropdown-core.js{{/asset}}"></script>
 <script src="{{#asset}}/js/objekt-kind-combo.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
@@ -148,206 +139,5 @@
     return true;
   };
 
-   document.addEventListener('DOMContentLoaded', () => {
-     const form          = document.getElementById('articleForm');
-     const contentDiv    = document.getElementById('content');
-     const hiddenContent = document.getElementById('hiddenContent');
-     const fileInput     = document.getElementById('fileInput');
-     const previewArea   = document.getElementById('previewArea');
-     const category = document.getElementById('editorRoot')?.dataset.category || 'category';
-
-     if (!form || !contentDiv) {
-       console.error('필수 엘리먼트(id) 누락 확인 필요');
-       return;
-     }
-     // 교환·거래는 첨부 UI 없음
-     if (!fileInput || !previewArea) return;
-
-     const UPLOAD_ENDPOINT = `/api/cosmo/${category}/files`;
-     const FALLBACK_IMG    = '/images/no-image.png';
-
-     const buildHeaders = () => (window.SiteUi && window.SiteUi.csrfHeaders)
-       ? window.SiteUi.csrfHeaders()
-       : {};
-     let uploadsInFlight = 0;
-     const submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
-
-     function setUploadBusy(busy) {
-       if (submitBtn) {
-         submitBtn.disabled = busy;
-         submitBtn.dataset.uploadBusy = busy ? '1' : '0';
-       }
-     }
-
-     const pick = (o, ks) => ks.find(k => o && o[k]) ? o[ks.find(k => o && o[k])] : null;
-
-     function toUploadsUrl(pathLike) {
-       if (!pathLike) return null;
-       try {
-         const u = new URL(pathLike, location.origin);
-         const p = u.pathname.startsWith('/uploads/') ? u.pathname : '/uploads' + (u.pathname.startsWith('/') ? '' : '/') + u.pathname;
-         return p.replace(/\/{2,}/g, '/');
-       } catch {
-         if (!pathLike.includes('/')) return null;
-         const p = pathLike.startsWith('/uploads/') ? pathLike : '/uploads/' + pathLike.replace(/^\/+/, '');
-         return p.replace(/\/{2,}/g, '/');
-       }
-     }
-
-     function normalizeUploadResponse(payload, mime) {
-       const rawUrl  = pick(payload, ['url','path','publicUrl','location','href']);
-       const url = toUploadsUrl(rawUrl);
-       if (!url) return { url: null, storedName: '', fileType: '' };
-       const storedName = url.replace(/^\/uploads\//,'');
-       const fileType = payload.fileType || (mime?.startsWith('video') ? 'video/mp4' : 'image/jpeg');
-       return { url, storedName, fileType };
-     }
-
-     const editorMedia = window.ArticleEditorMedia;
-     editorMedia?.bindSelectionMemory(contentDiv, document.querySelector('.file-chooser-row'));
-
-     const fileNamesEl = document.getElementById('uploadFileNames');
-     function refreshFileNames() {
-       const names = [...previewArea.querySelectorAll('.preview-item')].map((item) => item.dataset.fileName || item.dataset.key || '').filter(Boolean);
-       if (!fileNamesEl) return;
-       if (names.length) {
-         fileNamesEl.textContent = names.join(', ');
-         fileNamesEl.hidden = false;
-       } else {
-         fileNamesEl.textContent = '';
-         fileNamesEl.hidden = true;
-       }
-     }
-     function selectMedia(key) {
-       if (!key) return;
-       contentDiv.querySelectorAll('.content-media').forEach((el) => el.classList.toggle('is-selected', el.dataset.key === key));
-       previewArea.querySelectorAll('.preview-item').forEach((el) => el.classList.toggle('is-selected', el.dataset.key === key));
-       const wrap = contentDiv.querySelector(`.content-media[data-key="${CSS.escape(key)}"]`);
-       if (!wrap) return;
-       wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-       contentDiv.focus({ preventScroll: true });
-       editorMedia?.continueAfter(wrap);
-     }
-
-     function clearEditorCaret() {
-       contentDiv.blur();
-       const sel = window.getSelection?.();
-       if (sel) sel.removeAllRanges();
-       if (document.activeElement && typeof document.activeElement.blur === 'function') {
-         document.activeElement.blur();
-       }
-     }
-
-     function bindMediaRemove(btn, onRemove) {
-       btn.addEventListener('mousedown', (event) => {
-         event.preventDefault();
-         event.stopPropagation();
-       });
-       btn.addEventListener('click', (event) => {
-         event.preventDefault();
-         event.stopPropagation();
-         onRemove();
-         clearEditorCaret();
-       });
-     }
-
-     function insertMediaAtCaret(url, mime, key, fileName) {
-       const wrap = document.createElement('div'); wrap.className='content-media'; wrap.dataset.key=key;
-       wrap.dataset.fileName = fileName || key;
-       wrap.contentEditable = 'false';
-       let media;
-       if (mime?.startsWith('video')) {
-         media = document.createElement('video'); media.controls = true;
-         const src = document.createElement('source'); src.src=url; src.type=mime; media.appendChild(src);
-       } else {
-         media = document.createElement('img'); media.src=url; media.alt='image';
-         media.onerror = function(){ this.onerror=null; this.src=FALLBACK_IMG; };
-       }
-       const removeBtn = document.createElement('button');
-       removeBtn.type='button'; removeBtn.className='remove-btn'; removeBtn.setAttribute('aria-label', '미디어 삭제');
-       removeBtn.textContent='×';
-       bindMediaRemove(removeBtn, () => {
-         wrap.remove();
-         previewArea.querySelector(`[data-key="${key}"]`)?.remove();
-         form.querySelector(`input[name="uploadedFiles"][data-key="${key}"]`)?.remove();
-         refreshFileNames();
-       });
-       wrap.appendChild(media); wrap.appendChild(removeBtn);
-       wrap.addEventListener('click', (event) => {
-         if (event.target.closest('.remove-btn')) return;
-         selectMedia(key);
-       });
-       editorMedia?.placeMediaInEditor(contentDiv, wrap);
-       contentDiv.focus({ preventScroll: true });
-
-       const thumbBox = document.createElement('div'); thumbBox.className='preview-item'; thumbBox.dataset.key=key; thumbBox.dataset.fileName = fileName || key;
-       const thumb = mime?.startsWith('video') ? document.createElement('video') : document.createElement('img');
-       thumb.src=url; if (thumb.tagName==='VIDEO') thumb.controls=true;
-       thumb.onerror=function(){ this.onerror=null; this.src=FALLBACK_IMG; };
-       const tr = document.createElement('button');
-       tr.type='button'; tr.className='remove-btn'; tr.setAttribute('aria-label', '미디어 삭제');
-       tr.textContent='×';
-       bindMediaRemove(tr, () => removeBtn.click());
-       thumbBox.appendChild(thumb); thumbBox.appendChild(tr);
-       thumbBox.addEventListener('click', (event) => {
-         if (event.target.closest('.remove-btn')) return;
-         selectMedia(key);
-       });
-       previewArea.appendChild(thumbBox);
-       refreshFileNames();
-     }
-
-     function addHiddenUploadedFile(storedName, key) {
-       const hidden = document.createElement('input');
-       hidden.type='hidden'; hidden.name='uploadedFiles'; hidden.value=storedName; hidden.dataset.key=key;
-       form.appendChild(hidden);
-     }
-
-     async function uploadOne(file) {
-       const fd = new FormData(); fd.append('file', file);
-       const res = await fetch(UPLOAD_ENDPOINT, {
-         method:'POST', body:fd, headers:buildHeaders(), credentials:'same-origin'
-       });
-
-       if (!res.ok) {
-         const txt = await res.text().catch(()=>String(res.status));
-         throw new Error(`HTTP ${res.status} - ${txt.substring(0,200)}`);
-       }
-
-       const ct = res.headers.get('content-type') || '';
-       const payload = ct.includes('application/json') ? await res.json() : { url: await res.text() };
-       const { url, storedName } = normalizeUploadResponse(payload, file.type);
-       if (!url || !storedName || !storedName.includes('/')) {
-         throw new Error('업로드 응답에 올바른 url이 없습니다.');
-       }
-
-       const key = storedName;
-       insertMediaAtCaret(url, file.type, key, file.name);
-       addHiddenUploadedFile(storedName, key);
-     }
-
-     form.addEventListener('submit', (event) => {
-       if (uploadsInFlight > 0) {
-         event.preventDefault();
-         showFormError('파일 업로드가 끝날 때까지 기다려 주세요.');
-       }
-     });
-
-     fileInput.addEventListener('change', async (e) => {
-       const files = Array.from(e.target.files || []);
-       uploadsInFlight += 1;
-       setUploadBusy(true);
-       try {
-         for (const f of files) {
-           try { await uploadOne(f); }
-           catch (err) { console.error(err); showFormError('업로드 실패: ' + (err.message || err)); }
-         }
-       } finally {
-         uploadsInFlight = Math.max(0, uploadsInFlight - 1);
-         setUploadBusy(uploadsInFlight > 0);
-         fileInput.value = '';
-       }
-     });
-   });
 </script>
 {{>layout/page-end}}

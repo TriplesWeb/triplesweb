@@ -7,6 +7,7 @@ import com.example.triplesweb.entity.ArticleObjekt;
 import com.example.triplesweb.entity.MediaType;
 import com.example.triplesweb.entity.SavedMeta;
 import com.example.triplesweb.service.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
@@ -17,11 +18,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.DefaultCsrfToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.stream.LongStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -35,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = ArticleController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(MustacheConfig.class)
+@Import({MustacheConfig.class, ArticleOwnership.class})
 class GroupOrdersControllerTest {
     private static final String ARTICLE_HTML = """
             <p class="temporary"><strong>보존할 본문</strong>
@@ -44,6 +55,9 @@ class GroupOrdersControllerTest {
             """;
 
     @Autowired MockMvc mvc;
+    @MockitoBean AboutAdminAuth adminAuth;
+    @MockitoBean PublicArticlePhotos photos;
+    @MockitoBean PlatformTransactionManager transactions;
     @MockitoBean ArticleService articles;
     @MockitoBean DateTimeFormatService dates;
     @MockitoBean ArticleObjektService links;
@@ -84,6 +98,7 @@ class GroupOrdersControllerTest {
         var list = mvc.perform(get(path)).andExpect(status().isOk()).andReturn();
         assertSanitizedArticle(Jsoup.parse(list.getResponse().getContentAsString()).selectFirst(".market-feed-desc"));
 
+        when(adminAuth.isAdmin(any(), isNull())).thenReturn(true);
         var edit = mvc.perform(get(path + "/5/edit"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("files", hasSize(1)))
@@ -103,7 +118,12 @@ class GroupOrdersControllerTest {
         stored.setContent(ARTICLE_HTML);
         when(articles.showWithFiles(5L)).thenReturn(stored);
         when(articles.create(any())).thenReturn(stored);
-        when(articles.update(eq(5L), anyString(), anyString())).thenReturn(stored);
+        when(articles.update(eq(5L), anyString(), anyString(), any())).thenAnswer(inv -> {
+            Consumer<Article> hook = inv.getArgument(3);
+            if (hook != null) hook.accept(stored);
+            return stored;
+        });
+        when(adminAuth.isAdmin(any(), isNull())).thenReturn(true);
         String path = "/cosmo/" + category;
 
         mvc.perform(post(path + "/new")
@@ -121,15 +141,151 @@ class GroupOrdersControllerTest {
                         .param("selectedHaveObjektIds", "have-uuid").param("selectedWantObjektIds", "want-uuid"))
                 .andExpect(redirectedUrl(path));
         var savedHtml = ArgumentCaptor.forClass(String.class);
-        verify(articles).update(eq(5L), eq("수정한 글"), savedHtml.capture());
+        verify(articles).update(eq(5L), eq("수정한 글"), savedHtml.capture(), any());
         assertSanitizedArticle(Jsoup.parseBodyFragment(savedHtml.getValue()).body());
 
         var rejected = mvc.perform(post(path + "/5/edit")
                         .param("title", "거절된 수정").param("content", ARTICLE_HTML))
                 .andExpect(status().isOk()).andExpect(view().name("article/article_edit")).andReturn();
         assertSanitizedArticle(Jsoup.parse(rejected.getResponse().getContentAsString()).selectFirst("#content"));
-        verify(articles, times(1)).update(anyLong(), anyString(), anyString());
+        verify(articles, times(1)).update(anyLong(), anyString(), anyString(), any());
         assertThat(stored.getContent()).isEqualTo(ARTICLE_HTML);
+    }
+
+    @Test
+    void ownerCookieControlsAllWriteRoutesAndIsNeverExposed() throws Exception {
+        var response = mvc.perform(get("/cosmo/trade/new")).andExpect(status().isOk()).andReturn().getResponse();
+        var cookie = response.getCookie("article_owner");
+        assertThat(cookie).isNotNull();
+        assertThat(cookie.getValue()).matches("[A-Za-z0-9_-]{43}");
+        assertThat(response.getHeader("Set-Cookie")).contains("HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=31536000");
+        mvc.perform(get("/cosmo/trade/new").cookie(cookie)).andExpect(cookie().doesNotExist("article_owner"));
+
+        Article stored = article("trade");
+        when(articles.create(any())).thenReturn(stored);
+        when(articles.showWithFiles(5L)).thenReturn(stored);
+        when(articles.update(eq(5L), anyString(), anyString(), any())).thenReturn(stored);
+        mvc.perform(post("/cosmo/trade/new").cookie(cookie)
+                        .param("title", "글 제목").param("content", "<p>설명</p>")
+                        .param("ownerHash", "user-supplied")
+                        .param("selectedHaveObjektIds", "have").param("selectedWantObjektIds", "want"))
+                .andExpect(redirectedUrl("/cosmo/trade"));
+        var created = ArgumentCaptor.forClass(Article.class);
+        verify(articles).create(created.capture());
+        String hash = created.getValue().getOwnerHash();
+        String expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(cookie.getValue().getBytes(StandardCharsets.US_ASCII)));
+        assertThat(hash).isEqualTo(expected);
+        stored.setOwnerHash(hash);
+        assertThat(new ObjectMapper().writeValueAsString(stored)).doesNotContain(hash, "ownerHash");
+        assertThat(stored.toString()).doesNotContain(hash);
+        mvc.perform(get("/cosmo/trade/5/edit")).andExpect(redirectedUrl("/cosmo/trade?notice=edit-forbidden"));
+        mvc.perform(get("/cosmo/trade?notice=edit-forbidden")).andExpect(content()
+                .string(containsString("이 글을 쓴 브라우저나 관리자만 수정할 수 있습니다.")));
+        mvc.perform(get("/cosmo/trade/5/edit").cookie(cookie)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(hash))));
+        mvc.perform(get("/cosmo/sell/5/edit").cookie(cookie)).andExpect(status().isNotFound());
+        mvc.perform(get("/cosmo/sell/5")).andExpect(status().isNotFound());
+        mvc.perform(get("/cosmo/trade/99/edit")).andExpect(redirectedUrl("/cosmo/trade"));
+        mvc.perform(post("/cosmo/trade/99/delete")).andExpect(redirectedUrl("/cosmo/trade"));
+        mvc.perform(post("/article/trade/99/delete")).andExpect(redirectedUrl("/cosmo/trade"));
+        for (String path : List.of("/cosmo/trade/5/edit", "/article/trade/5", "/trade/5")) {
+            mvc.perform(post(path)).andExpect(status().isForbidden());
+            mvc.perform(post(path).cookie(cookie).param("title", "수정").param("ownerHash", "spoofed")
+                            .param("content", "<p>다른 설명</p>").param("selectedHaveObjektIds", "have")
+                            .param("selectedWantObjektIds", "want"))
+                    .andExpect(redirectedUrl("/cosmo/trade"));
+        }
+        for (String path : List.of("/cosmo/trade/5/delete", "/article/trade/5/delete", "/trade/5/delete")) {
+            mvc.perform(post(path)).andExpect(status().isForbidden());
+            mvc.perform(post(path).cookie(cookie)).andExpect(redirectedUrl("/cosmo/trade"));
+        }
+        mvc.perform(post("/article/sell/5/delete").cookie(cookie)).andExpect(status().isNotFound());
+        stored.setOwnerHash(null);
+        mvc.perform(post("/cosmo/trade/5/delete").cookie(cookie)).andExpect(status().isForbidden());
+        when(adminAuth.isAdmin(any(), isNull())).thenReturn(true);
+        mvc.perform(post("/cosmo/trade/5/delete")).andExpect(redirectedUrl("/cosmo/trade"));
+        when(articles.delete(5L)).thenThrow(new IllegalStateException());
+        mvc.perform(post("/cosmo/trade/5/delete")).andExpect(redirectedUrl("/cosmo/trade?notice=delete-failed"));
+        mvc.perform(get("/cosmo/trade?notice=delete-failed")).andExpect(content().string(containsString("글을 삭제하지 못했습니다.")));
+    }
+
+    @Test
+    void publicEditsKeepExistingMediaAndAcceptOnlyStoredPublicPhotos() throws Exception {
+        var response = mvc.perform(get("/cosmo/trade/new")).andReturn().getResponse();
+        var owner = response.getCookie("article_owner");
+        Article stored = article("trade");
+        byte[] tokenBytes = owner.getValue().getBytes(StandardCharsets.US_ASCII);
+        stored.setOwnerHash(HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(tokenBytes)));
+        String old = "https://example.test/old.jpg";
+        String oldVideo = "/uploads/videos/article-admin/2027-01-02/" + "d".repeat(32) + ".mp4";
+        String root = "/uploads/images/article-public/2027-01-02/";
+        String uploaded = root + "a".repeat(32) + ".jpg";
+        String missing = root + "b".repeat(32) + ".jpg";
+        String externalOnly = root + "c".repeat(32) + ".jpg";
+        stored.setContent("<p>기존 글</p><img src='" + old + "'><video><source src='" + oldVideo + "'></video>");
+        when(articles.showWithFiles(5L)).thenReturn(stored);
+        when(articles.update(eq(5L), anyString(), anyString(), any())).thenReturn(stored);
+        when(photos.exists(uploaded)).thenReturn(true);
+        when(photos.exists(externalOnly)).thenReturn(true);
+        String draft = """
+                <p>새 설명 <a href="https://example.test/link">링크</a></p>
+                <img src="%s"><img src=" %s "><img src="%s"><img src="https://example.test%s">
+                <template><img src="%s"></template><video src="%s"></video>
+                <img src="%s?w=480"><img src="%s#frag"><img src="%s">
+                <img src="https://example.test/new.jpg"><img src="data:image/png;base64,AAAA">
+                <img src="/images/sample.jpg"><img src="/uploads/images/archive/other.jpg">
+                <video src="%s"></video>
+                <video src="https://example.test/bad.mp4"><p>유지할 글자</p></video>
+                <video src="https://example.test/bad2.mp4"><video><source src="%s"></video></video>
+                <video><source src="https://example.test/video.mp4"></video>
+                """.formatted(old, uploaded, missing, externalOnly,
+                externalOnly, externalOnly,
+                uploaded, uploaded, uploaded.toUpperCase(Locale.ROOT),
+                old, oldVideo);
+        mvc.perform(post("/cosmo/trade/5/edit").cookie(owner).param("content", draft)
+                        .param("selectedHaveObjektIds", "have").param("selectedWantObjektIds", "want"))
+                .andExpect(redirectedUrl("/cosmo/trade"));
+        var content = ArgumentCaptor.forClass(String.class);
+        verify(articles).update(eq(5L), anyString(), content.capture(), any());
+        var body = Jsoup.parseBodyFragment(content.getValue()).body();
+        assertThat(body.select("img,video[src],source").eachAttr("src")).containsExactly(old, uploaded, oldVideo);
+        assertThat(body.select("a").eachAttr("href")).containsExactly("https://example.test/link");
+        assertThat(body.text()).contains("유지할 글자");
+    }
+
+    @Test
+    void rendersMarketBrowserFixtures() throws Exception {
+        var fresh = mvc.perform(get("/cosmo/trade/new").requestAttr(CsrfToken.class.getName(), browserCsrf())).andReturn().getResponse();
+        var owner = fresh.getCookie("article_owner");
+        var digest = MessageDigest.getInstance("SHA-256");
+        String ownHash = HexFormat.of().formatHex(
+                digest.digest(owner.getValue().getBytes(StandardCharsets.US_ASCII)));
+        Article owned = article("trade");
+        owned.setOwnerHash(ownHash);
+        owned.setContent("<p>내 설명</p><img src='/images/sample.jpg'>");
+        Article older = article("trade");
+        older.setId(6L);
+        older.setContent("<p>다른 글</p><video src='/uploads/videos/article-admin/2027-01-02/"
+                + "a".repeat(32) + ".mp4'></video>");
+        when(articles.findCategoryBatchBefore("trade", "writer", "", Long.MAX_VALUE, 100))
+                .thenReturn(List.of(owned, older));
+        when(articles.findRecentByCategory("trade", 10)).thenReturn(List.of(owned, older));
+        when(objekts.findCollections("triples")).thenReturn(List.of(Map.of(
+                "id", "one", "season", "Cream01", "class", "Welcome", "collectionNo", "100Z")));
+        var browserDir = Path.of("build");
+        Files.createDirectories(browserDir);
+        var board = mvc.perform(get("/cosmo/trade").cookie(owner).requestAttr(CsrfToken.class.getName(), browserCsrf()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        Files.writeString(browserDir.resolve("article-market-board.html"), board.getContentAsString());
+        var form = mvc.perform(get("/cosmo/trade/new").requestAttr(CsrfToken.class.getName(), browserCsrf()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        Files.writeString(browserDir.resolve("article-market-compose.html"), form.getContentAsString());
+    }
+
+    private static DefaultCsrfToken browserCsrf() {
+        return new DefaultCsrfToken("X-XSRF-TOKEN", "_csrf", "fixture-token");
     }
 
     private void assertSanitizedArticle(Element container) {

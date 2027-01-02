@@ -1,5 +1,6 @@
 package com.example.triplesweb.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -28,6 +29,11 @@ public class Article {
 
     @Column(nullable = false)
     private String title;
+
+    @JsonIgnore
+    @ToString.Exclude
+    @Column(name = "owner_hash", columnDefinition = "CHAR(64)", updatable = false)
+    private String ownerHash;
 
     @Column(nullable = false, columnDefinition = "LONGTEXT")
     private String content;

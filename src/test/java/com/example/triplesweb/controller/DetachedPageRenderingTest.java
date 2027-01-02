@@ -183,7 +183,8 @@ class DetachedPageRenderingTest {
         renders("/about/members?tab=member-" + artistId, "렌더링 멤버", "렌더링 하위 유닛");
         renders("/about/members/" + artistId + "/feeds", "렌더링 일정");
         renders("/info/events/" + eventId, "렌더링 공연장");
-        renders("/cosmo/trade/" + articleId + "/edit", "attachment.jpg");
+        mvc.perform(get("/cosmo/trade/" + articleId + "/edit"))
+                .andExpect(redirectedUrl("/cosmo/trade?notice=edit-forbidden"));
     }
 
     private void renders(String path, String... expectedText) throws Exception {

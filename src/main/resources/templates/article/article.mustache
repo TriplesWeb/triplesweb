@@ -25,15 +25,14 @@
                     </h1>
                 </div>
                 {{#isMarketBoard}}
-                {{#isAdmin}}
                 <a href="{{boardBase}}/new{{#isSell}}?objektSide={{selectedObjektSide}}{{/isSell}}" class="article-write-btn md-btn md-btn-filled py-2.5 px-5 rounded-full bg-primary-container text-black font-headline-sm text-sm font-bold tracking-tight transition-all duration-200 btn-glow active:scale-[0.98] flex items-center gap-1.5 shadow-md shrink-0 whitespace-nowrap">
                     <span class="material-symbols-outlined text-[18px] text-black" data-icon="edit">edit</span>
                     <span class="text-black">{{#isTrade}}새 교환{{/isTrade}}{{#isSell}}새 거래{{/isSell}}</span>
                 </a>
-                {{/isAdmin}}
                 {{/isMarketBoard}}
             </div>
 
+            {{#boardNotice}}<p class="market-board-notice" role="status">{{boardNotice}}</p>{{/boardNotice}}
             {{#isMarketBoard}}
             <nav class="site-section-tabs market-tabs" aria-label="교환/거래 분류">
                 <a class="site-section-tab" href="/cosmo/trade?objektSide={{selectedObjektSide}}{{#hasSelectedMember}}&amp;member={{selectedMember}}{{/hasSelectedMember}}{{#hasSelectedSeason}}&amp;season={{selectedSeason}}{{/hasSelectedSeason}}{{#hasSelectedClass}}&amp;class={{selectedClass}}{{/hasSelectedClass}}{{#hasSearchKeyword}}&amp;type={{#isSearchTitle}}title{{/isSearchTitle}}{{#isSearchContent}}content{{/isSearchContent}}{{#isSearchWriter}}writer{{/isSearchWriter}}&amp;keyword={{searchKeyword}}{{/hasSearchKeyword}}" {{#isTrade}}aria-current="page"{{/isTrade}}>교환</a>
@@ -302,10 +301,14 @@
                         {{/hasObjektPreview}}
                     </div>
                     {{#hasMarketDescription}}
-                    <div class="market-feed-desc detail-content">{{{content}}}</div>
+                    <div class="market-feed-desc detail-content" data-media-delete="{{boardBase}}/{{id}}/media/delete">{{{content}}}</div>
                     {{/hasMarketDescription}}
-                    <div class="market-feed-card-actions">
+                    <div class="market-feed-card-actions" {{^owned}}data-admin-only{{/owned}}>
                         <a href="{{boardBase}}/{{id}}/edit" class="market-feed-edit">수정</a>
+                        <form method="post" action="{{boardBase}}/{{id}}/delete" data-confirm="이 글을 삭제할까요?">
+                            {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+                            <button type="submit" class="market-feed-edit">삭제</button>
+                        </form>
                     </div>
                 </article>
                 {{/articleList}}
@@ -375,12 +378,10 @@
                 </form>
 
                 <div class="flex items-center justify-end w-full sm:w-auto">
-                    {{#isAdmin}}
                     <a href="{{boardBase}}/new" class="article-write-btn md-btn md-btn-filled py-2.5 px-5 rounded-full bg-primary-container text-black font-headline-sm text-sm font-bold tracking-tight transition-all duration-200 btn-glow active:scale-[0.98] flex items-center gap-1.5 shadow-md">
                         <span class="material-symbols-outlined text-[18px] text-black" data-icon="edit">edit</span>
                         <span class="text-black">글 쓰기</span>
                     </a>
-                    {{/isAdmin}}
                 </div>
             </div>
             {{/isMarketBoard}}
@@ -429,6 +430,7 @@
 <script src="{{#asset}}/js/objekt-dropdown-core.js{{/asset}}"></script>
 <script src="{{#asset}}/js/member-portrait-picker.js{{/asset}}"></script>
 <script src="{{#asset}}/js/objekt-media.js{{/asset}}"></script>
+<script src="{{#asset}}/js/site-ui.js{{/asset}}"></script>
 <script src="{{#asset}}/js/article-market-board.js{{/asset}}"></script>
 {{>layout/page-end}}
 

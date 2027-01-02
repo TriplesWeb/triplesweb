@@ -137,6 +137,11 @@ public class FileStorageServiceImpl implements FileStorageService {
         dir = dir.normalize();
         if (!dir.startsWith(root)) throw new FileStorageException("잘못된 업로드 하위 경로");
         try {
+            if ((PublicArticlePhotos.DIRECTORY.equals(subdir) || SocialMediaUploadFiles.ARTICLE_DIRECTORY.equals(subdir))
+                    && (Files.isSymbolicLink(dir) || Files.isSymbolicLink(dir.getParent())
+                    || Files.isSymbolicLink(dir.getParent().getParent()))) {
+                throw new IOException("Unexpected photo storage directory");
+            }
             Files.createDirectories(dir);
         } catch (IOException e) {
             throw new FileStorageException("업로드 파일 생성 실패: " + dir, e);
@@ -153,11 +158,13 @@ public class FileStorageServiceImpl implements FileStorageService {
             // 공유 파일: 로컬 저장분을 원격 uploads에도 남긴다.
             uploadSyncService.pushRelative(normalizeSavedName(url));
             // 소셜 커버와 오브젝트 뒷면은 원본을 사용한다.
-            if (!SocialMediaUploadFiles.DIRECTORY.equals(subdir) && !ObjektBackImageFiles.DIRECTORY.equals(subdir)) {
+            if (!SocialMediaUploadFiles.DIRECTORY.equals(subdir) && !ObjektBackImageFiles.DIRECTORY.equals(subdir)
+                    && !PublicArticlePhotos.DIRECTORY.equals(subdir)) {
                 warmImageVariants(newPath, isImage);
             }
         } catch (IOException | RuntimeException ex) {
-            if (SocialMediaUploadFiles.DIRECTORY.equals(subdir) || ObjektBackImageFiles.DIRECTORY.equals(subdir)) {
+            if (SocialMediaUploadFiles.DIRECTORY.equals(subdir) || ObjektBackImageFiles.DIRECTORY.equals(subdir)
+                    || PublicArticlePhotos.DIRECTORY.equals(subdir) || SocialMediaUploadFiles.ARTICLE_DIRECTORY.equals(subdir)) {
                 try {
                     deleteFile(url);
                 } catch (RuntimeException cleanup) {

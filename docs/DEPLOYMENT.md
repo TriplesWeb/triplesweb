@@ -61,9 +61,15 @@ CI 설정만 수정된 PR을 머지하면 `main` push의 즉시 운영 배포는
 
 ## 공개 업로드 제한
 
-비관리자의 멀티파트 요청은 모든 경로에서 본문을 읽기 전에 403으로 거절합니다. 교환·거래 글의 작성·수정·삭제는 로그인 없이 이용할 수 있습니다. 글쓰기 POST는 IP별로 기본 10분 고정 창(`article.write.rate-window`)에 60회(`article.write.requests-per-window`)까지 허용합니다. 한도 초과 시 429와 `Retry-After`를 반환합니다. IPv6는 /64 단위로 집계하며 IPv4는 주소별로 집계합니다. 추적 한도(`article.write.max-tracked-clients`) 기본값은 4,096개이며, 가득 차면 가장 오래된 창을 제거합니다.
+교환·거래의 `POST /api/cosmo/trade/files`와 `POST /api/cosmo/sell/files`에서 로그인 없이 사진을 첨부할 수 있습니다. 다른 비관리자 멀티파트 요청은 본문을 읽기 전에 403으로 거절합니다. 공개 사진 요청에는 CSRF 토큰과 단일 Content-Length가 필요하며 chunked 전송은 거절합니다. 요청은 6MB, 사진은 5MB까지 받습니다. 브라우저는 사진을 긴 변 최대 2048px JPEG로 변환해 보내고, 서버는 가로·세로 각 2048px 이하의 JPEG만 검사(SOS 스캔 30개 이하)한 뒤 위치 정보 등의 메타데이터를 제거하고 다시 인코딩해 `uploads/images/article-public/`에 저장합니다. 동시 처리 한도는 2건(최대 2초 대기 후 503)이고 저장 공간 한도는 2GB입니다.
 
-프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰도록 설정합니다. 글쓰기 제한은 `X-Forwarded-For`를 IP 판별에서 제외합니다.
+교환·거래 글은 작성한 브라우저나 관리자가 수정·삭제할 수 있습니다. 작성자 확인에는 1년 동안 유지되는 HttpOnly `article_owner` 쿠키를 사용하고, DB에는 쿠키의 SHA-256 해시만 저장합니다. 이 쿠키가 생기기 전에 등록한 글은 관리자만 수정·삭제할 수 있습니다. 관리자는 목록에서 글의 사진과 영상도 개별 삭제할 수 있습니다.
+
+관리자는 `POST /api/cosmo/trade/videos` 또는 `POST /api/cosmo/sell/videos`로 MP4·M4V·MOV·WEBM 영상을 500MB까지 첨부할 수 있습니다. 영상은 `uploads/videos/article-admin/`에 저장하며 사진 저장량에 포함하지 않습니다. 영상 요청은 관리자 세션과 CSRF 토큰이 필요합니다.
+
+비관리자의 사진 요청은 IP별 10분에 20회까지, 글쓰기 요청은 별도로 기본 10분에 60회까지 허용합니다. 한도 초과 시 429와 `Retry-After`를 반환합니다. IPv6는 /64, IPv4는 개별 주소로 집계합니다. 프록시 뒤에서는 `objekt.download.trusted-proxy-cidrs`에 신뢰할 프록시를 등록하고 프록시가 `objekt.download.client-ip-header`(기본 `X-Real-IP`)를 단일 IP로 덮어쓰게 설정합니다. `X-Forwarded-For`는 IP 판별에 사용하지 않습니다.
+
+`PUBLIC_UPLOAD_ENABLED=false`는 비관리자의 사진 첨부를 끕니다. 관리자에게는 사진·영상 첨부 칸이 계속 표시되며 업로드도 사용할 수 있습니다. 6시간마다 24시간이 지난 미사용 사진과 관리자 영상을 정리합니다. 사진 첨부 설정과 관계없이 실행합니다. 원격 업로드 동기화가 활성화된 인스턴스는 정리 작업을 건너뜁니다.
 
 ## 운영 배포 추가 최적화
 

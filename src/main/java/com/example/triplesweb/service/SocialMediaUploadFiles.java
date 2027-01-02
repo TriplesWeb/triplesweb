@@ -19,6 +19,10 @@ import java.util.regex.Pattern;
 @Slf4j
 public class SocialMediaUploadFiles {
     public static final String DIRECTORY = "media-social";
+    public static final String ARTICLE_DIRECTORY = "article-admin";
+    public static final String ARTICLE_VIDEO_ROOT = "/uploads/videos/" + ARTICLE_DIRECTORY;
+    private static final Pattern ARTICLE_VIDEO_URL = Pattern.compile(ARTICLE_VIDEO_ROOT
+            + "/[0-9]{4}-[0-9]{2}-[0-9]{2}/[a-f0-9]{32}\\.(mp4|m4v|mov|webm)");
     private static final long MAX_VIDEO_BYTES = 500L * 1024 * 1024;
     private static final long MAX_COVER_BYTES = 10L * 1024 * 1024;
     private static final String FILE_PATH = "/media-social/[0-9]{4}-[0-9]{2}-[0-9]{2}/[a-f0-9]{32}";
@@ -80,6 +84,15 @@ public class SocialMediaUploadFiles {
 
     public String save(MultipartFile file) throws IOException {
         return storage.saveWithMeta(file, DIRECTORY).getUrl();
+    }
+
+    public String saveArticleVideo(MultipartFile file) throws IOException {
+        validate(file, false);
+        return storage.saveWithMeta(file, ARTICLE_DIRECTORY).getUrl();
+    }
+
+    public static boolean isArticleVideoUrl(String url) {
+        return url != null && ARTICLE_VIDEO_URL.matcher(url).matches();
     }
 
     public void delete(String video, String cover) {

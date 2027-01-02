@@ -12,31 +12,18 @@ import java.io.IOException;
 import java.net.Inet6Address;
 import java.time.Duration;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.function.LongSupplier;
-
-import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
 public final class ArticleWriteInterceptor implements HandlerInterceptor {
     private final AboutAdminAuth adminAuth;
     private final TrustedProxyClientAddress addresses;
-    private final long windowNanos;
-    private final int requestLimit;
-    private final int maxClients;
-    private final LongSupplier clock;
-    private final LinkedHashMap<String, Window> windows = new LinkedHashMap<>();
+    private final FixedWindowRateLimiter limiter;
 
     public ArticleWriteInterceptor(AboutAdminAuth adminAuth, TrustedProxyClientAddress addresses,
                                    Duration window, int requestLimit, int maxClients, LongSupplier clock) {
-        if (window == null || window.isZero() || window.isNegative() || requestLimit <= 0 || maxClients <= 0) {
-            throw new IllegalArgumentException("Article write limits must be positive");
-        }
         this.adminAuth = adminAuth;
         this.addresses = addresses;
-        this.windowNanos = window.toNanos();
-        this.requestLimit = requestLimit;
-        this.maxClients = maxClients;
-        this.clock = clock;
+        this.limiter = new FixedWindowRateLimiter(window, requestLimit, maxClients, clock);
     }
 
     @Override
@@ -47,7 +34,7 @@ public final class ArticleWriteInterceptor implements HandlerInterceptor {
                 || adminAuth.isAdmin(request, request.getSession(false))) {
             return true;
         }
-        long retryAfter = reserve(rateKey(addresses.clientAddress(request)));
+        long retryAfter = limiter.reserve(rateKey(addresses.clientAddress(request)));
         if (retryAfter == 0) return true;
 
         response.setStatus(429);
@@ -58,7 +45,7 @@ public final class ArticleWriteInterceptor implements HandlerInterceptor {
         return false;
     }
 
-    static String rateKey(String address) {
+    public static String rateKey(String address) {
         if (address == null) return "unknown";
         String literal = address.strip();
         if (literal.isEmpty()) return "unknown";
@@ -76,35 +63,4 @@ public final class ArticleWriteInterceptor implements HandlerInterceptor {
         return ip == null ? literal : ip.getHostAddress();
     }
 
-    private synchronized long reserve(String key) {
-        long now = clock.getAsLong();
-        var oldest = windows.values().iterator();
-        while (oldest.hasNext() && now - oldest.next().started >= windowNanos) {
-            oldest.remove();
-        }
-        Window window = windows.get(key);
-        if (window == null) {
-            if (windows.size() >= maxClients) {
-                var first = windows.keySet().iterator();
-                first.next();
-                first.remove();
-            }
-            window = new Window(now);
-            windows.put(key, window);
-        }
-        if (window.count >= requestLimit) {
-            return NANOSECONDS.toSeconds(windowNanos - (now - window.started) - 1) + 1;
-        }
-        window.count++;
-        return 0;
-    }
-
-    private static final class Window {
-        private final long started;
-        private int count;
-
-        private Window(long started) {
-            this.started = started;
-        }
-    }
 }

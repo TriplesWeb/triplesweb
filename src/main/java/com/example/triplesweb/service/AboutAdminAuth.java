@@ -1,6 +1,10 @@
 package com.example.triplesweb.service;
 
+import com.example.triplesweb.web.ArticleWriteInterceptor;
+import com.example.triplesweb.web.FixedWindowRateLimiter;
+import com.example.triplesweb.web.TrustedProxyClientAddress;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -12,9 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * ABOUT 트리플에스(케미/아티스트/앨범/유닛) 공통 관리자 인증.
@@ -33,14 +35,24 @@ public class AboutAdminAuth {
     private static final int MAX_LOGIN_ATTEMPTS = 5;
     private static final Duration LOGIN_WINDOW = Duration.ofMinutes(15);
 
-    private final ConcurrentHashMap<String, LoginWindow> loginAttempts = new ConcurrentHashMap<>();
+    private final FixedWindowRateLimiter loginAttempts =
+            new FixedWindowRateLimiter(LOGIN_WINDOW, MAX_LOGIN_ATTEMPTS, 10_000, System::nanoTime);
+    private final TrustedProxyClientAddress addresses;
     private final PasswordEncoder passwordEncoder;
 
     @Value("${chemistry.admin.password:}")
     private String adminPassword;
 
     public AboutAdminAuth(PasswordEncoder passwordEncoder) {
+        this(passwordEncoder, "", "X-Real-IP");
+    }
+
+    @Autowired
+    public AboutAdminAuth(PasswordEncoder passwordEncoder,
+                          @Value("${objekt.download.trusted-proxy-cidrs:}") String trustedProxies,
+                          @Value("${objekt.download.client-ip-header:X-Real-IP}") String clientIpHeader) {
         this.passwordEncoder = passwordEncoder;
+        this.addresses = new TrustedProxyClientAddress(trustedProxies, clientIpHeader);
     }
 
     public boolean isConfigured() {
@@ -57,14 +69,16 @@ public class AboutAdminAuth {
         if (!isConfigured()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "관리자 비밀번호가 설정되지 않았습니다.");
         }
-        String ip = clientIp(request);
-        assertNotRateLimited(ip);
+        String ip = ArticleWriteInterceptor.rateKey(addresses.clientAddress(request));
+        if (loginAttempts.reserve(ip) > 0) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+        }
         String password = body != null ? body.get("password") : null;
         if (!passwordMatches(password)) {
-            recordFailure(ip);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "비밀번호가 올바르지 않습니다.");
         }
-        clearFailures(ip);
+        loginAttempts.clear(ip);
+        if (request.getSession(false) != null) request.changeSessionId();
         session.setAttribute(SESSION_ADMIN, true);
         for (String legacy : LEGACY_SESSION_KEYS) {
             session.setAttribute(legacy, true);
@@ -126,44 +140,4 @@ public class AboutAdminAuth {
     static boolean isBcryptHash(String value) {
         return value.startsWith("$2a$") || value.startsWith("$2b$") || value.startsWith("$2y$");
     }
-
-    private void assertNotRateLimited(String ip) {
-        LoginWindow window = loginAttempts.get(ip);
-        if (window == null) {
-            return;
-        }
-        if (window.expiresAt().isBefore(Instant.now())) {
-            loginAttempts.remove(ip, window);
-            return;
-        }
-        if (window.failures() >= MAX_LOGIN_ATTEMPTS) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.");
-        }
-    }
-
-    private void recordFailure(String ip) {
-        loginAttempts.compute(ip, (key, current) -> {
-            Instant now = Instant.now();
-            if (current == null || current.expiresAt().isBefore(now)) {
-                return new LoginWindow(1, now.plus(LOGIN_WINDOW));
-            }
-            return new LoginWindow(current.failures() + 1, current.expiresAt());
-        });
-    }
-
-    private void clearFailures(String ip) {
-        loginAttempts.remove(ip);
-    }
-
-    private static String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (StringUtils.hasText(forwarded)) {
-            int comma = forwarded.indexOf(',');
-            return (comma > 0 ? forwarded.substring(0, comma) : forwarded).trim();
-        }
-        String remote = request.getRemoteAddr();
-        return StringUtils.hasText(remote) ? remote : "unknown";
-    }
-
-    private record LoginWindow(int failures, Instant expiresAt) {}
 }

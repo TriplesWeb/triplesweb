@@ -2,7 +2,7 @@
  * 교환/거래 게시판: 필터 바인딩 + 탭 소프트 전환(fetch + pushState).
  */
 (function () {
-  var MARKET_PATH = /^\/(trade|sell)\/?$/;
+  var MARKET_PATH = /^\/(?:cosmo\/)?(trade|sell)\/?$/;
   var abortController = null;
   var outsideClickBound = false;
 
@@ -48,7 +48,83 @@
     });
   }
 
+  function bindDescriptionMedia() {
+    document.querySelectorAll("[data-media-delete]").forEach((description) => {
+      description.querySelectorAll("img, video").forEach((media) => {
+        if (media.closest(".market-description-media")) return;
+        var video = media.matches("video");
+        if (video) {
+          media.volume = 0.2;
+          media.preload = "metadata";
+        }
+        var wrapper = document.createElement("span");
+        wrapper.className = "market-description-media";
+        media.before(wrapper);
+        wrapper.append(media);
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "market-description-remove";
+        button.setAttribute("data-admin-only", "");
+        button.setAttribute("aria-label", video ? "영상 삭제" : "사진 삭제");
+        button.textContent = "×";
+        button.addEventListener("click", async (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          var selected = media.hasAttribute("src") ? media :
+            [...media.querySelectorAll("source[src]")].find((source) => source.src === media.currentSrc)
+            || media.querySelector("source[src]");
+          var src = selected?.getAttribute("src");
+          if (!src || button.disabled) return;
+          button.disabled = true;
+          try {
+            if (!await window.SiteFeedback.confirm(video ? "이 영상을 삭제할까요?" : "이 사진을 삭제할까요?")) return;
+            var response = await fetch(description.dataset.mediaDelete, {
+              method: "POST",
+              headers: window.SiteUi.csrfHeaders(),
+              body: new URLSearchParams({ src })
+            });
+            if (!response.ok) {
+              var message = response.status === 403 ? "관리자로 다시 로그인해 주세요."
+                : response.status === 404 ? "글에 이 첨부 파일이 없습니다." : "첨부 파일을 삭제하지 못했습니다.";
+              window.SiteFeedback.alert(message);
+              return;
+            }
+            var affectedVideos = new Set();
+            description.querySelectorAll("img[src], video[src], video > source[src]").forEach((item) => {
+              if (item.getAttribute("src") !== src) return;
+              var player = item.closest("video");
+              if (player) affectedVideos.add(player);
+              if (item.matches("video")) item.removeAttribute("src");
+              else item.remove();
+            });
+            description.querySelectorAll(".market-description-media").forEach((box) => {
+              var current = box.querySelector(":scope > img[src], :scope > video");
+              if (!current || (!current.hasAttribute("src") && !current.querySelector(":scope > source[src]"))) {
+                if (current) current.replaceWith(...current.childNodes);
+                box.before(...[...box.childNodes].filter((node) => !node.matches?.("button")));
+                box.remove();
+              } else if (affectedVideos.has(current)) {
+                current.load();
+              }
+            });
+          } catch (_) {
+            window.SiteFeedback.alert("첨부 파일을 삭제하지 못했습니다.");
+          } finally {
+            button.disabled = false;
+          }
+        });
+        wrapper.append(button);
+      });
+    });
+  }
+
   function initMarketBoard() {
+    bindDescriptionMedia();
+    var isAdmin = document.body.classList.contains("site-admin-enabled");
+    document.querySelectorAll(".article-board-shell [data-admin-only]").forEach((el) => {
+      if (isAdmin) el.removeAttribute("aria-hidden");
+      else el.setAttribute("aria-hidden", "true");
+    });
     var picker = document.getElementById("market-member-picker");
     if (picker && window.MemberPortraitPicker) {
       window.MemberPortraitPicker.bindMultiSelect(picker, {

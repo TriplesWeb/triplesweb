@@ -1,9 +1,11 @@
 package com.example.triplesweb.repository;
 
 import com.example.triplesweb.entity.Article;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.util.List;
@@ -30,6 +32,10 @@ public interface ArticleRepository extends JpaRepository<Article,Long> {
         where a.id = :id
        """)
     Optional<Article> findByIdWithFiles(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Article a where a.id = :id")
+    Optional<Article> findForUpdate(@Param("id") Long id);
 
     @Query("SELECT a FROM Article a WHERE LOWER(TRIM(a.category)) = LOWER(TRIM(:category)) ORDER BY a.id DESC")
     List<Article> findByCategoryIgnoreCaseOrderByIdDesc(String category, Pageable pageable);
