@@ -6,14 +6,14 @@ import java.util.function.LongSupplier;
 
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
-final class FixedWindowRateLimiter {
+public final class FixedWindowRateLimiter {
     private final long windowNanos;
     private final int requestLimit;
     private final int maxClients;
     private final LongSupplier clock;
     private final LinkedHashMap<String, Window> windows = new LinkedHashMap<>();
 
-    FixedWindowRateLimiter(Duration window, int requestLimit, int maxClients, LongSupplier clock) {
+    public FixedWindowRateLimiter(Duration window, int requestLimit, int maxClients, LongSupplier clock) {
         if (window == null || window.isZero() || window.isNegative() || requestLimit <= 0 || maxClients <= 0) {
             throw new IllegalArgumentException("Rate limits must be positive");
         }
@@ -23,7 +23,7 @@ final class FixedWindowRateLimiter {
         this.clock = clock;
     }
 
-    synchronized long reserve(String key) {
+    public synchronized long reserve(String key) {
         long now = clock.getAsLong();
         var oldest = windows.values().iterator();
         while (oldest.hasNext() && now - oldest.next().started >= windowNanos) {
@@ -44,6 +44,10 @@ final class FixedWindowRateLimiter {
         }
         window.count++;
         return 0;
+    }
+
+    public synchronized void clear(String key) {
+        windows.remove(key);
     }
 
     private static final class Window {

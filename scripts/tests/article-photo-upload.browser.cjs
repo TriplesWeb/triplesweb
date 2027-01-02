@@ -16,7 +16,7 @@ let panoramaImage;
 
 function fixture(edit, enabled) {
     const template = read('templates/article/article_' + (edit ? 'edit' : 'new') + '.mustache');
-    const partial = enabled ? read('templates/article/photo_upload.mustache') : '';
+    const partial = enabled ? read('templates/article/photo_upload.mustache').replace(/{{#photoAdminOnly}}.*?{{\/photoAdminOnly}}/, '') : '';
     assert.ok(template.indexOf('설명') < template.indexOf('{{>article/photo_upload}}'));
     assert.ok(template.indexOf('{{>article/photo_upload}}') < template.indexOf('article-compose-actions'));
     assert.ok(template.includes('{{#asset}}/js/article-photo-upload.js{{/asset}}'));
@@ -183,6 +183,79 @@ async function verify(page, origin, width, edit) {
     }
 }
 
+async function verifyPasteAndDrop(page, origin) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(origin + '/new');
+    const editor = page.locator('#content');
+    const pngBytes = [...image];
+
+    // Paste with both text/plain and image file (e.g. Excel/Word/HWP) must prefer text and not upload the image.
+    posted = [];
+    await editor.focus();
+    const richPastePrevented = await editor.evaluate((element, bytes) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', '셀1\t셀2');
+        data.setData('text/html', '<table><tr><td>셀1</td><td>셀2</td></tr></table>');
+        data.items.add(new File([new Uint8Array(bytes)], 'excel.png', { type: 'image/png' }));
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+        element.dispatchEvent(event);
+        return event.defaultPrevented;
+    }, pngBytes);
+    assert.equal(richPastePrevented, true);
+    await page.waitForTimeout(100);
+    assert.equal(posted.length, 0);
+    assert.match(await editor.innerText(), /셀1\s*셀2/);
+    assert.equal(await editor.locator('img').count(), 0);
+
+    // Paste with text/plain only + image file (no text/html) must leave native text paste unblocked and not upload.
+    const plainPastePrevented = await editor.evaluate((element, bytes) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', '워드 본문');
+        data.items.add(new File([new Uint8Array(bytes)], 'word.png', { type: 'image/png' }));
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+        element.dispatchEvent(event);
+        return event.defaultPrevented;
+    }, pngBytes);
+    assert.equal(plainPastePrevented, false);
+    await page.waitForTimeout(100);
+    assert.equal(posted.length, 0);
+    assert.equal(await editor.locator('img').count(), 0);
+
+    // Paste with image file and no text/plain content must upload the photo.
+    posted = [];
+    const pasteUpload = page.waitForResponse((response) => response.url().endsWith('/files'));
+    const imagePastePrevented = await editor.evaluate((element, bytes) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', '   ');
+        data.items.add(new File([new Uint8Array(bytes)], 'clip.png', { type: 'image/png' }));
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+        element.dispatchEvent(event);
+        return event.defaultPrevented;
+    }, pngBytes);
+    assert.equal(imagePastePrevented, true);
+    await pasteUpload;
+    await page.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
+    assert.equal(posted.length, 1);
+    assert.equal(await editor.locator('img').count(), 1);
+
+    // Dropping an image file must still upload even when text/plain is also present.
+    posted = [];
+    const dropUpload = page.waitForResponse((response) => response.url().endsWith('/files'));
+    const dropPrevented = await editor.evaluate((element, bytes) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'dropped.png');
+        data.items.add(new File([new Uint8Array(bytes)], 'dropped.png', { type: 'image/png' }));
+        const event = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data });
+        element.dispatchEvent(event);
+        return event.defaultPrevented;
+    }, pngBytes);
+    assert.equal(dropPrevented, true);
+    await dropUpload;
+    await page.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
+    assert.equal(posted.length, 1);
+    assert.equal(await editor.locator('img').count(), 2);
+}
+
 async function verifyList(page, origin, width) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(origin + '/list');
@@ -262,6 +335,7 @@ async function verifyList(page, origin, width) {
             await verify(page, origin, width, true);
             await verifyList(page, origin, width);
         }
+        await verifyPasteAndDrop(page, origin);
         await page.setViewportSize({ width: 390, height: 900 });
         await page.goto(origin + '/disabled');
         assert.equal(await page.locator('#fileInput').count(), 0);

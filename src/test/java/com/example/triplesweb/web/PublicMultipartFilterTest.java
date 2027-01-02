@@ -107,7 +107,7 @@ class PublicMultipartFilterTest {
         var admin = upload("POST", path, -1);
         admin.getSession().setAttribute(AboutAdminAuth.SESSION_ADMIN, true);
         var disabled = makeFilter(false, 20);
-        assertThat(send(disabled, admin).getStatus()).isEqualTo(403);
+        assertThat(send(disabled, admin).getStatus()).isEqualTo(200);
         assertThat(send(disabled, upload("POST", path, 100)).getStatus()).isEqualTo(403);
         assertThat(send(filter, admin).getStatus()).isEqualTo(200);
     }

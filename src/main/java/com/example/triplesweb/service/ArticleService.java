@@ -4,6 +4,7 @@ package com.example.triplesweb.service;
 import com.example.triplesweb.entity.Article;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * 게시글({@link Article}) 생성·조회·삭제 및 카테고리별 목록 계약.
@@ -16,6 +17,7 @@ public interface ArticleService {
      * 게시글의 제목과 본문만 수정한다. 기존 첨부 행은 그대로 둔다.
      */
     Article update(Long id, String title, String content);
+    Article update(Long id, String title, String content, Consumer<Article> inTransaction);
     Article show(Long id);
     List<Article> findRecentByCategory(String category, int limit);
     List<Article> searchByCategory(String category, String type, String keyword, int limit);
@@ -24,4 +26,6 @@ public interface ArticleService {
     Article delete(Long id);
 
     Article showWithFiles(Long id);
+
+    boolean removeMedia(Long id, String category, String src);
 }

@@ -35,7 +35,11 @@ public final class PublicMultipartFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        if (isPhotoUploadPath(request) || isMultipartContentType(request.getContentType())) return false;
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        String base = (contextPath == null ? "" : contextPath) + "/api/cosmo/";
+        if ((base + "trade/videos").equals(uri) || (base + "sell/videos").equals(uri)
+                || isPhotoUploadPath(request) || isMultipartContentType(request.getContentType())) return false;
         var headers = request.getHeaders(HttpHeaders.CONTENT_TYPE);
         while (headers != null && headers.hasMoreElements()) {
             if (isMultipartContentType(headers.nextElement())) return false;
@@ -51,12 +55,12 @@ public final class PublicMultipartFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         boolean publicRoute = isPhotoUploadPath(request);
-        if (publicRoute && !enabled) {
-            reject(response, 403, "사진 첨부가 꺼져 있습니다.");
-            return;
-        }
         if (adminAuth.isAdmin(request, request.getSession(false))) {
             chain.doFilter(request, response);
+            return;
+        }
+        if (publicRoute && !enabled) {
+            reject(response, 403, "사진 첨부가 꺼져 있습니다.");
             return;
         }
         if (!publicRoute || !"POST".equals(request.getMethod()) || !hasOneFormContentType(request)) {

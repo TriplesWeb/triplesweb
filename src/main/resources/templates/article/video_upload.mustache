@@ -1,0 +1,11 @@
+<div class="space-y-2" data-article-video-upload data-admin-only data-endpoint="/api/cosmo/{{category}}/videos">
+    <p class="form-label block font-label-md text-label-md text-on-surface-variant font-medium" id="articleVideoLabel">영상 첨부 (관리자)</p>
+    <p id="articleVideoHelp" class="text-sm text-on-surface-variant">MP4·MOV·M4V·WEBM, 500MB까지</p>
+    <div class="file-chooser-row relative">
+        <input type="file" id="articleVideoInput" accept=".mp4,.mov,.m4v,.webm" aria-labelledby="articleVideoLabel articleVideoChoose" aria-describedby="articleVideoHelp">
+        <label for="articleVideoInput" class="file-chooser-btn" id="articleVideoChoose">영상 선택</label>
+    </div>
+    <progress max="100" aria-label="영상 업로드 진행률" hidden></progress>
+    <p data-photo-status class="article-photo-status text-sm text-error" role="status" hidden></p>
+    <div data-video-preview class="flex flex-wrap gap-3 p-3 bg-surface-container-lowest/40 border border-outline-variant/30 rounded-xl" aria-label="영상 미리보기" role="group" hidden></div>
+</div>

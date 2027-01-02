@@ -33,7 +33,7 @@
         {{/errorMessage}}
             <p id="formInlineError" class="mb-4 text-sm text-error font-medium" hidden role="alert"></p>
 
-            <form id="editForm" data-confirm="이 글을 수정하시겠습니까?" action="{{boardBase}}/{{article.id}}/edit" method="post" onsubmit="return beforeSubmit(this)" class="space-y-5" data-market-board="{{#isMarketBoard}}true{{/isMarketBoard}}{{^isMarketBoard}}false{{/isMarketBoard}}">
+            <form id="editForm" data-confirm="이 글을 수정하시겠습니까?" action="{{boardBase}}/{{article.id}}/edit" method="post" onsubmit="return beforeSubmit(this)" class="space-y-5" data-editor-admin="{{#editorAdmin}}true{{/editorAdmin}}{{^editorAdmin}}false{{/editorAdmin}}" data-market-board="{{#isMarketBoard}}true{{/isMarketBoard}}{{^isMarketBoard}}false{{/isMarketBoard}}">
                 <input type="hidden" name="id" value="{{article.id}}">
 
                 {{#isMarketBoard}}
@@ -49,6 +49,7 @@
                     <input type="hidden" name="content" id="hiddenContent">
                 </div>
                 {{>article/photo_upload}}
+                {{>article/video_upload}}
                 <div class="article-compose-actions">
                     <button type="submit" class="btn btn-primary">
                         {{#isTrade}}교환 수정{{/isTrade}}
@@ -233,13 +234,13 @@
 
         document.body.addEventListener('mousedown', (e) => {
             const btn = e.target.closest('.remove-btn');
-            if (!btn || btn.hasAttribute('data-photo-remove')) return;
+            if (!btn || btn.hasAttribute('data-photo-remove') || btn.hasAttribute('data-video-remove')) return;
             e.preventDefault();
             e.stopPropagation();
         });
         document.body.addEventListener('click', (e) => {
             const btn = e.target.closest('.remove-btn');
-            if (!btn || btn.hasAttribute('data-photo-remove')) return;
+            if (!btn || btn.hasAttribute('data-photo-remove') || btn.hasAttribute('data-video-remove')) return;
             e.preventDefault();
             e.stopPropagation();
             deleteMediaFromButton(btn);
@@ -323,7 +324,7 @@
                 contentDiv.querySelectorAll('img, video').forEach(el => {
                     const src = el.currentSrc || el.src || el.querySelector('source')?.src || '';
                     const saved = savedFromUrl(src);
-                    if (!saved || window.ArticlePhotoUpload?.isPhotoPath(src)) return;
+                    if (!saved || window.ArticlePhotoUpload?.isManagedMedia(src)) return;
 
                     let wrapper = el.closest('.content-media');
                     if (!wrapper) {
@@ -358,6 +359,7 @@
                     const src = isImg
                         ? (el.currentSrc || el.src)
                         : (el.currentSrc || el.src || el.querySelector('source')?.src || '');
+                    if (window.ArticlePhotoUpload?.isManagedMedia(src)) return;
                     const saved = el.dataset.savedName || savedFromUrl(src);
                     const fileId = el.dataset.fileId || lookupFileId(saved);
 

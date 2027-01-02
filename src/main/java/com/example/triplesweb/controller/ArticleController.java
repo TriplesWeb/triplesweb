@@ -19,6 +19,14 @@ import com.example.triplesweb.util.ObjektFilterOrder;
 import com.example.triplesweb.util.ObjektSeasonCodes;
 import com.example.triplesweb.util.MemberPortraitOptions;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import com.example.triplesweb.service.AboutAdminAuth;
+import com.example.triplesweb.service.ArticleOwnership;
+import com.example.triplesweb.service.PublicArticlePhotos;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
@@ -51,6 +59,10 @@ public class ArticleController {
     private final ArticleObjektService articleObjektService;
     private final ObjektService objektService;
     private final ArtistSnapshotService artistSnapshot;
+    private final AboutAdminAuth adminAuth;
+    private final ArticleOwnership ownership;
+    private final PublicArticlePhotos photos;
+    private final PlatformTransactionManager transactions;
 
     private static final Set<String> ALLOWED_CATEGORIES = Set.of(
             "trade", "sell"
@@ -95,13 +107,23 @@ public class ArticleController {
     }
 
     @GetMapping("/cosmo/{category:trade|sell}/new")
-    public String showArticleForm(@PathVariable("category") String category,
-                                  @RequestParam(value = "selectedObjektIds", required = false) List<String> selectedObjektIds,
-                                  @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
-                                  @RequestParam(value = "selectedWantObjektIds", required = false) List<String> selectedWantObjektIds,
-                                  @RequestParam(value = "sellListingSide", required = false) String sellListingSide,
-                                  @RequestParam(value = "objektSide", required = false) String objektSide,
-                                  Model model) {
+    public String newArticle(@PathVariable String category,
+                             @RequestParam(required = false) List<String> selectedObjektIds,
+                             @RequestParam(required = false) List<String> selectedHaveObjektIds,
+                             @RequestParam(required = false) List<String> selectedWantObjektIds,
+                             @RequestParam(required = false) String sellListingSide,
+                             @RequestParam(required = false) String objektSide,
+                             Model model, HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        ownership.ensureOwner(request, response);
+        model.addAttribute("editorAdmin", isAdmin(request));
+        return showArticleForm(category, selectedObjektIds, selectedHaveObjektIds, selectedWantObjektIds,
+                sellListingSide, objektSide, model);
+    }
+
+    private String showArticleForm(String category, List<String> selectedObjektIds,
+                                   List<String> selectedHaveObjektIds, List<String> selectedWantObjektIds,
+                                   String sellListingSide, String objektSide, Model model) {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
 
         // 로그인 체크 및 관리자 체크 제거 (누구나 작성 가능)
@@ -127,10 +149,14 @@ public class ArticleController {
                                 @RequestParam(value = "selectedObjektIds", required = false) List<String> selectedObjektIds,
                                 @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
                                 @RequestParam(value = "selectedWantObjektIds", required = false) List<String> selectedWantObjektIds,
-                                @RequestParam(value = "sellListingSide", required = false) String sellListingSide) {
+                                @RequestParam(value = "sellListingSide", required = false) String sellListingSide,
+                                HttpServletRequest request, HttpServletResponse response) {
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
 
-        String cleanedContent = ArticleHtmlCleaner.clean(form.getContent());
+        String ownerHash = ownership.ensureOwner(request, response);
+        boolean admin = isAdmin(request);
+        model.addAttribute("editorAdmin", admin);
+        String cleanedContent = cleanForWrite(form.getContent(), null, admin);
         form.setContent(cleanedContent);
         LinkedSides sides = resolveLinkedSides(
                 category, selectedObjektIds, selectedHaveObjektIds, selectedWantObjektIds, sellListingSide);
@@ -159,15 +185,15 @@ public class ArticleController {
         article.setTitle(title);
         article.setContent(cleanedContent == null || cleanedContent.isBlank() ? "" : cleanedContent);
         article.setCategory(category);
+        article.setOwnerHash(ownerHash);
         article.setUserId("익명"); // 로그인 기능 삭제로 기본 작성자 지정
 
         try {
-            Article savedArticle = articleService.create(article);
-            if (isObjektBoard(category)) {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                Article savedArticle = articleService.create(article);
                 articleObjektService.attachSelected(savedArticle, haveKeys, wantKeys);
-            }
-            if (isObjektBoard(category)) return "redirect:" + boardPath(category);
-            return "redirect:" + boardPath(category) + "/" + savedArticle.getId();
+            });
+            return "redirect:" + boardPath(category);
         } catch (RuntimeException ex) {
             model.addAttribute("category", category);
             model.addAttribute("categoryName", getCategoryName(category));
@@ -369,7 +395,12 @@ public class ArticleController {
             @RequestParam(name = "member", required = false, defaultValue = "") String member,
             @RequestParam(name = "objektSide", required = false, defaultValue = "have") String objektSide,
             @RequestParam(name = "season", required = false, defaultValue = "") String season,
-            @RequestParam(name = "class", required = false, defaultValue = "") String objektClass) {
+            @RequestParam(name = "class", required = false, defaultValue = "") String objektClass,
+            @RequestParam(required = false) String notice,
+            HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        if ("delete-failed".equals(notice)) model.addAttribute("boardNotice", "글을 삭제하지 못했습니다. 다시 시도해 주세요.");
+        if ("edit-forbidden".equals(notice)) model.addAttribute("boardNotice", "이 글을 쓴 브라우저나 관리자만 수정할 수 있습니다.");
 
         if (isInvalidCategory(category)) return invalidCategoryTarget(category);
 
@@ -441,6 +472,7 @@ public class ArticleController {
                             dateTimeFormatService.formatKst(
                                     art.getFormattedCreatedAt()))
                     .build();
+            dto.setOwned(ownership.owns(request, art));
             if (marketBoard) {
                 String cleaned = ArticleHtmlCleaner.clean(
                         art.getContent() == null ? "" : art.getContent());
@@ -488,83 +520,28 @@ public class ArticleController {
 
         model.addAttribute("limit", limit);
 
-        // 기존 화면 표시 설정 유지
-        model.addAttribute("isLoggedIn", true);
-        model.addAttribute("isAdmin", true);
-
         return "article/article";
     }
 
 
-    /** 상세 */
     @GetMapping("/cosmo/{category:trade|sell}/{id:[0-9]+}")
-    public String showArticle(@PathVariable("category") String category,
-                              @PathVariable("id") Long id,
-                              Model model) {
-
-        if (isInvalidCategory(category)) return invalidCategoryTarget(category);
-        // 교환/거래는 피드에서 바로 보고, 글 상세 페이지는 쓰지 않는다.
-        if (isObjektBoard(category)) return "redirect:" + boardPath(category);
-        Article stored = articleService.showWithFiles(id);
-        if (stored == null) return "redirect:" + boardPath(category);
-
-        Article article = articleForDisplay(stored);
-        model.addAttribute("article", article);
-        List<ArticleObjekt> linkedObjekts = articleObjektService.findForArticle(id);
-        List<Artist> artists = artistSnapshot.findAll();
-        List<Map<String, Object>> linkedViews = linkedObjekts.stream()
-                .map(link -> linkedObjektView(link, artists)).toList();
-        model.addAttribute("linkedObjekts", linkedViews);
-        model.addAttribute("hasLinkedObjekts", !linkedObjekts.isEmpty());
-        boolean tradeSplit = isTradeBoard(category);
-        model.addAttribute("isTradeObjektSplit", tradeSplit);
-        if (tradeSplit) {
-            List<ArticleObjekt> haveLinks = articleObjektService.findHaveForArticle(id);
-            List<ArticleObjekt> wantLinks = articleObjektService.findWantForArticle(id);
-            List<Map<String, Object>> haveViews = haveLinks.stream()
-                    .map(link -> linkedObjektView(link, artists)).toList();
-            List<Map<String, Object>> wantViews = wantLinks.stream()
-                    .map(link -> linkedObjektView(link, artists)).toList();
-            model.addAttribute("linkedHaveObjekts", haveViews);
-            model.addAttribute("linkedWantObjekts", wantViews);
-            model.addAttribute("hasLinkedHaveObjekts", !haveViews.isEmpty());
-            model.addAttribute("hasLinkedWantObjekts", !wantViews.isEmpty());
-            model.addAllAttributes(ArticleMemberSwap.summarize(haveLinks, wantLinks, artists, true));
-        } else if (isObjektBoard(category)) {
-            List<ArticleObjekt> haveLinks = articleObjektService.findHaveForArticle(id);
-            List<ArticleObjekt> wantLinks = articleObjektService.findWantForArticle(id);
-            model.addAllAttributes(ArticleMemberSwap.summarize(haveLinks, wantLinks, artists, false));
-        }
-        model.addAttribute("category", category);
-        addCategoryFlags(model, category);
-        boolean marketBoard = isObjektBoard(category);
-        String title = article.getTitle() == null ? "" : article.getTitle().trim();
-        String defaultMarketTitle = isTradeBoard(category) ? "교환" : (isSellBoard(category) ? "거래" : "");
-        model.addAttribute("showMarketTitle", marketBoard && !title.isEmpty() && !title.equals(defaultMarketTitle));
-        model.addAttribute("hasMarketDescription",
-                marketBoard && ArticleHtmlCleaner.hasVisibleCleanedContent(article.getContent()));
-        model.addAttribute("categoryName", getCategoryName(category));
-        model.addAttribute("isOwner", true); // 로그인 제거: 누구나 수정/삭제 가능
-        model.addAttribute("isLoggedIn", true);
-        model.addAttribute("userId", "익명");
-
-        List<ArticleFileDto> fileDtos = toFileDtos(article);
-
-        ArticleViewDto view = ArticleViewMapper.toView(article, fileDtos, dateTimeFormatService);
-        model.addAttribute("files", fileDtos);
-        model.addAttribute("formattedDate", view.getFormattedDate());
-        return "article/article_detail";
+    public String showArticle(@PathVariable String category, @PathVariable Long id) {
+        findArticle(category, id);
+        return "redirect:" + boardPath(category);
     }
-
 
     /** 수정 폼 */
     @GetMapping("/cosmo/{category:trade|sell}/{id}/edit")
-    public String editArticle(@PathVariable("category") String category,
-                              @PathVariable("id") Long id,
-                              Model model) {
-        if (isInvalidCategory(category)) return invalidCategoryTarget(category);
-        Article article = articleService.showWithFiles(id);
+    public String editArticle(@PathVariable String category, @PathVariable Long id, Model model,
+                              HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        Article article = findExistingArticle(category, id);
         if (article == null) return "redirect:" + boardPath(category);
+        boolean admin = isAdmin(request);
+        if (!admin && !ownership.owns(request, article)) {
+            return "redirect:" + boardPath(category) + "?notice=edit-forbidden";
+        }
+        model.addAttribute("editorAdmin", admin);
 
         prepareEditModel(articleForDisplay(article), model, null);
         model.addAttribute("category", category);
@@ -584,13 +561,12 @@ public class ArticleController {
                                 @RequestParam(value = "selectedHaveObjektIds", required = false) List<String> selectedHaveObjektIds,
                                 @RequestParam(value = "selectedWantObjektIds", required = false) List<String> selectedWantObjektIds,
                                 @RequestParam(value = "sellListingSide", required = false) String sellListingSide,
-                                Model model) {
-        if (isInvalidCategory(category)) return invalidCategoryTarget(category);
-
-        Article article = articleService.showWithFiles(id);
-        if (article == null) return "redirect:" + boardPath(category);
-
-        newarticle.setContent(ArticleHtmlCleaner.clean(newarticle.getContent()));
+                                Model model, HttpServletRequest request) {
+        Article article = findArticle(category, id);
+        boolean admin = isAdmin(request);
+        if (!admin && !ownership.owns(request, article)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        model.addAttribute("editorAdmin", admin);
+        newarticle.setContent(cleanForWrite(newarticle.getContent(), article.getContent(), admin));
         LinkedSides sides = resolveLinkedSides(
                 category, selectedObjektIds, selectedHaveObjektIds, selectedWantObjektIds, sellListingSide);
         List<String> haveKeys = sides.have();
@@ -606,23 +582,11 @@ public class ArticleController {
         }
 
         try {
-            boolean marketBoard = isObjektBoard(category);
-            String title = newarticle.getTitle() == null ? "" : newarticle.getTitle().trim();
-            if (title.isEmpty() && marketBoard) {
-                title = isTradeBoard(category) ? "교환" : "거래";
-            }
-            Article saved = articleService.update(
-                    id,
-                    title,
-                    newarticle.getContent() == null || newarticle.getContent().isBlank()
-                            ? ""
-                            : newarticle.getContent());
-
-            if (marketBoard) {
-                articleObjektService.replaceSelected(saved, haveKeys, wantKeys);
-                return "redirect:" + boardPath(category);
-            }
-            return "redirect:" + boardPath(category) + "/" + id;
+            String suppliedTitle = newarticle.getTitle() == null ? "" : newarticle.getTitle().trim();
+            String title = suppliedTitle.isEmpty() ? getCategoryName(category) : suppliedTitle;
+            articleService.update(id, title, newarticle.getContent(),
+                    saved -> articleObjektService.replaceSelected(saved, haveKeys, wantKeys));
+            return "redirect:" + boardPath(category);
         } catch (RuntimeException ex) {
             prepareEditModel(editDraft(article, newarticle), model, "글을 수정하지 못했습니다. 내용을 확인한 뒤 다시 시도해 주세요.");
             model.addAttribute("category", category);
@@ -668,30 +632,66 @@ public class ArticleController {
 
     /** 삭제 */
     @PostMapping({"/cosmo/{category:trade|sell}/{id}/delete", "/{category:trade|sell}/{id}/delete", "/article/{category:trade|sell}/{id}/delete"})
-    public String deleteArticle(@PathVariable("id") Long id,
-                                @PathVariable("category") String category) {
-        if (isInvalidCategory(category)) return invalidCategoryTarget(category);
-        Article article = articleService.showWithFiles(id);
+    public String deleteArticle(@PathVariable Long id, @PathVariable String category, HttpServletRequest request) {
+        Article article = findExistingArticle(category, id);
         if (article == null) return "redirect:" + boardPath(category);
-
+        if (!isAdmin(request) && !ownership.owns(request, article)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
         try {
             articleService.delete(id);
             return "redirect:" + boardPath(category);
         } catch (RuntimeException ex) {
-            return "redirect:" + boardPath(category) + "/" + id + "?notice=delete-failed";
+            return "redirect:" + boardPath(category) + "?notice=delete-failed";
         }
+    }
+
+    @PostMapping("/cosmo/{category:trade|sell}/{id}/media/delete")
+    @ResponseBody
+    public ResponseEntity<String> deleteMedia(@PathVariable String category, @PathVariable Long id,
+                                              @RequestParam String src, HttpServletRequest request) {
+        adminAuth.requireAdmin(request, request.getSession(false));
+        if (!articleService.removeMedia(id, category, src)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("글에 이 첨부 파일이 없습니다.");
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private Article findExistingArticle(String category, Long id) {
+        Article article = articleService.showWithFiles(id);
+        if (article != null && !category.equalsIgnoreCase(article.getCategory())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return article;
+    }
+
+    private Article findArticle(String category, Long id) {
+        Article article = findExistingArticle(category, id);
+        if (article == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return article;
+    }
+
+    private boolean isAdmin(HttpServletRequest request) {
+        return adminAuth.isAdmin(request, request.getSession(false));
+    }
+
+    private String cleanForWrite(String content, String previous, boolean admin) {
+        if (admin) return ArticleHtmlCleaner.clean(content);
+        return ArticleHtmlCleaner.cleanPublicWrite(content, previous, photos::exists);
     }
 
     private Article articleForDisplay(Article stored) {
         Article display = new Article();
-        BeanUtils.copyProperties(stored, display);
+        BeanUtils.copyProperties(stored, display, "ownerHash");
         display.setContent(ArticleHtmlCleaner.clean(stored.getContent()));
         return display;
     }
 
     private Article editDraft(Article existing, Article incoming) {
         Article draft = new Article();
-        BeanUtils.copyProperties(existing, draft);
+        BeanUtils.copyProperties(existing, draft, "ownerHash");
         draft.setTitle(incoming.getTitle());
         draft.setContent(incoming.getContent());
         return draft;
@@ -743,8 +743,7 @@ public class ArticleController {
         if (invalid != null) return invalid;
         String objektError = validateObjektSelection(category, haveKeys, wantKeys);
         if (objektError != null) return objektError;
-        boolean sameText = existing.getTitle() != null
-                && existing.getTitle().trim().equals(incoming.getTitle().trim())
+        boolean sameText = stringValue(existing.getTitle()).trim().equals(stringValue(incoming.getTitle()).trim())
                 && ArticleHtmlCleaner.fingerprint(existing.getContent())
                 .equals(ArticleHtmlCleaner.fingerprint(incoming.getContent()));
         if (!sameText) return null;
@@ -793,29 +792,6 @@ public class ArticleController {
         if (title == null || title.trim().isEmpty()) return "제목을 입력해주세요.";
         if (!ArticleHtmlCleaner.hasVisibleContent(content)) return "내용을 입력해주세요.";
         return null;
-    }
-
-    private static Map<String, Object> linkedObjektView(ArticleObjekt link, List<Artist> artists) {
-        Map<String, Object> row = new LinkedHashMap<>();
-        String cardTitle = ObjektSeasonCodes.cardTitle(link.getCollectionId(), link.getSeason());
-        row.put("objektKey", link.getObjektKey());
-        row.put("collectionId", link.getCollectionId());
-        row.put("cardTitle", cardTitle);
-        row.put("season", link.getSeason());
-        row.put("memberName", link.getMemberName());
-        MemberPortraitOptions.addObjektMemberPresentation(row, artists);
-        row.put("thumbnailImage", link.getThumbnailImage());
-        row.put("frontImage", link.getFrontImage());
-        row.put("collectionNo", link.getCollectionNo());
-        boolean hasImage = link.getThumbnailImage() != null && !link.getThumbnailImage().isBlank()
-                || link.getFrontImage() != null && !link.getFrontImage().isBlank();
-        row.put("hasImage", hasImage);
-        String tip = java.util.stream.Stream.of(link.getSeason(), stringValue(row.get("memberDisplay")), link.getCollectionNo())
-                .filter(v -> v != null && !v.isBlank())
-                .collect(Collectors.joining(" · "));
-        if (tip.isBlank() && cardTitle != null) tip = cardTitle;
-        row.put("previewTip", tip);
-        return row;
     }
 
     private void addMarketMemberFilter(Model model, String selectedMember, String selectedSide, List<Artist> artists) {
@@ -919,7 +895,8 @@ public class ArticleController {
 
     private void addCategoryFlags(Model model, String category) {
         model.addAttribute("isMarketBoard", isObjektBoard(category));
-        model.addAttribute("showPhotoUpload", publicUploadEnabled && isObjektBoard(category));
+        model.addAttribute("showPhotoUpload", isObjektBoard(category));
+        model.addAttribute("photoAdminOnly", !publicUploadEnabled);
         model.addAttribute("isTrade", isTradeBoard(category));
         model.addAttribute("isSell", isSellBoard(category));
         model.addAttribute("boardBase", boardPath(category));

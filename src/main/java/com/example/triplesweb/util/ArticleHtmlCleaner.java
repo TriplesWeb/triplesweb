@@ -13,8 +13,12 @@ import org.jsoup.select.NodeVisitor;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** 게시글 에디터 HTML에서 표시할 수 있는 서식과 미디어만 남긴다. */
@@ -46,6 +50,7 @@ public final class ArticleHtmlCleaner {
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
     private record ParsedAddress(String value, URI uri) {}
+    private record MediaRef(String src, boolean image) {}
 
     private ArticleHtmlCleaner() {}
 
@@ -89,12 +94,24 @@ public final class ArticleHtmlCleaner {
     }
 
     public static String clean(String html) {
+        return cleanInternal(html, null, true);
+    }
+
+    /** 비관리자 작성·수정: 기존 글의 같은 종류 미디어와 허용된 공개 첨부 사진만 남긴다. */
+    public static String cleanPublicWrite(String html, String previousHtml, Predicate<String> allowedNewPhoto) {
+        Set<MediaRef> existing = mediaRefs(clean(previousHtml));
+        return cleanInternal(html,
+                (src, image) -> existing.contains(new MediaRef(src, image)) || (image && allowedNewPhoto.test(src)),
+                false);
+    }
+
+    private static String cleanInternal(String html, BiPredicate<String, Boolean> mediaKeep, boolean rewriteUploads) {
         if (html == null || html.isBlank()) return "";
 
         // 깨진 표처럼 파싱할 때 위치가 보정되는 마크업도 다시 정제했을 때 같은 결과를 돌려준다.
         String current = html;
         for (int pass = 0; pass < 4; pass++) {
-            String cleaned = cleanFragment(current);
+            String cleaned = cleanFragment(current, mediaKeep, rewriteUploads);
             if (cleaned.equals(current) || cleaned.isBlank()) return cleaned.isBlank() ? "" : cleaned;
             current = cleaned;
         }
@@ -109,7 +126,49 @@ public final class ArticleHtmlCleaner {
         return cleaned.isBlank() ? "" : cleaned;
     }
 
-    private static String cleanFragment(String html) {
+    public static Set<String> mediaSources(String html) {
+        if (html == null || html.isBlank()) return Set.of();
+        var sources = new LinkedHashSet<String>();
+        for (Element media : Jsoup.parseBodyFragment(html).select("img[src], video[src], video > source[src]")) {
+            sources.add(media.attr("src"));
+        }
+        return sources;
+    }
+
+    private static Set<MediaRef> mediaRefs(String cleanedHtml) {
+        if (cleanedHtml == null || cleanedHtml.isBlank()) return Set.of();
+        var refs = new LinkedHashSet<MediaRef>();
+        for (Element media : Jsoup.parseBodyFragment(cleanedHtml).select("img[src], video[src], video > source[src]")) {
+            refs.add(new MediaRef(media.attr("src"), media.normalName().equals("img")));
+        }
+        return refs;
+    }
+
+    /** Returns null if every source was kept. The caller supplies already cleaned HTML. */
+    public static String filterMedia(String cleaned, BiPredicate<String, Boolean> keep) {
+        var document = Jsoup.parseBodyFragment(cleaned);
+        document.outputSettings().prettyPrint(false);
+        boolean changed = false;
+        for (Element media : document.select("img[src], video[src], video > source[src]")) {
+            boolean image = media.normalName().equals("img");
+            if (keep.test(media.attr("src"), image)) continue;
+            changed = true;
+            if (media.normalName().equals("video")) media.removeAttr("src");
+            else media.remove();
+        }
+        if (!changed) return null;
+        for (Element video : document.select("video:not([src])")) {
+            if (!hasDirectSource(video)) video.unwrap();
+        }
+        return clean(document.body().html());
+    }
+
+    private static boolean hasDirectSource(Element video) {
+        return video.children().stream()
+                .anyMatch(child -> child.normalName().equals("source") && child.hasAttr("src"));
+    }
+
+    private static String cleanFragment(String html, BiPredicate<String, Boolean> mediaKeep, boolean rewriteUploads) {
         var document = Jsoup.parseBodyFragment(html);
         document.outputSettings().prettyPrint(false);
         document.select(DISCARD_SUBTREE).remove();
@@ -128,19 +187,29 @@ public final class ArticleHtmlCleaner {
             else link.unwrap();
         });
         body.select("img").forEach(image -> {
-            if (!validateMediaSrc(image, true)) image.remove();
+            if (!validateMediaSrc(image, true, rewriteUploads)
+                    || (mediaKeep != null && !mediaKeep.test(image.attr("src"), true))) {
+                image.remove();
+            }
         });
         body.select("source").forEach(source -> {
-            if (!source.parent().normalName().equals("video") || !validateMediaSrc(source, false)) {
+            if (!source.parent().normalName().equals("video")
+                    || !validateMediaSrc(source, false, rewriteUploads)
+                    || (mediaKeep != null && !mediaKeep.test(source.attr("src"), false))) {
                 source.remove();
             } else if (!VIDEO_TYPE.matcher(source.attr("type")).matches()) {
                 source.removeAttr("type");
             }
         });
         body.select("video").forEach(video -> {
-            if (!validateMediaSrc(video, false)
-                    && video.children().stream().noneMatch(child -> child.normalName().equals("source"))) {
-                video.remove();
+            boolean validSrc = validateMediaSrc(video, false, rewriteUploads);
+            boolean keptSrc = validSrc && (mediaKeep == null || mediaKeep.test(video.attr("src"), false));
+            if (validSrc && !keptSrc) {
+                video.removeAttr("src");
+            }
+            if (!keptSrc && !hasDirectSource(video)) {
+                if (mediaKeep != null) video.unwrap();
+                else video.remove();
             }
         });
 
@@ -164,14 +233,14 @@ public final class ArticleHtmlCleaner {
         }
     }
 
-    private static boolean validateMediaSrc(Element element, boolean image) {
+    private static boolean validateMediaSrc(Element element, boolean image, boolean rewriteUploads) {
         String src = element.attr("src").strip();
         if (image && RASTER_DATA.matcher(src).matches()) {
             element.attr("src", src);
             return true;
         }
         ParsedAddress parsed = parseAddress(src);
-        if (parsed != null && isHttp(parsed.uri())) {
+        if (rewriteUploads && parsed != null && isHttp(parsed.uri())) {
             URI address = parsed.uri();
             String path = address.getRawPath();
             int uploadStart = path.indexOf("/uploads/");

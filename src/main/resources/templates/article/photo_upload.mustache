@@ -1,5 +1,5 @@
 {{#showPhotoUpload}}
-<div class="space-y-2" data-article-photo-upload data-endpoint="/api/cosmo/{{category}}/files">
+<div class="space-y-2" data-article-photo-upload {{#photoAdminOnly}}data-admin-only{{/photoAdminOnly}} data-endpoint="/api/cosmo/{{category}}/files">
     <p class="form-label block font-label-md text-label-md text-on-surface-variant font-medium" id="articlePhotoLabel">사진 첨부 (선택)</p>
     <p id="articlePhotoHelp" class="text-sm text-on-surface-variant">JPG·PNG 등 사진만 올릴 수 있습니다. 사진의 위치 정보는 지워집니다.</p>
     <div class="file-chooser-row relative">

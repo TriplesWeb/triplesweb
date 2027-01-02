@@ -45,7 +45,7 @@ public final class ArticleWriteInterceptor implements HandlerInterceptor {
         return false;
     }
 
-    static String rateKey(String address) {
+    public static String rateKey(String address) {
         if (address == null) return "unknown";
         String literal = address.strip();
         if (literal.isEmpty()) return "unknown";

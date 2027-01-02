@@ -25,8 +25,10 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 @Service
@@ -202,28 +204,22 @@ public class PublicArticlePhotos {
         return storage.saveWithMeta(new EncodedPhoto(jpeg), DIRECTORY).getUrl();
     }
 
+    public boolean exists(String url) {
+        return articleFiles.photoExists(url);
+    }
+
     @Scheduled(initialDelay = 6, fixedDelay = 6, timeUnit = TimeUnit.HOURS)
     public void deleteExpiredPhotos() {
         if (sync.isActive()) return;
         try {
             Path root = photoRoot();
             Instant cutoff = Instant.now().minus(Duration.ofHours(24));
-            var expired = new ArrayList<String>();
-            if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-                try (var paths = Files.walk(root, 2)) {
-                    for (Path file : (Iterable<Path>) paths::iterator) {
-                        String url = URL_ROOT + "/" + root.relativize(file).toString().replace('\\', '/');
-                        if (!isPhotoPath(url)) continue;
-                        var attrs = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                        if (attrs.isRegularFile() && attrs.lastModifiedTime().toInstant().isBefore(cutoff)
-                                && !articleFiles.isReferenced(ArticleFileService.fileStem(url))) {
-                            expired.add(url);
-                        }
-                    }
-                }
-            }
-            // Finish the reference checks before removing anything.
-            articleFiles.deleteCheckedPhotos(expired);
+            // Finish the reference checks before removing any photos.
+            articleFiles.deleteCheckedPhotos(expiredFiles(root, URL_ROOT, cutoff, PublicArticlePhotos::isPhotoPath));
+            String videoUrl = SocialMediaUploadFiles.ARTICLE_VIDEO_ROOT;
+            Path videos = storage.resolvePhysicalPath(videoUrl);
+            articleFiles.deleteUnreferenced(expiredFiles(videos, videoUrl, cutoff,
+                    SocialMediaUploadFiles::isArticleVideoUrl));
             long generationBefore;
             synchronized (sizeLock) {
                 generationBefore = storageGeneration;
@@ -235,6 +231,24 @@ public class PublicArticlePhotos {
         } catch (IOException | RuntimeException ex) {
             log.warn("오래된 게시글 사진을 정리하지 못했습니다.", ex);
         }
+    }
+
+    private List<String> expiredFiles(Path root, String urlRoot, Instant cutoff,
+                                      Predicate<String> pathMatches) throws IOException {
+        var expired = new ArrayList<String>();
+        if (Files.isSymbolicLink(root.getParent()) || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) return expired;
+        try (var paths = Files.walk(root, 2)) {
+            for (Path file : (Iterable<Path>) paths::iterator) {
+                String url = urlRoot + "/" + root.relativize(file).toString().replace('\\', '/');
+                if (!pathMatches.test(url)) continue;
+                var attrs = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (attrs.isRegularFile() && attrs.lastModifiedTime().toInstant().isBefore(cutoff)
+                        && !articleFiles.isReferenced(ArticleFileService.fileStem(url))) {
+                    expired.add(url);
+                }
+            }
+        }
+        return expired;
     }
 
     private Path photoRoot() throws IOException {

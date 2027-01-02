@@ -138,7 +138,8 @@ public class UploadsController {
 
         MediaType type = imageType(local.getFileName().toString(), MediaTypeFactory.getMediaType(local.getFileName().toString())
                 .orElse(MediaType.APPLICATION_OCTET_STREAM));
-        if (request.getRequestURI().startsWith(request.getContextPath() + "/uploads/videos/media-social/")
+        if ((request.getRequestURI().startsWith(request.getContextPath() + "/uploads/videos/media-social/")
+                || request.getRequestURI().startsWith(request.getContextPath() + "/uploads/videos/article-admin/"))
                 && local.getFileName().toString().endsWith(".m4v")) {
             type = MediaType.parseMediaType("video/mp4");
         }

@@ -137,7 +137,7 @@ public class FileStorageServiceImpl implements FileStorageService {
         dir = dir.normalize();
         if (!dir.startsWith(root)) throw new FileStorageException("잘못된 업로드 하위 경로");
         try {
-            if (PublicArticlePhotos.DIRECTORY.equals(subdir)
+            if ((PublicArticlePhotos.DIRECTORY.equals(subdir) || SocialMediaUploadFiles.ARTICLE_DIRECTORY.equals(subdir))
                     && (Files.isSymbolicLink(dir) || Files.isSymbolicLink(dir.getParent())
                     || Files.isSymbolicLink(dir.getParent().getParent()))) {
                 throw new IOException("Unexpected photo storage directory");
@@ -164,7 +164,7 @@ public class FileStorageServiceImpl implements FileStorageService {
             }
         } catch (IOException | RuntimeException ex) {
             if (SocialMediaUploadFiles.DIRECTORY.equals(subdir) || ObjektBackImageFiles.DIRECTORY.equals(subdir)
-                    || PublicArticlePhotos.DIRECTORY.equals(subdir)) {
+                    || PublicArticlePhotos.DIRECTORY.equals(subdir) || SocialMediaUploadFiles.ARTICLE_DIRECTORY.equals(subdir)) {
                 try {
                     deleteFile(url);
                 } catch (RuntimeException cleanup) {

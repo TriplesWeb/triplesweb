@@ -45,7 +45,7 @@ public class ArticleFileService {
     public void deleteUnreferenced(List<String> urls) {
         if (urls == null || urls.isEmpty()) return;
         Set<String> candidates = new LinkedHashSet<>();
-        urls.stream().filter(url -> isLegacyAttachmentPath(url) || PublicArticlePhotos.isPhotoPath(url))
+        urls.stream().filter(ArticleFileService::isManagedPath)
                 .forEach(candidates::add);
         if (candidates.isEmpty()) return;
 
@@ -61,6 +61,19 @@ public class ArticleFileService {
             } catch (IOException | RuntimeException ex) {
                 log.warn("게시글 첨부 파일 삭제 실패: {}", url, ex);
             }
+        }
+    }
+
+    static boolean isManagedPath(String url) {
+        return isLegacyAttachmentPath(url) || PublicArticlePhotos.isPhotoPath(url)
+                || SocialMediaUploadFiles.isArticleVideoUrl(url);
+    }
+
+    boolean photoExists(String url) {
+        try {
+            return PublicArticlePhotos.isPhotoPath(url) && isSafePhysicalAttachment(url);
+        } catch (IOException | RuntimeException ex) {
+            return false;
         }
     }
 

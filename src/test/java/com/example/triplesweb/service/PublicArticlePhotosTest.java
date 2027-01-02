@@ -202,10 +202,37 @@ class PublicArticlePhotosTest {
 
     @Test
     void controllerRejectsWhenDisabledAndSetsRetryAfterOn503() {
-        var controller = new PublicArticlePhotoController(photos(10_000), false);
+        var controller = new PublicArticlePhotoController(photos(10_000), new AboutAdminAuth(null), null, false);
         var disabled = controller.upload(new MockHttpServletRequest("POST", "/api/cosmo/trade/files"));
         assertThat(disabled.getStatusCode().value()).isEqualTo(403);
         assertThat(disabled.getHeaders().getCacheControl()).isEqualTo("no-store");
+    }
+
+    @Test
+    void disabledSwitchStillAcceptsAdminPhotos() throws Exception {
+        var controller = new PublicArticlePhotoController(photos(10_000), new AboutAdminAuth(null), null, false);
+        var request = new MockHttpServletRequest("POST", "/api/cosmo/trade/files");
+        request.getSession().setAttribute(AboutAdminAuth.SESSION_ADMIN, true);
+        byte[] image = picture("JPEG", 4, 4, BufferedImage.TYPE_INT_RGB);
+        request.addPart(new MockPart("file", "test.jpg", image));
+        assertThat(controller.upload(request).getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    void cleanupRemovesOnlyExpiredUnreferencedAdminVideos() throws Exception {
+        var files = uploads.resolve("videos/article-admin/2026-12-28");
+        Files.createDirectories(files);
+        Path expired = Files.write(files.resolve("a".repeat(32) + ".mp4"), new byte[]{1});
+        Path shared = Files.write(files.resolve("b".repeat(32) + ".mov"), new byte[]{1});
+        Path fresh = Files.write(files.resolve("c".repeat(32) + ".webm"), new byte[]{1});
+        var old = FileTime.from(Instant.now().minus(Duration.ofHours(25)));
+        Files.setLastModifiedTime(expired, old);
+        Files.setLastModifiedTime(shared, old);
+        when(articles.existsByContentContainingIgnoreCase("b".repeat(32))).thenReturn(true);
+        photos(10_000).deleteExpiredPhotos();
+        assertThat(expired).doesNotExist();
+        assertThat(shared).exists();
+        assertThat(fresh).exists();
     }
 
     @Test
